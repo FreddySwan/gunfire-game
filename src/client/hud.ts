@@ -20,6 +20,8 @@ const gunName = (w: number, gold: boolean) => (gold ? t('Golden {w}', { w: t(WEA
 /** Length of the reload ring, radius 18 in its own units. */
 const RING = 2 * Math.PI * 18;
 let toastT = 0;
+/** Seconds the twist wheel spins before it stops. */
+const SPIN = 1.4;
 export function toast(s: string) { const box = $('toast'); box.textContent = s; box.classList.add('on'); clearTimeout(toastT); toastT = window.setTimeout(() => box.classList.remove('on'), 2400); }
 
 export class Hud {
@@ -96,6 +98,10 @@ export class Hud {
     }
   }
 
+  private lag = 0;
+  /** Delay to the server in milliseconds, 0 to hide it. */
+  ping(ms: number) { this.lag = ms && this.lag ? this.lag + (ms - this.lag) * 0.4 : ms; const n = Math.round(this.lag); set('ping', n ? t('{n} ms', { n }) : ''); $('ping').className = n > 150 ? 'bad' : n > 80 ? 'mid' : ''; }
+
   hurt() { this.hurtV = Math.min(1, this.hurtV + 0.6); }
   /** Ticks around the crosshair that confirm a hit: '' plain, 'h' head, 'l' lucky, 'k' knockout. */
   mark(kind: '' | 'h' | 'l' | 'k' = '') { const m = $('mark'); if (kind === '' && m.classList.contains('k') && m.getAnimations({ subtree: true }).length) return; m.className = ''; void m.offsetWidth; m.className = `go ${kind}`; }
@@ -125,7 +131,7 @@ export class Hud {
     const on = s.ph === 'draw', box = $('draw'); box.hidden = !on; document.body.classList.toggle('drawing', on); if (!on) { this.drawKey = ''; return; }
     const key = `${s.r}|${s.sc}|${JSON.stringify(s.me.cards)}`;
     if (key !== this.drawKey) {
-      this.drawKey = key; this.want = -1; this.lastSec = -1; this.wheelT = s.pt > DRAW_TIME - 1 ? 2.2 : 0; this.spin = 0;
+      this.drawKey = key; this.want = -1; this.lastSec = -1; this.wheelT = s.pt > DRAW_TIME - 1 ? SPIN : 0; this.spin = 0;
       const role = s.roles[this.you < 4 ? 0 : 1];
       $('drawh').textContent = t(role === RAIDER ? 'Round {n}: you are a Raider' : 'Round {n}: you are a Warden', { n: s.r });
       $('drawp').textContent = `${t(this.level.name)}. ${t(role === RAIDER ? 'Plant the Boombox at A or B.' : 'Protect A and B, or unplug the Boombox.')}`;
@@ -145,7 +151,7 @@ export class Hud {
     set('hint', hint); $('hint').classList.toggle('ok', !!card);
     const w = $('wheel');
     if (this.wheelT > 0) {
-      this.wheelT -= dt; if ((this.spin -= dt) <= 0) { this.spin = 0.05 + (2.2 - this.wheelT) * 0.06; w.textContent = t(TWISTS[Math.floor(Math.random() * TWISTS.length)].name); play('spin'); }
+      this.wheelT -= dt; if ((this.spin -= dt) <= 0) { this.spin = 0.05 + (SPIN - this.wheelT) * 0.06; w.textContent = t(TWISTS[Math.floor(Math.random() * TWISTS.length)].name); play('spin'); }
       if (this.wheelT <= 0) { w.textContent = ''; play('crate'); }
     } else if (!w.firstElementChild) w.replaceChildren(t(TWISTS[s.tw].name), el('small', '', t(TWISTS[s.tw].blurb)));
   }

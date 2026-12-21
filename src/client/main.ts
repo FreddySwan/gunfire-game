@@ -8,7 +8,7 @@ import '@fontsource/rubik/cyrillic-900.css';
 import './style.css';
 import * as THREE from 'three';
 import { BTN, EYE, HEAD_R, HEAD_Y, LOOK, RAIDER, TICK, WALK, WEAPONS, cleanLook, lookSize, type Look, type Role } from '../sim/config.ts';
-import { dress, ITEMS, levelOf, readProfile, type Gear, type Profile, type Reward } from '../sim/items.ts';
+import { dress, ITEMS, levelOf, readProfile, type Gear, type Profile, type Reward, type Tally } from '../sim/items.ts';
 import { MAPS, RANDOM_MAP, type GameMap } from '../sim/map.ts';
 import { moveBody, type Body, type Cmd } from '../sim/move.ts';
 import { FLAG, type FighterRow, type ServerMsg, type Snap } from '../sim/protocol.ts';
@@ -22,11 +22,11 @@ import { onlineLink, soloLink, type Link } from './net.ts';
 import { ease } from './rig.ts';
 import { drawWallet, setupVault, showReward } from './vault.ts';
 import { FighterView, Stage, Thumbs, type Pose } from './view.ts';
-import { doAct, localReward, myGear, owned, setWallet, wallet } from './wallet.ts';
+import { beginBots, doAct, endBots, myGear, owned, setWallet, wallet } from './wallet.ts';
 
 const stage = new Stage($<HTMLCanvasElement>('view'), settings.lite), hud = new Hud(), input = new Input($('view'));
 let link: Link | null = null, you = -1, humans: boolean[] = [], looks: Look[] = [], gears: Gear[] = [], pay: { r: Reward | null; p: Profile | null } | null = null, every = 2, playing = false, isHost = false;
-let snaps: { at: number; s: Snap }[] = [], snap: Snap | null = null, offset = -Infinity;
+let snaps: { at: number; s: Snap }[] = [], snap: Snap | null = null, offset = -Infinity, late = 0.02, paying = false;
 let views: (FighterView | null)[] = Array(8).fill(null);
 const body: Body = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, ground: true, jumps: 0, held: false };
 let prev = { x: 0, y: 0, z: 0 }, err = { x: 0, y: 0, z: 0 }, pending: Cmd[] = [], seq = 0, acc = 0;
@@ -51,7 +51,7 @@ function onMsg(m: ServerMsg) {
       ($('start') as HTMLButtonElement).disabled = !isHost; $('start').textContent = tr(isHost ? 'Start game' : 'Waiting for the host');
       seg('level2', m.level, (v) => link?.send({ t: 'bots', level: v }), isHost);
       const ms = $<HTMLSelectElement>('mapsel2'); ms.value = String(m.map); ms.disabled = !isHost;
-      if (!m.playing && !m.solo) { stopPlay(); show('lobby'); }
+      if (!m.playing) { stopPlay(); show('lobby'); }
       $('again').textContent = tr(isHost ? 'Play again' : 'Waiting for the host'); ($('again') as HTMLButtonElement).disabled = !isHost;
     }
   } else if (m.t === 'go') {
@@ -59,6 +59,7 @@ function onMsg(m: ServerMsg) {
     if (MAPS[m.map] !== map) { map = MAPS[m.map]; stage.setMap(map); hud.setMap(map); }
     if (fresh) startPlay(); else dropViews();
   } else if (m.t === 'reward') { pay = m; if (m.p) setWallet(readProfile(m.p)); }
+  else if (m.t === 'pong') hud.ping(performance.now() - m.n);
   else if (m.t === 'snap') onSnap(m.s);
   else if (m.t === 'error') { link = null; show('menu'); $('err').textContent = tr(m.m); }
 }
@@ -66,6 +67,8 @@ function onMsg(m: ServerMsg) {
 function onSnap(s: Snap) {
   if (!playing) return;
   const at = now(), o = s.t - at; offset = o > offset ? o : offset + (o - offset) * 0.03;
+  // How late updates tend to be. Rises fast after a bad moment and falls slowly.
+  const slip = Math.min(0.25, offset - o); late += (slip - late) * (slip > late ? 0.2 : 0.012);
   const first = !snap, newRound = s.r !== lastRound;
   snaps.push({ at, s }); if (snaps.length > 30) snaps.shift();
   snap = s;
@@ -121,7 +124,6 @@ function onEvent(e: GameEvent, s: Snap) {
     case 'bonk': audio.play('bonk', mine ? null : at(n('i'))); views[n('i')]?.recoil(); if (mine) stage.handsKick(); break;
     case 'pickup': if (mine) hud.banner(tr('You carry the Boombox!'), tr('Take it to A or B, then hold Plant'), 3); break;
     case 'dropped': if (s.roles[you < 4 ? 0 : 1] === RAIDER) toast(tr('The Boombox was dropped')); break;
-    case 'shuffle': toast(tr('Weapons shuffled!')); audio.play('crate'); break;
     case 'reload': if (mine) { audio.play('reload'); setTimeout(() => { if (playing && snap && snap.me.reload > 0) audio.play('ammo'); }, WEAPONS[s.f[you][9]].reload * 700); } break;
     case 'live': audio.play('live'); {
       const b = s.b.by, raider = s.roles[you < 4 ? 0 : 1] === RAIDER;
@@ -129,7 +131,7 @@ function onEvent(e: GameEvent, s: Snap) {
       break;
     }
     case 'over': { const w = n('squad') === (you < 4 ? 0 : 1); hud.banner(tr(w ? 'Round won' : 'Round lost'), tr(e.reason as string), 4.6); audio.play(w ? 'win' : 'lose'); break; }
-    case 'done': { const w = n('squad') === (you < 4 ? 0 : 1); input.active = false; $('toast').classList.remove('on'); $('banner').textContent = ''; document.exitPointerLock?.(); hud.board(s, tr(w ? 'Your squad wins!' : 'The other squad wins'), true); showReward(pay?.r ?? null, pay?.p ?? null); pay = null; audio.play(w ? 'win' : 'lose'); if (w) for (let k = 0; k < 5; k++) stage.fx.confetti(body.x, body.y + 2, body.z, 60, 7); break; }
+    case 'done': { const w = n('squad') === (you < 4 ? 0 : 1); input.active = false; $('toast').classList.remove('on'); $('banner').textContent = ''; document.exitPointerLock?.(); hud.board(s, tr(w ? 'Your squad wins!' : 'The other squad wins'), true); showReward(pay?.r ?? null, pay?.p ?? null, paying ? 'Counting your reward' : ''); pay = null; paying = false; audio.play(w ? 'win' : 'lose'); if (w) for (let k = 0; k < 5; k++) stage.fx.confetti(body.x, body.y + 2, body.z, 60, 7); break; }
   }
 }
 
@@ -157,11 +159,14 @@ function aim(rows: FighterRow[], eye: { x: number; y: number; z: number }) {
 
 // --- Frame ------------------------------------------------------------------
 
+/** Seconds a figure may be drawn past its last known spot. */
+const AHEAD = 0.1;
 function sample(rt: number): FighterRow[] {
   const s1 = snaps[snaps.length - 1].s; let a = s1, b = s1;
   for (let i = snaps.length - 1; i > 0; i--) if (snaps[i - 1].s.t <= rt) { a = snaps[i - 1].s; b = snaps[i].s; break; }
-  const k = b.t > a.t ? Math.max(0, Math.min(1, (rt - a.t) / (b.t - a.t))) : 1;
-  return b.f.map((q, i) => { const p = a.f[i], r = q.slice(); for (const j of [1, 2, 3, 5]) r[j] = p[j] + (q[j] - p[j]) * k; r[4] = p[4] + angDiff(q[4], p[4]) * k; return r; });
+  // When the next update is late, everyone keeps walking for a moment instead of freezing.
+  const gapT = b.t - a.t, raw = gapT > 0 ? Math.max(0, (rt - a.t) / gapT) : 1, k = Math.min(1, raw), on = gapT > 0 ? Math.min(raw, 1 + AHEAD / gapT) : 1;
+  return b.f.map((q, i) => { const p = a.f[i], r = q.slice(); for (const j of [2, 5]) r[j] = p[j] + (q[j] - p[j]) * k; const m = q[8] & FLAG.alive && Math.hypot(q[1] - p[1], q[3] - p[3]) < 2 ? on : k; r[1] = p[1] + (q[1] - p[1]) * m; r[3] = p[3] + (q[3] - p[3]) * m; r[4] = p[4] + angDiff(q[4], p[4]) * k; return r; });
 }
 
 function pump(rt: number, fire: boolean) {
@@ -192,7 +197,7 @@ function pump(rt: number, fire: boolean) {
 }
 
 const pose = (r: FighterRow): Pose => ({ x: r[1], y: r[2], z: r[3], yaw: r[4], pitch: r[5], alive: (r[8] & 1) !== 0, ground: (r[8] & 2) !== 0, using: (r[8] & 4) !== 0, gold: (r[8] & 16) !== 0, carrier: (r[8] & 32) !== 0, weapon: r[9], reloading: (r[8] & 8) !== 0 });
-function dropViews() { for (const v of views) if (v) stage.scene.remove(v.group); views = Array(8).fill(null); }
+function dropViews() { for (const v of views) v?.dispose(); views = Array(8).fill(null); }
 
 let last = now();
 function frame(ts = performance.now()) {
@@ -204,7 +209,7 @@ function frame(ts = performance.now()) {
   stage.pace(dt);
 
   // The playback clock runs at an even pace and is only nudged towards the server's.
-  const want = t + offset - (link!.solo ? TICK : every * TICK + 0.05); clock += dt;
+  const want = t + offset - (link!.solo ? TICK : every * TICK + Math.max(0.02, Math.min(0.16, late * 1.3 + 0.01))); clock += dt;
   clock = Math.abs(want - clock) > 0.25 ? want : clock + (want - clock) * ease(2.5, dt);
   const rt = clock, rows = sample(rt), s = snap, alive = (s.f[you][8] & FLAG.alive) !== 0;
   if (wasAlive && !alive) watch = you; wasAlive = alive;
@@ -292,7 +297,7 @@ let lastAim: ReturnType<typeof aim> | null = null;
 const CAST_LOOKS: Look[] = [[0, 0, 0, 0], [2, 0, 0, 0], [4, 3, 1, 2], [1, 6, 3, 5]];
 const cast = [[29.0, 52.4, 0, 0, 2, -0.35], [30.9, 52.0, 1, 1, 6, 0.3], [27.4, 50.7, 0, 1, 3, -0.6], [32.7, 50.8, 1, 0, 5, 0.55]].map(([x, z, role, v, weapon, turn]) => ({ v: new FighterView(role as Role, CAST_LOOKS[role ? v + 1 : v ? 3 : 0], stage.blob), p: { x: x + 1.6, y: 0, z, yaw: Math.PI + turn, pitch: 0, alive: true, ground: true, using: false, gold: false, carrier: false, weapon } }));
 let castIn = false, dressing = false, dressSide: Role = 0, model: FighterView | null = null, modelKey = '';
-function undress() { if (model) stage.scene.remove(model.group); model = null; modelKey = ''; for (const c of cast) c.v.group.visible = true; }
+function undress() { model?.dispose(); model = null; modelKey = ''; for (const c of cast) c.v.group.visible = true; }
 function menuScene(t: number, dt: number) {
   // These screens cover everything, so drawing the scene behind them would only cost battery.
   if (covered) return;
@@ -316,7 +321,7 @@ let covered = false;
 function startPlay() {
   dressing = false; undress(); $('detail').hidden = true;
   WEAPONS.forEach((_, i) => { thumbs.gun(i, hud.skinOf(i)); thumbs.gun(i, -1); }); thumbs.rest();
-  playing = true; snap = null; snaps = []; offset = -Infinity; pending = []; seq = 0; acc = 0; lastRound = 0; wasAlive = true; lastAim = null; gap = 4; crossWas = ''; dropViews();
+  playing = true; snap = null; snaps = []; offset = -Infinity; late = 0.02; paying = false; hud.ping(0); pending = []; seq = 0; acc = 0; lastRound = 0; wasAlive = true; lastAim = null; gap = 4; crossWas = ''; dropViews();
   for (const c of cast) stage.scene.remove(c.v.group); castIn = false;
   show(''); $('hud').hidden = false; $('feed').replaceChildren(); input.clear(); input.active = true; viewLabel();
 }
@@ -331,12 +336,11 @@ const nameBox = $<HTMLInputElement>('name'); nameBox.value = settings.name;
 const myName = () => { if (account.name) return account.name; settings.name = nameBox.value.trim(); saveSettings(); return settings.name || tr('Player'); };
 function full() { audio.wake(); if (input.touch) document.documentElement.requestFullscreen?.().then(() => (screen.orientation as unknown as { lock?: (o: string) => Promise<void> }).lock?.('landscape')).catch(() => {}); }
 function solo(squad: 0 | 1) {
-  // With an account the server runs the match, so it can pay out levels, coins and drops.
-  if (account.name && !__SOLO__) { online(null, { squad, level: settings.level, map: settings.map }); return; }
-  full(); link = null; const l: ServerMsg[] = []; let ready = false; const k = soloLink(myName(), squad, settings.level, settings.map, settings.look, (m) => (ready ? onMsg(m) : l.push(m)), myGear(), wallet.p ? levelOf(wallet.p.xp) : 0, localReward); link = k; ready = true; l.forEach(onMsg); }
-function online(code: string | null, bots?: { squad: 0 | 1; level: number; map: number }) {
+  full(); link?.close(); link = null; beginBots();
+  const paid = async (m: Tally) => { paying = true; const from = link, q = await endBots(m); if (link === from && !$('board').hidden) showReward(q.r, q.p, q.error ? 'The reward could not be saved.' : ''); }; const l: ServerMsg[] = []; let ready = false; const k = soloLink(myName(), squad, settings.level, settings.map, settings.look, (m) => (ready ? onMsg(m) : l.push(m)), myGear(), wallet.p ? levelOf(wallet.p.xp) : 0, paid); link = k; ready = true; l.forEach(onMsg); }
+function online(code: string | null) {
   full(); $('err').textContent = tr('Connecting'); link?.close();
-  link = onlineLink(myName(), code, settings.look, onMsg, (s) => { if (s === 'retry') toast(tr('Connection lost. Reconnecting')); if (s === 'lost') { toMenu(); $('err').textContent = tr('Could not reach the server.'); } }, bots);
+  link = onlineLink(myName(), code, settings.look, onMsg, (s) => { if (s === 'retry') toast(tr('Connection lost. Reconnecting')); if (s === 'lost') { toMenu(); $('err').textContent = tr('Could not reach the server.'); } });
 }
 $('soloR').onclick = () => solo(0); $('soloW').onclick = () => solo(1);
 $('create').onclick = () => online(null);
@@ -347,7 +351,7 @@ $('invite').onclick = async () => {
   try { await navigator.clipboard.writeText(url); toast(tr('Invite link copied')); } catch { toast(url); }
 };
 $('start').onclick = () => { audio.wake(); link?.send({ t: 'start' }); }; $('leave').onclick = toMenu; $('quit').onclick = toMenu; $('pquit').onclick = toMenu;
-$('again').onclick = () => { stopPlay(); link?.send({ t: 'again' }); };
+$('again').onclick = () => { stopPlay(); if (link?.solo) beginBots(); link?.send({ t: 'again' }); };
 $('arms').onclick = () => { hud.arsenal(); show('arsenal'); $('arsenal').scrollTop = 0; }; $('armsx').onclick = () => show('menu');
 function outfit() {
   seg('side', dressSide, (v) => { dressSide = v as Role; outfit(); });
@@ -415,4 +419,4 @@ if (__SOLO__) { $('online').hidden = true; $('nonet').hidden = false; }
 const invited = new URLSearchParams(location.search).get('g');
 if (invited && !__SOLO__) { $<HTMLInputElement>('code').value = invited.slice(0, 5).toUpperCase(); $('create').hidden = true; $('joinform').querySelector('button')!.classList.add('big'); $('err').textContent = tr('You were invited. Enter a name and tap Join.'); }
 void document.fonts?.ready.then(() => frame()); if (!document.fonts) frame();
-if (import.meta.env.DEV || new URLSearchParams(location.search).has('debug')) Object.assign(window, { dbg: { stage, input, get link() { return link; }, get snap() { return snap; }, get aim() { return lastAim; }, look: face, kick, wallet, get gap() { return gap; } } });
+if (import.meta.env.DEV || new URLSearchParams(location.search).has('debug')) Object.assign(window, { dbg: { stage, input, get link() { return link; }, get snap() { return snap; }, get aim() { return lastAim; }, look: face, kick, wallet, get gap() { return gap; }, get late() { return late; }, get lead() { return clock - (snap?.t ?? 0); } } });

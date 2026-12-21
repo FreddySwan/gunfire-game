@@ -4,7 +4,7 @@ import type { Cmd } from './move.ts';
 import type { GameEvent, Phase } from './world.ts';
 
 export type ClientMsg =
-  | { t: 'create'; name: string; token: string; look: Look; solo?: { squad: 0 | 1; level: number; map: number } }
+  | { t: 'create'; name: string; token: string; look: Look }
   | { t: 'join'; code: string; name: string; token: string; look: Look }
   | { t: 'squad'; squad: 0 | 1 }
   | { t: 'bots'; level: number }
@@ -18,7 +18,7 @@ export type ClientMsg =
 
 export interface LobbyPlayer { id: number; name: string; squad: number; on: boolean; level: number }
 export type ServerMsg =
-  | { t: 'lobby'; code: string; you: number; host: number; players: LobbyPlayer[]; level: number; map: number; playing: boolean; solo: boolean }
+  | { t: 'lobby'; code: string; you: number; host: number; players: LobbyPlayer[]; level: number; map: number; playing: boolean }
   | { t: 'go'; you: number; every: number; map: number; names: string[]; humans: boolean[]; looks: Look[]; gear: Gear[]; levels: number[] }
   | { t: 'reward'; r: Reward | null; p: Profile | null }
   | { t: 'snap'; s: Snap }

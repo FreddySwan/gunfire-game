@@ -40,6 +40,8 @@ export class FighterView {
     this.tag.scale.set(0.22, 0.048, 1); this.tag.position.y = 2.25; this.tag.renderOrder = 5; this.group.add(this.tag);
   }
   recoil() { this.kick = 1; }
+  /** Frees what belongs to this figure alone. The models are shared and stay. */
+  dispose() { this.group.removeFromParent(); this.shadow.geometry.dispose(); const m = this.tag?.material; m?.map?.dispose(); m?.dispose(); }
   get pace() { return this.speed; }
 
   update(p: Pose, dt: number, bigHead: boolean, moon: boolean) {

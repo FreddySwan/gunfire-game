@@ -9,7 +9,6 @@ import { fileURLToPath } from 'node:url';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { gearOf, levelOf } from '../sim/items.ts';
 import type { ClientMsg, ServerMsg } from '../sim/protocol.ts';
-import { MAPS, RANDOM_MAP } from '../sim/map.ts';
 import { api, openAccounts, sessionKey } from './accounts.ts';
 import { Room, cleanName, runLoop, type Player } from '../sim/room.ts';
 
@@ -94,21 +93,18 @@ wss.on('connection', (ws: WebSocket, req) => {
     if (m.t === 'create') {
       leave(true);
       if (rooms.size >= MAX_ROOMS) { send({ t: 'error', m: 'The server is full. Try again in a few minutes.' }); return; }
-      const r = new Room(newCode()), solo = m.solo;
+      const r = new Room(newCode());
       r.onReward = (p, tally) => {
         const got = accounts && p.account ? accounts.reward(p.account, tally) : { r: null, p: null };
         if (got.p) p.level = levelOf(got.p.xp);
         return got;
       };
-      if (solo && typeof solo === 'object') { r.solo = true; r.level = [0, 1, 2].includes(solo.level) ? solo.level : 1; r.map = MAPS[solo.map] ? solo.map : RANDOM_MAP; }
       rooms.set(r.code, r);
       enter(r, m.name, m.token, m.look);
-      if (r.solo && r.players[0]) { r.players[0].squad = solo?.squad === 1 ? 1 : 0; r.start(); }
     } else if (m.t === 'join') {
       leave(true);
       const r = rooms.get(String(m.code).toUpperCase());
-      // A solo match only lets its own player back in after a dropped connection.
-      if (r && (!r.solo || r.players.some((p) => p.token === m.token))) enter(r, m.name, m.token, m.look); else send({ t: 'error', m: 'No game with that code. It may have ended.' });
+      if (r) enter(r, m.name, m.token, m.look); else send({ t: 'error', m: 'No game with that code. It may have ended.' });
     } else if (m.t === 'leave') leave(true);
     else if (room && me) room.handle(me, m);
   });
@@ -121,7 +117,7 @@ runLoop(() => {
   for (const [code, r] of rooms) {
     if (r.online) { r.emptySince = 0; r.tick(); continue; }
     r.emptySince ||= now;
-    if (now - r.emptySince > 60_000 || (r.solo && !r.players.length)) rooms.delete(code);
+    if (now - r.emptySince > 60_000) rooms.delete(code);
   }
 });
 

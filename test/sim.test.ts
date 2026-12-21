@@ -103,5 +103,16 @@ it('counts the card draw down evenly, even when everyone has picked', () => {
   const w = new World(Array.from({ length: 8 }, (_, i) => `B${i}`), 1), seen: number[] = [];
   w.seatHuman(0, 'Me'); w.chooseCard(w.fighters[0], 1);
   for (let i = 0; w.phase === 'draw' && i < 600; i++) { const s = Math.ceil(w.phaseT); if (seen.at(-1) !== s) seen.push(s); w.step(); }
-  expect(seen).toEqual([10, 9, 8, 7, 6, 5, 4, 3, 2, 1]);
+  expect(seen).toEqual([5, 4, 3, 2, 1]);
+});
+
+it('never swaps a weapon while a round is running', () => {
+  for (const m of MAPS) {
+    const w = new World(Array.from({ length: 8 }, (_, i) => `B${i}`), 1, Math.random, m); let held: number[] = [], golden = 0;
+    for (let i = 0; w.phase !== 'done' && i < 60_000; i++) {
+      w.step(); for (const e of w.events) { if (e.e === 'live') held = w.fighters.map((f) => f.weapon); if (e.e === 'crate' && e.loot === 'golden') { golden++; expect(w.fighters[e.i as number].gold).toBe(true); } } w.events = [];
+      if (w.phase === 'live') expect(w.fighters.map((f) => f.weapon)).toEqual(held);
+    }
+    expect(golden).toBeGreaterThan(0);
+  }
 });
