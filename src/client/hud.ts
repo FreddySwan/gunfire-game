@@ -13,12 +13,14 @@ const el = (tag: string, cls = '', text = '') => { const e = document.createElem
 export const roleName = (r: number) => t(r === RAIDER ? 'Raiders' : 'Wardens');
 const gunName = (w: number, gold: boolean) => (gold ? t('Golden {w}', { w: t(WEAPONS[w].name) }) : t(WEAPONS[w].name));
 
+/** Length of the reload ring, radius 18 in its own units. */
+const RING = 2 * Math.PI * 18;
 let toastT = 0;
 export function toast(s: string) { const box = $('toast'); box.textContent = s; box.classList.add('on'); clearTimeout(toastT); toastT = window.setTimeout(() => box.classList.remove('on'), 2400); }
 
 export class Hud {
   names: string[] = []; you = 0; thumbs: string[][] = [];
-  private drawKey = ''; private wheelT = 0; private spin = 0; private bannerT = 0; private grid: HTMLCanvasElement; private hurtV = 0; private level: GameMap = MAPS[0]; private want = -1; private lastSec = -1; private rush = false;
+  private drawKey = ''; private wheelT = 0; private spin = 0; private bannerT = 0; private grid: HTMLCanvasElement; private hurtV = 0; private level: GameMap = MAPS[0]; private want = -1; private lastSec = -1;
   onCard = (_: number) => {};
 
   constructor() { this.grid = document.createElement('canvas'); this.grid.width = 176; this.grid.height = 198; this.setMap(MAPS[0]); }
@@ -88,7 +90,8 @@ export class Hud {
   }
 
   hurt() { this.hurtV = Math.min(1, this.hurtV + 0.6); }
-  mark() { const m = $('mark'); m.classList.remove('go'); void m.offsetWidth; m.classList.add('go'); }
+  /** Ticks around the crosshair that confirm a hit: '' plain, 'h' head, 'l' lucky, 'k' knockout. */
+  mark(kind: '' | 'h' | 'l' | 'k' = '') { const m = $('mark'); if (kind === '' && m.classList.contains('k') && m.getAnimations({ subtree: true }).length) return; m.className = ''; void m.offsetWidth; m.className = `go ${kind}`; }
   banner(big: string, small = '', secs = 2.5) { const b = $('banner'); b.textContent = big; if (small) b.append(el('small', '', small)); this.bannerT = secs; }
   pop(x: number, y: number, d: number, lucky: boolean, head: boolean) {
     const p = el('div', `pop${lucky ? ' l' : head ? ' h' : ''}`, lucky ? t('Lucky! {d}', { d }) : String(d)); p.style.left = `${x + (Math.random() - 0.5) * 26}px`; p.style.top = `${y}px`; $('pops').append(p); setTimeout(() => p.remove(), 820);
@@ -115,7 +118,7 @@ export class Hud {
     const on = s.ph === 'draw', box = $('draw'); box.hidden = !on; document.body.classList.toggle('drawing', on); if (!on) { this.drawKey = ''; return; }
     const key = `${s.r}|${s.sc}|${JSON.stringify(s.me.cards)}`;
     if (key !== this.drawKey) {
-      this.drawKey = key; this.want = -1; this.lastSec = -1; this.rush = false; this.wheelT = s.pt > DRAW_TIME - 1 ? 2.2 : 0; this.spin = 0;
+      this.drawKey = key; this.want = -1; this.lastSec = -1; this.wheelT = s.pt > DRAW_TIME - 1 ? 2.2 : 0; this.spin = 0;
       const role = s.roles[this.you < 4 ? 0 : 1];
       $('drawh').textContent = t(role === RAIDER ? 'Round {n}: you are a Raider' : 'Round {n}: you are a Warden', { n: s.r });
       $('drawp').textContent = `${t(this.level.name)}. ${t(role === RAIDER ? 'Plant the Boombox at A or B.' : 'Protect A and B, or unplug the Boombox.')}`;
@@ -128,11 +131,10 @@ export class Hud {
     [...$('cards').children].forEach((c, i) => { c.classList.toggle('pick', pick === i); c.classList.toggle('off', pick >= 0 && pick !== i); c.setAttribute('aria-pressed', String(pick === i)); });
     const sec = Math.max(0, Math.ceil(s.pt)), n = $('count'); n.style.setProperty('--p', String(Math.max(0, Math.min(1, s.pt / DRAW_TIME))));
     if (sec !== this.lastSec) {
-      if (this.lastSec - sec > 1) this.rush = true;
       this.lastSec = sec; n.firstElementChild!.textContent = String(sec); n.classList.toggle('hot', sec <= 3);
       if (sec <= 3 && sec > 0) { n.classList.remove('beat'); void n.offsetWidth; n.classList.add('beat'); play('tick'); }
     }
-    const card = s.me.cards[pick], hint = this.rush ? t('Everyone is ready!') : card ? t('Your pick: {w} + {k}. Tap another to change.', { w: gunName(card.w, card.gold), k: t(PERKS[card.k].name) }) : t('Tap a card. No choice means a random one.');
+    const card = s.me.cards[pick], hint = card ? t('Your pick: {w} + {k}. Tap another to change.', { w: gunName(card.w, card.gold), k: t(PERKS[card.k].name) }) : t('Tap a card. No choice means a random one.');
     set('hint', hint); $('hint').classList.toggle('ok', !!card);
     const w = $('wheel');
     if (this.wheelT > 0) {
@@ -141,7 +143,7 @@ export class Hud {
     } else if (!w.firstElementChild) w.replaceChildren(t(TWISTS[s.tw].name), el('small', '', t(TWISTS[s.tw].blurb)));
   }
   /** Ring around the crosshair that fills while reloading. */
-  ring(k: number) { const on = k > 0 && k < 1; $('ring').style.display = on ? 'block' : 'none'; if (on) $('ringv').style.strokeDasharray = `${k} 1`; }
+  ring(k: number, left: number) { const on = k > 0 && k < 1; $('ring').classList.toggle('on', on); if (on) { $('ringv').setAttribute('stroke-dasharray', `${(k * RING).toFixed(1)} ${RING}`); set('ringt', left.toFixed(1)); } }
 
   arsenal() {
     const list: (Node | string)[] = [], top = (f: (w: (typeof WEAPONS)[0]) => number) => Math.max(...WEAPONS.map(f));

@@ -30,7 +30,7 @@ export const UK: Record<string, string> = {
   // Draw
   'Round {n}: you are a Raider': 'Раунд {n}: ти Рейдер', 'Round {n}: you are a Warden': 'Раунд {n}: ти Вартовий',
   'Plant the Boombox at A or B.': 'Постав Бумбокс на A або B.', 'Protect A and B, or unplug the Boombox.': 'Захищай A і B або вимкни Бумбокс.',
-  'Tap a card. No choice means a random one.': 'Обери картку. Без вибору дістанеться випадкова.', 'Your pick: {w} + {k}. Tap another to change.': 'Твій вибір: {w} + {k}. Торкнися іншої, щоб змінити.', 'Everyone is ready!': 'Усі готові!', 'Selected': 'Обрано', 'sec': 'с', 'Golden {w}': '{w} (золото)', 'Hits harder, holds more': 'Б’є сильніше, вміщує більше',
+  'Tap a card. No choice means a random one.': 'Обери картку. Без вибору дістанеться випадкова.', 'Your pick: {w} + {k}. Tap another to change.': 'Твій вибір: {w} + {k}. Торкнися іншої, щоб змінити.', 'Selected': 'Обрано', 'sec': 'с', 'Golden {w}': '{w} (золото)', 'Hits harder, holds more': 'Б’є сильніше, вміщує більше',
   // Match
   'Go!': 'Уперед!', 'Knocked out': 'Тебе вибито', 'by {n}': 'Вибив гравець {n}', 'Knockout!': 'Нокаут!', 'Pure luck': 'Чисте везіння', 'Lucky! {d}': 'Фарт! {d}', 'lucky': 'фарт', 'went boom': 'бабахнув',
   'Boombox planted': 'Бумбокс встановлено', 'Site {s}': 'Точка {s}', 'The Boombox was dropped': 'Бумбокс упав', 'Weapons shuffled!': 'Зброю перемішано!', 'Wobble Toy saved you!': 'Іван-покиван тебе врятував!', '{n} wobbled back up': '{n} знову на ногах',
@@ -49,6 +49,26 @@ export const UK: Record<string, string> = {
   'Lucky Hour': 'Щаслива година', 'Lucky hits happen three times as often': 'Щасливі влучання втричі частіші', 'Sugar Rush': 'Цукровий вибух', 'Everybody runs faster': 'Усі бігають швидше', 'Crate Rain': 'Дощ із ящиків', 'Mystery crates keep falling': 'Таємничі ящики падають і падають', 'Brine Fog': 'Розсільний туман', 'You can barely see': 'Майже нічого не видно', 'Shuffle': 'Перетасовка', 'Your weapon changes every 15 seconds': 'Твоя зброя змінюється кожні 15 секунд',
   // Crates
   'Snack! +50 health': "Перекус! +50 здоров'я", 'Bubble wrap! +50 armor': 'Бульбашкова плівка! +50 броні', 'Golden weapon!': 'Золота зброя!', 'Your team can see everyone': 'Твоя команда бачить усіх', 'Turbo shoes!': 'Турбокросівки!', '+2 pickle jars': '+2 банки огірків', 'It was a spring!': 'Це була пружина!', 'Empty. Just confetti.': 'Порожньо. Лише конфеті.',
+  // Accounts
+  "Log out": "Вийти",
+  "Account": "Акаунт",
+  "New account": "Новий акаунт",
+  "I have one": "Вже маю",
+  "Name": "Ім'я",
+  "Password": "Пароль",
+  "At least 8 characters. There is no way to recover it yet, so save it in your browser. Your name and outfit are kept.": "Щонайменше 8 символів. Відновити пароль поки не можна, тому збережи його в браузері. Ім'я та вигляд зберігаються.",
+  "Create account": "Створити акаунт",
+  "Log in": "Увійти",
+  "You are logged out": "Вихід з акаунта виконано",
+  "Hi, {n}! This device will remember you.": "Привіт, {n}! Цей пристрій тебе запам'ятає.",
+  "Accounts are not set up on this server yet.": "На цьому сервері акаунти ще не налаштовано.",
+  "Use 3 to 14 letters or digits for the name.": "Ім'я має містити від 3 до 14 літер або цифр.",
+  "The password needs at least 8 characters.": "Пароль має містити щонайменше 8 символів.",
+  "That name is taken.": "Це ім'я вже зайняте.",
+  "Wrong name or password.": "Неправильне ім'я або пароль.",
+  "Too many tries. Wait a little and try again.": "Забагато спроб. Трохи зачекай і спробуй ще раз.",
+  "Something went wrong. Try again.": "Щось пішло не так. Спробуй ще раз.",
+  "That name belongs to an account. Log in or pick another.": "Це ім'я належить акаунту. Увійди або обери інше.",
   // Outfit, arsenal, ammo and story
   "Outfit": "Вигляд",
   "Arsenal": "Арсенал",

@@ -5,7 +5,7 @@ export const SQUAD_SIZE = 4;
 export const WIN_ROUNDS = 5;
 export const SWAP_AFTER = 4;
 
-export const DRAW_TIME = 11;
+export const DRAW_TIME = 10;
 export const LIVE_TIME = 100;
 export const OVER_TIME = 5;
 export const BOOM_TIME = 28;

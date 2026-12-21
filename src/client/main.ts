@@ -12,6 +12,7 @@ import { MAPS, RANDOM_MAP, type GameMap } from '../sim/map.ts';
 import { moveBody, type Body, type Cmd } from '../sim/move.ts';
 import { FLAG, type FighterRow, type ServerMsg, type Snap } from '../sim/protocol.ts';
 import { angDiff, dirOf, rampOf, type GameEvent } from '../sim/world.ts';
+import { me as account, setupAccount } from './account.ts';
 import * as audio from './audio.ts';
 import { $, Hud, toast } from './hud.ts';
 import { collect, detect, getLang, setLang, t as tr, type Lang } from './i18n.ts';
@@ -92,14 +93,15 @@ function onEvent(e: GameEvent, s: Snap) {
     }
     case 'hit': {
       const x = n('x'), y = n('y'), z = n('z'); stage.fx.confetti(x, y, z, e.l ? 14 : 4, 2.4);
-      if (n('by') === you && n('to') !== you) { hud.mark(); audio.play(e.l ? 'lucky' : e.h ? 'head' : 'hit'); const v = new THREE.Vector3(x, y + 0.5, z).project(stage.cam); if (v.z < 1) hud.pop(((v.x + 1) / 2) * innerWidth, ((1 - v.y) / 2) * innerHeight, n('d'), !!e.l, !!e.h); }
+      if (n('by') === you && n('to') !== you) { hud.mark(e.l ? 'l' : e.h ? 'h' : ''); audio.play(e.l ? 'lucky' : e.h ? 'head' : 'hit'); const v = new THREE.Vector3(x, y + 0.5, z).project(stage.cam); if (v.z < 1) hud.pop(((v.x + 1) / 2) * innerWidth, ((1 - v.y) / 2) * innerHeight, n('d'), !!e.l, !!e.h); }
       if (n('to') === you) { hud.hurt(); audio.play('hurt'); stage.shake = Math.min(1, stage.shake + 0.35); }
       break;
     }
     case 'ko': {
       const t = s.f[n('to')]; stage.fx.confetti(t[1], t[2] + 1, t[3], 40, 5); audio.play('ko', at(n('to'))); hud.feed(n('by'), n('to'), n('w'), s.roles, !!e.l);
       if (n('to') === you) { hud.banner(tr('Knocked out'), n('by') >= 0 && n('by') !== you ? tr('by {n}', { n: hud.names[n('by')] }) : '', 2.2); input.clear(); }
-      else if (n('by') === you) hud.banner(tr('Knockout!'), e.l ? tr('Pure luck') : hud.names[n('to')], 1.1);
+      else if (n('by') === you) hud.mark('k');
+      if (n('by') === you && n('to') !== you) hud.banner(tr('Knockout!'), e.l ? tr('Pure luck') : hud.names[n('to')], 1.1);
       break;
     }
     case 'wobble': if (mine) toast(tr('Wobble Toy saved you!')); else toast(tr('{n} wobbled back up', { n: hud.names[n('i')] })); audio.play('spring', at(n('i'))); break;
@@ -246,7 +248,7 @@ function frame(ts = performance.now()) {
   if (showHands) stage.handsUpdate(roleOf(you), looks[you], s.f[you][9], (s.f[you][8] & FLAG.gold) !== 0, dt, Math.min(1, Math.hypot(body.vx, body.vz) / 5) * (body.ground ? 1 : 0), loaded, turn / Math.max(dt, 0.001));
   stage.render(showHands, dt);
   hud.frame(s, dt, focus === you ? yaw : f[4], { x: f[1], z: f[3] }, you);
-  hud.ring(s.ph === 'draw' ? 0 : loaded); $('cross').style.display = alive && s.ph !== 'draw' && !loaded ? '' : 'none'; $('cross').classList.toggle('foe', (lastAim?.foe ?? -1) >= 0); $('cross').style.setProperty('--g', `${Math.round(3 + (w.spread * 260 * (Math.hypot(body.vx, body.vz) > 2.5 ? 1.5 : 1)) / zoom)}px`);
+  hud.ring(s.ph === 'draw' ? 0 : loaded, reloadLeft); $('cross').style.display = alive && s.ph !== 'draw' && !loaded ? '' : 'none'; $('cross').style.setProperty('--g', `${Math.round(3 + (w.spread * 260 * (Math.hypot(body.vx, body.vz) > 2.5 ? 1.5 : 1)) / zoom)}px`);
   hud.signs(s, you, alive, onScreen);
   if (showScore && $('board').hidden) hud.board(s, tr('Scores'), false);
 }
@@ -284,7 +286,7 @@ function menuScene(t: number, dt: number) {
 
 // --- Screens ------------------------------------------------------------------
 
-function show(id: string) { for (const s of ['menu', 'lobby', 'board', 'pause', 'help', 'arsenal', 'wardrobe']) $(s).hidden = s !== id; if (id !== 'menu') $('err').textContent = ''; }
+function show(id: string) { for (const s of ['menu', 'lobby', 'board', 'pause', 'help', 'arsenal', 'wardrobe', 'account']) $(s).hidden = s !== id; if (id !== 'menu') $('err').textContent = ''; }
 function startPlay() {
   dressing = false; undress();
   playing = true; snap = null; snaps = []; offset = -Infinity; pending = []; seq = 0; acc = 0; lastRound = 0; wasAlive = true; lastAim = null; dropViews();
@@ -299,7 +301,7 @@ const pickLevel = (v: number) => { settings.level = v; saveSettings(); seg('leve
 pickLevel(settings.level);
 
 const nameBox = $<HTMLInputElement>('name'); nameBox.value = settings.name;
-const myName = () => { settings.name = nameBox.value.trim(); saveSettings(); return settings.name || tr('Player'); };
+const myName = () => { if (account.name) return account.name; settings.name = nameBox.value.trim(); saveSettings(); return settings.name || tr('Player'); };
 function full() { audio.wake(); if (input.touch) document.documentElement.requestFullscreen?.().then(() => (screen.orientation as unknown as { lock?: (o: string) => Promise<void> }).lock?.('landscape')).catch(() => {}); }
 function solo(squad: 0 | 1) { full(); link = null; const l: ServerMsg[] = []; let ready = false; const k = soloLink(myName(), squad, settings.level, settings.map, settings.look, (m) => (ready ? onMsg(m) : l.push(m))); link = k; ready = true; l.forEach(onMsg); }
 function online(code: string | null) {
@@ -337,8 +339,13 @@ function outfit() {
   $('opts').replaceChildren(row('Hat', stepper(1, LOOK.hat, 'Hat')), row('Face', stepper(2, LOOK.face, 'Face')), row('Skin', swatches(0, LOOK.skin, 'Skin')), row('Details', swatches(3, LOOK.accent, 'Details')));
 }
 settings.look = cleanLook(settings.look);
-$('dress').onclick = () => { dressing = true; outfit(); show('wardrobe'); }; $('dressx').onclick = () => { dressing = false; show('menu'); };
+$('dress').onclick = () => { dressing = true; outfit(); show('wardrobe'); }; $('dressx').onclick = () => { dressing = false; show('menu'); login?.saveLook(); };
 $('mix').onclick = () => { settings.look = lookSize.map((n) => Math.floor(Math.random() * n)) as Look; saveSettings(); outfit(); };
+const login = __SOLO__ ? null : setupAccount(() => nameBox.value.trim(), () => settings.look, () => {
+  nameBox.value = account.name ?? settings.name; nameBox.readOnly = !!account.name;
+  if (account.look) { settings.look = cleanLook(account.look); saveSettings(); }
+}, () => show('account'), () => show('menu'));
+$('acc').hidden = __SOLO__;
 $('how').onclick = () => { show('help'); $('help').scrollTop = 0; }; $('helpx').onclick = () => show('menu');
 $('b-menu').onclick = () => { input.clear(); input.active = false; $('pause').hidden = false; }; $('resume').onclick = () => { $('pause').hidden = true; input.active = playing; };
 const sens = $<HTMLInputElement>('sens'), auto = $<HTMLInputElement>('auto'), mute = $<HTMLInputElement>('mute');
@@ -358,7 +365,7 @@ function fillMaps() {
 }
 $<HTMLSelectElement>('mapsel').onchange = (e) => { settings.map = +(e.target as HTMLSelectElement).value; saveSettings(); };
 $<HTMLSelectElement>('mapsel2').onchange = (e) => link?.send({ t: 'map', map: +(e.target as HTMLSelectElement).value });
-function language(l: Lang) { setLang(l); $('lang').textContent = l === 'uk' ? 'English' : 'Українська'; $('lang').lang = l === 'uk' ? 'en' : 'uk'; fillMaps(); viewLabel(); }
+function language(l: Lang) { setLang(l); $('lang').textContent = l === 'uk' ? 'English' : 'Українська'; $('lang').lang = l === 'uk' ? 'en' : 'uk'; fillMaps(); viewLabel(); login?.relabel(); }
 collect(document.body); language(settings.lang || detect());
 $('lang').onclick = () => { settings.lang = getLang() === 'uk' ? 'en' : 'uk'; saveSettings(); $('err').textContent = ''; language(settings.lang); };
 

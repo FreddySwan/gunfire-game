@@ -10,7 +10,7 @@ it('translates every weapon, perk, twist, crate, map, bot and round result', () 
   expect(need.filter((s) => !UK[s])).toEqual([]);
 });
 it('translates every text used by the client and keeps placeholders', () => {
-  const src = ['hud', 'main'].map((f) => readFileSync(`src/client/${f}.ts`, 'utf8')).join('\n'), used = new Set<string>();
+  const src = ['hud', 'main', 'account'].map((f) => readFileSync(`src/client/${f}.ts`, 'utf8')).join('\n'), used = new Set<string>();
   for (const m of src.matchAll(/\b(?:t|tr)\((?:[\w.& ()|!=<>?]*\? )?'((?:[^'\\]|\\.)+)'(?: : '((?:[^'\\]|\\.)+)')?/g)) for (const s of [m[1], m[2]]) if (s) used.add(s);
   expect(used.size).toBeGreaterThan(40);
   expect([...used].filter((s) => !UK[s])).toEqual([]);

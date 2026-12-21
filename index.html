@@ -15,7 +15,7 @@
 
 <section id="menu" class="screen">
   <div class="panel">
-    <div class="head"><h1>Gunfire</h1><div><button id="lang" class="link" lang="uk">Українська</button></div></div>
+    <div class="head"><h1>Gunfire</h1><div><button id="acc" class="link">Log in</button><button id="lang" class="link" lang="uk">Українська</button></div></div>
     <p class="tag">Four against four, one loud Boombox, and a lot of luck.</p>
     <label for="name">Your name</label>
     <input id="name" maxlength="14" autocomplete="off" placeholder="Player" enterkeyhint="done">
@@ -44,6 +44,20 @@
   </div>
 </section>
 
+<section id="account" class="screen" hidden>
+  <form id="accform" class="panel">
+    <div class="head"><h2>Account</h2><button id="accx" type="button" class="link">Back</button></div>
+    <span class="seg" id="accmode" role="group" aria-label="Account"><button type="button" data-v="1">New account</button><button type="button" data-v="0">I have one</button></span>
+    <div class="pair"><div><label for="accname">Name</label>
+    <input id="accname" name="username" maxlength="14" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+    </div><div><label for="accpass">Password</label>
+    <input id="accpass" name="password" type="password" maxlength="200" autocomplete="new-password" required></div></div>
+    <p class="note" id="accnote">At least 8 characters. There is no way to recover it yet, so save it in your browser. Your name and outfit are kept.</p>
+    <p id="accerr" role="alert"></p>
+    <button id="accgo" class="big">Create account</button>
+  </form>
+</section>
+
 <section id="arsenal" class="screen" hidden><div class="panel wide"><div class="head"><h2>Arsenal</h2><button id="armsx" class="big">Back</button></div><p class="note">You find weapons on the cards before a round and in purple crates. Every one has limited ammo.</p><div id="guns"></div></div></section>
 
 <section id="lobby" class="screen" hidden>
@@ -63,7 +77,7 @@
   <div id="feed"></div>
   <div id="marks"></div>
   <div id="goal"><svg viewBox="0 0 24 24"><path d="M3 9h18v10H3zM7 9V5h10v4"/><circle cx="8" cy="14" r="2"/><circle cx="16" cy="14" r="2"/></svg><span></span></div>
-  <div id="cross"><i></i><i></i><i></i><i></i></div><svg id="ring" viewBox="0 0 44 44"><circle cx="22" cy="22" r="18"/><circle id="ringv" cx="22" cy="22" r="18" pathLength="1"/></svg><div id="mark"></div>
+  <div id="cross"><i></i><i></i><i></i><i></i></div><div id="ring"><svg viewBox="0 0 44 44"><circle cx="22" cy="22" r="18"/><circle id="ringv" cx="22" cy="22" r="18"/></svg><b id="ringt"></b></div><div id="mark"><i></i><i></i><i></i><i></i></div>
   <div id="hurt"></div>
   <div id="pops"></div>
   <div id="life"><div class="bar"><i id="hp"></i><i id="ar"></i></div><b id="hpn">100</b><span id="perk"></span></div>

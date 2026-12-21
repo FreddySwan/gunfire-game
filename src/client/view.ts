@@ -58,7 +58,9 @@ export class FighterView {
     this.reload = p.reloading ? this.reload + dt / WEAPONS[p.weapon].reload : 0;
     const r = reloadPose(this.reload);
     q.gun.rotation.set(r.tilt * 0.35, 0, r.tilt * 0.55); q.gun.position.y = -0.03 - r.tilt * 0.05 + r.tap * 0.05; q.armL.rotation.set(-r.reach * 0.95, -r.reach * 0.35, 0); q.mag.visible = r.mag;
-    q.head.rotation.x -= r.tilt * 0.22; q.aim.position.z = this.kick * 0.07;
+    q.head.rotation.x -= r.tilt * 0.22;
+    // Swing the weapon out to the right and up, where the third-person camera can see it past the body.
+    q.aim.rotation.y = -r.tilt * 0.95; q.aim.rotation.x += r.tilt * 0.3; q.torso.rotation.y -= r.tilt * 0.5; q.head.rotation.y = -r.tilt * 0.55; q.aim.position.z = this.kick * 0.07;
     q.pack.visible = p.carrier; this.shadow.visible = p.alive && p.ground;
     if (this.tag) this.tag.visible = p.alive;
     const key = `${p.weapon}${p.gold}`;

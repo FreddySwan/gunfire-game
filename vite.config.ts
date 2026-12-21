@@ -6,5 +6,5 @@ export default defineConfig({
   define: { __SOLO__: JSON.stringify(solo) },
   plugins: solo ? [viteSingleFile()] : [],
   build: { outDir: 'dist/client', emptyOutDir: true, chunkSizeWarningLimit: 1200 },
-  server: { proxy: { '/ws': { target: 'ws://localhost:8080', ws: true } } },
+  server: { proxy: { '/api': 'http://localhost:8080', '/ws': { target: 'ws://localhost:8080', ws: true } } },
 });
