@@ -43,9 +43,10 @@ export class Hud {
     set('twist', s.ph !== 'draw' && s.tw ? t(TWISTS[s.tw].name) : '');
 
     const hp = Math.max(0, me[6]); set('hpn', String(hp)); $('hp').style.width = `${hp}%`; $('hp').classList.toggle('low', hp < 35); $('ar').style.width = `${Math.min(100, me[7])}%`;
-    set('perk', alive && s.ph !== 'draw' ? `${t(PERKS[s.me.perk].name)} · ${t('{p}% luck', { p: Math.round(s.me.luck * 100) })}` : '');
+    set('perk', alive && s.ph !== 'draw' ? `${me[8] & FLAG.slow ? `${t('Soaked!')} ` : ''}${t(PERKS[s.me.perk].name)} · ${t('{p}% luck', { p: Math.round(s.me.luck * 100) })}` : '');
     set('gname', gunName(me[9], (me[8] & FLAG.gold) !== 0)); $('gun').classList.toggle('gold', (me[8] & FLAG.gold) !== 0);
-    set('ammo', s.me.reload > 0 ? t('Reloading') : `${s.me.ammo} / ${s.me.mag}`); set('jars', String(s.me.jars));
+    set('ammo', String(s.me.ammo)); const none = s.me.ammo + s.me.spare <= 0; set('spare', none ? t('No ammo') : `/ ${s.me.spare}`);
+    $('gun').classList.toggle('low', s.me.ammo <= s.me.mag * 0.25); $('gun').classList.toggle('out', none || s.me.spare <= 0); set('jars', String(s.me.jars));
     const raider = s.roles[squad] === RAIDER;
     $('b-use').classList.toggle('show', s.me.can !== '' || s.me.use > 0); set('b-use', t(raider ? 'Plant' : 'Unplug'));
     $('prog').style.display = s.me.use > 0 ? 'block' : 'none'; ($('prog').firstElementChild as HTMLElement).style.width = `${s.me.use * 100}%`; $('prog').lastElementChild!.textContent = t(raider ? 'Planting' : 'Unplugging');
@@ -56,9 +57,11 @@ export class Hud {
       if (raider) goal = s.b.s === 'planted' ? t('Guard the Boombox at {s}', { s: site }) : s.b.by === mine ? s.me.can ? t('Hold Plant for {n} seconds', { n: PERKS[s.me.perk].id === 'hands' ? 1.5 : 3 }) + key : t('You have the Boombox. Take it to A or B') : s.b.s === 'dropped' ? t('Pick up the Boombox') : t('{n} has the Boombox. Help them reach A or B', { n: this.names[s.b.by] ?? '' });
       else goal = s.b.s === 'planted' ? (s.me.can ? t('Hold Unplug') + key : t('Unplug the Boombox at {s}', { s: site })) : t('Defend sites A and B');
     }
+    if (alive && s.ph === 'live' && none && s.me.can === '' && !carry) goal = t('No ammo! Find a green box');
     const box = $('goal'), line = box.lastElementChild!; if (line.textContent !== goal) line.textContent = goal;
     box.classList.toggle('carry', carry || (s.me.can !== '' && alive)); box.classList.toggle('act', s.me.can !== '' && s.me.use <= 0);
     this.hurtV = Math.max(0, this.hurtV - dt * 2.2); $('hurt').style.opacity = String(this.hurtV);
+    document.body.classList.toggle('said', this.bannerT > 0);
     if (this.bannerT > 0 && (this.bannerT -= dt) <= 0) $('banner').textContent = '';
     this.map(s, yaw, pos, mine, squad); this.draw(s, dt);
   }
@@ -71,15 +74,16 @@ export class Hud {
       if (s.b.s !== 'planted') this.level.sites.forEach((q) => want.push([q.name, carry && alive ? 'hot' : '', '', (q.x0 + q.x1) / 2, 2.6, (q.z0 + q.z1) / 2]));
       // Raiders always know where the Boombox is. Wardens only see it once it is planted.
       if (s.b.s === 'planted' || (raider && s.b.s === 'dropped')) want.push(['box', 'bomb', '', s.b.x, 1.7, s.b.z]);
+      for (const f of s.f) if (f[8] & FLAG.marked && f[8] & FLAG.alive && (f[0] < 4) !== (mine < 4)) want.push([`!${f[0]}`, 'mark', '', f[1], f[2] + 2.2, f[3]]);
       if (raider && s.b.s === 'held' && !carry) want.push(['box', 'bomb', this.names[s.b.by], s.b.x, s.b.y + 2.75, s.b.z]);
     }
     for (const [k, e] of this.marks) if (!want.some((w) => w[0] === k)) { e.remove(); this.marks.delete(k); }
     for (const [k, cls, name, x, y, z] of want) {
       let e = this.marks.get(k);
-      if (!e) { e = el('div'); const u = el('u', '', k === 'box' ? '' : k); if (k === 'box') u.append($('goal').firstElementChild!.cloneNode(true)); e.append(u, el('span')); $('marks').append(e); this.marks.set(k, e); }
+      if (!e) { e = el('div'); const u = el('u', '', k === 'box' ? '' : k[0]); if (k === 'box') u.append($('goal').firstElementChild!.cloneNode(true)); e.append(u, el('span')); $('marks').append(e); this.marks.set(k, e); }
       const p = show(x, y, z), txt = `${name ? `${name}, ` : ''}${Math.round(p.d)} ${t('m')}`; if (e.className !== cls) e.className = cls;
       if (e.lastElementChild!.textContent !== txt) e.lastElementChild!.textContent = txt;
-      e.style.transform = `translate(${p.x.toFixed(1)}px,${p.y.toFixed(1)}px) translate(-50%,-50%)`; e.style.opacity = p.d < 4 ? '0' : '1';
+      e.style.transform = `translate(${p.x.toFixed(1)}px,${p.y.toFixed(1)}px) translate(-50%,-50%)`; e.style.opacity = p.d < 4 ? '0' : Math.hypot(p.x - innerWidth / 2, p.y - innerHeight / 2) < 60 ? '0.35' : '1';
     }
   }
 
@@ -99,9 +103,10 @@ export class Hud {
   private map(s: Snap, yaw: number, pos: { x: number; z: number }, mine: number, squad: number) {
     const g = $<HTMLCanvasElement>('map').getContext('2d')!, k = 5.5 / CELL; g.clearRect(0, 0, 176, 198); g.globalAlpha = 0.85; g.drawImage(this.grid, 0, 0); g.globalAlpha = 1;
     const dot = (x: number, z: number, c: string, r = 5) => { g.fillStyle = c; g.strokeStyle = '#16232b'; g.lineWidth = 1.5; g.beginPath(); g.arc(x * k, z * k, r, 0, 7); g.fill(); g.stroke(); };
+    this.level.ammoSpots.forEach(([x, z], i) => { if (s.bx[i]) { g.fillStyle = '#2f8a3a'; g.fillRect(x * k - 4, z * k - 3, 8, 6); } });
     for (const c of s.c) { g.fillStyle = '#7b3fa0'; g.fillRect(c[1] * k - 4, c[2] * k - 4, 8, 8); }
     if (s.b.s === 'held' && s.roles[squad] === RAIDER) dot(s.b.x, s.b.z, '#f6c945', 9);
-    for (const f of s.f) if (f[0] !== mine && f[8] & FLAG.alive) { const own = (f[0] < 4 ? 0 : 1) === squad; if (own || s.rv[squad] > 0) dot(f[1], f[3], own ? '#4fd17a' : '#ff3b1f'); }
+    for (const f of s.f) if (f[0] !== mine && f[8] & FLAG.alive) { const own = (f[0] < 4 ? 0 : 1) === squad; if (own || s.rv[squad] > 0 || f[8] & FLAG.marked) dot(f[1], f[3], own ? '#4fd17a' : '#ff3b1f'); }
     if (s.b.s === 'dropped' && s.roles[squad] === RAIDER || s.b.s === 'planted') dot(s.b.x, s.b.z, '#f6c945', 7);
     g.save(); g.translate(pos.x * k, pos.z * k); g.rotate(-yaw); g.fillStyle = '#fff'; g.strokeStyle = '#16232b'; g.lineWidth = 2; g.beginPath(); g.moveTo(0, -10); g.lineTo(7, 7); g.lineTo(-7, 7); g.closePath(); g.fill(); g.stroke(); g.restore();
   }
@@ -135,6 +140,26 @@ export class Hud {
       if (this.wheelT <= 0) { w.textContent = ''; play('crate'); }
     } else if (!w.firstElementChild) w.replaceChildren(t(TWISTS[s.tw].name), el('small', '', t(TWISTS[s.tw].blurb)));
   }
+  /** Ring around the crosshair that fills while reloading. */
+  ring(k: number) { const on = k > 0 && k < 1; $('ring').style.display = on ? 'block' : 'none'; if (on) $('ringv').style.strokeDasharray = `${k} 1`; }
+
+  arsenal() {
+    const list: (Node | string)[] = [], top = (f: (w: (typeof WEAPONS)[0]) => number) => Math.max(...WEAPONS.map(f));
+    const dmg = (w: (typeof WEAPONS)[0]) => w.dmg * w.pellets, bars: [string, (w: (typeof WEAPONS)[0]) => number][] = [['Damage', dmg], ['Shots per second', (w) => w.rate * (w.ramp ? 2 : 1)], ['Range', (w) => w.range], ['Magazine', (w) => w.mag]];
+    for (const [side, title] of [[undefined, 'Both sides'], [0, 'Raiders only'], [1, 'Wardens only']] as [number | undefined, string][]) {
+      list.push(el('h3', '', t(title)));
+      WEAPONS.forEach((w, i) => {
+        if (w.side !== side) return;
+        const row = el('div', `gunrow${side === 0 ? ' r' : ''}`), img = document.createElement('img'), text = el('div'); img.src = this.thumbs[i][0]; img.alt = '';
+        text.append(el('b', '', t(w.name)), el('p', '', t(w.about)));
+        for (const [name, f] of bars) { const s = el('div', 'stat'), bar = el('i'), fill = el('u'); fill.style.width = `${Math.max(3, (f(w) / top(f)) * 100)}%`; bar.append(fill); s.append(el('span', '', t(name)), bar, el('span', '', String(f(w)))); text.append(s); }
+        const sp = el('div', 'stat'); sp.append(el('span', '', t('Spare ammo')), el('span'), el('span', '', String(w.mag * w.spare))); text.append(sp);
+        row.append(img, text); list.push(row);
+      });
+    }
+    $('guns').replaceChildren(...list);
+  }
+
   choose(i: number) { if ($('draw').hidden) return; this.want = i; this.onCard(i); }
   private card(c: Card, i: number) {
     const b = el('button', `card${c.gold ? ' gold' : ''}`), img = document.createElement('img'); img.src = this.thumbs[c.w][c.gold ? 1 : 0]; img.alt = ''; b.style.animationDelay = `${i * 0.09}s`;

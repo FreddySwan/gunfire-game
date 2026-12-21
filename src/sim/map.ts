@@ -32,7 +32,7 @@ interface MapDef {
   sites: [Rect, Rect];
   /** By role: Raiders, then Wardens. */
   spawns: [Cell[], Cell[]];
-  crates: Cell[]; middle: Rect; ice?: Rect[]; pads?: Cell[];
+  crates: Cell[]; ammo: Cell[]; middle: Rect; ice?: Rect[]; pads?: Cell[];
 }
 
 export class GameMap {
@@ -41,7 +41,7 @@ export class GameMap {
   /** 1 slippery ice, 2 bounce pad */
   readonly ground = new Uint8Array(W * H);
   readonly props: Box[] = [];
-  readonly sites: Site[]; readonly spawns: [number, number][][]; readonly crateSpots: [number, number][];
+  readonly sites: Site[]; readonly spawns: [number, number][][]; readonly crateSpots: [number, number][]; readonly ammoSpots: [number, number][];
   readonly pads: Cell[]; readonly ice: Rect[];
   readonly siteCells: number[][]; readonly midCells: number[];
   private fields = new Map<number, Uint16Array>();
@@ -53,7 +53,7 @@ export class GameMap {
     for (const [x, y, w, h] of this.ice) for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) this.ground[j * W + i] = 1;
     for (const [x, y] of this.pads) this.ground[y * W + x] = 2;
     this.sites = d.sites.map(([x, y, w, h], i) => ({ name: 'AB'[i], x0: x * CELL, z0: y * CELL, x1: (x + w) * CELL, z1: (y + h) * CELL }));
-    this.spawns = d.spawns.map((s) => s.map(mid)); this.crateSpots = d.crates.map(mid);
+    this.spawns = d.spawns.map((s) => s.map(mid)); this.crateSpots = d.crates.map(mid); this.ammoSpots = d.ammo.map(mid);
     this.siteCells = this.sites.map((s) => this.openCells(s.x0, s.z0, s.x1, s.z1));
     const [mx, my, mw, mh] = d.middle; this.midCells = this.openCells(mx * CELL, my * CELL, (mx + mw) * CELL, (my + mh) * CELL);
   }
@@ -177,6 +177,7 @@ export const MAPS: GameMap[] = [
     sites: [[3, 7, 6, 5], [23, 6, 6, 6]],
     spawns: [[[13, 31], [15, 31], [17, 31], [19, 31]], [[14, 3], [15, 3], [16, 3], [17, 3]]],
     crates: [[9, 14], [23, 20], [13, 12], [18, 12], [3, 9], [28, 10], [10, 19], [21, 15], [3, 26], [28, 26], [15, 8]],
+    ammo: [[8, 9], [22, 7], [14, 11], [6, 19], [27, 21], [15, 26], [17, 6]],
     middle: [12, 9, 8, 8],
   }),
   new GameMap({
@@ -194,6 +195,7 @@ export const MAPS: GameMap[] = [
     sites: [[3, 4, 7, 7], [23, 25, 6, 7]],
     spawns: [[[2, 32], [3, 32], [4, 32], [5, 32]], [[24, 7], [25, 7], [26, 7], [27, 7]]],
     crates: [[12, 17], [19, 18], [16, 10], [15, 26], [3, 14], [28, 21], [17, 6], [14, 29], [10, 5], [21, 30]],
+    ammo: [[8, 4], [23, 31], [13, 14], [18, 21], [4, 20], [27, 14], [11, 6], [16, 28]],
     middle: [9, 12, 14, 12],
     pads: [[11, 15], [20, 20], [5, 23], [26, 12]],
   }),
@@ -212,6 +214,7 @@ export const MAPS: GameMap[] = [
     sites: [[13, 4, 7, 6], [12, 26, 8, 6]],
     spawns: [[[2, 16], [2, 17], [2, 18], [2, 19]], [[29, 16], [29, 17], [29, 18], [29, 19]]],
     crates: [[8, 10], [24, 22], [15, 15], [16, 20], [3, 6], [28, 28], [10, 18], [21, 17], [17, 9], [14, 31]],
+    ammo: [[14, 6], [17, 31], [11, 17], [20, 18], [2, 11], [29, 23], [8, 6], [22, 28]],
     middle: [10, 14, 12, 8],
     ice: [[13, 16, 6, 4]],
   }),

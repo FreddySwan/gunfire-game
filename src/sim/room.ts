@@ -1,12 +1,12 @@
 // One game room: lobby, seats and the running match. The server uses it with
 // WebSockets and solo play uses it directly inside the page.
-import { BOT_NAMES, PLANT_TIME, PERKS, SQUAD_SIZE, TICK, UNPLUG_TIME, RAIDER } from './config.ts';
+import { BOT_NAMES, PLANT_TIME, PERKS, SQUAD_SIZE, TICK, UNPLUG_TIME, RAIDER, cleanLook, type Look } from './config.ts';
 import { MAPS, RANDOM_MAP } from './map.ts';
 import type { Cmd } from './move.ts';
 import { FLAG, type ClientMsg, type ServerMsg, type Snap } from './protocol.ts';
 import { World, type Fighter } from './world.ts';
 
-export interface Player { id: number; token: string; name: string; squad: 0 | 1; seat: number; send: ((m: ServerMsg) => void) | null; events: World['events']; goneAt: number }
+export interface Player { id: number; token: string; name: string; look: Look; squad: 0 | 1; seat: number; send: ((m: ServerMsg) => void) | null; events: World['events']; goneAt: number }
 
 const num = (v: unknown, lo: number, hi: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : 0);
 const r2 = (v: number) => Math.round(v * 100) / 100;
@@ -24,12 +24,12 @@ export class Room {
 
   get online() { return this.players.filter((p) => p.send).length; }
 
-  join(name: string, token: string, send: (m: ServerMsg) => void): Player | string {
+  join(name: string, token: string, send: (m: ServerMsg) => void, look: unknown = null): Player | string {
     let p = this.players.find((o) => o.token === token);
-    if (p) { p.send = send; p.events = []; } else {
+    if (p) { p.look = cleanLook(look); p.send = send; p.events = []; } else {
       if (this.players.length >= SQUAD_SIZE * 2) return 'This game is full.';
       const n = [0, 1].map((s) => this.players.filter((o) => o.squad === s).length);
-      p = { id: this.nextId++, token, name, squad: n[0] <= n[1] ? 0 : 1, seat: -1, send, events: [], goneAt: 0 };
+      p = { id: this.nextId++, token, name, look: cleanLook(look), squad: n[0] <= n[1] ? 0 : 1, seat: -1, send, events: [], goneAt: 0 };
       this.players.push(p);
     }
     if (!this.players.some((o) => o.id === this.host && o.send)) this.host = p.id;
@@ -100,13 +100,13 @@ export class Room {
       if (!f) return;
       p.seat = f.id; p.squad = f.squad;
     }
-    w.seatHuman(p.seat, p.name);
+    w.seatHuman(p.seat, p.name, p.look);
     this.names();
   }
 
   private names() {
     const w = this.world;
-    if (w) for (const p of this.players) if (p.seat >= 0) p.send?.({ t: 'go', you: p.seat, every: this.every, map: this.playing, names: w.fighters.map((f) => f.name), humans: w.fighters.map((f) => f.human) });
+    if (w) for (const p of this.players) if (p.seat >= 0) p.send?.({ t: 'go', you: p.seat, every: this.every, map: this.playing, names: w.fighters.map((f) => f.name), humans: w.fighters.map((f) => f.human), looks: w.fighters.map((f) => f.look) });
   }
 
   private lobby() {
@@ -137,11 +137,12 @@ export class Room {
       n: this.tickN, t: +w.t.toFixed(3), ph: w.phase, pt: r2(w.phaseT), r: w.round, sc: w.score, tw: w.twist, win: w.winner, why: w.reason,
       f: w.fighters.map((f) => [
         f.id, r2(f.x), r2(f.y), r2(f.z), r2(f.yaw), r2(f.pitch), f.hp, f.armor,
-        (f.alive ? FLAG.alive : 0) | (f.ground ? FLAG.ground : 0) | (f.using > 0 ? FLAG.using : 0) | (f.reloadT > 0 ? FLAG.reloading : 0) | (f.gold ? FLAG.gold : 0) | (b.state === 'held' && b.by === f.id ? FLAG.carrier : 0) | (f.rushT > 0 ? FLAG.rush : 0),
+        (f.alive ? FLAG.alive : 0) | (f.ground ? FLAG.ground : 0) | (f.using > 0 ? FLAG.using : 0) | (f.reloadT > 0 ? FLAG.reloading : 0) | (f.gold ? FLAG.gold : 0) | (b.state === 'held' && b.by === f.id ? FLAG.carrier : 0) | (f.rushT > 0 ? FLAG.rush : 0) | (f.slowT > 0 ? FLAG.slow : 0) | (f.markT > 0 ? FLAG.marked : 0),
         f.weapon, f.kills, f.deaths,
       ]),
       j: w.jars.map((j) => [j.id, r2(j.x), r2(j.y), r2(j.z)]),
       c: w.crates.map((c) => [c.id, c.x, c.z, r2(c.y)]),
+      bx: w.boxes.map((v) => (v > 0 ? 0 : 1)),
       b: { s: b.state, x: r2(b.x), y: r2(b.y), z: r2(b.z), t: r2(b.t), site: b.site, by: b.by },
       rv: w.reveal.map(r2), roles: [w.roleOf(0), w.roleOf(1)],
     };
@@ -153,7 +154,7 @@ export class Room {
     return {
       ack: f.ack, x: f.x, y: f.y, z: f.z, vx: f.vx, vy: f.vy, vz: f.vz, ground: f.ground, jumps: f.jumps, held: f.held,
       speed: e.speed, gravity: e.gravity, mj: e.jumps, frozen: e.frozen,
-      ammo: f.ammo, mag: w.magOf(f), reload: r2(f.reloadT), jars: f.jars, perk: f.perk, luck: r2(w.luckOf(f)),
+      ammo: f.ammo, spare: f.spare, mag: w.magOf(f), reload: r2(f.reloadT), jars: f.jars, perk: f.perk, luck: r2(w.luckOf(f)),
       use: r2(f.using / need), can: can ?? '', cards: f.cards, picked: f.picked,
     };
   }

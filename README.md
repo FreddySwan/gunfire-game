@@ -45,6 +45,12 @@ The host picks one of three maps, or leaves it on random: Brine Works (seaside p
 
 The interface is in English and Ukrainian. It follows the browser's language, and the menu has a switch. Texts are in `src/client/i18n.ts`, and a test fails when one is missing.
 
+## Weapons, ammo and looks
+
+Seven weapons are shared, and each side has two of its own: Popcorn Maker and Subwoofer for Raiders, Label Gun and Brine Hose for Wardens. Ammo is limited. Green boxes on the map refill it and return after 18 seconds. All stats and descriptions live in `src/sim/config.ts`, and the Arsenal screen is built from them.
+
+Players choose a hat, face, skin and detail colour. The server checks the choice and shares it with the room.
+
 ## Layout
 
 - `src/sim` is the whole game without graphics: balance (`config.ts`), map, movement, rules (`world.ts`), bots and rooms. The server and solo play run the same code.

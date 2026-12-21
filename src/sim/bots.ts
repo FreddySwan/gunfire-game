@@ -55,7 +55,7 @@ export class Brain {
       const dx = foe.x - f.x, dz = foe.z - f.z, d = Math.hypot(dx, dz);
       if ((this.errT -= dt) <= 0) {
         this.errT = 0.25 + w.rand() * 0.3;
-        const calm = Math.hypot(f.vx, f.vz) < 1.5 || w.roleOf(f.squad) !== RAIDER ? 0.7 : 1;
+        const calm = Math.hypot(f.vx, f.vz) < 1.5 ? 0.7 : w.roleOf(f.squad) !== RAIDER ? 0.88 : 1;
         const e = sk.err * calm * (1 + 1 / (0.6 + this.seenT));
         this.ex = (w.rand() - 0.5) * 2 * e; this.ey = (w.rand() - 0.5) * e;
       }
@@ -63,11 +63,11 @@ export class Brain {
       wantYaw = Math.atan2(-dx, -dz) + this.ex;
       wantPitch = Math.atan2(foe.y + 1 - f.y - EYE, d) + this.ey + drop;
       const off = Math.abs(angDiff(wantYaw, this.yaw));
-      const reach = gun.kind === 'honk' ? gun.range * 0.8 : gun.range;
+      const empty = f.ammo + f.spare <= 0, reach = empty ? 2 : gun.kind === 'honk' ? gun.range * 0.8 : gun.range;
       if (this.seenT > sk.react && off < 0.12 && d < reach && w.rand() < sk.burst) c.b |= BTN.fire;
       if (this.seenT > sk.react + 0.6 && d > 7 && d < 17 && f.jars > 0 && w.rand() < 0.01) { c.b |= BTN.jar; }
       // Keep a comfortable distance while side-stepping.
-      const like = gun.kind === 'honk' ? 4 : gun.pellets > 1 ? 5 : gun.zoom > 2 ? 24 : 12;
+      const like = empty ? 0 : gun.kind === 'honk' ? 4 : gun.range < 20 ? 6 : gun.pellets > 1 ? 5 : gun.zoom > 2 ? 24 : 12;
       if ((this.strafeT -= dt) <= 0) { this.strafeT = 0.5 + w.rand() * 0.9; this.strafe = this.pickSide(w); if (w.rand() < 0.08) c.b |= BTN.jump; }
       c.mx = this.strafe * 0.75; c.mz = d > like + 3 ? 0.7 : d < like - 4 ? -0.6 : 0;
     } else {
@@ -147,6 +147,13 @@ export class Brain {
     }
     // Detour for a crate that is close by, unless carrying.
     if (b.by !== f.id) for (const c of w.crates) if (c.y < 3 && (c.id + f.id) % 2 === 0 && w.pathLength(f, c.x, c.z) < 6) return cellAt(c.x, c.z);
+
+    // Nearly out: fetch an ammo box unless carrying the Boombox.
+    if (b.by !== f.id && f.ammo + f.spare < w.magOf(f)) {
+      let best = -1, bd = 22;
+      w.map.ammoSpots.forEach(([x, z], i) => { const d = w.boxes[i] > 0 ? 99 : w.pathLength(f, x, z); if (d < bd) { bd = d; best = i; } });
+      if (best >= 0) return cellAt(...w.map.ammoSpots[best]);
+    }
 
     if (raider) {
       // One Raider without the Boombox wanders through mid to split the defence.
