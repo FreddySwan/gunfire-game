@@ -62,7 +62,7 @@ input[type=range]{width:100%;accent-color:var(--yel);height:34px}
 #btns button.on{background:var(--yel);color:var(--ink)}
 svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
 #btns #b-fire{width:88px;height:88px;margin:0 62px 44px 0;background:rgba(232,85,58,.75)}#btns #b-jump{margin:0 0 14px 0}#btns #b-zoom{margin:0 -2px 88px 0}#btns #b-reload{margin:0 166px 12px 0}#btns #b-jar{margin:0 56px 146px 0}#btns #b-jar em{position:absolute;right:-3px;top:-4px;background:var(--yel);color:var(--ink);font:700 13px/20px Rubik;width:20px;border-radius:50%;text-shadow:none}
-#btns #b-use{display:none;width:104px;height:56px;border-radius:28px;margin:0 164px 82px 0;background:var(--yel);color:var(--ink);font:400 20px/1 var(--t);text-shadow:none}#btns #b-use.show{display:block}
+#btns #b-use{display:none;width:auto;min-width:104px;padding:0 16px;height:56px;border-radius:28px;margin:0 164px 82px 0;background:var(--yel);color:var(--ink);font:400 20px/1 var(--t);text-shadow:none}#btns #b-use.show{display:block}
 #corner{position:absolute;top:var(--u);right:var(--r);display:flex;gap:8px}#corner button{min-height:0;width:44px;height:44px;padding:0;background:rgba(10,40,48,.62);font-size:14px;display:grid;place-items:center}
 
 .drawing #btns,.drawing #life,.drawing #gun,.drawing #goal,.drawing #stick,.drawing #cross{visibility:hidden}
