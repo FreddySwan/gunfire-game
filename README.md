@@ -1,0 +1,48 @@
+# Gunfire
+
+A 4v4 team shooter for phone browsers. Raiders plant a ticking Boombox in a seaside pickle factory, Wardens stop them, and luck gets a say. Play with friends through a room link, or solo against bots.
+
+Characters, weapons, the Brine Works map and all sound are original and generated in code, so there are no asset files to download.
+
+## Run it
+
+```
+npm install
+npm run dev        # client on :5173, game server on :8080
+```
+
+To run the production build locally: `npm run build && npm start`, then open http://localhost:8080.
+
+| Command | What it does |
+| --- | --- |
+| `npm test` | Rules, map, full bot matches and rooms |
+| `npm run typecheck` | TypeScript only |
+| `npm run build` | Client and server into `dist/` |
+| `npm run build:solo` | One HTML file with bots only, into `dist-solo/` |
+
+## Deploy on Railway
+
+1. New Project, Deploy from GitHub repo, and choose this repository.
+2. Railway detects Node and uses `npm run build` and `npm start`. No variables are required, since `PORT` is set by Railway.
+3. In the service's settings, open Networking and generate a domain. Invite links use whichever domain the page is opened on.
+4. Optional: set the healthcheck path to `/health`.
+
+Keep the service at **one replica**. Rooms live in memory, so a second replica would split players, and a redeploy ends running games.
+
+Optional variable: `MAX_ROOMS` (default 60).
+
+## How a round works
+
+- Draw: three random cards, each a weapon plus a perk. Keep one.
+- Twist: from round 2, one random rule for everyone, such as low gravity or bouncing bullets.
+- Live, 100 seconds: Raiders hold Plant for 3 s at A or B, then guard the Boombox for 28 s. Wardens hold Unplug for 5 s.
+- First squad to 5 rounds wins. Sides swap after round 4.
+- Any hit can be lucky and do double damage. Squads that are behind, and players who were knocked out in lost rounds, get better odds.
+
+## Layout
+
+- `src/sim` is the whole game without graphics: balance (`config.ts`), map, movement, rules (`world.ts`), bots and rooms. The server and solo play run the same code.
+- `src/server` serves the client and hosts rooms over WebSocket.
+- `src/client` holds rendering, models, input, sound and screens.
+
+The server decides hits, damage and luck. Clients predict only their own movement, and shots are checked against where targets were on the shooter's screen, up to 250 ms back.

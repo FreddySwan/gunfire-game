@@ -1,0 +1,31 @@
+// Small helper that turns lists of coloured primitives into one mesh geometry.
+import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+
+export type V3 = [number, number, number];
+interface Opt { r?: V3; s?: V3 }
+
+export class Build {
+  private parts: THREE.BufferGeometry[] = [];
+
+  add(g: THREE.BufferGeometry, color: string | number, p: V3, o: Opt = {}) {
+    const q = g.index ? g.toNonIndexed() : g.clone();
+    for (const k of Object.keys(q.attributes)) if (k !== 'position' && k !== 'normal') q.deleteAttribute(k);
+    const m = new THREE.Matrix4().compose(new THREE.Vector3(...p), new THREE.Quaternion().setFromEuler(new THREE.Euler(...(o.r ?? [0, 0, 0]))), new THREE.Vector3(...(o.s ?? [1, 1, 1])));
+    q.applyMatrix4(m);
+    const c = new THREE.Color(color), n = q.attributes.position.count, a = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) { a[i * 3] = c.r; a[i * 3 + 1] = c.g; a[i * 3 + 2] = c.b; }
+    q.setAttribute('color', new THREE.BufferAttribute(a, 3));
+    this.parts.push(q);
+    return this;
+  }
+  box(w: number, h: number, d: number, c: string | number, p: V3, o?: Opt) { return this.add(new THREE.BoxGeometry(w, h, d), c, p, o); }
+  soft(w: number, h: number, d: number, c: string | number, p: V3, o?: Opt, r = 0.06) { return this.add(new RoundedBoxGeometry(w, h, d, 2, Math.min(r, w / 2.01, h / 2.01, d / 2.01)), c, p, o); }
+  ball(r: number, c: string | number, p: V3, o?: Opt, seg = 14) { return this.add(new THREE.SphereGeometry(r, seg, Math.ceil(seg * 0.7)), c, p, o); }
+  tube(r0: number, r1: number, h: number, c: string | number, p: V3, o?: Opt, seg = 14) { return this.add(new THREE.CylinderGeometry(r0, r1, h, seg), c, p, o); }
+  /** Cylinder lying along Z, for barrels and scopes. */
+  pipe(r0: number, r1: number, len: number, c: string | number, p: V3, seg = 12) { return this.add(new THREE.CylinderGeometry(r0, r1, len, seg), c, p, { r: [-Math.PI / 2, 0, 0] }); }
+  ring(r: number, t: number, c: string | number, p: V3, o?: Opt) { return this.add(new THREE.TorusGeometry(r, t, 8, 18), c, p, o); }
+  geo() { const g = mergeGeometries(this.parts); g.computeBoundingSphere(); return g; }
+}

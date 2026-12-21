@@ -1,0 +1,286 @@
+import '@fontsource/lilita-one/latin-400.css';
+import '@fontsource/rubik/latin-500.css';
+import '@fontsource/rubik/latin-700.css';
+import '@fontsource/rubik/cyrillic-500.css';
+import '@fontsource/rubik/cyrillic-700.css';
+import './style.css';
+import * as THREE from 'three';
+import { BTN, EYE, HEAD_R, HEAD_Y, RAIDER, TICK, WEAPONS, type Role } from '../sim/config.ts';
+import { canSee, raycast } from '../sim/map.ts';
+import { moveBody, type Body, type Cmd } from '../sim/move.ts';
+import { FLAG, type FighterRow, type ServerMsg, type Snap } from '../sim/protocol.ts';
+import { angDiff, dirOf, type GameEvent } from '../sim/world.ts';
+import * as audio from './audio.ts';
+import { $, Hud, roleName, toast } from './hud.ts';
+import { Input, saveSettings, settings } from './input.ts';
+import { onlineLink, soloLink, type Link } from './net.ts';
+import { FighterView, Stage, type Pose } from './view.ts';
+
+const stage = new Stage($<HTMLCanvasElement>('view')), hud = new Hud(), input = new Input($('view'));
+let link: Link | null = null, you = -1, humans: boolean[] = [], every = 2, playing = false, isHost = false;
+let snaps: { at: number; s: Snap }[] = [], snap: Snap | null = null, offset = -Infinity;
+let views: (FighterView | null)[] = Array(8).fill(null);
+const body: Body = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, ground: true, jumps: 0, held: false };
+let prev = { x: 0, y: 0, z: 0 }, err = { x: 0, y: 0, z: 0 }, pending: Cmd[] = [], seq = 0, acc = 0;
+let yaw = 0, pitch = 0, aimYaw = 0, aimPitch = 0, fireT = 0, fireHeld = false, onFoe = 0, camBack = 3, watch = -1, stepD = 0, lastRound = 0, showScore = false, wasAlive = true;
+const now = () => performance.now() / 1000;
+const muzzleTmp = new THREE.Vector3();
+
+// --- Messages ---------------------------------------------------------------
+
+function onMsg(m: ServerMsg) {
+  if (m.t === 'lobby') {
+    isHost = m.you === m.host;
+    if (!link?.solo) {
+      $('roomcode').textContent = m.code; hud.lobby(m.players, m.you, m.host, (n) => link?.send({ t: 'squad', squad: n }));
+      ($('start') as HTMLButtonElement).disabled = !isHost; $('start').textContent = isHost ? 'Start game' : 'Waiting for the host';
+      seg('level2', m.level, (v) => link?.send({ t: 'bots', level: v }), isHost);
+      if (!m.playing) { stopPlay(); show('lobby'); }
+      $('again').textContent = isHost ? 'Play again' : 'Waiting for the host'; ($('again') as HTMLButtonElement).disabled = !isHost;
+    }
+  } else if (m.t === 'go') {
+    const fresh = !playing || you !== m.you; you = hud.you = m.you; every = m.every; hud.names = m.names; humans = m.humans;
+    if (fresh) startPlay(); else dropViews();
+  } else if (m.t === 'snap') onSnap(m.s);
+  else if (m.t === 'error') { link = null; show('menu'); $('err').textContent = m.m; }
+}
+
+function onSnap(s: Snap) {
+  if (!playing) return;
+  const at = now(), o = s.t - at; offset = o > offset ? o : offset + (o - offset) * 0.03;
+  const first = !snap, newRound = s.r !== lastRound;
+  snaps.push({ at, s }); if (snaps.length > 30) snaps.shift();
+  snap = s;
+  const ox = body.x, oy = body.y, oz = body.z, me = s.me;
+  Object.assign(body, { x: me.x, y: me.y, z: me.z, vx: me.vx, vy: me.vy, vz: me.vz, ground: me.ground, jumps: me.jumps, held: me.held });
+  pending = pending.filter((c) => c.seq > me.ack);
+  const env = { speed: me.speed, gravity: me.gravity, jumps: me.mj, frozen: me.frozen };
+  for (const c of pending) { prev = { x: body.x, y: body.y, z: body.z }; moveBody(body, c, env, TICK); }
+  if (first || newRound || Math.hypot(ox - body.x, oz - body.z) > 4) {
+    prev = { x: body.x, y: body.y, z: body.z }; err = { x: 0, y: 0, z: 0 };
+  } else { err.x += ox - body.x; err.y += oy - body.y; err.z += oz - body.z; }
+  if (first || newRound) { lastRound = s.r; yaw = s.f[you][4]; pitch = 0; watch = -1; dropViews(); snaps = [{ at, s }]; $('board').hidden = true; input.zoom = false; }
+  for (const e of s.ev) onEvent(e, s);
+}
+
+const at = (i: number) => ({ x: snap!.f[i][1], z: snap!.f[i][3] });
+const roleOf = (i: number) => snap!.roles[i < 4 ? 0 : 1] as Role;
+
+function onEvent(e: GameEvent, s: Snap) {
+  const n = (k: string) => e[k] as number, mine = n('i') === you;
+  switch (e.e) {
+    case 'shot': case 'honk': {
+      const i = n('i'), v = views[i], p = (e.p as number[]) ?? [];
+      const m = mine && firstPerson() ? stage.handMuzzleWorld() : v ? v.muzzleAt() : muzzleTmp.set(s.f[i][1], s.f[i][2] + EYE, s.f[i][3]).clone();
+      if (!mine) { audio.shot(n('w'), at(i)); v?.recoil(); stage.fx.flash(m); }
+      for (let k = 0; k < p.length; k += 6) {
+        const start = k === 0 || Math.hypot(p[k] - p[0], p[k + 2] - p[2]) < 0.01 ? m : new THREE.Vector3(p[k], p[k + 1], p[k + 2]);
+        stage.fx.tracer(start, new THREE.Vector3(p[k + 3], p[k + 4], p[k + 5]), n('w') === 4 ? 2.4 : 1);
+      }
+      if (e.e === 'honk') { const d = dirOf(n('yaw'), n('pitch')); for (let k = 1; k < 5; k++) stage.fx.confetti(m.x + d[0] * k * 1.6, m.y + d[1] * k * 1.6, m.z + d[2] * k * 1.6, 5, 2.5); }
+      break;
+    }
+    case 'hit': {
+      const x = n('x'), y = n('y'), z = n('z'); stage.fx.confetti(x, y, z, e.l ? 14 : 4, 2.4);
+      if (n('by') === you && n('to') !== you) { hud.mark(); audio.play(e.l ? 'lucky' : e.h ? 'head' : 'hit'); const v = new THREE.Vector3(x, y + 0.5, z).project(stage.cam); if (v.z < 1) hud.pop(((v.x + 1) / 2) * innerWidth, ((1 - v.y) / 2) * innerHeight, n('d'), !!e.l, !!e.h); }
+      if (n('to') === you) { hud.hurt(); audio.play('hurt'); stage.shake = Math.min(1, stage.shake + 0.35); }
+      break;
+    }
+    case 'ko': {
+      const t = s.f[n('to')]; stage.fx.confetti(t[1], t[2] + 1, t[3], 40, 5); audio.play('ko', at(n('to'))); hud.feed(n('by'), n('to'), n('w'), s.roles, !!e.l);
+      if (n('to') === you) { hud.banner('Knocked out', n('by') >= 0 && n('by') !== you ? `by ${hud.names[n('by')]}` : '', 2.2); input.clear(); }
+      else if (n('by') === you) hud.banner('Knockout!', e.l ? 'Pure luck' : hud.names[n('to')], 1.1);
+      break;
+    }
+    case 'wobble': if (mine) toast('Wobble Toy saved you!'); else toast(`${hud.names[n('i')]} wobbled back up`); audio.play('spring', at(n('i'))); break;
+    case 'boom': stage.fx.boom(n('x'), n('y'), n('z'), n('r')); audio.play('boom', { x: n('x'), z: n('z') }); stage.shake = Math.max(stage.shake, 1.2 - Math.hypot(n('x') - body.x, n('z') - body.z) / 14); break;
+    case 'finale': for (let k = 0; k < 3; k++) stage.fx.boom(n('x'), n('y') + k, n('z'), 6 + k * 4); audio.play('finale', { x: n('x'), z: n('z') }); stage.shake = 2.5; break;
+    case 'crate': stage.fx.confetti(n('x'), 0.8, n('z'), 26, 4); audio.play(e.loot === 'dud' ? 'dud' : e.loot === 'spring' ? 'spring' : 'crate', at(n('i'))); if (mine) hud.loot(e.loot as string); break;
+    case 'plant': hud.banner('Boombox planted', `Site ${n('site') ? 'B' : 'A'}`, 2.4); audio.play('plant'); break;
+    case 'pickup': if (mine) toast('You have the Boombox'); break;
+    case 'dropped': if (s.roles[you < 4 ? 0 : 1] === RAIDER) toast('The Boombox was dropped'); break;
+    case 'shuffle': toast('Weapons shuffled!'); audio.play('crate'); break;
+    case 'reload': if (mine) audio.play('reload'); break;
+    case 'live': audio.play('live'); hud.banner('Go!', '', 0.9); break;
+    case 'over': { const w = n('squad') === (you < 4 ? 0 : 1); hud.banner(w ? 'Round won' : 'Round lost', e.reason as string, 4.6); audio.play(w ? 'win' : 'lose'); break; }
+    case 'done': { const w = n('squad') === (you < 4 ? 0 : 1); input.active = false; $('toast').classList.remove('on'); $('banner').textContent = ''; document.exitPointerLock?.(); hud.board(s, w ? 'Your squad wins!' : 'The other squad wins', true); audio.play(w ? 'win' : 'lose'); if (w) for (let k = 0; k < 5; k++) stage.fx.confetti(body.x, body.y + 2, body.z, 60, 7); break; }
+  }
+}
+
+// --- Aiming -----------------------------------------------------------------
+
+const firstPerson = () => settings.first || camBack < 0.7;
+
+/** Where the crosshair points, and which enemy is on or near it. */
+function aim(rows: FighterRow[], eye: { x: number; y: number; z: number }) {
+  const c = stage.cam.position, [dx, dy, dz] = dirOf(yaw, pitch), skip = settings.first ? 0 : Math.max(0, (eye.x - c.x) * dx + (eye.y - c.y) * dy + (eye.z - c.z) * dz);
+  const sx = c.x + dx * skip, sy = c.y + dy * skip, sz = c.z + dz * skip, wall = raycast(sx, sy, sz, dx, dy, dz, 90);
+  let t = wall ? wall.t : 90, foe = -1, near = -1, bestA = 0.12, dYaw = 0, dPitch = 0; const big = snap!.tw === 2 ? 2 : 1;
+  for (const f of rows) {
+    if (!(f[8] & FLAG.alive) || (f[0] < 4) === (you < 4)) continue;
+    const lx = f[1] - sx, lz = f[3] - sz, ly = f[2] + 1 - sy, d = Math.hypot(lx, ly, lz) || 1; if (d > 60 || lx * dx + lz * dz < 0) continue;
+    const a = angDiff(Math.atan2(-lx, -lz), yaw), b = Math.atan2(ly, Math.hypot(lx, lz)) - pitch, gap = Math.hypot(a, b * 0.7);
+    if (gap < bestA + 0.5 / d && canSee(eye.x, eye.y, eye.z, f[1], f[2] + 1.1, f[3])) { bestA = gap; near = f[0]; dYaw = a; dPitch = b; }
+    const m = lx * dx + ly * dy + lz * dz, px = sx + dx * m - f[1], py = sy + dy * m - f[2], pz = sz + dz * m - f[3], r = Math.hypot(px, pz);
+    if (m < t && ((py > 0 && py < 1.25 && r < 0.5) || Math.hypot(r, py - HEAD_Y - HEAD_R * (big - 1)) < HEAD_R * big)) { t = m; foe = f[0]; }
+  }
+  const ex = sx + dx * t - eye.x, ey = sy + dy * t - eye.y, ez = sz + dz * t - eye.z;
+  if (Math.hypot(ex, ey, ez) > 0.8) { aimYaw = Math.atan2(-ex, -ez); aimPitch = Math.atan2(ey, Math.hypot(ex, ez)); } else { aimYaw = yaw; aimPitch = pitch; }
+  return { foe, near, dYaw, dPitch, dist: t };
+}
+
+// --- Frame ------------------------------------------------------------------
+
+function sample(rt: number): FighterRow[] {
+  const s1 = snaps[snaps.length - 1].s; let a = s1, b = s1;
+  for (let i = snaps.length - 1; i > 0; i--) if (snaps[i - 1].s.t <= rt) { a = snaps[i - 1].s; b = snaps[i].s; break; }
+  const k = b.t > a.t ? Math.max(0, Math.min(1, (rt - a.t) / (b.t - a.t))) : 1;
+  return b.f.map((q, i) => { const p = a.f[i], r = q.slice(); for (const j of [1, 2, 3, 5]) r[j] = p[j] + (q[j] - p[j]) * k; r[4] = p[4] + angDiff(q[4], p[4]) * k; return r; });
+}
+
+function pump(rt: number, fire: boolean) {
+  const s = snap!, d = input.down, alive = (s.f[you][8] & FLAG.alive) !== 0;
+  const c: Cmd = {
+    seq: ++seq, mx: +input.mx.toFixed(2), mz: +input.mz.toFixed(2), yaw: +yaw.toFixed(4), pitch: +pitch.toFixed(4), ay: +aimYaw.toFixed(4), ap: +aimPitch.toFixed(4), rt: +rt.toFixed(3),
+    b: (fire ? BTN.fire : 0) | (d.jump ? BTN.jump : 0) | (d.reload ? BTN.reload : 0) | (d.use ? BTN.use : 0) | (d.jar ? BTN.jar : 0) | (input.zoom ? BTN.zoom : 0),
+  };
+  if (alive) {
+    prev = { x: body.x, y: body.y, z: body.z }; const g = body.ground;
+    moveBody(body, c, { speed: s.me.speed, gravity: s.me.gravity, jumps: s.me.mj, frozen: s.me.frozen }, TICK);
+    if (g && !body.ground && body.vy > 2) audio.play('jump');
+    stepD += body.ground ? Math.hypot(body.x - prev.x, body.z - prev.z) : 0; if (stepD > 2.3) { stepD = 0; audio.play('step'); }
+    pending.push(c); if (pending.length > 60) pending.shift();
+    // Own shots look and sound immediately; the server decides what they hit.
+    const w = WEAPONS[s.f[you][9]]; fireT = Math.max(0, fireT - TICK);
+    if (fire && fireT <= 0 && (w.auto || !fireHeld) && s.me.ammo > 0 && s.me.reload <= 0 && s.me.use <= 0 && s.ph !== 'draw') {
+      fireT = 1 / w.rate; audio.shot(s.f[you][9], null); views[you]?.recoil(); stage.handsKick(); stage.fx.flash(firstPerson() ? stage.handMuzzleWorld() : views[you]!.muzzleAt());
+      pitch = Math.min(1.4, pitch + 0.0035 * Math.min(8, w.dmg * w.pellets / 12)); stage.shake = Math.max(stage.shake, 0.12);
+    }
+    fireHeld = fire;
+  }
+  link!.send({ t: 'cmd', c: [c] }); link!.tick();
+}
+
+const pose = (r: FighterRow): Pose => ({ x: r[1], y: r[2], z: r[3], yaw: r[4], pitch: r[5], alive: (r[8] & 1) !== 0, ground: (r[8] & 2) !== 0, using: (r[8] & 4) !== 0, gold: (r[8] & 16) !== 0, carrier: (r[8] & 32) !== 0, weapon: r[9] });
+function dropViews() { for (const v of views) if (v) stage.scene.remove(v.group); views = Array(8).fill(null); }
+
+let last = now();
+function frame() {
+  requestAnimationFrame(frame);
+  const t = now(), dt = Math.min(0.1, t - last); last = t;
+  if (playing && !snap && link?.solo) link.tick();
+  if (!playing || !snap) { menuScene(t, dt); return; }
+  stage.pace(dt);
+
+  const rt = t + offset - (link!.solo ? TICK : every * TICK + 0.05), rows = sample(rt), s = snap, alive = (s.f[you][8] & FLAG.alive) !== 0;
+  if (wasAlive && !alive) watch = you; wasAlive = alive;
+  const zoom = input.zoom && alive ? WEAPONS[s.f[you][9]].zoom : 1;
+
+  // Look, slowed down near a target on touch screens.
+  const assist = input.touch && alive && s.ph !== 'draw', near = lastAim?.near ?? -1;
+  const speed = (settings.sens / zoom) * (assist && near >= 0 ? 0.6 : 1), turn = input.lookX * speed;
+  yaw -= turn; pitch = Math.max(-1.4, Math.min(1.4, pitch - input.lookY * speed)); input.lookX = input.lookY = 0;
+  if (assist && near >= 0 && lastAim && (input.mx || input.mz || Math.abs(turn) > 0.0005)) { yaw += lastAim.dYaw * Math.min(1, dt * 3.2); pitch += lastAim.dPitch * Math.min(1, dt * 2.2); }
+
+  const w = WEAPONS[s.f[you][9]], reach = w.kind === 'honk' ? 8 : w.range * 0.8;
+  onFoe = assist && settings.auto && lastAim && lastAim.foe >= 0 && lastAim.dist < reach && w.kind !== 'lob' ? onFoe + dt : 0;
+  // Pulse automatic trigger pulls so single-shot weapons keep firing.
+  const auto = onFoe > 0.13 && (w.auto || !fireHeld), fire = (input.down.fire && (w.auto || !fireHeld || !input.touch)) || auto;
+  acc += dt; while (acc >= TICK) { acc -= TICK; pump(rt, fire); if (!playing) return; }
+
+  const k = acc / TICK, fade = Math.exp(-dt * 12); err.x *= fade; err.y *= fade; err.z *= fade;
+  const own = rows[you];
+  if (alive) { own[1] = prev.x + (body.x - prev.x) * k + err.x; own[2] = prev.y + (body.y - prev.y) * k + err.y; own[3] = prev.z + (body.z - prev.z) * k + err.z; own[4] = yaw; own[5] = pitch; own[8] = (own[8] & ~2) | (body.ground ? 2 : 0); }
+
+  // Watch a team-mate after a knockout.
+  let focus = you;
+  if (!alive) {
+    if (watch === you || watch < 0 || !(s.f[watch][8] & 1)) { const m = s.f.find((f) => f[0] !== you && (f[0] < 4) === (you < 4) && f[8] & 1); if (m && s.ph === 'live') watch = m[0]; }
+    if (watch >= 0) focus = watch;
+  }
+  const f = rows[focus], eye = { x: f[1], y: f[2] + EYE, z: f[3] };
+  if (settings.first && alive) { camBack = 0; stage.first(eye.x, eye.y, eye.z, yaw, pitch, zoom); } else camBack = stage.third(f[1], f[2], f[3], alive || focus === you ? yaw : f[4], alive || focus === you ? pitch : f[5], zoom);
+  const text = !alive && s.ph === 'live' ? (focus === you ? '' : `Watching ${hud.names[focus]}`) : ''; if ($('spec').textContent !== text) $('spec').textContent = text;
+  stage.cam.updateMatrixWorld();
+  lastAim = alive ? aim(rows, eye) : null;
+
+  stage.setFog(s.tw === 7 && s.ph !== 'draw');
+  const mine = you < 4;
+  for (const r of rows) {
+    const i = r[0]; let v = views[i];
+    if (!v) { v = views[i] = new FighterView(roleOf(i), i % 4, stage.blob); stage.scene.add(v.group); if ((i < 4) === mine && i !== you) v.setTag(hud.names[i], humans[i] ? '#ffe27a' : '#b9ffd0'); }
+    v.update(pose(r), dt, s.tw === 2 && s.ph !== 'draw', s.tw === 1);
+    v.group.visible = !(i === you && alive && firstPerson());
+  }
+  stage.items(s.c, s.j, s.b, dt);
+  audio.setEar(f[1], f[3], yaw); audio.groove(s.b.s === 'planted' && s.ph === 'live', s.b.t, { x: s.b.x, z: s.b.z });
+  const showHands = alive && firstPerson() && zoom < 2;
+  if (showHands) stage.handsUpdate(roleOf(you), s.f[you][9], (s.f[you][8] & FLAG.gold) !== 0, dt, Math.min(1, Math.hypot(body.vx, body.vz) / 5) * (body.ground ? 1 : 0), s.me.reload, turn / Math.max(dt, 0.001));
+  stage.render(showHands, dt);
+  hud.frame(s, dt, focus === you ? yaw : f[4], { x: f[1], z: f[3] }, you);
+  $('cross').style.display = alive && s.ph !== 'draw' ? '' : 'none'; $('cross').classList.toggle('foe', (lastAim?.foe ?? -1) >= 0); $('cross').style.setProperty('--g', `${Math.round(3 + (w.spread * 260 * (Math.hypot(body.vx, body.vz) > 2.5 ? 1.5 : 1)) / zoom)}px`);
+  if (showScore && $('board').hidden) hud.board(s, 'Scores', false);
+}
+let lastAim: ReturnType<typeof aim> | null = null;
+
+// --- Menu scene ---------------------------------------------------------------
+
+const cast = [[29.0, 52.4, 0, 0, 2, -0.35], [30.9, 52.0, 1, 1, 6, 0.3], [27.4, 50.7, 0, 1, 3, -0.6], [32.7, 50.8, 1, 0, 5, 0.55]].map(([x, z, role, v, weapon, turn]) => ({ v: new FighterView(role as Role, v, stage.blob), p: { x: x + 1.6, y: 0, z, yaw: Math.PI + turn, pitch: 0, alive: true, ground: true, using: false, gold: false, carrier: false, weapon } }));
+let castIn = false;
+function menuScene(t: number, dt: number) {
+  if (!castIn) { castIn = true; for (const c of cast) stage.scene.add(c.v.group); stage.setFog(false); }
+  cast.forEach((c, i) => { c.p.pitch = Math.sin(t * 1.3 + i) * 0.06; c.p.yaw += Math.sin(t * 0.8 + i * 2) * 0.0006; c.v.update(c.p, dt, false, false); });
+  stage.items([], [], { s: 'menu', x: 31.6, y: 0, z: 53.4, t: 28 }, dt); stage.orbit(t); stage.render(false, dt);
+}
+
+// --- Screens ------------------------------------------------------------------
+
+function show(id: string) { for (const s of ['menu', 'lobby', 'board', 'pause', 'help']) $(s).hidden = s !== id; if (id !== 'menu') $('err').textContent = ''; }
+function startPlay() {
+  playing = true; snap = null; snaps = []; offset = -Infinity; pending = []; seq = 0; acc = 0; lastRound = 0; wasAlive = true; lastAim = null; dropViews();
+  for (const c of cast) stage.scene.remove(c.v.group); castIn = false;
+  show(''); $('hud').hidden = false; $('feed').replaceChildren(); input.clear(); input.active = true; viewLabel();
+}
+function stopPlay() { playing = false; snap = null; input.active = false; input.clear(); dropViews(); $('hud').hidden = true; $('draw').hidden = true; document.exitPointerLock?.(); }
+function toMenu() { link?.close(); link = null; stopPlay(); show('menu'); try { history.replaceState(null, '', location.pathname); } catch { /* framed page */ } }
+const viewLabel = () => { $('b-view').textContent = settings.first ? '3rd' : '1st'; $('b-view').setAttribute('aria-label', settings.first ? 'Switch to third person' : 'Switch to first person'); };
+function seg(id: string, v: number, on: (v: number) => void, enabled = true) { for (const b of $(id).querySelectorAll('button')) { b.classList.toggle('on', +b.dataset.v! === v); b.setAttribute('aria-pressed', String(+b.dataset.v! === v)); b.disabled = !enabled; b.onclick = () => on(+b.dataset.v!); } }
+const pickLevel = (v: number) => { settings.level = v; saveSettings(); seg('level', v, pickLevel); };
+pickLevel(settings.level);
+
+const nameBox = $<HTMLInputElement>('name'); nameBox.value = settings.name;
+const myName = () => { settings.name = nameBox.value.trim(); saveSettings(); return settings.name || 'Player'; };
+function full() { audio.wake(); if (input.touch) document.documentElement.requestFullscreen?.().then(() => (screen.orientation as unknown as { lock?: (o: string) => Promise<void> }).lock?.('landscape')).catch(() => {}); }
+function solo(squad: 0 | 1) { full(); link = null; const l: ServerMsg[] = []; let ready = false; const k = soloLink(myName(), squad, settings.level, (m) => (ready ? onMsg(m) : l.push(m))); link = k; ready = true; l.forEach(onMsg); }
+function online(code: string | null) {
+  full(); $('err').textContent = 'Connecting'; link?.close();
+  link = onlineLink(myName(), code, onMsg, (s) => { if (s === 'retry') toast('Connection lost. Reconnecting'); if (s === 'lost') { toMenu(); $('err').textContent = 'Could not reach the server.'; } });
+}
+$('soloR').onclick = () => solo(0); $('soloW').onclick = () => solo(1);
+$('create').onclick = () => online(null);
+$('joinform').onsubmit = (e) => { e.preventDefault(); const c = $<HTMLInputElement>('code').value.trim().toUpperCase(); if (c.length === 5) online(c); else $('err').textContent = 'Room codes have 5 letters.'; };
+$('invite').onclick = async () => {
+  const url = `${location.origin}/?g=${$('roomcode').textContent}`;
+  if (input.touch && navigator.share) { try { await navigator.share({ title: 'Gunfire', text: 'Join my Gunfire game', url }); return; } catch (e) { if ((e as Error).name === 'AbortError') return; } }
+  try { await navigator.clipboard.writeText(url); toast('Invite link copied'); } catch { toast(url); }
+};
+$('start').onclick = () => { audio.wake(); link?.send({ t: 'start' }); }; $('leave').onclick = toMenu; $('quit').onclick = toMenu; $('pquit').onclick = toMenu;
+$('again').onclick = () => { stopPlay(); link?.send({ t: 'again' }); };
+$('how').onclick = () => show('help'); $('helpx').onclick = () => show('menu');
+$('b-menu').onclick = () => { input.clear(); input.active = false; $('pause').hidden = false; }; $('resume').onclick = () => { $('pause').hidden = true; input.active = playing; };
+const sens = $<HTMLInputElement>('sens'), auto = $<HTMLInputElement>('auto'), mute = $<HTMLInputElement>('mute');
+sens.value = String(settings.sens); auto.checked = settings.auto; mute.checked = settings.mute; audio.setMuted(settings.mute);
+sens.oninput = () => { settings.sens = +sens.value; saveSettings(); }; auto.onchange = () => { settings.auto = auto.checked; saveSettings(); }; mute.onchange = () => { settings.mute = mute.checked; audio.setMuted(mute.checked); saveSettings(); };
+hud.onCard = input.onCard = (i) => link?.send({ t: 'card', i });
+input.onView = () => { settings.first = !settings.first; saveSettings(); viewLabel(); };
+input.onScore = (on) => { showScore = on; if (!on && playing && snap?.ph !== 'done') $('board').hidden = true; };
+document.addEventListener('visibilitychange', () => { if (document.hidden) input.clear(); });
+for (const k of ['touchmove', 'gesturestart', 'dblclick']) document.addEventListener(k, (e) => { if (!(e.target as HTMLElement).closest?.('.screen')) e.preventDefault(); }, { passive: false });
+
+if (__SOLO__) { $('online').hidden = true; $('nonet').hidden = false; }
+const invited = new URLSearchParams(location.search).get('g');
+if (invited && !__SOLO__) { $<HTMLInputElement>('code').value = invited.slice(0, 5).toUpperCase(); $('create').hidden = true; $('joinform').querySelector('button')!.classList.add('big'); $('err').textContent = 'You were invited. Enter a name and tap Join.'; }
+void roleName;
+hud.thumbs = stage.thumbs();
+void document.fonts?.ready.then(() => frame()); if (!document.fonts) frame();
+if (import.meta.env.DEV || new URLSearchParams(location.search).has('debug')) Object.assign(window, { dbg: { stage, input, get link() { return link; }, get snap() { return snap; }, get aim() { return lastAim; }, look: (y: number, p: number) => { yaw = y; pitch = p; } } });

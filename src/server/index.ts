@@ -1,0 +1,100 @@
+// Serves the built client and runs every online room. One Node process is enough.
+import { createReadStream, existsSync, statSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { extname, join, normalize, resolve } from 'node:path';
+import { randomInt } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+import { WebSocketServer, type WebSocket } from 'ws';
+import type { ClientMsg, ServerMsg } from '../sim/protocol.ts';
+import { Room, cleanName, runLoop, type Player } from '../sim/room.ts';
+
+const PORT = Number(process.env.PORT) || 8080;
+const MAX_ROOMS = Number(process.env.MAX_ROOMS) || 60;
+const here = fileURLToPath(new URL('.', import.meta.url));
+const ROOT = resolve(process.env.STATIC_DIR || (existsSync(join(here, 'client')) ? join(here, 'client') : 'dist/client'));
+const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json', '.webmanifest': 'application/manifest+json' };
+
+const rooms = new Map<string, Room>();
+
+const http = createServer((req, res) => {
+  const path = decodeURIComponentSafe((req.url ?? '/').split('?')[0]);
+  if (path === '/health') { res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ ok: true, rooms: rooms.size })); return; }
+  if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405).end(); return; }
+  let file = normalize(join(ROOT, path));
+  if (file !== ROOT && !file.startsWith(ROOT + '/')) { res.writeHead(403).end(); return; }
+  if (!existsSync(file) || statSync(file).isDirectory()) file = join(ROOT, 'index.html');
+  if (!existsSync(file)) { res.writeHead(404).end('Client not built. Run: npm run build'); return; }
+  res.writeHead(200, {
+    'content-type': TYPES[extname(file)] ?? 'application/octet-stream',
+    'cache-control': path.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache',
+    'x-content-type-options': 'nosniff',
+  });
+  if (req.method === 'HEAD') res.end(); else createReadStream(file).pipe(res);
+});
+
+function decodeURIComponentSafe(s: string) { try { return decodeURIComponent(s); } catch { return '/'; } }
+
+const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+function newCode() {
+  for (;;) {
+    const c = Array.from({ length: 5 }, () => LETTERS[randomInt(LETTERS.length)]).join('');
+    if (!rooms.has(c)) return c;
+  }
+}
+
+const wss = new WebSocketServer({ server: http, path: '/ws', maxPayload: 4096 });
+wss.on('connection', (ws: WebSocket) => {
+  let room: Room | null = null, me: Player | null = null, budget = 120, alive = true;
+  const send = (m: ServerMsg) => {
+    // Skip snapshots for a phone that cannot keep up instead of queueing them.
+    if (ws.readyState !== ws.OPEN || (m.t === 'snap' && ws.bufferedAmount > 64_000)) return;
+    ws.send(JSON.stringify(m));
+  };
+  const refill = setInterval(() => { budget = Math.min(120, budget + 60); }, 1000);
+  const beat = setInterval(() => { if (!alive) { ws.terminate(); return; } alive = false; ws.ping(); }, 10_000);
+  ws.on('pong', () => { alive = true; });
+  const enter = (r: Room, name: unknown, token: unknown) => {
+    const tok = String(token ?? '').slice(0, 40);
+    if (tok.length < 8) { send({ t: 'error', m: 'Please reload the page.' }); return; }
+    const p = r.join(cleanName(name), tok, send);
+    if (typeof p === 'string') { send({ t: 'error', m: p }); return; }
+    room = r; me = p;
+  };
+  const leave = (forGood: boolean) => {
+    // A newer connection may already own this seat after a reconnect.
+    if (room && me && me.send === send) room.drop(me, forGood);
+    room = null; me = null;
+  };
+  ws.on('message', (data) => {
+    if (--budget < 0) return;
+    let m: ClientMsg;
+    try { m = JSON.parse(String(data)); } catch { return; }
+    if (!m || typeof m !== 'object') return;
+    if (m.t === 'create') {
+      leave(true);
+      if (rooms.size >= MAX_ROOMS) { send({ t: 'error', m: 'The server is full. Try again in a few minutes.' }); return; }
+      const r = new Room(newCode());
+      rooms.set(r.code, r);
+      enter(r, m.name, m.token);
+    } else if (m.t === 'join') {
+      leave(true);
+      const r = rooms.get(String(m.code).toUpperCase());
+      if (r) enter(r, m.name, m.token); else send({ t: 'error', m: 'No game with that code. It may have ended.' });
+    } else if (m.t === 'leave') leave(true);
+    else if (room && me) room.handle(me, m);
+  });
+  ws.on('error', () => ws.terminate());
+  ws.on('close', () => { clearInterval(refill); clearInterval(beat); leave(false); });
+});
+
+runLoop(() => {
+  const now = Date.now();
+  for (const [code, r] of rooms) {
+    if (r.online) { r.emptySince = 0; r.tick(); continue; }
+    r.emptySince ||= now;
+    if (now - r.emptySince > 60_000) rooms.delete(code);
+  }
+});
+
+http.listen(PORT, '0.0.0.0', () => console.log(`Gunfire server on :${PORT}`));
+for (const s of ['SIGTERM', 'SIGINT'] as const) process.on(s, () => { for (const c of wss.clients) c.close(1012); http.close(); setTimeout(() => process.exit(0), 300); });

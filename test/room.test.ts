@@ -1,0 +1,58 @@
+import { describe, expect, it } from 'vitest';
+import type { ServerMsg, Snap } from '../src/sim/protocol.ts';
+import { Room, cleanName, type Player } from '../src/sim/room.ts';
+
+function client(room: Room, name: string) {
+  const got: ServerMsg[] = [];
+  const p = room.join(name, `token-${name}`, (m) => got.push(m)) as Player;
+  return { p, got, snap: () => got.filter((m) => m.t === 'snap').at(-1) as { t: 'snap'; s: Snap } };
+}
+const cmd = (seq: number, o = {}) => ({ seq, mx: 0, mz: 0, yaw: 0, pitch: 0, ay: 0, ap: 0, b: 0, rt: 0, ...o });
+function toLive(room: Room) { let n = 0; while (room.world!.phase === 'draw' && n++ < 1000) room.tick(); }
+
+describe('room', () => {
+  it('splits squads, fills with bots and only lets the host start', () => {
+    const r = new Room('AAAAA'), a = client(r, 'A'), b = client(r, 'B');
+    expect([a.p.squad, b.p.squad]).toEqual([0, 1]);
+    r.handle(b.p, { t: 'start' }); expect(r.world).toBeNull();
+    r.handle(a.p, { t: 'start' }); expect(r.world!.fighters.filter((f) => f.human).length).toBe(2);
+  });
+  it('hands a seat to a bot on disconnect and returns it on rejoin', () => {
+    const r = new Room('AAAAA'), a = client(r, 'A'), b = client(r, 'B');
+    r.handle(a.p, { t: 'start' });
+    const seat = b.p.seat; r.drop(b.p);
+    expect(r.world!.fighters[seat].human).toBe(false);
+    for (let i = 0; i < 100; i++) r.tick();
+    const again = client(r, 'B');
+    expect(again.p.seat).toBe(seat); expect(r.world!.fighters[seat].human).toBe(true);
+  });
+  it('passes the host role on and refuses a ninth player', () => {
+    const r = new Room('AAAAA'), all = Array.from({ length: 8 }, (_, i) => client(r, `P${i}`));
+    expect(r.join('X', 'token-X', () => {})).toBe('This game is full.');
+    r.drop(all[0].p, true); expect(r.host).toBe(all[1].p.id);
+  });
+  it('limits movement to real time when commands are flooded', () => {
+    const r = new Room('AAAAA'), a = client(r, 'A');
+    r.handle(a.p, { t: 'start' }); toLive(r);
+    const f = r.world!.fighters[a.p.seat], z = f.z; let s = 0;
+    for (let i = 0; i < 30; i++) { for (let k = 0; k < 10; k++) r.handle(a.p, { t: 'cmd', c: [cmd(++s, { mz: 1 })] }); r.tick(); }
+    expect(z - f.z).toBeLessThan(11);
+  });
+  it('survives malformed input', () => {
+    const r = new Room('AAAAA'), a = client(r, 'A');
+    r.handle(a.p, { t: 'start' }); toLive(r);
+    for (const c of [null, {}, { seq: 'x' }, cmd(1, { yaw: NaN, mx: 1e9, b: -5 }), cmd(2, { yaw: Infinity })]) r.handle(a.p, { t: 'cmd', c: [c as never] });
+    r.handle(a.p, { t: 'card', i: 99 }); r.handle(a.p, { t: 'nope' } as never);
+    for (let i = 0; i < 60; i++) r.tick();
+    const f = r.world!.fighters[a.p.seat]; expect(Number.isFinite(f.x + f.z + f.yaw)).toBe(true);
+    expect(cleanName('<b>Аня</b> ')).toBe('bАняb');
+  });
+  it('keeps snapshots small enough for mobile data', () => {
+    const r = new Room('AAAAA'), a = client(r, 'A');
+    r.handle(a.p, { t: 'start' }); toLive(r); a.got.length = 0;
+    for (let i = 0; i < 300; i++) r.tick();
+    const bytes = JSON.stringify(a.got).length / 10;
+    console.log(`${(bytes / 1024).toFixed(1)} KB per second`);
+    expect(bytes).toBeLessThan(40_000);
+  });
+});
