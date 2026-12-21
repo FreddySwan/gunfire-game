@@ -1,11 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { UK } from '../src/client/i18n.ts';
-import { BOT_NAMES, LOOT_TEXT, PERKS, TWISTS, WEAPONS } from '../src/sim/config.ts';
+import { BOT_NAMES, LOOK, LOOT_TEXT, PERKS, TWISTS, WEAPONS } from '../src/sim/config.ts';
 import { MAPS } from '../src/sim/map.ts';
 
 it('translates every weapon, perk, twist, crate, map, bot and round result', () => {
-  const need = [...[...WEAPONS, ...PERKS, ...TWISTS].flatMap((o) => [o.name, o.blurb]), ...Object.values(LOOT_TEXT), ...MAPS.map((m) => m.name), ...BOT_NAMES];
+  const need = [...[...WEAPONS, ...PERKS, ...TWISTS].flatMap((o) => [o.name, o.blurb]), ...Object.values(LOOT_TEXT), ...MAPS.map((m) => m.name), ...BOT_NAMES, ...WEAPONS.map((w) => w.about), ...LOOK.hat, ...LOOK.face];
   const world = readFileSync('src/sim/world.ts', 'utf8'); for (const m of world.matchAll(/\.endRound\([^']*'([^']+)'/g)) need.push(m[1]);
   expect(need.filter((s) => !UK[s])).toEqual([]);
 });

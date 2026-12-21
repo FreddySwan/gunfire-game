@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { TICK, WIN_ROUNDS } from '../src/sim/config.ts';
+import { TICK, WEAPONS, WIN_ROUNDS } from '../src/sim/config.ts';
 import { H, MAPS, W, WALL, cellAt } from '../src/sim/map.ts';
 import { moveBody, type Body } from '../src/sim/move.ts';
 import { World } from '../src/sim/world.ts';
@@ -14,7 +14,7 @@ describe.each(MAPS.map((m) => [m.name, m] as const))('%s', (_, map) => {
     for (let i = 0; i < W; i++) for (const j of [0, H - 1]) expect(map.heights[j * W + i]).toBe(WALL);
     for (let j = 0; j < H; j++) for (const i of [0, W - 1]) expect(map.heights[j * W + i]).toBe(WALL);
     const f = map.distanceField(cellAt(...map.spawns[0][0]));
-    for (const p of [...map.spawns.flat(), ...map.crateSpots]) expect(f[cellAt(...p)], `cell ${p.map((v) => v / 2 - 0.5)}`).toBeLessThan(65535);
+    for (const p of [...map.spawns.flat(), ...map.crateSpots, ...map.ammoSpots]) expect(f[cellAt(...p)], `cell ${p.map((v) => v / 2 - 0.5)}`).toBeLessThan(65535);
     for (const [x, y] of map.pads) expect(f[y * W + x]).toBeLessThan(65535);
     // No open floor may be walled in.
     map.heights.forEach((h, c) => { if (h === 0) expect(f[c], `cell ${c % W},${Math.floor(c / W)}`).toBeLessThan(65535); });
@@ -42,6 +42,35 @@ describe.each(MAPS.map((m) => [m.name, m] as const))('%s', (_, map) => {
     }
     console.log(map.name, { wins, reasons });
     expect(Math.min(...wins)).toBeGreaterThan(rounds * 0.15);
+  });
+});
+
+describe('ammo and side weapons', () => {
+  const live = (seed = 5) => { const w = new World(names, 1, rng(seed)); while (w.phase !== 'live') w.step(); for (const f of w.fighters) { f.human = true; f.queue = []; } w.crates = []; return w; };
+  const id = (s: string) => WEAPONS.findIndex((g) => g.id === s);
+  const cmd = (o = {}) => ({ seq: 0, mx: 0, mz: 0, yaw: 0, pitch: 0, ay: 0, ap: 0, b: 0, rt: 1e9, ...o });
+  const duel = (w: World, gun: string, gap = 4) => { const a = w.fighters[0], b = w.fighters[4], c = w.fighters[5]; w.arm(a, id(gun), false); a.fireT = 0; Object.assign(a, { x: 32, z: 63 }); Object.assign(b, { x: 32, z: 63 - gap, armor: 0, hp: 100 }); Object.assign(c, { x: 32, z: 63 - gap - 1.5, armor: 0, hp: 100 }); for (const f of w.fighters) f.trail = []; return { a, b, c }; };
+  it('takes bullets from the reserve, then only shoves', () => {
+    const w = live(), { a, b } = duel(w, 'popper', 1.6); a.ammo = 0; a.spare = 5;
+    for (let i = 0; i < 60; i++) w.apply(a, cmd({ ay: Math.PI }), TICK);
+    expect([a.ammo, a.spare]).toEqual([5, 0]);
+    a.ammo = 0; const hp = b.hp; w.apply(a, cmd({ b: 1 }), TICK);
+    expect(b.hp).toBeLessThan(hp); expect(a.reloadT).toBe(0);
+  });
+  it('refills at an ammo box, which then takes a break', () => {
+    const w = live(), a = w.fighters[0], [x, z] = w.map.ammoSpots[0]; w.arm(a, id('chugger'), false); a.spare = 0; Object.assign(a, { x, z }); w.step();
+    expect(a.spare).toBe(24); expect(w.boxes[0]).toBeGreaterThan(10);
+  });
+  it('gives each side only its own special weapons', () => {
+    const w = new World(names, 1, rng(9)), seen = [new Set<string>(), new Set<string>()];
+    for (let i = 0; i < 300; i++) for (const f of [w.fighters[0], w.fighters[4]]) for (const c of (w as unknown as { drawCards(f: unknown): { w: number }[] }).drawCards(f)) seen[w.roleOf(f.squad)].add(WEAPONS[c.w].id);
+    expect(seen[0].has('woofer') && seen[0].has('popcorn') && seen[1].has('hose') && seen[1].has('labeler')).toBe(true);
+    expect(seen[0].has('hose') || seen[0].has('labeler') || seen[1].has('woofer') || seen[1].has('popcorn')).toBe(false);
+  });
+  it('pierces, slows and marks', () => {
+    let w = live(), d = duel(w, 'woofer'); w.apply(d.a, cmd({ b: 1 }), TICK); expect(d.b.hp).toBeLessThan(100); expect(d.c.hp).toBeLessThan(100);
+    w = live(); d = duel(w, 'hose'); const v = w.envOf(d.b).speed; for (let i = 0; i < 6; i++) w.apply(d.a, cmd({ b: 1 }), TICK); expect(w.envOf(d.b).speed).toBeCloseTo(v * 0.6);
+    w = live(); d = duel(w, 'labeler'); w.apply(d.a, cmd({ b: 1 }), TICK); expect(d.b.markT).toBeGreaterThan(3);
   });
 });
 

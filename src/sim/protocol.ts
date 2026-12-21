@@ -1,10 +1,10 @@
-import type { Card } from './config.ts';
+import type { Card, Look } from './config.ts';
 import type { Cmd } from './move.ts';
 import type { GameEvent, Phase } from './world.ts';
 
 export type ClientMsg =
-  | { t: 'create'; name: string; token: string }
-  | { t: 'join'; code: string; name: string; token: string }
+  | { t: 'create'; name: string; token: string; look: Look }
+  | { t: 'join'; code: string; name: string; token: string; look: Look }
   | { t: 'squad'; squad: 0 | 1 }
   | { t: 'bots'; level: number }
   | { t: 'map'; map: number }
@@ -18,23 +18,23 @@ export type ClientMsg =
 export interface LobbyPlayer { id: number; name: string; squad: number; on: boolean }
 export type ServerMsg =
   | { t: 'lobby'; code: string; you: number; host: number; players: LobbyPlayer[]; level: number; map: number; playing: boolean }
-  | { t: 'go'; you: number; every: number; map: number; names: string[]; humans: boolean[] }
+  | { t: 'go'; you: number; every: number; map: number; names: string[]; humans: boolean[]; looks: Look[] }
   | { t: 'snap'; s: Snap }
   | { t: 'pong'; n: number }
   | { t: 'error'; m: string };
 
 /** id, x, y, z, yaw, pitch, hp, armor, flags, weapon, kills, deaths */
 export type FighterRow = number[];
-export const FLAG = { alive: 1, ground: 2, using: 4, reloading: 8, gold: 16, carrier: 32, rush: 64 } as const;
+export const FLAG = { alive: 1, ground: 2, using: 4, reloading: 8, gold: 16, carrier: 32, rush: 64, slow: 128, marked: 256 } as const;
 
 export interface Snap {
   n: number; t: number; ph: Phase; pt: number; r: number; sc: [number, number]; tw: number; win: number; why: string;
-  f: FighterRow[]; j: number[][]; c: number[][]; rv: number[];
+  f: FighterRow[]; j: number[][]; c: number[][]; bx: number[]; rv: number[];
   b: { s: string; x: number; y: number; z: number; t: number; site: number; by: number };
   me: Self; ev: GameEvent[]; roles: [number, number];
 }
 export interface Self {
   ack: number; x: number; y: number; z: number; vx: number; vy: number; vz: number; ground: boolean; jumps: number; held: boolean;
   speed: number; gravity: number; mj: number; frozen: boolean;
-  ammo: number; mag: number; reload: number; jars: number; perk: number; luck: number; use: number; can: string; cards: Card[]; picked: number;
+  ammo: number; spare: number; mag: number; reload: number; jars: number; perk: number; luck: number; use: number; can: string; cards: Card[]; picked: number;
 }

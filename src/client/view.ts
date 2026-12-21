@@ -1,13 +1,20 @@
 // Animated fighters, cameras and everything that is drawn from a snapshot.
 import * as THREE from 'three';
 import { MAPS, type GameMap } from '../sim/map.ts';
-import { EYE, RAIDER, WEAPONS, type Role } from '../sim/config.ts';
+import { EYE, LOOK, RAIDER, WEAPONS, type Look, type Role } from '../sim/config.ts';
 import { Fx } from './fx.ts';
 import { buildLevel } from './level.ts';
 import { Rig, ease } from './rig.ts';
-import { boomboxGeo, crateGeo, jarGeo, makeFighter, makeGun, vinyl, type FighterParts } from './models.ts';
+import { ammoGeo, boomboxGeo, crateGeo, jarGeo, makeFighter, makeGun, makeMag, vinyl, type FighterParts } from './models.ts';
 
-export interface Pose { x: number; y: number; z: number; yaw: number; pitch: number; alive: boolean; ground: boolean; using: boolean; gold: boolean; carrier: boolean; weapon: number }
+export interface Pose { x: number; y: number; z: number; yaw: number; pitch: number; alive: boolean; ground: boolean; using: boolean; gold: boolean; carrier: boolean; weapon: number; reloading?: boolean }
+
+/** Reload pose at `k` from 0 to 1: tilt the weapon, fetch ammo, push it in, settle. */
+export function reloadPose(k: number) {
+  const up = (a: number, b: number) => { const q = Math.max(0, Math.min(1, (k - a) / (b - a))); return q * q * (3 - 2 * q); };
+  if (k <= 0 || k >= 1) return { tilt: 0, reach: 0, mag: false, tap: 0 };
+  return { tilt: up(0, 0.16) * (1 - up(0.84, 1)), reach: up(0.12, 0.34) * (1 - up(0.46, 0.72)), mag: k > 0.34 && k < 0.76, tap: Math.max(0, 1 - Math.abs(k - 0.76) / 0.07) };
+}
 
 const blobTex = () => {
   const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d')!;
@@ -17,11 +24,11 @@ const blobTex = () => {
 
 export class FighterView {
   parts: FighterParts; readonly group = new THREE.Group(); muzzle = new THREE.Object3D();
-  private walk = 0; private speed = 0; private lx = 0; private lz = 0; private fall = 0; private kick = 0; private gunKey = ''; private shadow: THREE.Mesh;
+  private walk = 0; private speed = 0; private lx = 0; private lz = 0; private fall = 0; private kick = 0; private reload = 0; private gunKey = ''; private shadow: THREE.Mesh;
   tag: THREE.Sprite | null = null;
 
-  constructor(readonly role: Role, v: number, blob: THREE.Material) {
-    this.parts = makeFighter(role, v); this.group.add(this.parts.root);
+  constructor(readonly role: Role, look: Look, blob: THREE.Material) {
+    this.parts = makeFighter(role, look); this.group.add(this.parts.root);
     this.shadow = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 1.3).rotateX(-Math.PI / 2), blob); this.shadow.position.y = 0.03; this.group.add(this.shadow);
   }
   setTag(name: string, color: string) {
@@ -47,12 +54,16 @@ export class FighterView {
     q.torso.rotation.z = s * 0.05 * k; q.torso.rotation.y = s * 0.09 * k; q.torso.rotation.x = -crouch;
     q.head.scale.setScalar(bigHead ? 2 : 1); q.head.rotation.x = p.pitch * 0.6 - crouch; q.head.rotation.z = -s * 0.05 * k;
     this.kick = Math.max(0, this.kick - dt * 8);
-    q.aim.rotation.x = (p.using ? -0.7 : p.pitch) + this.kick * 0.12; q.aim.position.z = this.kick * 0.07;
+    q.aim.rotation.x = (p.using ? -0.7 : p.pitch) + this.kick * 0.12;
+    this.reload = p.reloading ? this.reload + dt / WEAPONS[p.weapon].reload : 0;
+    const r = reloadPose(this.reload);
+    q.gun.rotation.set(r.tilt * 0.35, 0, r.tilt * 0.55); q.gun.position.y = -0.03 - r.tilt * 0.05 + r.tap * 0.05; q.armL.rotation.set(-r.reach * 0.95, -r.reach * 0.35, 0); q.mag.visible = r.mag;
+    q.head.rotation.x -= r.tilt * 0.22; q.aim.position.z = this.kick * 0.07;
     q.pack.visible = p.carrier; this.shadow.visible = p.alive && p.ground;
     if (this.tag) this.tag.visible = p.alive;
     const key = `${p.weapon}${p.gold}`;
     if (key !== this.gunKey) {
-      this.gunKey = key; q.gun.clear(); const g = makeGun(WEAPONS[p.weapon].id, p.gold); g.mesh.scale.setScalar(1.15); q.gun.add(g.mesh);
+      this.gunKey = key; q.gun.clear(); q.mag.clear(); q.mag.add(makeMag(WEAPONS[p.weapon].id)); const g = makeGun(WEAPONS[p.weapon].id, p.gold); g.mesh.scale.setScalar(1.15); q.gun.add(g.mesh);
       this.muzzle.position.set(0, 0.07, g.muzzle * 1.15); q.gun.add(this.muzzle);
     }
   }
@@ -61,7 +72,7 @@ export class FighterView {
 
 export class Stage {
   renderer: THREE.WebGLRenderer; scene = new THREE.Scene(); cam = new THREE.PerspectiveCamera(70, 1, 0.08, 500); fx: Fx;
-  hands = new THREE.Scene(); handCam = new THREE.PerspectiveCamera(58, 1, 0.02, 10); private handRoot = new THREE.Group(); private handKey = ''; private handKick = 0; private handMuzzle = -0.5; private sway = 0;
+  hands = new THREE.Scene(); handCam = new THREE.PerspectiveCamera(58, 1, 0.02, 10); private handRoot = new THREE.Group(); private handKey = ''; private handKick = 0; private handMuzzle = -0.5; private sway = 0; private handL = new THREE.Group(); private handMag = new THREE.Group(); private boxes: THREE.Mesh[] = [];
   blob: THREE.Material; bomb: THREE.Mesh; private crates = new Map<number, THREE.Group>(); private jars = new Map<number, THREE.Mesh>(); private fog = new THREE.Fog('#cfe9dc', 60, 230); private beam: THREE.Mesh;
   private ratio = 1; private slow = 0; private frames = 0; shake = 0; private time = 0; rig = new Rig(); map: GameMap = MAPS[0]; private level: THREE.Group | null = null; private clear = '#cfe9dc';
 
@@ -87,7 +98,8 @@ export class Stage {
         if ((o as THREE.DirectionalLight).isDirectionalLight) (o as THREE.DirectionalLight).dispose();
       });
     }
-    const { group, fog } = buildLevel(m); this.map = m; this.level = group; this.clear = fog; this.scene.add(group);
+    const { group, fog } = buildLevel(m); this.map = m; this.level = group;
+    this.boxes = m.ammoSpots.map(([x, z], i) => { const b = new THREE.Mesh(ammoGeo(), vinyl); b.position.set(x, 0, z); b.rotation.y = i * 1.3; group.add(b); return b; }); this.clear = fog; this.scene.add(group);
     this.renderer.shadowMap.needsUpdate = true; this.setFog(false);
   }
   resize() {
@@ -113,32 +125,40 @@ export class Stage {
     const base = this.cam.aspect < 1 ? 82 : 66, f = (2 * Math.atan(Math.tan((base * Math.PI) / 360) / zoom) * 180) / Math.PI;
     const n = this.cam.fov + (f - this.cam.fov) * ease(16, dt); if (Math.abs(n - this.cam.fov) > 0.01) { this.cam.fov = n; this.cam.updateProjectionMatrix(); }
   }
+  /** Close view of one figure, beside or above the wardrobe panel. */
+  mirror() {
+    const land = this.cam.aspect > 1; this.cam.fov = land ? 38 : 44; this.cam.position.set(32, 1.5, land ? 57.6 : 59.2); this.cam.updateProjectionMatrix();
+    this.cam.lookAt(land ? 30.9 : 32, land ? 1.05 : 0.1, 53);
+  }
   orbit(t: number) {
     const a = Math.sin(t * 0.12) * 0.12, land = this.cam.aspect > 1;
     this.cam.position.set(31.4 + Math.sin(a) * 5, 1.35, 57.2); this.cam.fov = land ? 46 : 62; this.cam.updateProjectionMatrix();
     this.cam.lookAt(land ? 30.1 : 31.3, land ? 1.3 : 0.35, 52);
   }
 
-  handsUpdate(role: Role, weapon: number, gold: boolean, dt: number, moving: number, reload: number, yawV: number) {
-    const key = `${role}${weapon}${gold}`;
+  handsUpdate(role: Role, look: Look, weapon: number, gold: boolean, dt: number, moving: number, reload: number, yawV: number) {
+    const key = `${role}${weapon}${gold}${look[3]}`;
     if (key !== this.handKey) {
       this.handKey = key; this.handRoot.clear();
       const g = makeGun(WEAPONS[weapon].id, gold); this.handMuzzle = g.muzzle; this.handRoot.add(g.mesh);
-      const c = role === RAIDER ? ['#4b2e55', '#e8553a'] : ['#f6c945', '#1b8a84'];
+      this.handL.clear(); this.handMag.clear(); this.handMag.add(makeMag(WEAPONS[weapon].id)); this.handMag.position.set(-0.03, 0.08, -0.27); this.handL.add(this.handMag); this.handRoot.add(this.handL);
+      const c = role === RAIDER ? ['#4b2e55', '#e8553a'] : ['#f6c945', '#1b8a84']; if (look[3]) c[0] = LOOK.accent[look[3]];
       const mat = (h: string) => new THREE.MeshPhongMaterial({ color: h, shininess: 38, specular: '#333' });
       const mitt = new THREE.SphereGeometry(0.075, 14, 10), arm = new THREE.CapsuleGeometry(0.062, 0.4, 4, 10);
-      for (const [x, y, z, rx, rz] of [[0.02, -0.08, 0.05, 1.25, 0.25], [-0.06, -0.05, -0.27, 1.05, -0.65]]) { const m = new THREE.Mesh(mitt, mat(c[0])); m.position.set(x, y, z); const a = new THREE.Mesh(arm, mat(c[1])); a.position.set(x + (rz > 0 ? 0.07 : -0.16), y - 0.12, z + 0.25); a.rotation.set(rx, 0, rz); this.handRoot.add(m, a); }
+      for (const [x, y, z, rx, rz] of [[0.02, -0.08, 0.05, 1.25, 0.25], [-0.06, -0.05, -0.27, 1.05, -0.65]]) { const m = new THREE.Mesh(mitt, mat(c[0])); m.position.set(x, y, z); const a = new THREE.Mesh(arm, mat(c[1])); a.position.set(x + (rz > 0 ? 0.07 : -0.16), y - 0.12, z + 0.25); a.rotation.set(rx, 0, rz); (rz > 0 ? this.handRoot : this.handL).add(m, a); }
     }
     this.sway += dt * 9 * moving; this.handKick = Math.max(0, this.handKick - dt * 8);
-    const dip = reload > 0 ? 0.16 : 0, narrow = this.cam.aspect < 1;
-    this.handRoot.position.set((narrow ? 0.14 : 0.27) + Math.cos(this.sway) * 0.008 * moving - yawV * 0.02, -0.26 - dip + Math.abs(Math.sin(this.sway)) * 0.012 * moving, -0.6 + this.handKick * 0.08);
-    this.handRoot.rotation.set(this.handKick * 0.12 - dip * 3, 0.05, dip * 2);
+    const r = reloadPose(reload), narrow = this.cam.aspect < 1;
+    this.handRoot.position.set((narrow ? 0.14 : 0.27) + Math.cos(this.sway) * 0.008 * moving - yawV * 0.02, -0.26 - r.tilt * 0.07 + r.tap * 0.035 + Math.abs(Math.sin(this.sway)) * 0.012 * moving, -0.6 + this.handKick * 0.08);
+    this.handRoot.rotation.set(this.handKick * 0.12 - r.tilt * 0.1, 0.05 + r.tilt * 0.3, r.tilt * 0.5);
+    this.handL.position.set(-r.reach * 0.1, -r.reach * 0.42, r.reach * 0.12); this.handMag.visible = r.mag;
   }
   handsKick() { this.handKick = 1; }
   handMuzzleWorld() { const v = new THREE.Vector3(0, 0.06, this.handMuzzle).applyMatrix4(this.handRoot.matrixWorld); return v.multiplyScalar(1).applyQuaternion(this.cam.quaternion).add(this.cam.position); }
 
-  items(crates: number[][], jars: number[][], bomb: { s: string; x: number; y: number; z: number; t: number }, dt: number) {
+  items(boxes: number[], crates: number[][], jars: number[][], bomb: { s: string; x: number; y: number; z: number; t: number }, dt: number) {
     this.time += dt;
+    this.boxes.forEach((b, i) => { b.visible = boxes[i] !== 0; });
     const sync = <T extends THREE.Object3D>(map: Map<number, T>, ids: Set<number>) => { for (const [id, m] of map) if (!ids.has(id)) { this.scene.remove(m); map.delete(id); } };
     sync(this.crates, new Set(crates.map((c) => c[0]))); sync(this.jars, new Set(jars.map((c) => c[0])));
     for (const [id, x, z, y] of crates) {

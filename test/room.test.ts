@@ -43,6 +43,11 @@ describe('room', () => {
     r.handle(a.p, { t: 'map', map: 2 }); r.handle(b.p, { t: 'map', map: 1 }); r.handle(a.p, { t: 'start' });
     expect(r.world!.map.id).toBe('peak'); expect(b.got.find((m) => m.t === 'go')).toMatchObject({ map: 2 });
   });
+  it('shares valid looks and repairs bad ones', () => {
+    const r = new Room('AAAAA'), got: ServerMsg[] = [], a = r.join('A', 'token-A', (m) => got.push(m), [2, 3, 99, 'x']) as Player;
+    r.handle(a, { t: 'start' }); const go = got.find((m) => m.t === 'go') as Extract<ServerMsg, { t: 'go' }>;
+    expect(go.looks[a.seat]).toEqual([2, 3, 0, 0]); expect(go.looks.length).toBe(8);
+  });
   it('survives malformed input', () => {
     const r = new Room('AAAAA'), a = client(r, 'A');
     r.handle(a.p, { t: 'start' }); toLive(r);

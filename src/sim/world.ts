@@ -1,9 +1,9 @@
 // The authoritative match. No rendering, no networking, no timers of its own:
 // call step() at TICK and read the state back.
 import {
-  BODY_R, BOOM_TIME, BTN, CRATE_LOOT, DRAW_TIME, EYE, GRAVITY, HEAD_R, HEAD_Y, LIVE_TIME, OVER_TIME,
-  PERKS, PLANT_TIME, RAIDER, SQUAD_SIZE, SWAP_AFTER, TICK, TWISTS, UNPLUG_TIME, WARDEN, WEAPONS, WIN_ROUNDS,
-  type Card, type Role,
+  AMMO_RESPAWN, BODY_R, BONK, BOOM_TIME, BTN, CRATE_LOOT, DRAW_TIME, EYE, GRAVITY, HEAD_R, HEAD_Y, LIVE_TIME, OVER_TIME,
+  PERKS, PLANT_TIME, RAIDER, SQUAD_SIZE, SWAP_AFTER, TICK, TWISTS, UNPLUG_TIME, WARDEN, WEAPONS, WIN_ROUNDS, lookSize,
+  type Card, type Look, type Role,
 } from './config.ts';
 import { MAPS, cellAt, type GameMap } from './map.ts';
 import { moveBody, type Body, type Cmd, type MoveEnv } from './move.ts';
@@ -15,7 +15,7 @@ export type GameEvent = { e: string; [k: string]: unknown };
 export interface Fighter extends Body {
   id: number; squad: 0 | 1; name: string; human: boolean; brain: Brain;
   yaw: number; pitch: number; hp: number; armor: number; alive: boolean;
-  weapon: number; gold: boolean; perk: number; ammo: number; reloadT: number; fireT: number; fireHeld: boolean;
+  weapon: number; gold: boolean; perk: number; look: Look; ammo: number; spare: number; heat: number; slowT: number; markT: number; reloadT: number; fireT: number; fireHeld: boolean;
   jars: number; jarT: number; rushT: number; wobbled: boolean; using: number; badLuck: number;
   cards: Card[]; picked: number; kills: number; deaths: number; hurtT: number;
   trail: { t: number; x: number; y: number; z: number }[];
@@ -30,6 +30,8 @@ const PI2 = Math.PI * 2;
 export const angDiff = (a: number, b: number) => { const d = (a - b) % PI2; return d > Math.PI ? d - PI2 : d < -Math.PI ? d + PI2 : d; };
 export const dirOf = (yaw: number, pitch: number): [number, number, number] =>
   [-Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch)];
+/** Fire rate multiplier for weapons that speed up while the trigger is held. */
+export const rampOf = (w: { ramp?: boolean }, heat: number) => (w.ramp ? 0.7 + heat * 1.3 : 1);
 const perkIs = (f: Fighter, id: string) => PERKS[f.perk]?.id === id;
 
 export class World {
@@ -37,6 +39,8 @@ export class World {
   twist = 0; winner = -1; reason = '';
   fighters: Fighter[] = [];
   jars: Jar[] = []; crates: Crate[] = [];
+  /** Ammo boxes: seconds until each one is back. 0 means it is there. */
+  boxes: number[] = [];
   bomb: Boombox = { state: 'none', x: 0, y: 0, z: 0, by: -1, t: 0, site: -1, prog: 0 };
   reveal = [0, 0];
   events: GameEvent[] = [];
@@ -50,13 +54,15 @@ export class World {
       this.fighters.push({
         id: i, squad: (i < SQUAD_SIZE ? 0 : 1), name: names[i], human: false, brain: new Brain(),
         x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, ground: true, jumps: 0, held: false,
-        yaw: 0, pitch: 0, hp: 100, armor: 0, alive: true, weapon: 0, gold: false, perk: 0, ammo: 0, reloadT: 0, fireT: 0, fireHeld: false,
+        yaw: 0, pitch: 0, hp: 100, armor: 0, alive: true, weapon: 0, gold: false, perk: 0, look: [0, 0, 0, 0], ammo: 0, spare: 0, heat: 0, slowT: 0, markT: 0, reloadT: 0, fireT: 0, fireHeld: false,
         jars: 1, jarT: 0, rushT: 0, wobbled: false, using: 0, badLuck: 0, cards: [], picked: -1, kills: 0, deaths: 0, hurtT: 9,
         trail: [], queue: [], ack: 0, credit: 0,
       });
     }
+    for (const f of this.fighters) f.look = this.randomLook();
     this.startRound();
   }
+  randomLook(): Look { return lookSize.map((n, i) => (i && this.rand() < 0.4 ? 0 : Math.floor(this.rand() * n))) as Look; }
 
   get swapped() { return this.round > SWAP_AFTER; }
   roleOf(squad: number): Role { return (this.swapped ? 1 - squad : squad) as Role; }
@@ -72,7 +78,7 @@ export class World {
   private startRound() {
     this.round++;
     this.phase = 'draw'; this.phaseT = DRAW_TIME; this.reason = ''; this.winner = -1;
-    this.jars = []; this.crates = []; this.reveal = [0, 0];
+    this.jars = []; this.crates = []; this.boxes = this.map.ammoSpots.map(() => 0); this.reveal = [0, 0];
     this.twist = this.round === 1 ? 0 : 1 + Math.floor(this.rand() * (TWISTS.length - 1));
     this.crateT = 8; this.shuffleT = 15;
     const seat = [0, 0];
@@ -80,7 +86,7 @@ export class World {
       const role = this.roleOf(f.squad), [x, z] = this.map.spawns[role][seat[f.squad]++];
       Object.assign(f, {
         x, z, y: 0, vx: 0, vy: 0, vz: 0, ground: true, jumps: 0, yaw: this.map.spawnYaw(x, z), pitch: 0,
-        hp: 100, armor: 0, alive: true, jars: 1, jarT: 0, rushT: 0, wobbled: false, using: 0, reloadT: 0, fireT: 0, hurtT: 9, picked: -1, trail: [],
+        hp: 100, armor: 0, alive: true, jars: 1, jarT: 0, rushT: 0, wobbled: false, using: 0, reloadT: 0, fireT: 0, hurtT: 9, picked: -1, trail: [], heat: 0, slowT: 0, markT: 0,
       });
       f.cards = this.drawCards(f);
       f.brain.newRound(this, f);
@@ -97,8 +103,8 @@ export class World {
   private behind(f: Fighter) { return Math.max(0, this.score[1 - f.squad] - this.score[f.squad]); }
 
   private drawCards(f: Fighter): Card[] {
-    const bag: number[] = [];
-    WEAPONS.forEach((w, i) => { for (let n = 0; n < w.weight * 10; n++) bag.push(i); });
+    const bag: number[] = [], role = this.roleOf(f.squad);
+    WEAPONS.forEach((w, i) => { if (w.side === undefined || w.side === role) for (let n = 0; n < w.weight * 10; n++) bag.push(i); });
     const out: Card[] = [];
     while (out.length < 3) {
       const w = this.pick(bag), k = Math.floor(this.rand() * PERKS.length);
@@ -118,8 +124,9 @@ export class World {
   }
 
   arm(f: Fighter, w: number, gold: boolean) {
-    f.weapon = w; f.gold = gold; f.ammo = this.magOf(f); f.reloadT = 0; f.fireT = 0.25;
+    f.weapon = w; f.gold = gold; f.ammo = this.magOf(f); f.spare = f.ammo * WEAPONS[w].spare; f.reloadT = 0; f.fireT = 0.25; f.heat = 0;
   }
+  private randomGun(f: Fighter) { const role = this.roleOf(f.squad); return this.pick(WEAPONS.map((_, i) => i).filter((i) => (WEAPONS[i].side ?? role) === role)); }
   magOf(f: Fighter) { return Math.round(WEAPONS[f.weapon].mag * (f.gold ? 1.5 : 1)); }
 
   private endRound(squad: number, reason: string) {
@@ -142,7 +149,7 @@ export class World {
 
   envOf(f: Fighter): MoveEnv {
     return {
-      speed: WEAPONS[f.weapon].speed * (perkIs(f, 'slippers') ? 1.15 : 1) * (f.rushT > 0 ? 1.35 : 1) * (this.twistIs('sugar') ? 1.3 : 1),
+      speed: WEAPONS[f.weapon].speed * (perkIs(f, 'slippers') ? 1.15 : 1) * (f.rushT > 0 ? 1.35 : 1) * (this.twistIs('sugar') ? 1.3 : 1) * (f.slowT > 0 ? 0.6 : 1),
       gravity: this.twistIs('moon') ? GRAVITY * 0.35 : GRAVITY,
       jumps: perkIs(f, 'springy') ? 2 : 1,
       frozen: this.phase === 'draw' || this.phase === 'done' || !f.alive || f.using > 0,
@@ -170,7 +177,7 @@ export class World {
       } else this.apply(f, f.brain.think(this, f, dt), dt);
       f.trail.push({ t: this.t, x: f.x, y: f.y, z: f.z });
       if (f.trail.length > 20) f.trail.shift();
-      f.rushT = Math.max(0, f.rushT - dt); f.hurtT += dt;
+      f.rushT = Math.max(0, f.rushT - dt); f.slowT = Math.max(0, f.slowT - dt); f.markT = Math.max(0, f.markT - dt); f.hurtT += dt;
     }
     this.stepJars(dt);
     if (this.phase === 'live') { this.stepBomb(dt); this.stepCrates(dt); this.checkEnd(); }
@@ -206,13 +213,16 @@ export class World {
     const w = WEAPONS[f.weapon], fire = (c.b & BTN.fire) !== 0 && f.using <= 0;
     if (f.reloadT > 0) {
       f.reloadT -= dt;
-      if (f.reloadT <= 0) { f.reloadT = 0; f.ammo = this.magOf(f); }
-    } else if (f.ammo <= 0 || ((c.b & BTN.reload) && f.ammo < this.magOf(f))) {
+      if (f.reloadT <= 0) { const n = Math.min(this.magOf(f) - f.ammo, f.spare); f.reloadT = 0; f.ammo += n; f.spare -= n; }
+    } else if (f.spare > 0 && (f.ammo <= 0 || ((c.b & BTN.reload) && f.ammo < this.magOf(f)))) {
       f.reloadT = w.reload; this.emit('reload', { i: f.id });
+    } else if (f.ammo <= 0) {
+      if (fire && f.fireT <= 0) { f.fireT = BONK.wait; this.bonk(f, c); }
     } else if (fire && f.fireT <= 0 && (w.auto || !f.fireHeld)) {
-      f.fireT = 1 / w.rate; f.ammo--;
+      f.fireT = 1 / (w.rate * rampOf(w, f.heat)); f.ammo--;
       this.shoot(f, c);
     }
+    f.heat = Math.max(0, Math.min(1, f.heat + (fire && f.ammo > 0 && f.reloadT <= 0 ? dt / 1.6 : -dt * 1.5)));
     f.fireHeld = fire;
     if ((c.b & BTN.jar) && f.jars > 0 && f.jarT <= 0) {
       f.jars--; f.jarT = 0.8;
@@ -226,6 +236,14 @@ export class World {
     const [dx, dy, dz] = dirOf(c.ay, Math.min(1.4, c.ap + 0.12));
     this.jars.push({ id: this.nextId++, by: f.id, x: f.x + dx * 0.5, y: f.y + EYE + dy * 0.3, z: f.z + dz * 0.5, vx: dx * speed + f.vx * 0.4, vy: dy * speed + 1.5, vz: dz * speed + f.vz * 0.4, fuse, dmg, contact });
     this.emit('throw', { i: f.id });
+  }
+
+  private bonk(f: Fighter, c: Cmd) {
+    this.emit('bonk', { i: f.id });
+    const [dx, dy, dz] = dirOf(c.ay, c.ap), hit = this.hitFighter(f, f.x, f.y + EYE, f.z, dx, dy, dz, BONK.range, c.rt);
+    if (!hit || this.map.raycast(f.x, f.y + EYE, f.z, dx, dy, dz, hit.t)) return;
+    hit.f.vx += dx * 7; hit.f.vz += dz * 7;
+    this.hurt(hit.f, f, BONK.dmg, false, hit.f.x, hit.f.y + 1.2, hit.f.z);
   }
 
   private shoot(f: Fighter, c: Cmd) {
@@ -243,7 +261,15 @@ export class World {
       for (let bounce = 0; bounce < (this.twistIs('bouncy') ? 4 : 1); bounce++) {
         const wall = this.map.raycast(ox, oy, oz, dx, dy, dz, left);
         const far = wall ? wall.t : left;
-        const hit = this.hitFighter(f, ox, oy, oz, dx, dy, dz, far, c.rt);
+        if (w.pierce) {
+          // The note keeps going: hurt everyone on the line, then draw it to the wall.
+          const seen = new Set<number>();
+          for (let q; (q = this.hitFighter(f, ox, oy, oz, dx, dy, dz, far, c.rt, seen));) {
+            seen.add(q.f.id); const o = dealt.get(q.f.id) ?? { d: 0, head: false, x: ox + dx * q.t, y: oy + dy * q.t, z: oz + dz * q.t };
+            o.d += w.dmg * power * (q.head ? 1.8 : 1); o.head ||= q.head; dealt.set(q.f.id, o);
+          }
+        }
+        const hit = w.pierce ? null : this.hitFighter(f, ox, oy, oz, dx, dy, dz, far, c.rt);
         const t = hit ? hit.t : far, ex = ox + dx * t, ey = oy + dy * t, ez = oz + dz * t;
         p.push(+ox.toFixed(2), +oy.toFixed(2), +oz.toFixed(2), +ex.toFixed(2), +ey.toFixed(2), +ez.toFixed(2));
         if (hit) {
@@ -259,14 +285,17 @@ export class World {
       }
     }
     this.emit('shot', { i: f.id, w: f.weapon, p });
-    for (const [id, o] of dealt) this.hurt(this.fighters[id], f, o.d, o.head, o.x, o.y, o.z);
+    for (const [id, o] of dealt) {
+      const q = this.fighters[id]; this.hurt(q, f, o.d, o.head, o.x, o.y, o.z);
+      if (w.slow) q.slowT = w.slow; if (w.mark) q.markT = w.mark;
+    }
   }
 
-  private hitFighter(by: Fighter, ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, max: number, rt: number) {
+  private hitFighter(by: Fighter, ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, max: number, rt: number, skip?: Set<number>) {
     let best: { f: Fighter; t: number; head: boolean } | null = null;
     const hr = HEAD_R * (this.twistIs('noggin') ? 2 : 1), hy = HEAD_Y + (hr - HEAD_R);
     for (const f of this.fighters) {
-      if (!f.alive || f.squad === by.squad) continue;
+      if (!f.alive || f.squad === by.squad || skip?.has(f.id)) continue;
       const p = by.human ? this.past(f, rt) : f;
       const lx = p.x - ox, ly = p.y + hy - oy, lz = p.z - oz;
       const m = lx * dx + ly * dy + lz * dz, d2 = lx * lx + ly * ly + lz * lz - m * m;
@@ -426,14 +455,26 @@ export class World {
     if (this.twistIs('crates') && (this.crateT -= dt) <= 0) { this.crateT = 5; this.dropCrate(); }
     if (this.twistIs('shuffle') && (this.shuffleT -= dt) <= 0) {
       this.shuffleT = 15;
-      for (const f of this.fighters) if (f.alive) this.arm(f, Math.floor(this.rand() * WEAPONS.length), f.gold);
+      for (const f of this.fighters) if (f.alive) this.arm(f, this.randomGun(f), f.gold);
       this.emit('shuffle');
     }
+    this.boxes.forEach((left, i) => {
+      if (left > 0) { this.boxes[i] = Math.max(0, left - dt); return; }
+      const [x, z] = this.map.ammoSpots[i], f = this.fighters.find((o) => o.alive && Math.hypot(o.x - x, o.z - z) < 1.2 && o.y < 1.2 && this.refill(o, 1));
+      if (f) { this.boxes[i] = AMMO_RESPAWN; this.emit('ammo', { i: f.id, x, z }); }
+    });
     for (const c of [...this.crates]) {
       c.y = Math.max(0, c.y - 7 * dt);
       const f = c.y < 0.5 && this.fighters.find((o) => o.alive && Math.hypot(o.x - c.x, o.z - c.z) < 1.25 && o.y < 1.2);
       if (f) { this.crates.splice(this.crates.indexOf(c), 1); this.open(f, c); }
     }
+  }
+
+  /** Adds spare magazines up to one and a half times the starting amount. False when there is no room. */
+  refill(f: Fighter, mags: number) {
+    const mag = this.magOf(f), max = mag * Math.max(2, WEAPONS[f.weapon].spare) * 1.5;
+    if (f.spare >= max) return false;
+    f.spare = Math.min(max, f.spare + mag * mags); return true;
   }
 
   private open(f: Fighter, c: Crate) {
@@ -442,7 +483,7 @@ export class World {
     if ((loot === 'dud' || loot === 'spring') && this.behind(f) > 0) loot = this.pick(CRATE_LOOT);
     if (loot === 'heal') f.hp = Math.min(100, f.hp + 50);
     if (loot === 'armor') f.armor = Math.min(100, f.armor + 50);
-    if (loot === 'golden') this.arm(f, Math.floor(this.rand() * WEAPONS.length), true);
+    if (loot === 'golden') this.arm(f, this.randomGun(f), true); else this.refill(f, 1);
     if (loot === 'reveal') this.reveal[f.squad] = 7;
     if (loot === 'rush') f.rushT = 9;
     if (loot === 'jars') f.jars += 2;
@@ -452,9 +493,10 @@ export class World {
 
   // --- Seats --------------------------------------------------------------
 
-  seatHuman(id: number, name: string) {
+  seatHuman(id: number, name: string, look?: Look) {
     const f = this.fighters[id];
     Object.assign(f, { human: true, name, queue: [], ack: 0, credit: 3 });
+    if (look) f.look = look;
   }
   seatBot(id: number, name: string) {
     const f = this.fighters[id];

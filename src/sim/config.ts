@@ -20,6 +20,17 @@ export const WALK = 5.4;
 export const GRAVITY = 18;
 export const JUMP_V = 6.9;
 
+/** Appearance choices. Jackets keep the side's colour so nobody is mistaken for the other side. */
+export const LOOK = {
+  skin: ['#f2c09a', '#e6aa7c', '#c98a5e', '#a8704a', '#8b5a3c', '#5f3d2c'],
+  hat: ['Classic', 'Party hat', 'Bucket', 'Fried egg', 'Flowerpot', 'Propeller cap', 'Pickle', 'No hat'],
+  face: ['Classic', 'Round glasses', 'Eyepatch', 'Red nose', 'Big moustache', 'Sleepy mask', 'Plain face'],
+  accent: ['', '#f6c945', '#7b3fa0', '#2f7fb8', '#6fae3a', '#f28aa5', '#f4ead0', '#2b2b3a'],
+} as const;
+export type Look = [skin: number, hat: number, face: number, accent: number];
+export const lookSize = [LOOK.skin.length, LOOK.hat.length, LOOK.face.length, LOOK.accent.length];
+export const cleanLook = (v: unknown): Look => lookSize.map((n, i) => { const q = Array.isArray(v) ? Number(v[i]) : 0; return Number.isInteger(q) && q >= 0 && q < n ? q : 0; }) as Look;
+
 /** Role 0 plants the Boombox, role 1 unplugs it. */
 export type Role = 0 | 1;
 export const RAIDER = 0;
@@ -33,20 +44,31 @@ export interface Weapon {
   spread: number; pellets: number; range: number;
   auto: boolean; speed: number; zoom: number; weight: number;
   kind: 'ray' | 'lob' | 'honk';
+  /** Spare magazines at the start of a round. */
+  spare: number;
+  /** Only this side finds it. */
+  side?: Role;
+  /** Effects: fires faster while held, goes through people, slows, or marks for the whole team. */
+  ramp?: boolean; pierce?: boolean; slow?: number; mark?: number;
+  about: string;
 }
 
 const w = (o: Partial<Weapon> & Pick<Weapon, 'id' | 'name' | 'blurb' | 'dmg' | 'rate' | 'mag'>): Weapon => ({
-  reload: 1.8, spread: 0.012, pellets: 1, range: 90, auto: false, speed: 1, zoom: 1.25, weight: 3, kind: 'ray', ...o,
+  reload: 1.8, spread: 0.012, pellets: 1, range: 90, auto: false, speed: 1, zoom: 1.25, weight: 3, kind: 'ray', spare: 2, about: '', ...o,
 });
 
 export const WEAPONS: Weapon[] = [
-  w({ id: 'popper', name: 'Popper', blurb: 'Quick, light sidearm', dmg: 27, rate: 5, mag: 12, reload: 1.2, spread: 0.01, speed: 1.08, weight: 2 }),
-  w({ id: 'rattler', name: 'Rattler', blurb: 'Sprays a lot, fast', dmg: 15, rate: 12, mag: 32, spread: 0.034, auto: true, speed: 1.04, range: 60 }),
-  w({ id: 'chugger', name: 'Chugger', blurb: 'Steady all-round rifle', dmg: 24, rate: 7.5, mag: 24, spread: 0.016, auto: true, zoom: 1.5 }),
-  w({ id: 'knocker', name: 'Door Knocker', blurb: 'Huge up close', dmg: 13, rate: 1.3, mag: 6, reload: 2.2, spread: 0.075, pellets: 8, range: 26 }),
-  w({ id: 'postcard', name: 'Postcard', blurb: 'One long-range delivery', dmg: 88, rate: 0.8, mag: 4, reload: 2.6, spread: 0.002, speed: 0.92, zoom: 3.2, weight: 1.6 }),
-  w({ id: 'lobber', name: 'Jar Lobber', blurb: 'Fires exploding pickle jars', dmg: 70, rate: 1.1, mag: 4, reload: 2.6, spread: 0.01, speed: 0.95, weight: 1.3, kind: 'lob' }),
-  w({ id: 'honker', name: 'Honker', blurb: 'Blasts people off their feet', dmg: 34, rate: 1.5, mag: 5, reload: 2, spread: 0, range: 10, speed: 1.06, weight: 1.3, kind: 'honk' }),
+  w({ id: 'popper', name: 'Popper', blurb: 'Quick, light sidearm', dmg: 27, rate: 5, mag: 12, spare: 4, reload: 1.2, spread: 0.01, speed: 1.08, weight: 2, about: 'The factory door alarm, rebuilt to be useful. Light enough that you run faster with it.' }),
+  w({ id: 'rattler', name: 'Rattler', blurb: 'Sprays a lot, fast', dmg: 15, rate: 12, mag: 32, spread: 0.034, auto: true, speed: 1.04, range: 60, about: 'Shakes like a jar of loose bolts. Forgives bad aim up close and wastes ammo far away.' }),
+  w({ id: 'chugger', name: 'Chugger', blurb: 'Steady all-round rifle', dmg: 24, rate: 7.5, mag: 24, spread: 0.016, auto: true, zoom: 1.5, about: 'Built from a bottling pump. No tricks, just works at any distance.' }),
+  w({ id: 'knocker', name: 'Door Knocker', blurb: 'Huge up close', dmg: 13, rate: 1.3, mag: 6, spare: 3, reload: 2.2, spread: 0.075, pellets: 8, range: 26, about: 'Eight pellets at once. Knock first, ask who is there later.' }),
+  w({ id: 'postcard', name: 'Postcard', blurb: 'One long-range delivery', dmg: 88, rate: 0.8, mag: 4, reload: 2.6, spare: 3, spread: 0.002, speed: 0.92, zoom: 3.2, weight: 1.6, about: 'Greetings from very far away. Aim, breathe, send. It slows you down.' }),
+  w({ id: 'lobber', name: 'Jar Lobber', blurb: 'Fires exploding pickle jars', dmg: 70, rate: 1.1, mag: 4, reload: 2.6, spare: 1, spread: 0.01, speed: 0.95, weight: 1.3, kind: 'lob', about: 'Lobs jars in an arc, over crates and even over walls. Mind your own feet.' }),
+  w({ id: 'honker', name: 'Honker', blurb: 'Blasts people off their feet', dmg: 34, rate: 1.5, mag: 5, reload: 2, spare: 3, spread: 0, range: 10, speed: 1.06, weight: 1.3, kind: 'honk', about: 'A ship horn on a handle. Little damage, but it throws people off ledges, sites and good ideas.' }),
+  w({ id: 'popcorn', name: 'Popcorn Maker', blurb: 'The longer you fire, the faster it pops', dmg: 17, rate: 6, mag: 40, reload: 2.4, spread: 0.03, auto: true, speed: 0.98, range: 55, weight: 2.4, side: 0, ramp: true, about: 'Stolen from a cinema that asked for quiet. Starts slow, then goes wild if you keep the button down.' }),
+  w({ id: 'woofer', name: 'Subwoofer', blurb: 'One bass note goes through everyone', dmg: 52, rate: 1.4, mag: 5, reload: 2.4, spread: 0.004, range: 70, zoom: 1.7, weight: 2, side: 0, spare: 3, pierce: true, about: 'The spare speaker of the Boombox. The bass does not stop at the first person in line.' }),
+  w({ id: 'labeler', name: 'Label Gun', blurb: 'Hits stick a label your team can see', dmg: 20, rate: 6, mag: 18, reload: 1.5, spread: 0.012, speed: 1.05, weight: 2.4, side: 1, spare: 3, mark: 4, about: 'Every jar needs a label, and so does every Raider. Whoever you hit is shown to your whole team for 4 seconds.' }),
+  w({ id: 'hose', name: 'Brine Hose', blurb: 'Short stream that slows people down', dmg: 10, rate: 14, mag: 60, reload: 2.2, spread: 0.03, auto: true, range: 15, weight: 2.4, side: 1, slow: 1.2, about: 'Standard cleaning equipment. Soaked shoes run 40% slower, which is all a Warden needs.' }),
 ];
 
 export interface Perk { id: string; name: string; blurb: string }
@@ -75,6 +97,9 @@ export const TWISTS: Twist[] = [
 ];
 
 export const CRATE_LOOT = ['heal', 'armor', 'golden', 'reveal', 'rush', 'jars', 'spring', 'dud'] as const;
+export const AMMO_RESPAWN = 18;
+/** Weak shove for when every pocket is empty. */
+export const BONK = { dmg: 34, range: 2.3, wait: 0.7 };
 export const LOOT_TEXT: Record<string, string> = {
   heal: 'Snack! +50 health', armor: 'Bubble wrap! +50 armor', golden: 'Golden weapon!',
   reveal: 'Your team can see everyone', rush: 'Turbo shoes!', jars: '+2 pickle jars',

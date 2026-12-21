@@ -50,10 +50,14 @@ const SHOTS: ((o: AudioNode) => void)[] = [
   (o) => { tone(o, 'sawtooth', 900, 60, 0.2, 0.5); hiss(o, 1800, 0.5, 0.4, 0.9); },
   (o) => { tone(o, 'sine', 140, 430, 0.13, 1); hiss(o, 500, 2, 0.1, 0.5); },
   (o) => { tone(o, 'sawtooth', 233, 220, 0.34, 0.5); tone(o, 'sawtooth', 294, 277, 0.34, 0.45); },
+  (o) => { tone(o, 'triangle', 700 + Math.random() * 300, 260, 0.045, 0.6); hiss(o, 1900, 2, 0.05, 0.6); },
+  (o) => { tone(o, 'sine', 95, 38, 0.4, 1.5); tone(o, 'square', 62, 48, 0.25, 0.25); },
+  (o) => { hiss(o, 3600, 3, 0.04, 0.8); tone(o, 'square', 1200, 700, 0.03, 0.15); },
+  (o) => { hiss(o, 2300, 0.7, 0.1, 0.45); },
 ];
 export function shot(w: number, at: At) { const o = out(at ? 0.55 : 0.5, at); if (o) SHOTS[w]?.(o); }
 
-export type Sfx = 'hit' | 'head' | 'lucky' | 'hurt' | 'ko' | 'boom' | 'finale' | 'jump' | 'reload' | 'crate' | 'dud' | 'plant' | 'click' | 'win' | 'lose' | 'spin' | 'tick' | 'live' | 'step' | 'spring';
+export type Sfx = 'hit' | 'head' | 'lucky' | 'hurt' | 'ko' | 'boom' | 'finale' | 'jump' | 'reload' | 'crate' | 'dud' | 'plant' | 'click' | 'win' | 'lose' | 'spin' | 'tick' | 'ammo' | 'bonk' | 'empty' | 'live' | 'step' | 'spring';
 export function play(s: Sfx, at: At = null) {
   const o = out(0.6, at); if (!o) return;
   const notes = (n: number[], gap: number, type: OscillatorType = 'triangle', v = 0.4) => n.forEach((f, i) => tone(o, type, f, f, gap * 2.2, v, i * gap));
@@ -66,7 +70,7 @@ export function play(s: Sfx, at: At = null) {
     case 'boom': tone(o, 'sine', 120, 28, 0.55, 1.6); hiss(o, 420, 0.4, 0.55, 1.6, 0, 'lowpass'); hiss(o, 5000, 1, 0.35, 0.3, 0.04); break;
     case 'finale': tone(o, 'sine', 90, 22, 1.6, 2); hiss(o, 300, 0.3, 1.5, 2, 0, 'lowpass'); notes([523, 659, 784, 1047], 0.09, 'square', 0.2); break;
     case 'jump': tone(o, 'sine', 260, 460, 0.1, 0.25); break;
-    case 'reload': hiss(o, 2600, 4, 0.04, 0.7); hiss(o, 1700, 4, 0.05, 0.8, 0.16); break;
+    case 'reload': hiss(o, 2600, 4, 0.04, 0.6); break;
     case 'crate': notes([392, 523, 659, 784], 0.06, 'square', 0.18); break;
     case 'dud': tone(o, 'sawtooth', 300, 90, 0.5, 0.35); break;
     case 'spring': tone(o, 'sine', 150, 900, 0.35, 0.6); break;
@@ -75,6 +79,9 @@ export function play(s: Sfx, at: At = null) {
     case 'win': notes([523, 659, 784, 1047, 1319], 0.1, 'square', 0.2); break;
     case 'lose': notes([392, 349, 311, 262], 0.15, 'triangle', 0.4); break;
     case 'spin': tone(o, 'square', 880, 880, 0.025, 0.12); break;
+    case 'ammo': for (const d of [0, 0.07, 0.14]) hiss(o, 3000 - d * 5000, 5, 0.04, 0.8, d); tone(o, 'triangle', 520, 780, 0.12, 0.35, 0.16); break;
+    case 'bonk': tone(o, 'sine', 240, 90, 0.12, 0.8); hiss(o, 700, 1, 0.08, 0.5); break;
+    case 'empty': hiss(o, 2000, 6, 0.03, 0.7); break;
     case 'tick': tone(o, 'triangle', 1046, 1046, 0.09, 0.55); break;
     case 'live': notes([523, 784], 0.12, 'square', 0.25); break;
     case 'step': hiss(o, 500, 1.2, 0.05, 0.35); break;

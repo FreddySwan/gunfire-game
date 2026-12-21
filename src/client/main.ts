@@ -7,11 +7,11 @@ import '@fontsource/rubik/latin-900.css';
 import '@fontsource/rubik/cyrillic-900.css';
 import './style.css';
 import * as THREE from 'three';
-import { BTN, EYE, HEAD_R, HEAD_Y, RAIDER, TICK, WEAPONS, type Role } from '../sim/config.ts';
+import { BTN, EYE, HEAD_R, HEAD_Y, LOOK, RAIDER, TICK, WEAPONS, cleanLook, lookSize, type Look, type Role } from '../sim/config.ts';
 import { MAPS, RANDOM_MAP, type GameMap } from '../sim/map.ts';
 import { moveBody, type Body, type Cmd } from '../sim/move.ts';
 import { FLAG, type FighterRow, type ServerMsg, type Snap } from '../sim/protocol.ts';
-import { angDiff, dirOf, type GameEvent } from '../sim/world.ts';
+import { angDiff, dirOf, rampOf, type GameEvent } from '../sim/world.ts';
 import * as audio from './audio.ts';
 import { $, Hud, toast } from './hud.ts';
 import { collect, detect, getLang, setLang, t as tr, type Lang } from './i18n.ts';
@@ -21,7 +21,7 @@ import { ease } from './rig.ts';
 import { FighterView, Stage, type Pose } from './view.ts';
 
 const stage = new Stage($<HTMLCanvasElement>('view')), hud = new Hud(), input = new Input($('view'));
-let link: Link | null = null, you = -1, humans: boolean[] = [], every = 2, playing = false, isHost = false;
+let link: Link | null = null, you = -1, humans: boolean[] = [], looks: Look[] = [], every = 2, playing = false, isHost = false;
 let snaps: { at: number; s: Snap }[] = [], snap: Snap | null = null, offset = -Infinity;
 let views: (FighterView | null)[] = Array(8).fill(null);
 const body: Body = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, ground: true, jumps: 0, held: false };
@@ -29,7 +29,7 @@ let prev = { x: 0, y: 0, z: 0 }, err = { x: 0, y: 0, z: 0 }, pending: Cmd[] = []
 let map: GameMap = MAPS[0], clock = 0, assistK = 0, recoil = 0, spYaw = 0, spPitch = 0;
 /** `yaw`/`pitch` ease towards these, which follow the thumb or mouse directly. */
 let yawTo = 0, pitchTo = 0;
-let yaw = 0, pitch = 0, aimYaw = 0, aimPitch = 0, fireT = 0, fireHeld = false, onFoe = 0, camBack = 3, watch = -1, stepD = 0, lastRound = 0, showScore = false, wasAlive = true;
+let yaw = 0, pitch = 0, aimYaw = 0, aimPitch = 0, fireT = 0, fireHeld = false, heat = 0, reloadLeft = 0, onFoe = 0, camBack = 3, watch = -1, stepD = 0, lastRound = 0, showScore = false, wasAlive = true;
 const now = () => performance.now() / 1000;
 const muzzleTmp = new THREE.Vector3();
 
@@ -47,7 +47,7 @@ function onMsg(m: ServerMsg) {
       $('again').textContent = tr(isHost ? 'Play again' : 'Waiting for the host'); ($('again') as HTMLButtonElement).disabled = !isHost;
     }
   } else if (m.t === 'go') {
-    const fresh = !playing || you !== m.you; you = hud.you = m.you; every = m.every; humans = m.humans; hud.names = m.names.map((n, i) => (humans[i] ? n : tr(n)));
+    const fresh = !playing || you !== m.you; you = hud.you = m.you; every = m.every; humans = m.humans; looks = m.looks; hud.names = m.names.map((n, i) => (humans[i] ? n : tr(n)));
     if (MAPS[m.map] !== map) { map = MAPS[m.map]; stage.setMap(map); hud.setMap(map); }
     if (fresh) startPlay(); else dropViews();
   } else if (m.t === 'snap') onSnap(m.s);
@@ -85,7 +85,7 @@ function onEvent(e: GameEvent, s: Snap) {
       if (!mine) { audio.shot(n('w'), at(i)); v?.recoil(); stage.fx.flash(m); }
       for (let k = 0; k < p.length; k += 6) {
         const start = k === 0 || Math.hypot(p[k] - p[0], p[k + 2] - p[2]) < 0.01 ? m : new THREE.Vector3(p[k], p[k + 1], p[k + 2]);
-        stage.fx.tracer(start, new THREE.Vector3(p[k + 3], p[k + 4], p[k + 5]), n('w') === 4 ? 2.4 : 1);
+        stage.fx.tracer(start, new THREE.Vector3(p[k + 3], p[k + 4], p[k + 5]), [1, 1, 1, 1, 2.4, 1, 1, 1, 5, 1, 1.6][n('w')] ?? 1);
       }
       if (e.e === 'honk') { const d = dirOf(n('yaw'), n('pitch')); for (let k = 1; k < 5; k++) stage.fx.confetti(m.x + d[0] * k * 1.6, m.y + d[1] * k * 1.6, m.z + d[2] * k * 1.6, 5, 2.5); }
       break;
@@ -107,10 +107,12 @@ function onEvent(e: GameEvent, s: Snap) {
     case 'finale': for (let k = 0; k < 3; k++) stage.fx.boom(n('x'), n('y') + k, n('z'), 6 + k * 4); audio.play('finale', { x: n('x'), z: n('z') }); stage.shake = 2.5; break;
     case 'crate': stage.fx.confetti(n('x'), 0.8, n('z'), 26, 4); audio.play(e.loot === 'dud' ? 'dud' : e.loot === 'spring' ? 'spring' : 'crate', at(n('i'))); if (mine) hud.loot(e.loot as string); break;
     case 'plant': hud.banner(tr('Boombox planted'), tr('Site {s}', { s: n('site') ? 'B' : 'A' }), 2.4); audio.play('plant'); break;
+    case 'ammo': if (mine) { toast(tr('Ammo refilled')); audio.play('ammo'); } else audio.play('ammo', at(n('i'))); break;
+    case 'bonk': audio.play('bonk', mine ? null : at(n('i'))); views[n('i')]?.recoil(); if (mine) stage.handsKick(); break;
     case 'pickup': if (mine) hud.banner(tr('You carry the Boombox!'), tr('Take it to A or B, then hold Plant'), 3); break;
     case 'dropped': if (s.roles[you < 4 ? 0 : 1] === RAIDER) toast(tr('The Boombox was dropped')); break;
     case 'shuffle': toast(tr('Weapons shuffled!')); audio.play('crate'); break;
-    case 'reload': if (mine) audio.play('reload'); break;
+    case 'reload': if (mine) { audio.play('reload'); setTimeout(() => { if (playing && snap && snap.me.reload > 0) audio.play('ammo'); }, WEAPONS[s.f[you][9]].reload * 700); } break;
     case 'live': audio.play('live'); {
       const b = s.b.by, raider = s.roles[you < 4 ? 0 : 1] === RAIDER;
       if (raider && b === you) hud.banner(tr('You carry the Boombox!'), tr('Take it to A or B, then hold Plant'), 4); else hud.banner(tr('Go!'), raider && b >= 0 ? tr('{n} carries the Boombox', { n: hud.names[b] }) : '', raider ? 2.4 : 0.9);
@@ -167,15 +169,17 @@ function pump(rt: number, fire: boolean) {
     // Own shots look and sound immediately; the server decides what they hit.
     const w = WEAPONS[s.f[you][9]]; fireT = Math.max(0, fireT - TICK);
     if (fire && fireT <= 0 && (w.auto || !fireHeld) && s.me.ammo > 0 && s.me.reload <= 0 && s.me.use <= 0 && s.ph !== 'draw') {
-      fireT = 1 / w.rate; audio.shot(s.f[you][9], null); views[you]?.recoil(); stage.handsKick(); stage.fx.flash(firstPerson() ? stage.handMuzzleWorld() : views[you]!.muzzleAt());
+      fireT = 1 / (w.rate * rampOf(w, heat)); audio.shot(s.f[you][9], null); views[you]?.recoil(); stage.handsKick(); stage.fx.flash(firstPerson() ? stage.handMuzzleWorld() : views[you]!.muzzleAt());
       recoil += 0.0035 * Math.min(8, (w.dmg * w.pellets) / 12);
     }
+    heat = Math.max(0, Math.min(1, heat + (fire && s.me.ammo > 0 && s.me.reload <= 0 ? TICK / 1.6 : -TICK * 1.5)));
+    if (fire && !fireHeld && s.me.ammo <= 0 && s.me.spare <= 0 && s.ph === 'live') audio.play('empty');
     fireHeld = fire;
   }
   link!.send({ t: 'cmd', c: [c] }); link!.tick();
 }
 
-const pose = (r: FighterRow): Pose => ({ x: r[1], y: r[2], z: r[3], yaw: r[4], pitch: r[5], alive: (r[8] & 1) !== 0, ground: (r[8] & 2) !== 0, using: (r[8] & 4) !== 0, gold: (r[8] & 16) !== 0, carrier: (r[8] & 32) !== 0, weapon: r[9] });
+const pose = (r: FighterRow): Pose => ({ x: r[1], y: r[2], z: r[3], yaw: r[4], pitch: r[5], alive: (r[8] & 1) !== 0, ground: (r[8] & 2) !== 0, using: (r[8] & 4) !== 0, gold: (r[8] & 16) !== 0, carrier: (r[8] & 32) !== 0, weapon: r[9], reloading: (r[8] & 8) !== 0 });
 function dropViews() { for (const v of views) if (v) stage.scene.remove(v.group); views = Array(8).fill(null); }
 
 let last = now();
@@ -204,8 +208,9 @@ function frame(ts = performance.now()) {
   // Thumbs report unevenly, so touch gets more smoothing than a mouse.
   const follow = ease(input.touch ? 26 : 70, dt); yaw += (yawTo - yaw) * follow; pitch += (pitchTo - pitch) * follow;
 
-  const w = WEAPONS[s.f[you][9]], reach = w.kind === 'honk' ? 8 : w.range * 0.8;
-  onFoe = assist && settings.auto && lastAim && lastAim.foe >= 0 && lastAim.dist < reach && w.kind !== 'lob' ? onFoe + dt : 0;
+  reloadLeft = s.me.reload <= 0 ? 0 : Math.abs(reloadLeft - dt - s.me.reload) > 0.15 ? s.me.reload : Math.max(0.01, reloadLeft - dt);
+  const w = WEAPONS[s.f[you][9]], loaded = alive && reloadLeft > 0 ? 1 - reloadLeft / w.reload : 0, reach = w.kind === 'honk' ? 8 : w.range * 0.8;
+  onFoe = assist && settings.auto && lastAim && lastAim.foe >= 0 && lastAim.dist < reach && w.kind !== 'lob' && s.me.ammo > 0 ? onFoe + dt : 0;
   // Pulse automatic trigger pulls so single-shot weapons keep firing.
   const auto = onFoe > 0.13 && (w.auto || !fireHeld), fire = (input.down.fire && (w.auto || !fireHeld || !input.touch)) || auto;
   acc += dt; while (acc >= TICK) { acc -= TICK; pump(rt, fire); if (!playing) return; }
@@ -231,17 +236,17 @@ function frame(ts = performance.now()) {
   const mine = you < 4;
   for (const r of rows) {
     const i = r[0]; let v = views[i];
-    if (!v) { v = views[i] = new FighterView(roleOf(i), i % 4, stage.blob); stage.scene.add(v.group); if ((i < 4) === mine && i !== you) v.setTag(hud.names[i], humans[i] ? '#ffe27a' : '#b9ffd0'); }
+    if (!v) { v = views[i] = new FighterView(roleOf(i), looks[i], stage.blob); stage.scene.add(v.group); if ((i < 4) === mine && i !== you) v.setTag(hud.names[i], humans[i] ? '#ffe27a' : '#b9ffd0'); }
     v.update(pose(r), dt, s.tw === 2 && s.ph !== 'draw', s.tw === 1);
     v.group.visible = !(i === you && alive && firstPerson());
   }
-  stage.items(s.c, s.j, s.b, dt);
+  stage.items(s.bx, s.c, s.j, s.b, dt);
   audio.setEar(f[1], f[3], yaw); audio.groove(s.b.s === 'planted' && s.ph === 'live', s.b.t, { x: s.b.x, z: s.b.z });
   const showHands = alive && firstPerson() && zoom < 2;
-  if (showHands) stage.handsUpdate(roleOf(you), s.f[you][9], (s.f[you][8] & FLAG.gold) !== 0, dt, Math.min(1, Math.hypot(body.vx, body.vz) / 5) * (body.ground ? 1 : 0), s.me.reload, turn / Math.max(dt, 0.001));
+  if (showHands) stage.handsUpdate(roleOf(you), looks[you], s.f[you][9], (s.f[you][8] & FLAG.gold) !== 0, dt, Math.min(1, Math.hypot(body.vx, body.vz) / 5) * (body.ground ? 1 : 0), loaded, turn / Math.max(dt, 0.001));
   stage.render(showHands, dt);
   hud.frame(s, dt, focus === you ? yaw : f[4], { x: f[1], z: f[3] }, you);
-  $('cross').style.display = alive && s.ph !== 'draw' ? '' : 'none'; $('cross').classList.toggle('foe', (lastAim?.foe ?? -1) >= 0); $('cross').style.setProperty('--g', `${Math.round(3 + (w.spread * 260 * (Math.hypot(body.vx, body.vz) > 2.5 ? 1.5 : 1)) / zoom)}px`);
+  hud.ring(s.ph === 'draw' ? 0 : loaded); $('cross').style.display = alive && s.ph !== 'draw' && !loaded ? '' : 'none'; $('cross').classList.toggle('foe', (lastAim?.foe ?? -1) >= 0); $('cross').style.setProperty('--g', `${Math.round(3 + (w.spread * 260 * (Math.hypot(body.vx, body.vz) > 2.5 ? 1.5 : 1)) / zoom)}px`);
   hud.signs(s, you, alive, onScreen);
   if (showScore && $('board').hidden) hud.board(s, tr('Scores'), false);
 }
@@ -259,18 +264,29 @@ let lastAim: ReturnType<typeof aim> | null = null;
 
 // --- Menu scene ---------------------------------------------------------------
 
-const cast = [[29.0, 52.4, 0, 0, 2, -0.35], [30.9, 52.0, 1, 1, 6, 0.3], [27.4, 50.7, 0, 1, 3, -0.6], [32.7, 50.8, 1, 0, 5, 0.55]].map(([x, z, role, v, weapon, turn]) => ({ v: new FighterView(role as Role, v, stage.blob), p: { x: x + 1.6, y: 0, z, yaw: Math.PI + turn, pitch: 0, alive: true, ground: true, using: false, gold: false, carrier: false, weapon } }));
-let castIn = false;
+const CAST_LOOKS: Look[] = [[0, 0, 0, 0], [2, 0, 0, 0], [4, 3, 1, 2], [1, 6, 3, 5]];
+const cast = [[29.0, 52.4, 0, 0, 2, -0.35], [30.9, 52.0, 1, 1, 6, 0.3], [27.4, 50.7, 0, 1, 3, -0.6], [32.7, 50.8, 1, 0, 5, 0.55]].map(([x, z, role, v, weapon, turn]) => ({ v: new FighterView(role as Role, CAST_LOOKS[role ? v + 1 : v ? 3 : 0], stage.blob), p: { x: x + 1.6, y: 0, z, yaw: Math.PI + turn, pitch: 0, alive: true, ground: true, using: false, gold: false, carrier: false, weapon } }));
+let castIn = false, dressing = false, dressSide: Role = 0, model: FighterView | null = null, modelKey = '';
+function undress() { if (model) stage.scene.remove(model.group); model = null; modelKey = ''; for (const c of cast) c.v.group.visible = true; }
 function menuScene(t: number, dt: number) {
   if (!castIn) { castIn = true; map = MAPS[0]; stage.setMap(map); hud.setMap(map); stage.shake = 0; for (const c of cast) stage.scene.add(c.v.group); stage.setFog(false); }
+  if (dressing) {
+    const key = `${dressSide}${settings.look}`;
+    if (key !== modelKey) { undress(); modelKey = key; model = new FighterView(dressSide, settings.look, stage.blob); stage.scene.add(model.group); }
+    for (const c of cast) c.v.group.visible = false;
+    model!.update({ x: 32, y: 0, z: 53, yaw: Math.PI + Math.sin(t * 0.7) * 0.9, pitch: 0, alive: true, ground: true, using: false, gold: false, carrier: false, weapon: dressSide ? 9 : 7 }, dt, false, false);
+    stage.items([], [], [], { s: 'none', x: 0, y: 0, z: 0, t: 0 }, dt); stage.mirror(); stage.render(false, dt); return;
+  }
+  if (model) undress();
   cast.forEach((c, i) => { c.p.pitch = Math.sin(t * 1.3 + i) * 0.06; c.p.yaw += Math.sin(t * 0.8 + i * 2) * 0.0006; c.v.update(c.p, dt, false, false); });
-  stage.items([], [], { s: 'menu', x: 31.6, y: 0, z: 53.4, t: 28 }, dt); stage.orbit(t); stage.render(false, dt);
+  stage.items([], [], [], { s: 'menu', x: 31.6, y: 0, z: 53.4, t: 28 }, dt); stage.orbit(t); stage.render(false, dt);
 }
 
 // --- Screens ------------------------------------------------------------------
 
-function show(id: string) { for (const s of ['menu', 'lobby', 'board', 'pause', 'help']) $(s).hidden = s !== id; if (id !== 'menu') $('err').textContent = ''; }
+function show(id: string) { for (const s of ['menu', 'lobby', 'board', 'pause', 'help', 'arsenal', 'wardrobe']) $(s).hidden = s !== id; if (id !== 'menu') $('err').textContent = ''; }
 function startPlay() {
+  dressing = false; undress();
   playing = true; snap = null; snaps = []; offset = -Infinity; pending = []; seq = 0; acc = 0; lastRound = 0; wasAlive = true; lastAim = null; dropViews();
   for (const c of cast) stage.scene.remove(c.v.group); castIn = false;
   show(''); $('hud').hidden = false; $('feed').replaceChildren(); input.clear(); input.active = true; viewLabel();
@@ -285,10 +301,10 @@ pickLevel(settings.level);
 const nameBox = $<HTMLInputElement>('name'); nameBox.value = settings.name;
 const myName = () => { settings.name = nameBox.value.trim(); saveSettings(); return settings.name || tr('Player'); };
 function full() { audio.wake(); if (input.touch) document.documentElement.requestFullscreen?.().then(() => (screen.orientation as unknown as { lock?: (o: string) => Promise<void> }).lock?.('landscape')).catch(() => {}); }
-function solo(squad: 0 | 1) { full(); link = null; const l: ServerMsg[] = []; let ready = false; const k = soloLink(myName(), squad, settings.level, settings.map, (m) => (ready ? onMsg(m) : l.push(m))); link = k; ready = true; l.forEach(onMsg); }
+function solo(squad: 0 | 1) { full(); link = null; const l: ServerMsg[] = []; let ready = false; const k = soloLink(myName(), squad, settings.level, settings.map, settings.look, (m) => (ready ? onMsg(m) : l.push(m))); link = k; ready = true; l.forEach(onMsg); }
 function online(code: string | null) {
   full(); $('err').textContent = tr('Connecting'); link?.close();
-  link = onlineLink(myName(), code, onMsg, (s) => { if (s === 'retry') toast(tr('Connection lost. Reconnecting')); if (s === 'lost') { toMenu(); $('err').textContent = tr('Could not reach the server.'); } });
+  link = onlineLink(myName(), code, settings.look, onMsg, (s) => { if (s === 'retry') toast(tr('Connection lost. Reconnecting')); if (s === 'lost') { toMenu(); $('err').textContent = tr('Could not reach the server.'); } });
 }
 $('soloR').onclick = () => solo(0); $('soloW').onclick = () => solo(1);
 $('create').onclick = () => online(null);
@@ -300,7 +316,30 @@ $('invite').onclick = async () => {
 };
 $('start').onclick = () => { audio.wake(); link?.send({ t: 'start' }); }; $('leave').onclick = toMenu; $('quit').onclick = toMenu; $('pquit').onclick = toMenu;
 $('again').onclick = () => { stopPlay(); link?.send({ t: 'again' }); };
-$('how').onclick = () => show('help'); $('helpx').onclick = () => show('menu');
+$('arms').onclick = () => { hud.arsenal(); show('arsenal'); $('arsenal').scrollTop = 0; }; $('armsx').onclick = () => show('menu');
+function outfit() {
+  seg('side', dressSide, (v) => { dressSide = v as Role; outfit(); });
+  const set = (i: number, v: number) => { settings.look[i] = (v + lookSize[i]) % lookSize[i]; saveSettings(); audio.wake(); audio.play('click'); outfit(); };
+  const row = (name: string, body: HTMLElement) => { const d = document.createElement('div'), l = document.createElement('span'); l.textContent = tr(name); d.append(l, body); return d; };
+  const swatches = (i: number, colors: readonly string[], label: string) => {
+    const d = document.createElement('div'); d.className = 'sw';
+    colors.forEach((c, k) => {
+      const b = document.createElement('button'), on = settings.look[i] === k; b.style.background = c || 'linear-gradient(135deg,#4b2e55 50%,#14304a 50%)'; b.className = on ? 'on' : '';
+      b.setAttribute('aria-label', `${tr(label)} ${k + 1}`); b.setAttribute('aria-pressed', String(on)); b.onclick = () => set(i, k); d.append(b);
+    });
+    return d;
+  };
+  const stepper = (i: number, names: readonly string[], label: string) => {
+    const d = document.createElement('div'), n = document.createElement('span'); d.className = 'step'; n.textContent = tr(names[settings.look[i]]);
+    const mk = (s: string, by: number, a: string) => { const b = document.createElement('button'); b.textContent = s; b.setAttribute('aria-label', `${tr(label)}: ${tr(a)}`); b.onclick = () => set(i, settings.look[i] + by); return b; };
+    d.append(mk('‹', -1, 'previous'), n, mk('›', 1, 'next')); return d;
+  };
+  $('opts').replaceChildren(row('Hat', stepper(1, LOOK.hat, 'Hat')), row('Face', stepper(2, LOOK.face, 'Face')), row('Skin', swatches(0, LOOK.skin, 'Skin')), row('Details', swatches(3, LOOK.accent, 'Details')));
+}
+settings.look = cleanLook(settings.look);
+$('dress').onclick = () => { dressing = true; outfit(); show('wardrobe'); }; $('dressx').onclick = () => { dressing = false; show('menu'); };
+$('mix').onclick = () => { settings.look = lookSize.map((n) => Math.floor(Math.random() * n)) as Look; saveSettings(); outfit(); };
+$('how').onclick = () => { show('help'); $('help').scrollTop = 0; }; $('helpx').onclick = () => show('menu');
 $('b-menu').onclick = () => { input.clear(); input.active = false; $('pause').hidden = false; }; $('resume').onclick = () => { $('pause').hidden = true; input.active = playing; };
 const sens = $<HTMLInputElement>('sens'), auto = $<HTMLInputElement>('auto'), mute = $<HTMLInputElement>('mute');
 sens.value = String(settings.sens); auto.checked = settings.auto; mute.checked = settings.mute; audio.setMuted(settings.mute);
