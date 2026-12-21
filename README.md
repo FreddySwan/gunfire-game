@@ -29,7 +29,13 @@ To run the production build locally: `npm run build && npm start`, then open htt
 
 Keep the service at **one replica**. Rooms live in memory, so a second replica would split players, and a redeploy ends running games.
 
-Optional variable: `MAX_ROOMS` (default 60).
+5. For accounts, right-click the project canvas, create a volume, connect it to this service and set the mount path to `/data`. Railway passes the path to the server. Without a volume, accounts stay off and everyone plays as a guest, because a redeploy would erase them.
+
+Optional variables: `MAX_ROOMS` (default 60) and `DATA_DIR` (where accounts are kept, `data/` when run locally).
+
+## Accounts
+
+An account is a name, a password and an outfit in one SQLite file (`src/server/accounts.ts`). Passwords are stored as salted scrypt hashes. A device stays logged in through a cookie that scripts cannot read, for 400 days after its last visit. Guests can play too, but not under a name that has an account. There is no password recovery.
 
 ## How a round works
 

@@ -6,6 +6,7 @@ import { randomInt } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer, type WebSocket } from 'ws';
 import type { ClientMsg, ServerMsg } from '../sim/protocol.ts';
+import { api, openAccounts, sessionKey } from './accounts.ts';
 import { Room, cleanName, runLoop, type Player } from '../sim/room.ts';
 
 const PORT = Number(process.env.PORT) || 8080;
@@ -14,11 +15,12 @@ const here = fileURLToPath(new URL('.', import.meta.url));
 const ROOT = resolve(process.env.STATIC_DIR || (existsSync(join(here, 'client')) ? join(here, 'client') : 'dist/client'));
 const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json', '.webmanifest': 'application/manifest+json' };
 
-const rooms = new Map<string, Room>();
+const rooms = new Map<string, Room>(), accounts = openAccounts();
 
 const http = createServer((req, res) => {
   const path = decodeURIComponentSafe((req.url ?? '/').split('?')[0]);
   if (path === '/health') { res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ ok: true, rooms: rooms.size })); return; }
+  if (path.startsWith('/api/')) { api(accounts, path, req, res).catch((e) => { console.error(e); if (!res.headersSent) res.writeHead(500, { 'content-type': 'application/json' }); res.end('{"error":"Something went wrong. Try again."}'); }); return; }
   if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405).end(); return; }
   let file = normalize(join(ROOT, path));
   if (file !== ROOT && !file.startsWith(ROOT + '/')) { res.writeHead(403).end(); return; }
@@ -43,7 +45,7 @@ function newCode() {
 }
 
 const wss = new WebSocketServer({ server: http, path: '/ws', maxPayload: 4096 });
-wss.on('connection', (ws: WebSocket) => {
+wss.on('connection', (ws: WebSocket, req) => {
   let room: Room | null = null, me: Player | null = null, budget = 120, alive = true;
   const send = (m: ServerMsg) => {
     // Skip snapshots for a phone that cannot keep up instead of queueing them.
@@ -56,7 +58,10 @@ wss.on('connection', (ws: WebSocket) => {
   const enter = (r: Room, name: unknown, token: unknown, look: unknown) => {
     const tok = String(token ?? '').slice(0, 40);
     if (tok.length < 8) { send({ t: 'error', m: 'Please reload the page.' }); return; }
-    const p = r.join(cleanName(name), tok, send, look);
+    // Checked on every entry, because the player may have logged out since.
+    const account = accounts?.find(sessionKey(req)), shown = account?.name ?? cleanName(name);
+    if (!account && accounts?.taken(shown)) { send({ t: 'error', m: 'That name belongs to an account. Log in or pick another.' }); return; }
+    const p = r.join(shown, tok, send, look);
     if (typeof p === 'string') { send({ t: 'error', m: p }); return; }
     room = r; me = p;
   };
@@ -97,4 +102,4 @@ runLoop(() => {
 });
 
 http.listen(PORT, '0.0.0.0', () => console.log(`Gunfire server on :${PORT}`));
-for (const s of ['SIGTERM', 'SIGINT'] as const) process.on(s, () => { for (const c of wss.clients) c.close(1012); http.close(); setTimeout(() => process.exit(0), 300); });
+for (const s of ['SIGTERM', 'SIGINT'] as const) process.on(s, () => { for (const c of wss.clients) c.close(1012); http.close(); setTimeout(() => { accounts?.close(); process.exit(0); }, 300); });

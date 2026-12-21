@@ -161,8 +161,6 @@ export class World {
     this.t += dt;
     this.phaseT -= dt;
     if (this.phase === 'draw') {
-      const waiting = this.fighters.some((f) => f.human && f.picked < 0);
-      if (!waiting && this.phaseT > 2 && this.phaseT < DRAW_TIME - 4) this.phaseT = 2;
       if (this.phaseT <= 0) this.goLive();
     } else if (this.phase === 'over' && this.phaseT <= 0) {
       const max = Math.max(...this.score);

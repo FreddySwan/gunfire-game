@@ -98,3 +98,10 @@ if (process.env.SHOW) it('prints the maps', () => {
     console.log(s);
   }
 });
+
+it('counts the card draw down evenly, even when everyone has picked', () => {
+  const w = new World(Array.from({ length: 8 }, (_, i) => `B${i}`), 1), seen: number[] = [];
+  w.seatHuman(0, 'Me'); w.chooseCard(w.fighters[0], 1);
+  for (let i = 0; w.phase === 'draw' && i < 600; i++) { const s = Math.ceil(w.phaseT); if (seen.at(-1) !== s) seen.push(s); w.step(); }
+  expect(seen).toEqual([10, 9, 8, 7, 6, 5, 4, 3, 2, 1]);
+});
