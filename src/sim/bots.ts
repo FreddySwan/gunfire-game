@@ -1,5 +1,5 @@
 // Bot decisions. Each bot produces the same command a human client sends.
-import { BTN, EYE, RAIDER, WEAPONS } from './config.ts';
+import { BTN, EYE, OFFERS, RAIDER, WEAPONS } from './config.ts';
 import { cellAt, cellCenter } from './map.ts';
 import type { Cmd } from './move.ts';
 import { angDiff, type Fighter, type World } from './world.ts';
@@ -37,7 +37,12 @@ export class Brain {
   think(w: World, f: Fighter, dt: number): Cmd {
     const c: Cmd = { seq: 0, mx: 0, mz: 0, yaw: this.yaw, pitch: this.pitch, ay: this.yaw, ap: this.pitch, b: 0, rt: 0 };
     if (w.phase === 'draw') {
-      if (f.picked < 0 && (this.pickAt -= dt) <= 0) w.chooseCard(f, Math.floor(w.rand() * 3));
+      if (f.picked < 0 && (this.pickAt -= dt) <= 0) {
+        w.chooseCard(f, Math.floor(w.rand() * 3));
+        // Usually spends on the best thing it can afford, sometimes saves.
+        const can = OFFERS.map((o, i) => (o.price <= f.points ? i : -1)).filter((i) => i >= 0);
+        if (can.length && w.rand() < 0.65) w.chooseOffer(f, can[can.length - 1]);
+      }
       return c;
     }
     if (!f.alive || w.phase === 'done') return c;
@@ -59,7 +64,7 @@ export class Brain {
         const e = sk.err * calm * (1 + 1 / (0.6 + this.seenT));
         this.ex = (w.rand() - 0.5) * 2 * e; this.ey = (w.rand() - 0.5) * e;
       }
-      const drop = gun.kind === 'lob' ? d * 0.012 : 0;
+      const drop = gun.shell ? d * 0.004 - 0.05 : gun.kind === 'lob' ? d * 0.012 : 0;
       wantYaw = Math.atan2(-dx, -dz) + this.ex;
       wantPitch = Math.atan2(foe.y + 1 - f.y - EYE, d) + this.ey + drop;
       const off = Math.abs(angDiff(wantYaw, this.yaw));

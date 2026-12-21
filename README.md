@@ -40,6 +40,7 @@ An account is a name, a password, an outfit and an inventory in one SQLite file 
 ## How a round works
 
 - Draw: three random cards, each a weapon plus a perk. Keep one.
+- Points: a knockout, a plant and an unplug give 100 each, a won round 50 and a lost one 75. Before a round they buy gold for the picked weapon (200) or a Pressure Washer (300), Street Organ (500) or Firework Tube (700), for that round only. Everybody starts a match at zero. Prices and income are `OFFERS` and `POINTS` in `src/sim/config.ts`.
 - Twist: from round 2, one random rule for everyone, such as low gravity or bouncing bullets.
 - Live, 100 seconds: Raiders hold Plant for 3 s at A or B, then guard the Boombox for 28 s. Wardens hold Unplug for 5 s.
 - First squad to 5 rounds wins. Sides swap after round 4.

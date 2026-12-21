@@ -13,6 +13,7 @@ export type ClientMsg =
   | { t: 'again' }
   | { t: 'cmd'; c: Cmd[] }
   | { t: 'card'; i: number }
+  | { t: 'buy'; i: number }
   | { t: 'ping'; n: number }
   | { t: 'leave' };
 
@@ -39,4 +40,6 @@ export interface Self {
   ack: number; x: number; y: number; z: number; vx: number; vy: number; vz: number; ground: boolean; jumps: number; held: boolean;
   speed: number; gravity: number; mj: number; frozen: boolean;
   ammo: number; spare: number; mag: number; reload: number; jars: number; perk: number; luck: number; use: number; can: string; cards: Card[]; picked: number;
+  /** Match points, and the offer chosen for this round or -1. */
+  pts: number; buy: number;
 }

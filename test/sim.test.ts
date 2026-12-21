@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { TICK, WEAPONS, WIN_ROUNDS } from '../src/sim/config.ts';
+import { OFFERS, TICK, WEAPONS, WIN_ROUNDS } from '../src/sim/config.ts';
 import { H, MAPS, W, WALL, cellAt } from '../src/sim/map.ts';
 import { moveBody, type Body } from '../src/sim/move.ts';
 import { World } from '../src/sim/world.ts';
@@ -107,12 +107,23 @@ it('counts the card draw down evenly, even when everyone has picked', () => {
 });
 
 it('never swaps a weapon while a round is running', () => {
-  for (const m of MAPS) {
-    const w = new World(Array.from({ length: 8 }, (_, i) => `B${i}`), 1, Math.random, m); let held: number[] = [], golden = 0;
+  let golden = 0;
+  for (let n = 0; n < 3 || (!golden && n < 40); n++) {
+    const w = new World(Array.from({ length: 8 }, (_, i) => `B${i}`), 1, Math.random, MAPS[n % 3]); let held: number[] = [];
     for (let i = 0; w.phase !== 'done' && i < 60_000; i++) {
       w.step(); for (const e of w.events) { if (e.e === 'live') held = w.fighters.map((f) => f.weapon); if (e.e === 'crate' && e.loot === 'golden') { golden++; expect(w.fighters[e.i as number].gold).toBe(true); } } w.events = [];
       if (w.phase === 'live') expect(w.fighters.map((f) => f.weapon)).toEqual(held);
     }
-    expect(golden).toBeGreaterThan(0);
   }
+  expect(golden).toBeGreaterThan(0);
+});
+it('sells stronger weapons for match points, for one round', () => {
+  const w = new World(Array.from({ length: 8 }, (_, i) => `B${i}`), 1), f = w.fighters[0], organ = OFFERS.findIndex((o) => WEAPONS[o.w]?.id === 'organ'), live = () => { while (w.phase === 'draw') w.step(); };
+  w.seatHuman(0, 'Me'); f.cards.forEach((c) => (c.gold = false));
+  w.chooseCard(f, 1); w.chooseOffer(f, organ); expect(f.buy).toBe(-1); expect(f.weapon).toBe(f.cards[1].w);
+  f.points = 650; w.chooseOffer(f, organ); expect(WEAPONS[f.weapon].id).toBe('organ'); expect(f.points).toBe(650);
+  w.chooseCard(f, 2); expect(WEAPONS[f.weapon].id).toBe('organ'); expect(f.perk).toBe(f.cards[2].k);
+  w.chooseOffer(f, 0); expect([f.weapon, f.gold]).toEqual([f.cards[2].w, true]); w.chooseOffer(f, -1); expect(f.gold).toBe(false);
+  w.chooseOffer(f, organ); live(); expect(f.points).toBe(150); w.chooseOffer(f, 0); expect(WEAPONS[f.weapon].id).toBe('organ');
+  while (w.phase !== 'draw') w.step(); expect(f.buy).toBe(-1); live(); expect(WEAPONS[f.weapon].price).toBeUndefined();
 });

@@ -79,7 +79,7 @@ export class Input {
       if (e.repeat) return;
       this.mode(false); this.keys.add(e.code);
       if (e.code === 'KeyV') this.onView();
-      if (/^Digit[123]$/.test(e.code)) this.onCard(+e.code[5] - 1);
+      if (/^Digit[1-7]$/.test(e.code)) this.onCard(+e.code[5] - 1);
       this.fromKeys();
     });
     addEventListener('keyup', (e) => { this.keys.delete(e.code); if (e.code === 'Tab') this.onScore(false); if (this.active && !this.touch) this.fromKeys(); });

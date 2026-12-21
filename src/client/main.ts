@@ -97,7 +97,7 @@ function onEvent(e: GameEvent, s: Snap) {
       if (!mine) { audio.shot(n('w'), at(i)); v?.recoil(); stage.fx.flash(m); }
       for (let k = 0; k < p.length; k += 6) {
         const start = k === 0 || Math.hypot(p[k] - p[0], p[k + 2] - p[2]) < 0.01 ? m : new THREE.Vector3(p[k], p[k + 1], p[k + 2]);
-        stage.fx.tracer(start, new THREE.Vector3(p[k + 3], p[k + 4], p[k + 5]), [1, 1, 1, 1, 2.4, 1, 1, 1, 5, 1, 1.6][n('w')] ?? 1);
+        stage.fx.tracer(start, new THREE.Vector3(p[k + 3], p[k + 4], p[k + 5]), [1, 1, 1, 1, 2.4, 1, 1, 1, 5, 1, 1.6, 1.8, 1.8, 1][n('w')] ?? 1);
       }
       if (e.e === 'honk') { const d = dirOf(n('yaw'), n('pitch')); for (let k = 1; k < 5; k++) stage.fx.confetti(m.x + d[0] * k * 1.6, m.y + d[1] * k * 1.6, m.z + d[2] * k * 1.6, 5, 2.5); }
       break;
@@ -121,6 +121,7 @@ function onEvent(e: GameEvent, s: Snap) {
     case 'crate': stage.fx.confetti(n('x'), 0.8, n('z'), 26, 4); audio.play(e.loot === 'dud' ? 'dud' : e.loot === 'spring' ? 'spring' : 'crate', at(n('i'))); if (mine) hud.loot(e.loot as string); break;
     case 'plant': hud.banner(tr('Boombox planted'), tr('Site {s}', { s: n('site') ? 'B' : 'A' }), 2.4); audio.play('plant'); break;
     case 'ammo': if (mine) { toast(tr('Ammo refilled')); audio.play('ammo'); } else audio.play('ammo', at(n('i'))); break;
+    case 'points': if (mine) { hud.gain(n('n')); if (s.ph === 'live') audio.play('coin'); } break;
     case 'bonk': audio.play('bonk', mine ? null : at(n('i'))); views[n('i')]?.recoil(); if (mine) stage.handsKick(); break;
     case 'pickup': if (mine) hud.banner(tr('You carry the Boombox!'), tr('Take it to A or B, then hold Plant'), 3); break;
     case 'dropped': if (s.roles[you < 4 ? 0 : 1] === RAIDER) toast(tr('The Boombox was dropped')); break;
@@ -393,7 +394,7 @@ $('b-menu').onclick = () => { input.clear(); input.active = false; $('pause').hi
 const sens = $<HTMLInputElement>('sens'), auto = $<HTMLInputElement>('auto'), mute = $<HTMLInputElement>('mute');
 sens.value = String(settings.sens); auto.checked = settings.auto; mute.checked = settings.mute; const lite = $<HTMLInputElement>('lite'); lite.checked = settings.lite; lite.onchange = () => { settings.lite = lite.checked; saveSettings(); stage.setLite(lite.checked); }; audio.setMuted(settings.mute);
 sens.oninput = () => { settings.sens = +sens.value; saveSettings(); }; auto.onchange = () => { settings.auto = auto.checked; saveSettings(); }; mute.onchange = () => { settings.mute = mute.checked; audio.setMuted(mute.checked); saveSettings(); };
-hud.onCard = (i) => link?.send({ t: 'card', i }); input.onCard = (i) => hud.choose(i);
+hud.onCard = (i) => link?.send({ t: 'card', i }); hud.onBuy = (i) => link?.send({ t: 'buy', i }); input.onCard = (i) => hud.choose(i);
 input.onView = () => { settings.first = !settings.first; saveSettings(); viewLabel(); };
 input.onScore = (on) => { showScore = on; if (!on && playing && snap?.ph !== 'done') $('board').hidden = true; };
 document.addEventListener('visibilitychange', () => { if (document.hidden) input.clear(); });

@@ -146,6 +146,8 @@ export function makeMag(id: string) {
     else if (id === 'popcorn') { b.box(0.12, 0.14, 0.12, '#e8553a', [0, 0, 0]); b.box(0.04, 0.142, 0.122, '#ffffff', [0, 0, 0]); for (let k = 0; k < 6; k++) b.ball(0.035, '#fff0b8', [Math.sin(k) * 0.04, 0.09, Math.cos(k * 2) * 0.04], {}, 6); }
     else if (id === 'labeler') b.ring(0.055, 0.035, '#ffffff', [0, 0, 0], { r: [0, Math.PI / 2, 0] });
     else if (id === 'hose') { b.tube(0.06, 0.06, 0.2, '#7fd0ee', [0, 0, 0]); b.tube(0.03, 0.05, 0.05, '#f6c945', [0, 0.12, 0]); }
+    else if (id === 'rocket') { b.tube(0.06, 0.06, 0.16, '#ffffff', [0, 0, 0]); b.add(new THREE.ConeGeometry(0.075, 0.12, 12), '#e8553a', [0, 0.14, 0]); }
+    else if (id === 'organ') { b.tube(0.05, 0.05, 0.22, '#f4ead0', [0, 0, 0], { r: [0, 0, Math.PI / 2] }); for (const s of [-1, 1]) b.tube(0.06, 0.06, 0.02, '#b8792a', [s * 0.11, 0, 0], { r: [0, 0, Math.PI / 2] }); }
     else if (id === 'honker') b.ball(0.09, '#d6453a', [0, 0, 0]);
     else b.soft(0.07, 0.17, 0.1, '#39404f', [0, 0, 0], {}, 0.02).box(0.072, 0.03, 0.102, '#f6c945', [0, 0.05, 0]);
     return b.geo();
@@ -220,10 +222,30 @@ const gunBuild: Record<string, (b: Build, m: string, t: string) => number> = {
     b.pipe(0.04, 0.04, 0.4, INK, [0, 0.07, -0.3]); b.pipe(0.075, 0.045, 0.1, t, [0, 0.07, -0.54]); for (let i = 0; i < 3; i++) b.ring(0.05, 0.014, t, [0, 0.07, -0.24 - i * 0.08]);
     b.soft(0.075, 0.17, 0.09, INK, [0, -0.06, 0.03], { r: [0.2, 0, 0] }, 0.03); b.tube(0.035, 0.035, 0.03, '#ffffff', [0, 0.235, 0.05]); return -0.6;
   },
+  washer: (b, m, t) => {
+    b.soft(0.14, 0.2, 0.4, m, [0, 0.05, -0.02], {}, 0.05); b.tube(0.075, 0.075, 0.26, t, [0, 0.2, 0.02], { r: [Math.PI / 2, 0, 0] }, 16); b.box(0.16, 0.03, 0.3, INK, [0, 0.12, -0.02]);
+    b.tube(0.045, 0.045, 0.03, '#ffffff', [0.085, 0.07, -0.06], { r: [0, 0, Math.PI / 2] }, 14); b.box(0.02, 0.035, 0.008, '#e8553a', [0.1, 0.08, -0.06]);
+    b.pipe(0.03, 0.03, 0.56, INK, [0, 0.07, -0.5]); b.pipe(0.052, 0.052, 0.18, m, [0, 0.07, -0.42]); b.pipe(0.075, 0.035, 0.09, t, [0, 0.07, -0.82]); for (const s of [-1, 1]) b.box(0.03, 0.03, 0.08, t, [s * 0.05, 0.07, -0.76]);
+    b.soft(0.075, 0.17, 0.09, INK, [0, -0.1, 0.06], { r: [0.2, 0, 0] }, 0.03); b.soft(0.07, 0.13, 0.2, t, [0, 0.02, 0.28], {}, 0.03); return -0.87;
+  },
+  organ: (b, m, t) => {
+    b.soft(0.32, 0.26, 0.38, m, [0, 0.05, -0.1], {}, 0.04); b.box(0.33, 0.035, 0.39, t, [0, 0.12, -0.1]); b.box(0.33, 0.035, 0.39, t, [0, -0.03, -0.1]);
+    for (let i = 0; i < 5; i++) { const x = -0.112 + i * 0.056, h = 0.34 + (2 - Math.abs(i - 2)) * 0.08; b.pipe(0.026, 0.026, h, t, [x, 0.06, -0.26 - h / 2], 10); b.ring(0.028, 0.008, INK, [x, 0.06, -0.26 - h]); }
+    for (let i = 0; i < 3; i++) b.tube(0.022, 0.022, 0.12 + (i % 2) * 0.05, t, [-0.09 + i * 0.09, 0.24, -0.06], {}, 10);
+    b.tube(0.016, 0.016, 0.14, INK, [0.22, 0.05, 0], { r: [0, 0, Math.PI / 2] }); b.box(0.02, 0.15, 0.03, INK, [0.29, 0.11, 0]); b.ball(0.035, '#e8553a', [0.32, 0.18, 0], {}, 8);
+    b.soft(0.075, 0.17, 0.09, INK, [0, -0.13, 0.05], { r: [0.2, 0, 0] }, 0.03); return -0.78;
+  },
+  rocket: (b, m, t) => {
+    b.pipe(0.115, 0.115, 0.74, m, [0, 0.12, -0.18], 18); for (const z of [0.16, -0.12, -0.54]) b.ring(0.118, 0.022, t, [0, 0.12, z]);
+    b.tube(0.075, 0.075, 0.2, '#ffffff', [0, 0.12, -0.52], { r: [Math.PI / 2, 0, 0] }, 14); b.add(new THREE.ConeGeometry(0.09, 0.17, 14), '#e8553a', [0, 0.12, -0.69], { r: [-Math.PI / 2, 0, 0] });
+    for (let k = 0; k < 4; k++) { const a = (k * Math.PI) / 2 + 0.78; b.box(0.02, 0.13, 0.15, t, [Math.sin(a) * 0.15, 0.12 + Math.cos(a) * 0.15, 0.12], { r: [0, 0, -a] }); }
+    b.box(0.03, 0.09, 0.03, INK, [0.1, 0.27, -0.2]); b.ring(0.04, 0.01, INK, [0.1, 0.33, -0.2]); b.soft(0.075, 0.17, 0.09, INK, [0, -0.07, 0.0], { r: [0.2, 0, 0] }, 0.03); b.soft(0.06, 0.13, 0.07, INK, [0, -0.05, -0.3], {}, 0.02); return -0.8;
+  },
 };
 const PAINT: Record<string, [string, string]> = {
   popper: ['#f4ead0', '#e8553a'], rattler: ['#5b4b9a', '#f6c945'], chugger: ['#2f7fb8', '#f4ead0'], knocker: ['#b8432f', '#39404f'],
   postcard: ['#3c8f63', '#e8553a'], lobber: ['#e98a2c', '#39404f'], honker: ['#f6c945', '#b8792a'], popcorn: ['#e8553a', '#ffffff'], woofer: ['#7b3fa0', '#ff7a59'], labeler: ['#1b8a84', '#f6c945'], hose: ['#58b6d8', '#f6c945'],
+  washer: ['#f6c945', '#2b3a6b'], organ: ['#8c2f39', '#f2c14e'], rocket: ['#2b3a6b', '#ff7a59'],
 };
 const GOLD: Paint = { p: 'solid', c: ['#ffc928', '#fff2b0', '#ffc928'] };
 /** Skin number for the golden weapon a card or crate can give. It always shows, so others are warned. */
