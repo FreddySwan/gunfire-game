@@ -53,7 +53,7 @@ const SHOTS: ((o: AudioNode) => void)[] = [
 ];
 export function shot(w: number, at: At) { const o = out(at ? 0.55 : 0.5, at); if (o) SHOTS[w]?.(o); }
 
-export type Sfx = 'hit' | 'head' | 'lucky' | 'hurt' | 'ko' | 'boom' | 'finale' | 'jump' | 'reload' | 'crate' | 'dud' | 'plant' | 'click' | 'win' | 'lose' | 'spin' | 'live' | 'step' | 'spring';
+export type Sfx = 'hit' | 'head' | 'lucky' | 'hurt' | 'ko' | 'boom' | 'finale' | 'jump' | 'reload' | 'crate' | 'dud' | 'plant' | 'click' | 'win' | 'lose' | 'spin' | 'tick' | 'live' | 'step' | 'spring';
 export function play(s: Sfx, at: At = null) {
   const o = out(0.6, at); if (!o) return;
   const notes = (n: number[], gap: number, type: OscillatorType = 'triangle', v = 0.4) => n.forEach((f, i) => tone(o, type, f, f, gap * 2.2, v, i * gap));
@@ -75,6 +75,7 @@ export function play(s: Sfx, at: At = null) {
     case 'win': notes([523, 659, 784, 1047, 1319], 0.1, 'square', 0.2); break;
     case 'lose': notes([392, 349, 311, 262], 0.15, 'triangle', 0.4); break;
     case 'spin': tone(o, 'square', 880, 880, 0.025, 0.12); break;
+    case 'tick': tone(o, 'triangle', 1046, 1046, 0.09, 0.55); break;
     case 'live': notes([523, 784], 0.12, 'square', 0.25); break;
     case 'step': hiss(o, 500, 1.2, 0.05, 0.35); break;
   }

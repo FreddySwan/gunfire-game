@@ -1,9 +1,10 @@
 // Animated fighters, cameras and everything that is drawn from a snapshot.
 import * as THREE from 'three';
-import { CELL, H, W, raycast } from '../sim/map.ts';
-import { RAIDER, WEAPONS, type Role } from '../sim/config.ts';
+import { MAPS, type GameMap } from '../sim/map.ts';
+import { EYE, RAIDER, WEAPONS, type Role } from '../sim/config.ts';
 import { Fx } from './fx.ts';
 import { buildLevel } from './level.ts';
+import { Rig, ease } from './rig.ts';
 import { boomboxGeo, crateGeo, jarGeo, makeFighter, makeGun, vinyl, type FighterParts } from './models.ts';
 
 export interface Pose { x: number; y: number; z: number; yaw: number; pitch: number; alive: boolean; ground: boolean; using: boolean; gold: boolean; carrier: boolean; weapon: number }
@@ -62,19 +63,32 @@ export class Stage {
   renderer: THREE.WebGLRenderer; scene = new THREE.Scene(); cam = new THREE.PerspectiveCamera(70, 1, 0.08, 500); fx: Fx;
   hands = new THREE.Scene(); handCam = new THREE.PerspectiveCamera(58, 1, 0.02, 10); private handRoot = new THREE.Group(); private handKey = ''; private handKick = 0; private handMuzzle = -0.5; private sway = 0;
   blob: THREE.Material; bomb: THREE.Mesh; private crates = new Map<number, THREE.Group>(); private jars = new Map<number, THREE.Mesh>(); private fog = new THREE.Fog('#cfe9dc', 60, 230); private beam: THREE.Mesh;
-  private ratio = 1; private slow = 0; private frames = 0; shake = 0; private time = 0;
+  private ratio = 1; private slow = 0; private frames = 0; shake = 0; private time = 0; rig = new Rig(); map: GameMap = MAPS[0]; private level: THREE.Group | null = null; private clear = '#cfe9dc';
 
   constructor(canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     this.renderer.shadowMap.enabled = true; this.renderer.shadowMap.type = THREE.PCFShadowMap; this.renderer.shadowMap.autoUpdate = false; this.renderer.autoClear = false;
     this.scene.fog = this.fog;
-    const { sun } = buildLevel(this.scene); void sun; this.renderer.shadowMap.needsUpdate = true;
+    this.setMap(MAPS[0]);
     this.blob = new THREE.MeshBasicMaterial({ map: blobTex(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 });
     this.fx = new Fx(this.scene);
     this.bomb = new THREE.Mesh(boomboxGeo(), vinyl); this.bomb.visible = false; this.scene.add(this.bomb);
     this.beam = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 9, 8, 1, true).translate(0, 4.5, 0), new THREE.MeshBasicMaterial({ color: '#f6c945', transparent: true, opacity: 0.4, depthWrite: false })); this.beam.visible = false; this.scene.add(this.beam);
     this.hands.add(new THREE.HemisphereLight('#eaf6ff', '#d9a86a', 1.9)); const l = new THREE.DirectionalLight('#ffe9c2', 2.4); l.position.set(2, 4, 3); this.hands.add(l, this.handRoot);
     this.resize(); addEventListener('resize', () => this.resize());
+  }
+  setMap(m: GameMap) {
+    if (this.level && this.map === m) return;
+    if (this.level) {
+      this.scene.remove(this.level);
+      this.level.traverse((o) => {
+        const q = o as THREE.Mesh; q.geometry?.dispose();
+        if (q.material) { const mat = q.material as THREE.MeshLambertMaterial; mat.map?.dispose(); mat.dispose(); }
+        if ((o as THREE.DirectionalLight).isDirectionalLight) (o as THREE.DirectionalLight).dispose();
+      });
+    }
+    const { group, fog } = buildLevel(m); this.map = m; this.level = group; this.clear = fog; this.scene.add(group);
+    this.renderer.shadowMap.needsUpdate = true; this.setFog(false);
   }
   resize() {
     const w = innerWidth, h = innerHeight; this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2) * this.ratio); this.renderer.setSize(w, h, false);
@@ -85,23 +99,19 @@ export class Stage {
     this.frames++; if (dt > 1 / 40) this.slow++;
     if (this.frames >= 90) { if (this.slow > 45 && this.ratio > 0.5) { this.ratio = Math.max(0.5, this.ratio - 0.15); this.resize(); } this.frames = this.slow = 0; }
   }
-  setFog(thick: boolean) { this.fog.near = thick ? 3 : 60; this.fog.far = thick ? 19 : 230; this.fog.color.set(thick ? '#c9dba0' : '#cfe9dc'); }
+  setFog(thick: boolean) { this.fog.near = thick ? 3 : 60; this.fog.far = thick ? 19 : 230; this.fog.color.set(thick ? '#c9dba0' : this.clear); }
 
-  third(x: number, y: number, z: number, yaw: number, pitch: number, zoom: number) {
-    const s = Math.sin(yaw), c = Math.cos(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
-    const side = zoom > 1 ? 0.62 : 0.72, back = zoom > 1 ? 1.9 : 3.1, py = y + 1.72;
-    // Slide out to the shoulder first, then back, and stop before any wall.
-    const clip = (ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, d: number) => { const h = raycast(ox, oy, oz, dx, dy, dz, d + 0.25); return h ? Math.max(0, h.t - 0.25) : d; };
-    const sd = clip(x, py, z, c, 0, -s, side), sx = x + c * sd, sz = z - s * sd;
-    const bd = clip(sx, py, sz, s * cp, -sp, c * cp, back);
-    this.cam.position.set(sx + s * cp * bd, Math.max(0.25, py - sp * bd), sz + c * cp * bd);
-    this.look(yaw, pitch, zoom); return bd;
+  third(x: number, y: number, z: number, yaw: number, pitch: number, zoom: number, dt: number) {
+    const back = this.rig.third(this.map, x, y, z, yaw, pitch, zoom, dt);
+    this.cam.position.set(this.rig.x, this.rig.camY, this.rig.z); this.look(yaw, pitch, zoom, dt); return back;
   }
-  first(x: number, y: number, z: number, yaw: number, pitch: number, zoom: number) { this.cam.position.set(x, y, z); this.look(yaw, pitch, zoom); }
-  private look(yaw: number, pitch: number, zoom: number) {
-    const j = this.shake * 0.02; this.cam.rotation.set(pitch + (Math.random() - 0.5) * j, yaw + (Math.random() - 0.5) * j, 0, 'YXZ');
+  first(x: number, y: number, z: number, yaw: number, pitch: number, zoom: number, dt: number) { this.cam.position.set(x, this.rig.height(y, dt) + EYE, z); this.look(yaw, pitch, zoom, dt); }
+  private look(yaw: number, pitch: number, zoom: number, dt: number) {
+    // Shake is a smooth wobble rather than a random jump every frame.
+    const j = Math.min(1.5, this.shake) ** 2 * 0.016, t = this.time;
+    this.cam.rotation.set(pitch + (Math.sin(t * 41) + Math.sin(t * 27.3)) * j * 0.5, yaw + (Math.sin(t * 35.7 + 1) + Math.sin(t * 23.1)) * j * 0.5, 0, 'YXZ');
     const base = this.cam.aspect < 1 ? 82 : 66, f = (2 * Math.atan(Math.tan((base * Math.PI) / 360) / zoom) * 180) / Math.PI;
-    const n = this.cam.fov + (f - this.cam.fov) * 0.3; if (Math.abs(n - this.cam.fov) > 0.01) { this.cam.fov = n; this.cam.updateProjectionMatrix(); }
+    const n = this.cam.fov + (f - this.cam.fov) * ease(16, dt); if (Math.abs(n - this.cam.fov) > 0.01) { this.cam.fov = n; this.cam.updateProjectionMatrix(); }
   }
   orbit(t: number) {
     const a = Math.sin(t * 0.12) * 0.12, land = this.cam.aspect > 1;
@@ -136,7 +146,7 @@ export class Stage {
       if (!g) { g = new THREE.Group(); g.add(new THREE.Mesh(crateGeo(), vinyl)); const chute = new THREE.Mesh(new THREE.SphereGeometry(0.95, 14, 6, 0, 6.29, 0, 1.4), new THREE.MeshLambertMaterial({ color: '#f6c945', side: THREE.DoubleSide })); chute.position.y = 1.55; g.add(chute); this.crates.set(id, g); this.scene.add(g); }
       g.children[1].visible = y > 0; g.position.set(x, y > 0 ? y : 0.1 + Math.sin(this.time * 2.5 + id) * 0.08, z); g.rotation.y = this.time * 0.9 + id;
     }
-    for (const [id, x, y, z] of jars) { let m = this.jars.get(id); if (!m) { m = new THREE.Mesh(jarGeo(), vinyl); this.jars.set(id, m); this.scene.add(m); m.position.set(x, y, z); } m.position.lerp(new THREE.Vector3(x, y, z), 0.6); m.rotation.x += dt * 9; m.rotation.z += dt * 5; }
+    for (const [id, x, y, z] of jars) { let m = this.jars.get(id); if (!m) { m = new THREE.Mesh(jarGeo(), vinyl); this.jars.set(id, m); this.scene.add(m); m.position.set(x, y, z); } m.position.lerp(new THREE.Vector3(x, y, z), ease(30, dt)); m.rotation.x += dt * 9; m.rotation.z += dt * 5; }
     const on = bomb.s === 'dropped' || bomb.s === 'planted'; this.beam.visible = on; this.bomb.visible = on || bomb.s === 'menu';
     if (this.bomb.visible) { this.bomb.position.set(bomb.x, bomb.y, bomb.z); const p = bomb.s === 'planted' ? 1 + Math.max(0, Math.sin(this.time * (9 + (28 - bomb.t) * 0.5))) * 0.13 : 1; this.bomb.scale.set(1.2 / Math.sqrt(p), 1.2 * p, 1.2 / Math.sqrt(p)); this.beam.position.copy(this.bomb.position); }
   }
@@ -159,4 +169,3 @@ export class Stage {
     r.dispose(); r.forceContextLoss(); return out;
   }
 }
-export const MAPW = W * CELL, MAPH = H * CELL;

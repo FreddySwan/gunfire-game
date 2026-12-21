@@ -1,0 +1,24 @@
+import { readFileSync } from 'node:fs';
+import { expect, it } from 'vitest';
+import { UK } from '../src/client/i18n.ts';
+import { BOT_NAMES, LOOT_TEXT, PERKS, TWISTS, WEAPONS } from '../src/sim/config.ts';
+import { MAPS } from '../src/sim/map.ts';
+
+it('translates every weapon, perk, twist, crate, map, bot and round result', () => {
+  const need = [...[...WEAPONS, ...PERKS, ...TWISTS].flatMap((o) => [o.name, o.blurb]), ...Object.values(LOOT_TEXT), ...MAPS.map((m) => m.name), ...BOT_NAMES];
+  const world = readFileSync('src/sim/world.ts', 'utf8'); for (const m of world.matchAll(/\.endRound\([^']*'([^']+)'/g)) need.push(m[1]);
+  expect(need.filter((s) => !UK[s])).toEqual([]);
+});
+it('translates every text used by the client and keeps placeholders', () => {
+  const src = ['hud', 'main'].map((f) => readFileSync(`src/client/${f}.ts`, 'utf8')).join('\n'), used = new Set<string>();
+  for (const m of src.matchAll(/\b(?:t|tr)\((?:[\w.& ()|!=<>?]*\? )?'((?:[^'\\]|\\.)+)'(?: : '((?:[^'\\]|\\.)+)')?/g)) for (const s of [m[1], m[2]]) if (s) used.add(s);
+  expect(used.size).toBeGreaterThan(40);
+  expect([...used].filter((s) => !UK[s])).toEqual([]);
+  const holes = (s: string) => (s.match(/\{\w+\}/g) ?? []).sort().join();
+  for (const [en, uk] of Object.entries(UK)) expect(holes(uk), en).toBe(holes(en));
+});
+it('translates the page itself', () => {
+  const html = readFileSync('index.html', 'utf8').split('<body>')[1].replace(/<script[\s\S]*?<\/script>/g, '');
+  const text = [...html.matchAll(/>([^<>]+)</g)].map((m) => m[1].trim().replace(/\s+/g, ' ')).filter((s) => /[A-Za-z]{2}/.test(s) && s !== 'Gunfire');
+  expect(text.filter((s) => !UK[s])).toEqual([]);
+});

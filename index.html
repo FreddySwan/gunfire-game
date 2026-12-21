@@ -15,7 +15,7 @@
 
 <section id="menu" class="screen">
   <div class="panel">
-    <h1>Gunfire</h1>
+    <div class="head"><h1>Gunfire</h1><div><button id="lang" class="link" lang="uk">Українська</button><button id="how" class="link">How to play</button></div></div>
     <p class="tag">Four against four, one loud Boombox, and a lot of luck.</p>
     <label for="name">Your name</label>
     <input id="name" maxlength="14" autocomplete="off" placeholder="Player" enterkeyhint="done">
@@ -27,7 +27,7 @@
     <div class="solo"><button id="soloR">Bots, as Raider</button><button id="soloW">Bots, as Warden</button></div>
     <div class="opts">
       <span class="seg" id="level" role="group" aria-label="Bot difficulty"><button data-v="0">Easy</button><button data-v="1">Normal</button><button data-v="2">Hard</button></span>
-      <button id="how" class="link">How to play</button>
+      <select id="mapsel" aria-label="Map"></select>
     </div>
     <p id="err" role="alert"></p>
   </div>
@@ -38,7 +38,7 @@
     <div class="codebar"><div><small>Room code</small><b id="roomcode">-----</b></div><button id="invite">Copy invite link</button></div>
     <div class="squads"><div class="squad" id="sq0"></div><div class="squad" id="sq1"></div></div>
     <p class="note">Bots fill the empty spots. Squads swap sides after round 4.</p>
-    <div class="opts"><span class="seg" id="level2" role="group" aria-label="Bot difficulty"><button data-v="0">Easy</button><button data-v="1">Normal</button><button data-v="2">Hard</button></span></div>
+    <div class="opts"><span class="seg" id="level2" role="group" aria-label="Bot difficulty"><button data-v="0">Easy</button><button data-v="1">Normal</button><button data-v="2">Hard</button></span><select id="mapsel2" aria-label="Map"></select></div>
     <div class="row"><button id="leave">Leave</button><button id="start" class="big">Start game</button></div>
   </div>
 </section>
@@ -48,7 +48,8 @@
   <canvas id="map" width="176" height="198"></canvas>
   <div id="twist"></div>
   <div id="feed"></div>
-  <div id="goal"></div>
+  <div id="marks"></div>
+  <div id="goal"><svg viewBox="0 0 24 24"><path d="M3 9h18v10H3zM7 9V5h10v4"/><circle cx="8" cy="14" r="2"/><circle cx="16" cy="14" r="2"/></svg><span></span></div>
   <div id="cross"><i></i><i></i><i></i><i></i></div><div id="mark"></div>
   <div id="hurt"></div>
   <div id="pops"></div>
@@ -69,7 +70,7 @@
   <div id="corner"><button id="b-view">1st</button><button id="b-menu" aria-label="Menu"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button></div>
 </div>
 
-<section id="draw" hidden><h2 id="drawh"></h2><p id="drawp"></p><div id="wheel"></div><div id="cards"></div></section>
+<section id="draw" hidden><div id="dtop"><div id="count" role="timer"><b></b></div><div><h2 id="drawh"></h2><p id="drawp"></p></div><div id="wheel"></div></div><div id="cards"></div><p id="hint"></p></section>
 
 <section id="board" class="screen" hidden><div class="panel wide"><h2 id="boardh"></h2><div class="squads"><table id="tb0"></table><table id="tb1"></table></div><div class="row" id="boardrow"><button id="quit">Main menu</button><button id="again" class="big">Play again</button></div></div></section>
 
@@ -88,6 +89,7 @@
     <li><b>Wardens</b> stop them, or hold Unplug next to the planted Boombox for 5 seconds.</li>
     <li><b>Cards:</b> before every round, keep one of three random weapon and perk pairs.</li>
     <li><b>Purple crates</b> hold something good. Usually.</li>
+    <li><b>Maps:</b> red pads throw you into the air, and the frozen pond is slippery.</li>
     <li><b>Lucky hits</b> do double damage. A squad that is behind gets more of them.</li>
     <li><b>Touch:</b> left thumb moves, right thumb looks. Drag the fire button to aim while shooting.</li>
     <li><b>Keyboard:</b> WASD, mouse, Space jump, R reload, E plant or unplug, G jar, V camera, Tab scores.</li>

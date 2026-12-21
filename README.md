@@ -2,7 +2,7 @@
 
 A 4v4 team shooter for phone browsers. Raiders plant a ticking Boombox in a seaside pickle factory, Wardens stop them, and luck gets a say. Play with friends through a room link, or solo against bots.
 
-Characters, weapons, the Brine Works map and all sound are original and generated in code, so there are no asset files to download.
+Characters, weapons, maps and all sound are original and generated in code, so there are no asset files to download.
 
 ## Run it
 
@@ -38,6 +38,12 @@ Optional variable: `MAX_ROOMS` (default 60).
 - Live, 100 seconds: Raiders hold Plant for 3 s at A or B, then guard the Boombox for 28 s. Wardens hold Unplug for 5 s.
 - First squad to 5 rounds wins. Sides swap after round 4.
 - Any hit can be lucky and do double damage. Squads that are behind, and players who were knocked out in lost rounds, get better odds.
+
+## Maps and languages
+
+The host picks one of three maps, or leaves it on random: Brine Works (seaside pickle factory), Wobbly Fair (funfair with bounce pads) and Snowcone Peak (ice cream plant with a slippery pond). A map is one entry in `src/sim/map.ts` plus a look in `src/client/level.ts`.
+
+The interface is in English and Ukrainian. It follows the browser's language, and the menu has a switch. Texts are in `src/client/i18n.ts`, and a test fails when one is missing.
 
 ## Layout
 

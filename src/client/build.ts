@@ -9,6 +9,8 @@ interface Opt { r?: V3; s?: V3 }
 export class Build {
   private parts: THREE.BufferGeometry[] = [];
 
+  get empty() { return !this.parts.length; }
+
   add(g: THREE.BufferGeometry, color: string | number, p: V3, o: Opt = {}) {
     const q = g.index ? g.toNonIndexed() : g.clone();
     for (const k of Object.keys(q.attributes)) if (k !== 'position' && k !== 'normal') q.deleteAttribute(k);

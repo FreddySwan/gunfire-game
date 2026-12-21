@@ -1,6 +1,7 @@
 // One game room: lobby, seats and the running match. The server uses it with
 // WebSockets and solo play uses it directly inside the page.
 import { BOT_NAMES, PLANT_TIME, PERKS, SQUAD_SIZE, TICK, UNPLUG_TIME, RAIDER } from './config.ts';
+import { MAPS, RANDOM_MAP } from './map.ts';
 import type { Cmd } from './move.ts';
 import { FLAG, type ClientMsg, type ServerMsg, type Snap } from './protocol.ts';
 import { World, type Fighter } from './world.ts';
@@ -14,10 +15,10 @@ export const cleanName = (s: unknown) => String(s ?? '').replace(/[^\p{L}\p{N} _
 export class Room {
   players: Player[] = [];
   world: World | null = null;
-  level = 1; host = 0; emptySince = 0;
+  level = 1; map = RANDOM_MAP; host = 0; emptySince = 0;
   readonly code: string;
   readonly every: number;
-  private nextId = 1; private tickN = 0; private bots: string[] = [];
+  private nextId = 1; private tickN = 0; private playing = -1; private bots: string[] = [];
 
   constructor(code: string, every = 2) { this.code = code; this.every = every; }
 
@@ -53,6 +54,7 @@ export class Room {
         if (!this.world && (m.squad === 0 || m.squad === 1) && this.players.filter((o) => o.squad === m.squad && o !== p).length < SQUAD_SIZE) { p.squad = m.squad; this.lobby(); }
         break;
       case 'bots': if (p.id === this.host && !this.world) { this.level = Math.round(num(m.level, 0, 2)); this.lobby(); } break;
+      case 'map': if (p.id === this.host && !this.world) { this.map = Math.round(num(m.map, RANDOM_MAP, MAPS.length - 1)); this.lobby(); } break;
       case 'start': if (p.id === this.host && !this.world) this.start(); break;
       case 'again':
         if (p.id === this.host && this.world?.phase === 'done') { this.world = null; this.players = this.players.filter((o) => o.send); for (const o of this.players) o.seat = -1; this.lobby(); }
@@ -80,7 +82,10 @@ export class Room {
 
   start() {
     const names = [...BOT_NAMES].sort(() => Math.random() - 0.5).slice(0, SQUAD_SIZE * 2);
-    this.world = new World(names, this.level);
+    // Random never repeats the map that was just played.
+    const pool = MAPS.map((_, i) => i).filter((i) => i !== this.playing);
+    this.playing = this.map === RANDOM_MAP ? pool[Math.floor(Math.random() * pool.length)] : this.map;
+    this.world = new World(names, this.level, Math.random, MAPS[this.playing]);
     this.tickN = 0;
     this.lobby();
     for (const p of this.players) this.sit(p);
@@ -101,12 +106,12 @@ export class Room {
 
   private names() {
     const w = this.world;
-    if (w) for (const p of this.players) if (p.seat >= 0) p.send?.({ t: 'go', you: p.seat, every: this.every, names: w.fighters.map((f) => f.name), humans: w.fighters.map((f) => f.human) });
+    if (w) for (const p of this.players) if (p.seat >= 0) p.send?.({ t: 'go', you: p.seat, every: this.every, map: this.playing, names: w.fighters.map((f) => f.name), humans: w.fighters.map((f) => f.human) });
   }
 
   private lobby() {
     for (const p of this.players) p.send?.({
-      t: 'lobby', code: this.code, you: p.id, host: this.host, level: this.level, playing: !!this.world,
+      t: 'lobby', code: this.code, you: p.id, host: this.host, level: this.level, map: this.map, playing: !!this.world,
       players: this.players.map((o) => ({ id: o.id, name: o.name, squad: o.squad, on: !!o.send })),
     });
   }

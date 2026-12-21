@@ -5,10 +5,10 @@ import { Room, type Player } from '../sim/room.ts';
 
 export interface Link { send(m: ClientMsg): void; tick(): void; close(): void; solo: boolean }
 
-export function soloLink(name: string, squad: 0 | 1, level: number, on: (m: ServerMsg) => void): Link {
+export function soloLink(name: string, squad: 0 | 1, level: number, map: number, on: (m: ServerMsg) => void): Link {
   const room = new Room('SOLO', 1);
   const me = room.join(name, 'solo-player', on) as Player;
-  me.squad = squad; room.level = level; room.start();
+  me.squad = squad; room.level = level; room.map = map; room.start();
   return { solo: true, send: (m) => { if (m.t === 'again') { room.handle(me, m); room.start(); } else room.handle(me, m); }, tick: () => room.tick(), close: () => {} };
 }
 

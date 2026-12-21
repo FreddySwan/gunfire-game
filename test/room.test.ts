@@ -38,6 +38,11 @@ describe('room', () => {
     for (let i = 0; i < 30; i++) { for (let k = 0; k < 10; k++) r.handle(a.p, { t: 'cmd', c: [cmd(++s, { mz: 1 })] }); r.tick(); }
     expect(z - f.z).toBeLessThan(11);
   });
+  it('plays the chosen map and lets only the host choose', () => {
+    const r = new Room('AAAAA'), a = client(r, 'A'), b = client(r, 'B');
+    r.handle(a.p, { t: 'map', map: 2 }); r.handle(b.p, { t: 'map', map: 1 }); r.handle(a.p, { t: 'start' });
+    expect(r.world!.map.id).toBe('peak'); expect(b.got.find((m) => m.t === 'go')).toMatchObject({ map: 2 });
+  });
   it('survives malformed input', () => {
     const r = new Room('AAAAA'), a = client(r, 'A');
     r.handle(a.p, { t: 'start' }); toLive(r);

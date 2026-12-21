@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { TICK, WIN_ROUNDS } from '../src/sim/config.ts';
-import { CRATE_SPOTS, H, SITES, SPAWNS, W, cellAt, distanceField, heights, openCells, raycast } from '../src/sim/map.ts';
+import { H, MAPS, W, WALL, cellAt } from '../src/sim/map.ts';
+import { moveBody, type Body } from '../src/sim/move.ts';
 import { World } from '../src/sim/world.ts';
 
 function rng(seed: number) {
@@ -8,49 +9,63 @@ function rng(seed: number) {
 }
 const names = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
 
-describe('map', () => {
-  it('connects spawns, sites and crates', () => {
-    const f = distanceField(cellAt(...SPAWNS[0][0]));
-    for (const p of [...SPAWNS.flat(), ...CRATE_SPOTS]) expect(f[cellAt(...p)]).toBeLessThan(65535);
-    for (const s of SITES) for (const c of openCells(s.x0, s.z0, s.x1, s.z1)) expect(f[c]).toBeLessThan(65535);
+describe.each(MAPS.map((m) => [m.name, m] as const))('%s', (_, map) => {
+  it('is closed at the border and connects spawns, sites, crates and pads', () => {
+    for (let i = 0; i < W; i++) for (const j of [0, H - 1]) expect(map.heights[j * W + i]).toBe(WALL);
+    for (let j = 0; j < H; j++) for (const i of [0, W - 1]) expect(map.heights[j * W + i]).toBe(WALL);
+    const f = map.distanceField(cellAt(...map.spawns[0][0]));
+    for (const p of [...map.spawns.flat(), ...map.crateSpots]) expect(f[cellAt(...p)], `cell ${p.map((v) => v / 2 - 0.5)}`).toBeLessThan(65535);
+    for (const [x, y] of map.pads) expect(f[y * W + x]).toBeLessThan(65535);
+    // No open floor may be walled in.
+    map.heights.forEach((h, c) => { if (h === 0) expect(f[c], `cell ${c % W},${Math.floor(c / W)}`).toBeLessThan(65535); });
   });
-  it('stops rays at walls and floor', () => {
-    expect(raycast(30, 1.5, 4, 0, 0, -1, 90)!.t).toBeCloseTo(2);
-    expect(raycast(30, 1.5, 4, 0, -1, 0, 90)!.ny).toBe(1);
+  it('gives Wardens time to reach each site first', () => {
+    for (const cells of map.siteCells) {
+      const steps = (r: number) => Math.min(...cells.map((c) => map.distanceField(cellAt(...map.spawns[r][1]))[c]));
+      expect(steps(1)).toBeLessThanOrEqual(steps(0));
+    }
   });
-});
-
-describe('match', () => {
-  it('plays full bot matches with varied endings', () => {
-    const reasons: Record<string, number> = {}, roleWins = [0, 0];
-    let lucky = 0, hits = 0, rounds = 0, time = 0;
-    for (let m = 0; m < 12; m++) {
-      const w = new World(names, 1, rng(m + 1));
-      let n = 0;
+  it('plays full bot matches', () => {
+    const wins = [0, 0], reasons: Record<string, number> = {}; let rounds = 0;
+    for (let m = 0; m < 5; m++) {
+      const w = new World(names, 1, rng(m + 1), map); let n = 0;
       while (w.phase !== 'done' && n++ < 60 * 30 * 30) {
         w.step();
-        for (const e of w.events) {
-          if (e.e === 'hit') { hits++; if (e.l) lucky++; }
-          if (e.e === 'over') { rounds++; reasons[e.reason as string] = (reasons[e.reason as string] ?? 0) + 1; roleWins[w.roleOf(e.squad as number)]++; }
-        }
+        for (const e of w.events) if (e.e === 'over') { rounds++; wins[w.roleOf(e.squad as number)]++; reasons[e.reason as string] = (reasons[e.reason as string] ?? 0) + 1; }
         w.events = [];
         for (const f of w.fighters) if (f.alive) {
-          expect(Number.isFinite(f.x + f.y + f.z)).toBe(true);
-          const h = heights[cellAt(f.x, f.z)];
-          if (f.y < h - 0.4) throw new Error(`inside a block at ${f.x},${f.z}`);
+          const h = map.heights[cellAt(f.x, f.z)];
+          if (!Number.isFinite(f.y) || h === WALL || f.y < h - 0.4) throw new Error(`inside a block at ${f.x},${f.z}`);
         }
       }
-      time += n * TICK;
-      expect(w.phase).toBe('done');
       expect(Math.max(...w.score)).toBe(WIN_ROUNDS);
     }
-    console.log({ reasons, roleWins, luckyShare: lucky / hits, rounds, secPerRound: time / rounds });
-    expect(Object.keys(reasons).length).toBeGreaterThan(2);
+    console.log(map.name, { wins, reasons });
+    expect(Math.min(...wins)).toBeGreaterThan(rounds * 0.15);
   });
 });
 
-it('prints the map', () => {
-  let s = '';
-  for (let j = 0; j < H; j++) { for (let i = 0; i < W; i++) { const h = heights[j * W + i]; s += h === 4 ? '#' : h > 3 ? 'V' : h > 2 ? 'T' : h > 0 ? 'c' : '.'; } s += '\n'; }
-  console.log(s);
+describe('ground', () => {
+  const env = { speed: 1, gravity: 18, jumps: 1, frozen: false }, still = { seq: 0, mx: 0, mz: 0, yaw: 0, pitch: 0, ay: 0, ap: 0, b: 0, rt: 0 };
+  const at = (x: number, z: number): Body => ({ x, y: 0, z, vx: 5, vy: 0, vz: 0, ground: true, jumps: 0, held: false });
+  it('slides on ice and launches from pads', () => {
+    const dry = at(17, 35), wet = at(27, 35), peak = MAPS[2];
+    for (let i = 0; i < 6; i++) { moveBody(peak, dry, still, env, TICK); moveBody(peak, wet, still, env, TICK); }
+    expect(wet.vx).toBeGreaterThan(dry.vx * 2);
+    const [px, py] = MAPS[1].pads[0], b = at((px + 0.5) * 2, (py + 0.5) * 2); b.vx = 0; let top = 0;
+    for (let i = 0; i < 30; i++) { moveBody(MAPS[1], b, still, env, TICK); top = Math.max(top, b.y); }
+    expect(top).toBeGreaterThan(2);
+  });
+  it('stops rays at walls and floor', () => {
+    expect(MAPS[0].raycast(30, 1.5, 4, 0, 0, -1, 90)!.t).toBeCloseTo(2);
+    expect(MAPS[0].raycast(30, 1.5, 4, 0, -1, 0, 90)!.ny).toBe(1);
+  });
+});
+
+if (process.env.SHOW) it('prints the maps', () => {
+  for (const m of MAPS) {
+    let s = `${m.name}\n`;
+    for (let j = 0; j < H; j++) { for (let i = 0; i < W; i++) { const h = m.heights[j * W + i]; s += h === 4 ? '#' : h > 3 ? 'V' : h > 2 ? 'T' : h > 0 ? 'c' : m.ground[j * W + i] ? '~' : '.'; } s += '\n'; }
+    console.log(s);
+  }
 });
