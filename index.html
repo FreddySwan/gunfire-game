@@ -96,7 +96,7 @@
 <div id="hud" hidden>
   <div id="top"><div class="sc s0"><i id="pips0"></i><b id="sc0">0</b></div><div id="clock">1:40</div><div class="sc s1"><b id="sc1">0</b><i id="pips1"></i></div></div>
   <canvas id="map" width="352" height="396"></canvas>
-  <div id="twist"></div><div id="ping"></div>
+  <div id="twist"></div><div id="ping"></div><div id="pts" class="pts"></div>
   <div id="feed"></div>
   <div id="marks"></div>
   <div id="goal"><svg viewBox="0 0 24 24"><path d="M3 9h18v10H3zM7 9V5h10v4"/><circle cx="8" cy="14" r="2"/><circle cx="16" cy="14" r="2"/></svg><span></span></div>
@@ -120,7 +120,7 @@
   <div id="corner"><button id="b-view">1st</button><button id="b-menu" aria-label="Menu"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button></div>
 </div>
 
-<section id="draw" hidden><div id="dtop"><div id="count" role="timer"><b></b></div><div><h2 id="drawh"></h2><p id="drawp"></p></div><div id="wheel"></div></div><div id="cards"></div><p id="hint"></p></section>
+<section id="draw" hidden><div id="dtop"><div id="count" role="timer"><b></b></div><div><h2 id="drawh"></h2><p id="drawp"></p></div><div id="wheel"></div></div><div id="pick"><div id="cards"></div><div id="offers"><b id="have" class="pts"></b><div></div></div></div><p id="hint"></p></section>
 
 <section id="board" class="screen" hidden><div class="panel wide"><h2 id="boardh"></h2><div class="squads"><table id="tb0"></table><table id="tb1"></table></div><div id="reward" hidden></div><div class="row" id="boardrow"><button id="quit">Main menu</button><button id="again" class="big">Play again</button></div></div></section>
 
@@ -145,6 +145,7 @@
     <li><b>Raiders</b> carry the Boombox to site A or B, hold Plant for 3 seconds, then guard it for 28.</li>
     <li><b>Wardens</b> stop them, or hold Unplug next to the planted Boombox for 5 seconds.</li>
     <li><b>Cards:</b> before every round, keep one of three random weapon and perk pairs.</li>
+    <li><b>Points:</b> a knockout, planting and unplugging give 100 each, and every round adds a little. Spend them before a round on a golden or much stronger weapon. It lasts for that round.</li>
     <li><b>Purple crates</b> hold something good. Usually.</li>
     <li><b>Maps:</b> red pads throw you into the air, and the frozen pond is slippery.</li>
     <li><b>Ammo</b> runs out. Green boxes on the map refill it, and come back after 18 seconds. With nothing left, Fire gives a shove.</li>

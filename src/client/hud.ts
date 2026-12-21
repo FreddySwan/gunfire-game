@@ -1,5 +1,5 @@
 // Everything drawn with HTML on top of the 3D view.
-import { DRAW_TIME, LOOT_TEXT, PERKS, RAIDER, TWISTS, WEAPONS, type Card } from '../sim/config.ts';
+import { DRAW_TIME, LOOT_TEXT, OFFERS, PERKS, RAIDER, TWISTS, WEAPONS, type Card } from '../sim/config.ts';
 import { CELL, H, MAPS, W, type GameMap } from '../sim/map.ts';
 import { t } from './i18n.ts';
 import type { Thumbs } from './view.ts';
@@ -29,7 +29,8 @@ export class Hud {
   /** Skin somebody wears on a weapon, as makeGun takes it. */
   skinOf: (w: number) => number = () => 0;
   private drawKey = ''; private wheelT = 0; private mapT = 1; private spin = 0; private bannerT = 0; private grid: HTMLCanvasElement; private hurtV = 0; private level: GameMap = MAPS[0]; private want = -1; private lastSec = -1;
-  onCard = (_: number) => {};
+  onCard = (_: number) => {}; onBuy = (_: number) => {};
+  private wantBuy = -2;
 
   constructor() { this.grid = document.createElement('canvas'); this.grid.width = 352; this.grid.height = 396; this.setMap(MAPS[0]); }
   setMap(m: GameMap) {
@@ -54,6 +55,7 @@ export class Hud {
 
     const hp = Math.max(0, me[6]); set('hpn', String(hp)); width('hp', hp); width('ar', Math.min(100, me[7])); $('life').classList.toggle('low', hp < 35);
     set('perk', alive && s.ph !== 'draw' ? `${me[8] & FLAG.slow ? `${t('Soaked!')} ` : ''}${t(PERKS[s.me.perk].name)} · ${t('{p}% luck', { p: Math.round(s.me.luck * 100) })}` : '');
+    set('pts', String(s.me.pts));
     set('gname', gunName(me[9], (me[8] & FLAG.gold) !== 0)); $('gun').classList.toggle('gold', (me[8] & FLAG.gold) !== 0);
     set('ammo', String(s.me.ammo)); const none = s.me.ammo + s.me.spare <= 0; set('spare', none ? t('No ammo') : `/ ${s.me.spare}`);
     $('gun').classList.toggle('low', s.me.ammo <= s.me.mag * 0.25); $('gun').classList.toggle('out', none || s.me.spare <= 0); set('jars', String(s.me.jars));
@@ -131,7 +133,7 @@ export class Hud {
     const on = s.ph === 'draw', box = $('draw'); box.hidden = !on; document.body.classList.toggle('drawing', on); if (!on) { this.drawKey = ''; return; }
     const key = `${s.r}|${s.sc}|${JSON.stringify(s.me.cards)}`;
     if (key !== this.drawKey) {
-      this.drawKey = key; this.want = -1; this.lastSec = -1; this.wheelT = s.pt > DRAW_TIME - 1 ? SPIN : 0; this.spin = 0;
+      this.drawKey = key; this.want = -1; this.wantBuy = -2; this.offers(); this.lastSec = -1; this.wheelT = s.pt > DRAW_TIME - 1 ? SPIN : 0; this.spin = 0;
       const role = s.roles[this.you < 4 ? 0 : 1];
       $('drawh').textContent = t(role === RAIDER ? 'Round {n}: you are a Raider' : 'Round {n}: you are a Warden', { n: s.r });
       $('drawp').textContent = `${t(this.level.name)}. ${t(role === RAIDER ? 'Plant the Boombox at A or B.' : 'Protect A and B, or unplug the Boombox.')}`;
@@ -147,7 +149,12 @@ export class Hud {
       this.lastSec = sec; n.firstElementChild!.textContent = String(sec); n.classList.toggle('hot', sec <= 3);
       if (sec <= 3 && sec > 0) { n.classList.remove('beat'); void n.offsetWidth; n.classList.add('beat'); play('tick'); }
     }
-    const card = s.me.cards[pick], hint = card ? t('Your pick: {w} + {k}. Tap another to change.', { w: gunName(card.w, card.gold), k: t(PERKS[card.k].name) }) : t('Tap a card. No choice means a random one.');
+    // The same for an offer. -2 means nothing is waiting for an answer.
+    if (this.wantBuy === s.me.buy) this.wantBuy = -2;
+    const buy = this.wantBuy > -2 ? this.wantBuy : s.me.buy, card = s.me.cards[pick], cost = OFFERS[buy]?.price ?? 0; this.buying = buy;
+    set('have', t('{n} points', { n: s.me.pts - cost }));
+    [...$('offers').lastElementChild!.children].forEach((e, i) => { const b = e as HTMLButtonElement; b.disabled = s.me.pts < OFFERS[i].price || (OFFERS[i].w < 0 && !!card?.gold); b.classList.toggle('pick', buy === i); b.setAttribute('aria-pressed', String(buy === i)); });
+    const o = OFFERS[buy], hint = card && o ? t('This round: {w} for {n} points + {k}', { w: o.w < 0 ? gunName(card.w, true) : gunName(o.w, false), n: o.price, k: t(PERKS[card.k].name) }) : card ? t('Your pick: {w} + {k}. Tap another to change.', { w: gunName(card.w, card.gold), k: t(PERKS[card.k].name) }) : t('Tap a card. No choice means a random one.');
     set('hint', hint); $('hint').classList.toggle('ok', !!card);
     const w = $('wheel');
     if (this.wheelT > 0) {
@@ -161,12 +168,12 @@ export class Hud {
   arsenal() {
     const list: (Node | string)[] = [], top = (f: (w: (typeof WEAPONS)[0]) => number) => Math.max(...WEAPONS.map(f));
     const dmg = (w: (typeof WEAPONS)[0]) => w.dmg * w.pellets, bars: [string, (w: (typeof WEAPONS)[0]) => number][] = [['Damage', dmg], ['Shots per second', (w) => w.rate * (w.ramp ? 2 : 1)], ['Range', (w) => w.range], ['Magazine', (w) => w.mag], ['Recoil', (w) => +((w.kick * 180) / Math.PI).toFixed(1)], ['Spread, still', (w) => cone(w.spread)], ['Spread, running', (w) => cone(w.spread * w.run)]];
-    for (const [side, title] of [[undefined, 'Both sides'], [0, 'Raiders only'], [1, 'Wardens only']] as [number | undefined, string][]) {
+    for (const [side, title] of [[undefined, 'Both sides'], [0, 'Raiders only'], [1, 'Wardens only'], [2, 'For match points']] as [number | undefined, string][]) {
       list.push(el('h3', '', t(title)));
       WEAPONS.forEach((w, i) => {
-        if (w.side !== side) return;
+        if ((w.price ? 2 : w.side) !== side) return;
         const row = el('div', `gunrow${side === 0 ? ' r' : ''}`), img = document.createElement('img'), text = el('div'); img.src = this.thumbs.gun(i); img.alt = '';
-        text.append(el('b', '', t(w.name)), el('p', '', t(w.about)));
+        text.append(el('b', '', t(w.name)), ...(w.price ? [el('b', 'pts', String(w.price))] : []), el('p', '', t(w.about)));
         for (const [name, f] of bars) { const s = el('div', 'stat'), bar = el('i'), fill = el('u'); fill.style.width = `${Math.max(3, (f(w) / top(f)) * 100)}%`; bar.append(fill); s.append(el('span', '', t(name)), bar, el('span', '', String(f(w)))); text.append(s); }
         const sp = el('div', 'stat'); sp.append(el('span', '', t('Spare ammo')), el('span'), el('span', '', String(w.mag * w.spare))); text.append(sp);
         row.append(img, text); list.push(row);
@@ -175,7 +182,23 @@ export class Hud {
     $('guns').replaceChildren(...list);
   }
 
-  choose(i: number) { if ($('draw').hidden) return; this.want = i; this.onCard(i); }
+  private buying = -1;
+  private offers() {
+    $('offers').lastElementChild!.replaceChildren(...OFFERS.map((o, i) => {
+      const b = el('button', 'offer'), img = document.createElement('img'); img.src = o.w < 0 ? this.thumbs.gun(2, -1) : this.thumbs.gun(o.w); img.alt = '';
+      b.append(img, el('span', '', o.w < 0 ? t('Gold for your weapon') : t(WEAPONS[o.w].name)), el('b', 'pts', String(o.price))); b.onclick = () => this.choose(3 + i); return b;
+    }));
+  }
+  private gained = 0; private gainT = 0;
+  /** Adds to the points counter with a short note of how many. */
+  gain(n: number) { this.gained += n; const e = $('pts'); e.dataset.up = `+${this.gained}`; e.classList.remove('up'); void e.offsetWidth; e.classList.add('up'); clearTimeout(this.gainT); this.gainT = window.setTimeout(() => { this.gained = 0; e.classList.remove('up'); }, 1600); }
+
+  /** 0 to 2 pick a card, higher numbers an offer. Choosing the same offer again drops it. */
+  choose(i: number) {
+    if ($('draw').hidden) return; if (i < 3) { this.want = i; this.onCard(i); return; }
+    const b = $('offers').lastElementChild!.children[i - 3] as HTMLButtonElement | undefined; if (!b || b.disabled) return;
+    play('click'); this.wantBuy = this.buying === i - 3 ? -1 : i - 3; this.onBuy(this.wantBuy);
+  }
   private card(c: Card, i: number) {
     const b = el('button', `card${c.gold ? ' gold' : ''}`), img = document.createElement('img'); img.src = this.thumbs.gun(c.w, c.gold ? -1 : this.skinOf(c.w)); img.alt = ''; b.style.animationDelay = `${i * 0.09}s`;
     b.append(el('i', 'tick', `✓ ${t('Selected')}`), img, el('b', '', gunName(c.w, c.gold)), el('span', '', t(c.gold ? 'Hits harder, holds more' : WEAPONS[c.w].blurb)), el('hr'), el('b', '', t(PERKS[c.k].name)), el('span', '', t(PERKS[c.k].blurb)));

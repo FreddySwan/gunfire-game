@@ -1,6 +1,6 @@
 // One game room: lobby, seats and the running match. The server uses it with
 // WebSockets and solo play uses it directly inside the page.
-import { BOT_NAMES, PLANT_TIME, PERKS, SQUAD_SIZE, TICK, UNPLUG_TIME, RAIDER, cleanLook, type Look } from './config.ts';
+import { BOT_NAMES, OFFERS, PLANT_TIME, PERKS, SQUAD_SIZE, TICK, UNPLUG_TIME, RAIDER, cleanLook, type Look } from './config.ts';
 import { NO_GEAR, type Gear, type Profile, type Reward, type Tally } from './items.ts';
 import { MAPS, RANDOM_MAP } from './map.ts';
 import type { Cmd } from './move.ts';
@@ -71,6 +71,7 @@ export class Room {
         if (p.id === this.host && this.world?.phase === 'done') { this.world = null; this.players = this.players.filter((o) => o.send); for (const o of this.players) o.seat = -1; this.lobby(); }
         break;
       case 'card': if (f) this.world!.chooseCard(f, Math.round(num(m.i, 0, 2))); break;
+      case 'buy': if (f) this.world!.chooseOffer(f, Math.round(num(m.i, -1, OFFERS.length - 1))); break;
       case 'cmd':
         if (f && Array.isArray(m.c)) for (const c of m.c.slice(0, 4)) if (c && typeof c === 'object') { this.queue(f, c); if (c.mx || c.mz) p.moves++; }
         break;
@@ -191,7 +192,7 @@ export class Room {
       ack: f.ack, x: f.x, y: f.y, z: f.z, vx: f.vx, vy: f.vy, vz: f.vz, ground: f.ground, jumps: f.jumps, held: f.held,
       speed: e.speed, gravity: e.gravity, mj: e.jumps, frozen: e.frozen,
       ammo: f.ammo, spare: f.spare, mag: w.magOf(f), reload: r2(f.reloadT), jars: f.jars, perk: f.perk, luck: r2(w.luckOf(f)),
-      use: r2(f.using / need), can: can ?? '', cards: f.cards, picked: f.picked,
+      use: r2(f.using / need), can: can ?? '', cards: f.cards, picked: f.picked, pts: f.points, buy: f.buy,
     };
   }
 }
