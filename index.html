@@ -31,7 +31,7 @@
     </div>
     <p id="err" role="alert"></p>
   </div>
-  <nav id="extras"><button id="dress">Outfit</button><button id="arms">Arsenal</button><button id="how">How to play</button></nav>
+  <nav id="extras"><div id="me" hidden><b id="melv"></b><span class="coin coins"></span><div class="xpbar"><i id="mebar"></i></div><small id="mexp"></small></div><button id="inv">Inventory</button><button id="shopb">Shop</button><button id="dress">Outfit</button><button id="arms">Arsenal</button><button id="how">How to play</button></nav>
 </section>
 
 <section id="wardrobe" class="screen" hidden>
@@ -58,6 +58,29 @@
   </form>
 </section>
 
+<section id="inventory" class="screen full" hidden><div class="panel wide">
+  <div class="head"><h2>Inventory</h2><span class="coin coins"></span><button id="invx" class="big">Back</button></div>
+  <span class="seg" id="invtabs" role="group" aria-label="Inventory"><button data-v="gun">Weapons</button><button data-v="wear">Character</button><button data-v="case">Cases</button></span>
+  <div class="gate" id="invgate" hidden><p>Your level, coins and skins are kept in an account.</p><button class="big">Log in</button></div>
+  <div class="tiles" id="invgrid"></div>
+</div></section>
+
+<section id="shop" class="screen full" hidden><div class="panel wide">
+  <div class="head"><h2>Shop</h2><span class="coin coins"></span><button id="shopx" class="big">Back</button></div>
+  <div class="gate" id="shopgate" hidden><p>Your level, coins and skins are kept in an account.</p><button class="big">Log in</button></div>
+  <h3>Cases</h3><div class="tiles" id="shopcases"></div>
+  <div class="head"><h3>Skins of the day</h3><span id="shoptime"></span></div><div class="tiles" id="shopskins"></div>
+  <p class="note">Coins only come from playing. Nothing here costs real money.</p>
+</div></section>
+
+<section id="casev" class="screen full" hidden><div class="panel wide">
+  <div id="caseinfo"><div id="casetop"><img id="casepic" alt=""><div><h2 id="casename"></h2><p id="casehave"></p><div id="odds"></div></div></div><div class="tiles small" id="casegrid"></div></div>
+  <div id="reelbox" hidden><div id="reelwin"><div id="reel"></div><i id="needle"></i></div><p class="note">Tap to skip</p></div>
+  <div id="won" hidden></div>
+  <div class="row" id="casebtns"></div>
+</div></section>
+<div id="detail" hidden><div id="detailbox"></div></div>
+
 <section id="arsenal" class="screen" hidden><div class="panel wide"><div class="head"><h2>Arsenal</h2><button id="armsx" class="big">Back</button></div><p class="note">You find weapons on the cards before a round and in purple crates. Every one has limited ammo.</p><div id="guns"></div></div></section>
 
 <section id="lobby" class="screen" hidden>
@@ -72,7 +95,7 @@
 
 <div id="hud" hidden>
   <div id="top"><div class="sc s0"><i id="pips0"></i><b id="sc0">0</b></div><div id="clock">1:40</div><div class="sc s1"><b id="sc1">0</b><i id="pips1"></i></div></div>
-  <canvas id="map" width="176" height="198"></canvas>
+  <canvas id="map" width="352" height="396"></canvas>
   <div id="twist"></div>
   <div id="feed"></div>
   <div id="marks"></div>
@@ -99,13 +122,14 @@
 
 <section id="draw" hidden><div id="dtop"><div id="count" role="timer"><b></b></div><div><h2 id="drawh"></h2><p id="drawp"></p></div><div id="wheel"></div></div><div id="cards"></div><p id="hint"></p></section>
 
-<section id="board" class="screen" hidden><div class="panel wide"><h2 id="boardh"></h2><div class="squads"><table id="tb0"></table><table id="tb1"></table></div><div class="row" id="boardrow"><button id="quit">Main menu</button><button id="again" class="big">Play again</button></div></div></section>
+<section id="board" class="screen" hidden><div class="panel wide"><h2 id="boardh"></h2><div class="squads"><table id="tb0"></table><table id="tb1"></table></div><div id="reward" hidden></div><div class="row" id="boardrow"><button id="quit">Main menu</button><button id="again" class="big">Play again</button></div></div></section>
 
 <section id="pause" class="screen" hidden><div class="panel">
   <h2>Settings</h2>
   <label for="sens">Look speed</label><input id="sens" type="range" min="0.3" max="2.5" step="0.1">
   <label class="chk"><input id="auto" type="checkbox"> Auto-fire on touch when aiming at someone</label>
   <label class="chk"><input id="mute" type="checkbox"> Mute sound</label>
+  <label class="chk"><input id="lite" type="checkbox"> Simple graphics for older phones</label>
   <div class="row"><button id="pquit">Leave game</button><button id="resume" class="big">Resume</button></div>
 </div></section>
 
@@ -125,8 +149,10 @@
     <li><b>Maps:</b> red pads throw you into the air, and the frozen pond is slippery.</li>
     <li><b>Ammo</b> runs out. Green boxes on the map refill it, and come back after 18 seconds. With nothing left, Fire gives a shove.</li>
     <li><b>Lucky hits</b> do double damage. A squad that is behind gets more of them.</li>
-    <li><b>Touch:</b> left thumb moves, right thumb looks. Drag the fire button to aim while shooting.</li>
-    <li><b>Keyboard:</b> WASD, mouse, Space jump, R reload, E plant or unplug, G jar, V camera, Tab scores.</li>
+    <li><b>Aim:</b> stand still or walk slowly for tight shots. Running and long bursts spread them, and every weapon kicks differently.</li>
+    <li><b>Levels:</b> every match gives experience and coins, and often a case or a skin. Skins only change looks.</li>
+    <li><b>Touch:</b> left thumb moves, right thumb looks. Push the stick a little to walk, all the way to run. Drag the fire button to aim while shooting.</li>
+    <li><b>Keyboard:</b> WASD, mouse, Shift walk, Space jump, R reload, E plant or unplug, G jar, V camera, Tab scores.</li>
   </ul>
   <div class="row"><button id="helpx" class="big">Got it</button></div>
 </div></section>

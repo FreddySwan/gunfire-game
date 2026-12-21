@@ -1,8 +1,17 @@
 import type { Look } from '../sim/config.ts';
 
 // Touch sticks and buttons, plus keyboard and mouse. Produces one state object.
-export interface Settings { sens: number; auto: boolean; first: boolean; mute: boolean; name: string; level: number; map: number; lang: '' | 'en' | 'uk'; look: Look }
-export const settings: Settings = { sens: 1, auto: true, first: false, mute: false, name: '', level: 1, map: -1, lang: '', look: [0, 0, 0, 0] };
+/** Safari has no deviceMemory and reports too few cores, so iPhones start with full graphics and rely on the adaptive resolution. */
+function weak() {
+  const memory = (navigator as { deviceMemory?: number }).deviceMemory;
+  return memory !== undefined && matchMedia('(pointer: coarse)').matches && (memory <= 3 || navigator.hardwareConcurrency <= 4);
+}
+export interface Settings { sens: number; auto: boolean; first: boolean; mute: boolean; name: string; level: number; map: number; lang: '' | 'en' | 'uk'; look: Look; lite: boolean }
+export const settings: Settings = { sens: 1, auto: true, first: false, mute: false, name: '', level: 1, map: -1, lang: '', look: [0, 0, 0, 0], lite: weak() };
+/** Pace while Shift is held, as a share of running speed. */
+export const STROLL = 0.45;
+/** Speed for a stick pushed `m` of the way: slow and precise first, running near the edge. */
+export const stickSpeed = (m: number) => (m < 0.12 ? 0 : m < 0.55 ? 0.2 + ((m - 0.12) / 0.43) * 0.3 : Math.min(1, 0.5 + ((m - 0.55) / 0.35) * 0.5));
 try { Object.assign(settings, JSON.parse(localStorage.getItem('gunfire') ?? '{}')); } catch { /* storage blocked */ }
 export const saveSettings = () => { try { localStorage.setItem('gunfire', JSON.stringify(settings)); } catch { /* storage blocked */ } };
 
@@ -38,10 +47,10 @@ export class Input {
       if (!this.active) return;
       if (document.pointerLockElement === surface) { this.lookX += e.movementX * 0.0024; this.lookY += e.movementY * 0.0024; return; }
       if (e.pointerId === this.move) {
-        let dx = (e.clientX - this.mox) / 52, dy = (e.clientY - this.moy) / 52; const m = Math.hypot(dx, dy);
+        let dx = (e.clientX - this.mox) / 62, dy = (e.clientY - this.moy) / 62; const m = Math.hypot(dx, dy) || 1e-6;
         if (m > 1) { dx /= m; dy /= m; }
-        knob.style.transform = `translate(${dx * 42}px,${dy * 42}px)`;
-        const k = m < 0.16 ? 0 : 1; this.mx = dx * k; this.mz = -dy * k;
+        knob.style.transform = `translate(${dx * 52}px,${dy * 52}px)`;
+        const k = stickSpeed(m) / Math.min(1, m); this.mx = dx * k; this.mz = -dy * k; stick.classList.toggle('run', m >= 0.8);
       }
       const l = this.looks.get(e.pointerId);
       if (l) { const s = e.pointerType === 'mouse' ? 0.0035 : 0.0058; this.lookX += (e.clientX - l[0]) * s; this.lookY += (e.clientY - l[1]) * s; l[0] = e.clientX; l[1] = e.clientY; }
@@ -79,6 +88,7 @@ export class Input {
   private fromKeys() {
     const k = (...c: string[]) => c.some((q) => this.keys.has(q));
     this.mx = +k('KeyD', 'ArrowRight') - +k('KeyA', 'ArrowLeft'); this.mz = +k('KeyW', 'ArrowUp') - +k('KeyS', 'ArrowDown');
+    const pace = (k('ShiftLeft', 'ShiftRight') ? STROLL : 1) / Math.max(1, Math.hypot(this.mx, this.mz)); this.mx *= pace; this.mz *= pace;
     this.down.jump = k('Space'); this.down.reload = k('KeyR'); this.down.use = k('KeyE', 'KeyF'); this.down.jar = k('KeyG', 'KeyQ');
   }
   clear() { this.keys.clear(); this.mx = this.mz = 0; for (const k of Object.keys(this.down) as (keyof Input['down'])[]) this.down[k] = false; this.zoom = false; this.move = -1; this.looks.clear(); $('stick').classList.remove('on'); }

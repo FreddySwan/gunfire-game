@@ -1,16 +1,19 @@
 // Player accounts: a name, a password and an outfit, kept in one SQLite file.
 // The browser holds a random session key in a cookie, so a device stays logged in.
-import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, randomInt, scrypt, timingSafeEqual } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { BOT_NAMES, cleanLook, type Look } from '../sim/config.ts';
+import { act, readProfile, reward, today, type Action, type Profile, type Tally } from '../sim/items.ts';
 import { cleanName } from '../sim/room.ts';
 
-export interface Account { id: number; name: string; look: Look }
+export interface Account { id: number; name: string; look: Look; profile: Profile }
 export type Result = { account: Account; key: string } | { error: string; status: number };
 
+/** Drops come from the system's secure random source. */
+export const chance = () => randomInt(2 ** 40) / 2 ** 40;
 const DAY = 86_400_000, REMEMBER = 400 * DAY; // Browsers cap cookies at 400 days.
 const COST = { N: 2 ** 15, r: 8, p: 3, maxmem: 64 * 1024 * 1024 };
 const RESERVED = new Set(['player', 'гравець', ...BOT_NAMES.map((n) => fold(n))]);
@@ -42,6 +45,8 @@ export class Accounts {
     this.db.exec(`PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 2000;
       CREATE TABLE IF NOT EXISTS accounts (id INTEGER PRIMARY KEY, name TEXT NOT NULL, folded TEXT NOT NULL UNIQUE, salt BLOB NOT NULL, hash BLOB NOT NULL, look TEXT NOT NULL, created INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS sessions (key TEXT PRIMARY KEY, account INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE, seen INTEGER NOT NULL);`);
+    // Accounts made before levels and skins existed get an empty profile.
+    if (!this.db.prepare('PRAGMA table_info(accounts)').all().some((c) => c.name === 'profile')) this.db.exec("ALTER TABLE accounts ADD COLUMN profile TEXT NOT NULL DEFAULT '{}'");
     this.db.prepare('DELETE FROM sessions WHERE seen < ?').run(Date.now() - REMEMBER);
   }
   close() { this.db.close(); }
@@ -68,7 +73,7 @@ export class Accounts {
     const salt = randomBytes(16), hash = await this.hash(password, salt), l = cleanLook(look);
     const r = this.db.prepare('INSERT INTO accounts (name, folded, salt, hash, look, created) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING').run(n, fold(n), salt, hash, JSON.stringify(l), Date.now());
     if (!r.changes) return { status: 409, error: 'That name is taken.' };
-    return this.open({ id: Number(r.lastInsertRowid), name: n, look: l });
+    return this.open({ id: Number(r.lastInsertRowid), name: n, look: l, profile: readProfile(null) });
   }
 
   async login(name: unknown, password: unknown, ip: string): Promise<Result> {
@@ -81,15 +86,27 @@ export class Accounts {
     const a = this.row(n);
     if (!a || !timingSafeEqual(await this.hash(password, a.salt as Uint8Array), a.hash as Uint8Array)) return wrong;
     this.fails.clear(pair);
-    return this.open({ id: Number(a.id), name: String(a.name), look: cleanLook(JSON.parse(String(a.look))) });
+    return this.open(this.read(a));
   }
 
   find(key: string | null): Account | null {
     if (!key) return null;
-    const a = this.db.prepare('SELECT a.id, a.name, a.look, s.seen FROM sessions s JOIN accounts a ON a.id = s.account WHERE s.key = ? AND s.seen > ?').get(digest(key), Date.now() - REMEMBER);
+    const a = this.db.prepare('SELECT a.id, a.name, a.look, a.profile, s.seen FROM sessions s JOIN accounts a ON a.id = s.account WHERE s.key = ? AND s.seen > ?').get(digest(key), Date.now() - REMEMBER);
     if (!a) return null;
     if (Date.now() - Number(a.seen) > DAY) this.db.prepare('UPDATE sessions SET seen = ? WHERE key = ?').run(Date.now(), digest(key));
-    return { id: Number(a.id), name: String(a.name), look: cleanLook(JSON.parse(String(a.look))) };
+    return this.read(a);
+  }
+  private read(a: Record<string, unknown>): Account {
+    const json = (v: unknown) => { try { return JSON.parse(String(v)); } catch { return null; } };
+    return { id: Number(a.id), name: String(a.name), look: cleanLook(json(a.look)), profile: readProfile(json(a.profile)) };
+  }
+  private save(id: number, p: Profile) { this.db.prepare('UPDATE accounts SET profile = ? WHERE id = ?').run(JSON.stringify(p), id); }
+
+  /** One tap in the inventory or shop. Reading and saving happen without a pause in between, so taps cannot overlap. */
+  act(a: Account, m: Action) { const r = act(a.profile, m, chance, today()); if (!r.error) this.save(a.id, a.profile); return r; }
+  reward(id: number, m: Tally) {
+    const row = this.db.prepare('SELECT id, name, look, profile FROM accounts WHERE id = ?').get(id); if (!row) return { r: null, p: null };
+    const p = this.read(row).profile, r = reward(p, m, chance); this.save(id, p); return { r, p };
   }
   logout(key: string | null) { if (key) this.db.prepare('DELETE FROM sessions WHERE key = ?').run(digest(key)); }
   setLook(id: number, look: unknown) { this.db.prepare('UPDATE accounts SET look = ? WHERE id = ?').run(JSON.stringify(cleanLook(look)), id); }
@@ -115,7 +132,7 @@ export async function api(accounts: Accounts | null, path: string, req: Incoming
     if (key !== undefined) headers['set-cookie'] = `${COOKIE}=${key}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${key ? REMEMBER / 1000 : 0}${req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : ''}`;
     res.writeHead(status, headers).end(JSON.stringify(body));
   };
-  const key = sessionKey(req), show = (a: Account | null) => ({ name: a?.name ?? null, look: a?.look ?? null });
+  const key = sessionKey(req), show = (a: Account | null) => ({ name: a?.name ?? null, look: a?.look ?? null, profile: a?.profile ?? null, day: today() });
   if (!accounts) { reply(path === '/api/me' ? 200 : 503, { off: true, error: 'Accounts are not set up on this server yet.' }); return; }
   if (path === '/api/me' && req.method === 'GET') {
     // Sending the cookie again restarts its 400 days, so a device in use stays logged in.
@@ -133,5 +150,9 @@ export async function api(accounts: Accounts | null, path: string, req: Incoming
     if ('error' in r) reply(r.status, { error: r.error }); else { accounts.logout(key); reply(200, show(r.account), r.key); }
   } else if (path === '/api/logout') { accounts.logout(key); reply(200, show(null), ''); }
   else if (path === '/api/look') { const a = accounts.find(key); if (!a) { reply(401, { error: 'Log in first.' }); return; } accounts.setLook(a.id, m.look); reply(200, {}); }
-  else reply(404, { error: 'Not found' });
+  else if (path === '/api/do') {
+    // Nothing is awaited from here on, so the profile read is the one that gets saved.
+    const a = accounts.find(key); if (!a) { reply(401, { error: 'Log in first.' }); return; }
+    const r = accounts.act(a, m as unknown as Action); reply(r.error ? 400 : 200, { ...r, ...show(a) });
+  } else reply(404, { error: 'Not found' });
 }
