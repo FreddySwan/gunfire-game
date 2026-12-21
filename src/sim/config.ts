@@ -5,7 +5,7 @@ export const SQUAD_SIZE = 4;
 export const WIN_ROUNDS = 5;
 export const SWAP_AFTER = 4;
 
-export const DRAW_TIME = 10;
+export const DRAW_TIME = 5;
 export const LIVE_TIME = 100;
 export const OVER_TIME = 5;
 export const BOOM_TIME = 28;
@@ -98,7 +98,6 @@ export const TWISTS: Twist[] = [
   { id: 'sugar', name: 'Sugar Rush', blurb: 'Everybody runs faster' },
   { id: 'crates', name: 'Crate Rain', blurb: 'Mystery crates keep falling' },
   { id: 'brine', name: 'Brine Fog', blurb: 'You can barely see' },
-  { id: 'shuffle', name: 'Shuffle', blurb: 'Your weapon changes every 15 seconds' },
 ];
 
 export const CRATE_LOOT = ['heal', 'armor', 'golden', 'reveal', 'rush', 'jars', 'spring', 'dud'] as const;
@@ -106,7 +105,7 @@ export const AMMO_RESPAWN = 18;
 /** Weak shove for when every pocket is empty. */
 export const BONK = { dmg: 34, range: 2.3, wait: 0.7 };
 export const LOOT_TEXT: Record<string, string> = {
-  heal: 'Snack! +50 health', armor: 'Bubble wrap! +50 armor', golden: 'Golden weapon!',
+  heal: 'Snack! +50 health', armor: 'Bubble wrap! +50 armor', golden: 'Your weapon turned golden!',
   reveal: 'Your team can see everyone', rush: 'Turbo shoes!', jars: '+2 pickle jars',
   spring: 'It was a spring!', dud: 'Empty. Just confetti.',
 };

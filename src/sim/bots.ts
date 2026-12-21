@@ -29,7 +29,7 @@ export class Brain {
   newRound(w: World, f: Fighter) {
     this.yaw = f.yaw; this.pitch = 0; this.foe = -1; this.goal = -1; this.holdT = 0; this.alarm = null; this.seenT = 0; this.lostT = 9;
     this.post = f.id % 4 === 3 ? 2 : f.id % 2;
-    this.wait = w.rand() * 1.5; this.pickAt = 2 + w.rand() * 4;
+    this.wait = w.rand() * 1.5; this.pickAt = 1 + w.rand() * 3;
   }
   replan() { this.goal = -1; this.holdT = 0; }
   onHurt(by: Fighter) { this.alarm = { x: by.x, z: by.z, t: 1.5 }; }

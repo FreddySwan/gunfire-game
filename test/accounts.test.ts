@@ -50,3 +50,12 @@ test('accounts from before levels keep working and can earn', async () => {
   const { r, p } = a.reward(7, { ko: 3, goals: 0, rounds: 6, won: true }); expect(r!.xp).toBe(265); expect(p!.coins).toBeGreaterThan(200);
   a.close(); a = new Accounts(file); expect(a.reward(7, { ko: 0, goals: 0, rounds: 1, won: false }).p!.xp).toBe(285);
 });
+
+test('pays a bot match once, and only for a possible result', async () => {
+  a = new Accounts(':memory:'); const r = await a.signup('Botter', 'long enough', null, 'ip'); if ('error' in r) throw new Error(r.error);
+  const id = r.account.id, m = { ko: 9, goals: 2, rounds: 7, won: true }, end = (v: unknown, took: number) => { a.beginBots(id, 0); return a.endBots(id, v, took).r; };
+  expect(a.endBots(id, m, 200_000).r).toBeNull();
+  expect(end(m, 200_000)!.xp).toBe(20 * 7 + 15 * 9 + 40 * 2 + 100); expect(a.endBots(id, m, 200_000).r).toBeNull();
+  expect(end(m, 40_000)).toBeNull(); expect(end(m, 3 * 3_600_000)).toBeNull();
+  for (const bad of [null, 'x', { ...m, ko: 1e9 }, { ...m, ko: -1 }, { ...m, rounds: 4 }, { ...m, rounds: 1.5 }, { ...m, goals: 8 }]) expect(end(bad, 200_000)).toBeNull();
+});

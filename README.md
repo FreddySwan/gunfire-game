@@ -59,6 +59,10 @@ Players choose a hat, face, skin and detail colour. The server checks the choice
 
 Matches give experience, coins and sometimes a case or a skin. Coins come only from playing and are spent in the shop. Everything is listed in `src/sim/items.ts` with its rank and odds. Skins change looks only, never damage or speed. For logged-in players the server picks every drop and keeps the inventory; the offline build keeps it in the browser.
 
+Matches against bots run on the player's device, so they never wait for the network. The server notes when such a match starts, checks that the result is possible for the time it took, and pays it once. A cheater could still send an invented result, which is acceptable because items change looks only.
+
+In online rooms the ping is shown next to the buttons at the top. Pick a Railway region close to the players (service Settings, Scale).
+
 How far the stick is pushed sets the walking speed. On a keyboard, hold Shift to walk. Standing still or walking makes shots tighter, and each weapon has its own recoil (`src/sim/config.ts`).
 
 ## Layout
@@ -67,4 +71,4 @@ How far the stick is pushed sets the walking speed. On a keyboard, hold Shift to
 - `src/server` serves the client and hosts rooms over WebSocket.
 - `src/client` holds rendering, models, input, sound and screens.
 
-The server decides hits, damage and luck. Clients predict only their own movement, and shots are checked against where targets were on the shooter's screen, up to 250 ms back.
+The server decides hits, damage and luck. Clients predict only their own movement, and shots are checked against where targets were on the shooter's screen, up to 400 ms back.

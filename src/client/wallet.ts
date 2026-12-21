@@ -2,7 +2,7 @@
 // account the server decides everything and this only keeps its last answer.
 // The bots-only page has no server, so there the same rules run here.
 import { NO_GEAR, act, gearOf, itemAt, newProfile, readProfile, reward, today, type Action, type Profile, type Reward, type Tally } from '../sim/items.ts';
-import { call } from './account.ts';
+import { NO_SERVER, call } from './account.ts';
 
 const KEY = 'gunfire-profile';
 export const wallet: { p: Profile | null; day: number; changed: () => void } = { p: null, day: today(), changed: () => {} };
@@ -24,8 +24,19 @@ export function doAct(m: Action): Promise<{ error?: string; got?: string }> {
   };
   const r = line.then(run); line = r.catch(() => {}); return r;
 }
-/** Pays out a match on the bots-only page. */
-export function localReward(m: Tally): { r: Reward | null; p: Profile | null } {
-  if (!__SOLO__ || !wallet.p) return { r: null, p: null };
-  const r = reward(wallet.p, m, Math.random); keep(); return { r, p: wallet.p };
+// A bot match runs on this device, so it never waits for the network. With an
+// account the server is told when it starts and ends, and picks the reward.
+type Paid = { r: Reward | null; p: Profile | null };
+/** Sends a note about the match. A phone may be offline for a moment, so it tries a few times. */
+async function tell(body: object) {
+  for (let n = 0; ; n++) { const m = await call('bots', body); if (m.error !== NO_SERVER || n > 3) return m; await new Promise((ok) => setTimeout(ok, 1500 * (n + 1))); }
+}
+let started: Promise<unknown> = Promise.resolve();
+export function beginBots() { if (!__SOLO__ && wallet.p) started = tell({}); }
+export async function endBots(m: Tally): Promise<Paid & { error?: string }> {
+  if (!wallet.p) return { r: null, p: null };
+  if (__SOLO__) { const r = reward(wallet.p, m, Math.random); keep(); return { r, p: wallet.p }; }
+  await started; const a = await tell({ end: m });
+  if (a.profile) setWallet(readProfile(a.profile), a.day);
+  return { r: a.r ?? null, p: a.r ? wallet.p : null, error: a.error };
 }

@@ -1,17 +1,18 @@
 // The account panel and the calls behind it. Guests can play without one.
 import type { Look } from '../sim/config.ts';
-import type { Profile } from '../sim/items.ts';
+import type { Profile, Reward } from '../sim/items.ts';
 import { $, toast } from './hud.ts';
 import { t } from './i18n.ts';
 
-export interface Me { name: string | null; look: Look | null; off?: boolean; error?: string; profile?: Profile | null; day?: number; got?: string }
+export interface Me { name: string | null; look: Look | null; off?: boolean; error?: string; profile?: Profile | null; day?: number; got?: string; r?: Reward | null }
 export let me: Me = { name: null, look: null };
 
+export const NO_SERVER = 'Could not reach the server.';
 export async function call(path: string, body?: object): Promise<Me> {
   try {
     const r = await fetch(`/api/${path}`, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : undefined);
     return (await r.json()) as Me;
-  } catch { return { name: null, look: null, error: 'Could not reach the server.' }; }
+  } catch { return { name: null, look: null, error: NO_SERVER }; }
 }
 
 /** `changed` runs after logging in or out, `close` returns to the menu. */
@@ -34,7 +35,7 @@ export function setupAccount(guestName: () => string, look: () => Look, changed:
     e.preventDefault(); go.disabled = true; err.textContent = '';
     const m = await call(fresh ? 'signup' : 'login', { name: name.value, password: pass.value, look: look() });
     go.disabled = false;
-    if (!m.name) { err.textContent = t(m.error ?? 'Could not reach the server.'); return; }
+    if (!m.name) { err.textContent = t(m.error ?? NO_SERVER); return; }
     pass.value = ''; use(m); close(); toast(t('Hi, {n}! This device will remember you.', { n: m.name }));
   };
   void call('me').then((m) => { if (m.name || m.off) use(m); if (m.name) fresh = false; });

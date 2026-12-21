@@ -5,7 +5,7 @@ import { mkdirSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { BOT_NAMES, cleanLook, type Look } from '../sim/config.ts';
+import { BOT_NAMES, SQUAD_SIZE, WIN_ROUNDS, cleanLook, type Look } from '../sim/config.ts';
 import { act, readProfile, reward, today, type Action, type Profile, type Tally } from '../sim/items.ts';
 import { cleanName } from '../sim/room.ts';
 
@@ -22,6 +22,15 @@ const MAX_HASHING = 4, MAX_FAILS = 10, MAX_FAILS_IP = 40, MAX_FAILS_NAME = 60, F
 /** Names that differ only in letter case or spacing count as the same name. */
 export function fold(name: string) { return name.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim(); }
 const digest = (key: string) => createHash('sha256').update(key).digest('hex');
+
+/** Nobody finishes a round faster than this: the weapon choice, the walk to the other squad and the pause after it. */
+const MIN_ROUND = 12_000, MAX_MATCH = 2 * 60 * 60_000;
+/** Reads a result sent by a browser and refuses what the rules of a match do not allow. */
+export function botTally(v: unknown): Tally | null {
+  const o = Object(v) as Record<string, unknown>, whole = (q: unknown, lo: number, hi: number): q is number => Number.isInteger(q) && (q as number) >= lo && (q as number) <= hi;
+  if (!whole(o.rounds, WIN_ROUNDS, 2 * WIN_ROUNDS - 1) || !whole(o.ko, 0, o.rounds * SQUAD_SIZE) || !whole(o.goals, 0, o.rounds)) return null;
+  return { ko: o.ko, goals: o.goals, rounds: o.rounds, won: o.won === true };
+}
 
 /** Counts events per key and forgets them after `window` ms. */
 class Limit {
@@ -44,7 +53,8 @@ export class Accounts {
     this.db = new DatabaseSync(file);
     this.db.exec(`PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 2000;
       CREATE TABLE IF NOT EXISTS accounts (id INTEGER PRIMARY KEY, name TEXT NOT NULL, folded TEXT NOT NULL UNIQUE, salt BLOB NOT NULL, hash BLOB NOT NULL, look TEXT NOT NULL, created INTEGER NOT NULL);
-      CREATE TABLE IF NOT EXISTS sessions (key TEXT PRIMARY KEY, account INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE, seen INTEGER NOT NULL);`);
+      CREATE TABLE IF NOT EXISTS sessions (key TEXT PRIMARY KEY, account INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE, seen INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS bot_matches (account INTEGER PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE, started INTEGER NOT NULL);`);
     // Accounts made before levels and skins existed get an empty profile.
     if (!this.db.prepare('PRAGMA table_info(accounts)').all().some((c) => c.name === 'profile')) this.db.exec("ALTER TABLE accounts ADD COLUMN profile TEXT NOT NULL DEFAULT '{}'");
     this.db.prepare('DELETE FROM sessions WHERE seen < ?').run(Date.now() - REMEMBER);
@@ -108,6 +118,12 @@ export class Accounts {
     const row = this.db.prepare('SELECT id, name, look, profile FROM accounts WHERE id = ?').get(id); if (!row) return { r: null, p: null };
     const p = this.read(row).profile, r = reward(p, m, chance); this.save(id, p); return { r, p };
   }
+  /** Bot matches run on the player's device. The server notes the start, so each one pays once and only after a believable time. */
+  beginBots(id: number, now = Date.now()) { this.db.prepare('INSERT INTO bot_matches (account, started) VALUES (?, ?) ON CONFLICT (account) DO UPDATE SET started = excluded.started').run(id, now); }
+  endBots(id: number, v: unknown, now = Date.now()) {
+    const row = this.db.prepare('DELETE FROM bot_matches WHERE account = ? RETURNING started').get(id), m = botTally(v), took = now - Number(row?.started);
+    return row && m && took >= m.rounds * MIN_ROUND && took < MAX_MATCH ? this.reward(id, m) : { r: null, p: null };
+  }
   logout(key: string | null) { if (key) this.db.prepare('DELETE FROM sessions WHERE key = ?').run(digest(key)); }
   setLook(id: number, look: unknown) { this.db.prepare('UPDATE accounts SET look = ? WHERE id = ?').run(JSON.stringify(cleanLook(look)), id); }
 }
@@ -154,5 +170,9 @@ export async function api(accounts: Accounts | null, path: string, req: Incoming
     // Nothing is awaited from here on, so the profile read is the one that gets saved.
     const a = accounts.find(key); if (!a) { reply(401, { error: 'Log in first.' }); return; }
     const r = accounts.act(a, m as unknown as Action); reply(r.error ? 400 : 200, { ...r, ...show(a) });
+  } else if (path === '/api/bots') {
+    const a = accounts.find(key); if (!a) { reply(401, { error: 'Log in first.' }); return; }
+    if (!m.end) { accounts.beginBots(a.id); reply(200, {}); return; }
+    const { r } = accounts.endBots(a.id, m.end); reply(200, { r, ...show(accounts.find(key)) });
   } else reply(404, { error: 'Not found' });
 }

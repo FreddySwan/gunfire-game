@@ -125,8 +125,8 @@ function reveal(q: Item, c: number) {
 
 // --- After a match ----------------------------------------------------------------
 
-export function showReward(r: Reward | null, p: Profile | null) {
-  const box = $('reward'); box.hidden = false;
+export function showReward(r: Reward | null, p: Profile | null, note = '') {
+  const box = $('reward'); box.hidden = false; if (note) { box.replaceChildren(el('p', '', t(note))); return; }
   if (!r || !p) { box.replaceChildren(el('p', '', t(wallet.p ? 'No reward this time: you have to play to earn it.' : 'Log in to earn levels, coins and skins for your matches.'))); return; }
   const l0 = levelOf(r.from), bar = el('div', 'xpbar'), fill = el('i'), a = xpFor(r.level), b = xpFor(r.level + 1); bar.append(fill);
   fill.style.width = `${r.level > l0 ? 0 : ((r.from - a) / (b - a)) * 100}%`; setTimeout(() => { fill.style.width = `${((p.xp - a) / (b - a)) * 100}%`; }, 400);

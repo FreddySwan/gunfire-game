@@ -28,6 +28,8 @@ export interface Crate { id: number; x: number; z: number; y: number }
 export interface Boombox { state: 'none' | 'held' | 'dropped' | 'planted' | 'done'; x: number; y: number; z: number; by: number; t: number; site: number; prog: number }
 
 const PI2 = Math.PI * 2;
+/** Longest delay that shots are corrected for: the trip to the server plus the client's playback delay. */
+const REWIND = 0.4;
 export const angDiff = (a: number, b: number) => { const d = (a - b) % PI2; return d > Math.PI ? d - PI2 : d < -Math.PI ? d + PI2 : d; };
 export const dirOf = (yaw: number, pitch: number): [number, number, number] =>
   [-Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch)];
@@ -40,6 +42,9 @@ export function spreadOf(w: { spread: number; run: number; bloom: number }, v: n
 }
 const perkIs = (f: Fighter, id: string) => PERKS[f.perk]?.id === id;
 
+/** Commands kept while a connection stalls, half a second's worth. */
+export const BACKLOG = 15;
+
 export class World {
   t = 0; phase: Phase = 'draw'; phaseT = DRAW_TIME; round = 0; score: [number, number] = [0, 0];
   twist = 0; winner = -1; reason = '';
@@ -51,7 +56,7 @@ export class World {
   reveal = [0, 0];
   events: GameEvent[] = [];
   difficulty: number; rand: () => number; readonly map: GameMap;
-  private nextId = 1; private crateT = 0; private shuffleT = 0;
+  private nextId = 1; private crateT = 0;
 
   constructor(names: string[], difficulty = 1, rand: () => number = Math.random, map: GameMap = MAPS[0]) {
     this.map = map;
@@ -87,7 +92,7 @@ export class World {
     this.phase = 'draw'; this.phaseT = DRAW_TIME; this.reason = ''; this.winner = -1;
     this.jars = []; this.crates = []; this.boxes = this.map.ammoSpots.map(() => 0); this.reveal = [0, 0];
     this.twist = this.round === 1 ? 0 : 1 + Math.floor(this.rand() * (TWISTS.length - 1));
-    this.crateT = 8; this.shuffleT = 15;
+    this.crateT = 8;
     const seat = [0, 0];
     for (const f of this.fighters) {
       const role = this.roleOf(f.squad), [x, z] = this.map.spawns[role][seat[f.squad]++];
@@ -133,7 +138,6 @@ export class World {
   arm(f: Fighter, w: number, gold: boolean) {
     f.weapon = w; f.gold = gold; f.ammo = this.magOf(f); f.spare = f.ammo * WEAPONS[w].spare; f.reloadT = 0; f.fireT = 0.25; f.heat = 0;
   }
-  private randomGun(f: Fighter) { const role = this.roleOf(f.squad); return this.pick(WEAPONS.map((_, i) => i).filter((i) => (WEAPONS[i].side ?? role) === role)); }
   magOf(f: Fighter) { return Math.round(WEAPONS[f.weapon].mag * (f.gold ? 1.5 : 1)); }
 
   private endRound(squad: number, reason: string) {
@@ -176,8 +180,8 @@ export class World {
 
     for (const f of this.fighters) {
       if (f.human) {
-        // One command per tick on average, with a small burst for jitter.
-        f.credit = Math.min(8, f.credit + 1);
+        // One command per tick on average, with a burst after a stall in the connection.
+        f.credit = Math.min(BACKLOG, f.credit + 1);
         while (f.queue.length && f.credit >= 1) { f.credit--; const c = f.queue.shift()!; this.apply(f, c, dt); f.ack = c.seq; }
       } else this.apply(f, f.brain.think(this, f, dt), dt);
       f.trail.push({ t: this.t, x: f.x, y: f.y, z: f.z });
@@ -317,9 +321,9 @@ export class World {
     return best;
   }
 
-  /** Where a fighter was at server time `rt`, at most a quarter second ago. */
+  /** Where a fighter was at server time `rt`, at most REWIND seconds ago. */
   private past(f: Fighter, rt: number) {
-    const t = Math.max(this.t - 0.25, Math.min(this.t, rt || this.t));
+    const t = Math.max(this.t - REWIND, Math.min(this.t, rt || this.t));
     for (let i = f.trail.length - 1; i > 0; i--) {
       const a = f.trail[i - 1], b = f.trail[i];
       if (a.t <= t) {
@@ -457,11 +461,6 @@ export class World {
 
   private stepCrates(dt: number) {
     if (this.twistIs('crates') && (this.crateT -= dt) <= 0) { this.crateT = 5; this.dropCrate(); }
-    if (this.twistIs('shuffle') && (this.shuffleT -= dt) <= 0) {
-      this.shuffleT = 15;
-      for (const f of this.fighters) if (f.alive) this.arm(f, this.randomGun(f), f.gold);
-      this.emit('shuffle');
-    }
     this.boxes.forEach((left, i) => {
       if (left > 0) { this.boxes[i] = Math.max(0, left - dt); return; }
       const [x, z] = this.map.ammoSpots[i], f = this.fighters.find((o) => o.alive && Math.hypot(o.x - x, o.z - z) < 1.2 && o.y < 1.2 && this.refill(o, 1));
@@ -487,7 +486,8 @@ export class World {
     if ((loot === 'dud' || loot === 'spring') && this.behind(f) > 0) loot = this.pick(CRATE_LOOT);
     if (loot === 'heal') f.hp = Math.min(100, f.hp + 50);
     if (loot === 'armor') f.armor = Math.min(100, f.armor + 50);
-    if (loot === 'golden') this.arm(f, this.randomGun(f), true); else this.refill(f, 1);
+    // The weapon picked before the round stays. It only gets better.
+    if (loot === 'golden') this.arm(f, f.weapon, true); else this.refill(f, 1);
     if (loot === 'reveal') this.reveal[f.squad] = 7;
     if (loot === 'rush') f.rushT = 9;
     if (loot === 'jars') f.jars += 2;
