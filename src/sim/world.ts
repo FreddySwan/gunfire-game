@@ -16,7 +16,7 @@ export type GameEvent = { e: string; [k: string]: unknown };
 export interface Fighter extends Body {
   id: number; squad: 0 | 1; name: string; human: boolean; brain: Brain;
   yaw: number; pitch: number; hp: number; armor: number; alive: boolean;
-  weapon: number; gold: boolean; perk: number; look: Look; gear: Gear; ammo: number; spare: number; heat: number; slowT: number; markT: number; reloadT: number; fireT: number; fireHeld: boolean;
+  weapon: number; gold: boolean; perk: number; look: Look; gear: Gear; ammo: number; spare: number; heat: number; slowT: number; markT: number; reloadT: number; fireT: number;
   jars: number; jarT: number; rushT: number; wobbled: boolean; using: number; badLuck: number;
   cards: Card[]; picked: number; points: number; buy: number; kills: number; deaths: number; hurtT: number;
   trail: { t: number; x: number; y: number; z: number }[];
@@ -65,7 +65,7 @@ export class World {
       this.fighters.push({
         id: i, squad: (i < SQUAD_SIZE ? 0 : 1), name: names[i], human: false, brain: new Brain(),
         x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, ground: true, jumps: 0, held: false,
-        yaw: 0, pitch: 0, hp: 100, armor: 0, alive: true, weapon: 0, gold: false, perk: 0, look: [0, 0, 0, 0], gear: [], ammo: 0, spare: 0, heat: 0, slowT: 0, markT: 0, reloadT: 0, fireT: 0, fireHeld: false,
+        yaw: 0, pitch: 0, hp: 100, armor: 0, alive: true, weapon: 0, gold: false, perk: 0, look: [0, 0, 0, 0], gear: [], ammo: 0, spare: 0, heat: 0, slowT: 0, markT: 0, reloadT: 0, fireT: 0,
         jars: 1, jarT: 0, rushT: 0, wobbled: false, using: 0, badLuck: 0, cards: [], picked: -1, points: 0, buy: -1, kills: 0, deaths: 0, hurtT: 9,
         trail: [], queue: [], ack: 0, credit: 0,
       });
@@ -240,12 +240,12 @@ export class World {
       f.reloadT = w.reload; this.emit('reload', { i: f.id });
     } else if (f.ammo <= 0) {
       if (fire && f.fireT <= 0) { f.fireT = BONK.wait; this.bonk(f, c); }
-    } else if (fire && f.fireT <= 0 && (w.auto || !f.fireHeld)) {
+    } else if (fire && f.fireT <= 0) {
+      // Every weapon keeps firing at its own pace while the trigger is held.
       f.fireT = 1 / (w.rate * rampOf(w, f.heat)); f.ammo--;
       this.shoot(f, c);
     }
     f.heat = Math.max(0, Math.min(1, f.heat + (fire && f.ammo > 0 && f.reloadT <= 0 ? dt / 1.6 : -dt * 1.5)));
-    f.fireHeld = fire;
     if ((c.b & BTN.jar) && f.jars > 0 && f.jarT <= 0) {
       f.jars--; f.jarT = 0.8;
       this.launch(f, c, 13, 60, 1.5, false);

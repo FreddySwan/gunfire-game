@@ -184,7 +184,7 @@ function pump(rt: number, fire: boolean) {
     pending.push(c); if (pending.length > 60) pending.shift();
     // Own shots look and sound immediately; the server decides what they hit.
     const w = WEAPONS[s.f[you][9]]; fireT = Math.max(0, fireT - TICK);
-    if (fire && fireT <= 0 && (w.auto || !fireHeld) && s.me.ammo > 0 && s.me.reload <= 0 && s.me.use <= 0 && s.ph !== 'draw') {
+    if (fire && fireT <= 0 && s.me.ammo > 0 && s.me.reload <= 0 && s.me.use <= 0 && s.ph !== 'draw') {
       fireT = 1 / (w.rate * rampOf(w, heat)); audio.shot(s.f[you][9], null); views[you]?.recoil(); stage.handsKick(); stage.fx.flash(firstPerson() ? stage.handMuzzleWorld() : views[you]!.muzzleAt());
       // Thumbs correct slower than a mouse, so touch gets a little less.
       const k = (input.zoom ? 0.7 : 1) * (input.touch ? 0.8 : 1) * (Math.hypot(body.vx, body.vz) > 3 ? 1.2 : 1);
@@ -235,8 +235,7 @@ function frame(ts = performance.now()) {
   reloadLeft = s.me.reload <= 0 ? 0 : Math.abs(reloadLeft - dt - s.me.reload) > 0.15 ? s.me.reload : Math.max(0.01, reloadLeft - dt);
   const w = WEAPONS[s.f[you][9]], loaded = alive && reloadLeft > 0 ? 1 - reloadLeft / w.reload : 0, reach = w.kind === 'honk' ? 8 : w.range * 0.8;
   onFoe = assist && settings.auto && lastAim && lastAim.foe >= 0 && lastAim.dist < reach && w.kind !== 'lob' && s.me.ammo > 0 ? onFoe + dt : 0;
-  // Pulse automatic trigger pulls so single-shot weapons keep firing.
-  const auto = onFoe > 0.13 && (w.auto || !fireHeld), fire = (input.down.fire && (w.auto || !fireHeld || !input.touch)) || auto;
+  const fire = input.down.fire || onFoe > 0.13;
   acc += dt; while (acc >= TICK) { acc -= TICK; pump(rt, fire); if (!playing) return; }
 
   const k = acc / TICK, fade = Math.exp(-dt * 12); err.x *= fade; err.y *= fade; err.z *= fade;

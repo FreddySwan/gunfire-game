@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { OFFERS, TICK, WEAPONS, WIN_ROUNDS } from '../src/sim/config.ts';
+import { BTN, OFFERS, TICK, WEAPONS, WIN_ROUNDS } from '../src/sim/config.ts';
 import { H, MAPS, W, WALL, cellAt } from '../src/sim/map.ts';
 import { moveBody, type Body } from '../src/sim/move.ts';
 import { World } from '../src/sim/world.ts';
@@ -126,4 +126,13 @@ it('sells stronger weapons for match points, for one round', () => {
   w.chooseOffer(f, 0); expect([f.weapon, f.gold]).toEqual([f.cards[2].w, true]); w.chooseOffer(f, -1); expect(f.gold).toBe(false);
   w.chooseOffer(f, organ); live(); expect(f.points).toBe(150); w.chooseOffer(f, 0); expect(WEAPONS[f.weapon].id).toBe('organ');
   while (w.phase !== 'draw') w.step(); expect(f.buy).toBe(-1); live(); expect(WEAPONS[f.weapon].price).toBeUndefined();
+});
+
+it('keeps firing every weapon while the trigger is held', () => {
+  WEAPONS.forEach((q, i) => {
+    const w = new World(Array.from({ length: 8 }, (_, k) => `B${k}`), 1), f = w.fighters[0]; w.seatHuman(0, 'Me'); while (w.phase === 'draw') w.step();
+    w.arm(f, i, false); f.hp = 1e6; const full = f.ammo, ticks = Math.ceil((0.3 + 2.4 / q.rate) * 30);
+    for (let k = 0; k < ticks; k++) w.apply(f, { seq: k, mx: 0, mz: 0, yaw: 0, pitch: 0.6, ay: 0, ap: 0.6, b: BTN.fire, rt: 0 }, TICK);
+    expect(full - f.ammo, q.id).toBeGreaterThanOrEqual(2);
+  });
 });
