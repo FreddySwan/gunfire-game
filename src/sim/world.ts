@@ -8,6 +8,7 @@ import {
 import { MAPS, cellAt, type GameMap } from './map.ts';
 import { moveBody, type Body, type Cmd, type MoveEnv } from './move.ts';
 import { Brain } from './bots.ts';
+import { dress, randomGear, type Gear } from './items.ts';
 
 export type Phase = 'draw' | 'live' | 'over' | 'done';
 export type GameEvent = { e: string; [k: string]: unknown };
@@ -15,7 +16,7 @@ export type GameEvent = { e: string; [k: string]: unknown };
 export interface Fighter extends Body {
   id: number; squad: 0 | 1; name: string; human: boolean; brain: Brain;
   yaw: number; pitch: number; hp: number; armor: number; alive: boolean;
-  weapon: number; gold: boolean; perk: number; look: Look; ammo: number; spare: number; heat: number; slowT: number; markT: number; reloadT: number; fireT: number; fireHeld: boolean;
+  weapon: number; gold: boolean; perk: number; look: Look; gear: Gear; ammo: number; spare: number; heat: number; slowT: number; markT: number; reloadT: number; fireT: number; fireHeld: boolean;
   jars: number; jarT: number; rushT: number; wobbled: boolean; using: number; badLuck: number;
   cards: Card[]; picked: number; kills: number; deaths: number; hurtT: number;
   trail: { t: number; x: number; y: number; z: number }[];
@@ -32,6 +33,11 @@ export const dirOf = (yaw: number, pitch: number): [number, number, number] =>
   [-Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch)];
 /** Fire rate multiplier for weapons that speed up while the trigger is held. */
 export const rampOf = (w: { ramp?: boolean }, heat: number) => (w.ramp ? 0.7 + heat * 1.3 : 1);
+/** Shot spread right now. The crosshair shows this same number. `v` is ground speed in m/s. */
+export function spreadOf(w: { spread: number; run: number; bloom: number }, v: number, ground: boolean, zoom: boolean, heat: number) {
+  const running = Math.max(0, Math.min(1, (v - 0.8) / 4));
+  return (w.spread * (1 + (w.run - 1) * running) * (1 + w.bloom * heat) + (ground || !w.spread ? 0 : 0.03)) * (zoom ? 0.55 : 1);
+}
 const perkIs = (f: Fighter, id: string) => PERKS[f.perk]?.id === id;
 
 export class World {
@@ -54,12 +60,13 @@ export class World {
       this.fighters.push({
         id: i, squad: (i < SQUAD_SIZE ? 0 : 1), name: names[i], human: false, brain: new Brain(),
         x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, ground: true, jumps: 0, held: false,
-        yaw: 0, pitch: 0, hp: 100, armor: 0, alive: true, weapon: 0, gold: false, perk: 0, look: [0, 0, 0, 0], ammo: 0, spare: 0, heat: 0, slowT: 0, markT: 0, reloadT: 0, fireT: 0, fireHeld: false,
+        yaw: 0, pitch: 0, hp: 100, armor: 0, alive: true, weapon: 0, gold: false, perk: 0, look: [0, 0, 0, 0], gear: [], ammo: 0, spare: 0, heat: 0, slowT: 0, markT: 0, reloadT: 0, fireT: 0, fireHeld: false,
         jars: 1, jarT: 0, rushT: 0, wobbled: false, using: 0, badLuck: 0, cards: [], picked: -1, kills: 0, deaths: 0, hurtT: 9,
         trail: [], queue: [], ack: 0, credit: 0,
       });
     }
-    for (const f of this.fighters) f.look = this.randomLook();
+    // Bots show off a few skins too, all from the lower ranks.
+    for (const f of this.fighters) { f.gear = randomGear(this.rand); f.look = dress(this.randomLook(), f.gear); }
     this.startRound();
   }
   randomLook(): Look { return lookSize.map((n, i) => (i && this.rand() < 0.4 ? 0 : Math.floor(this.rand() * n))) as Look; }
@@ -246,11 +253,10 @@ export class World {
 
   private shoot(f: Fighter, c: Cmd) {
     const w = WEAPONS[f.weapon], power = f.gold ? 1.25 : 1;
-    if (w.kind === 'lob') { this.emit('shot', { i: f.id, w: f.weapon, p: [] }); this.launch(f, c, 21, w.dmg * power, 2.2, true); return; }
+    const spread = spreadOf(w, Math.hypot(f.vx, f.vz), f.ground, (c.b & BTN.zoom) !== 0, f.heat);
+    if (w.kind === 'lob') { this.emit('shot', { i: f.id, w: f.weapon, p: [] }); this.launch(f, { ...c, ay: c.ay + (this.rand() - 0.5) * 2 * spread, ap: c.ap + (this.rand() - 0.5) * 2 * spread }, 21, w.dmg * power, 2.2, true); return; }
     if (w.kind === 'honk') { this.honk(f, c, w.dmg * power, w.range); return; }
     const p: number[] = [];
-    const moving = Math.hypot(f.vx, f.vz) > 2.5 ? 1.5 : 1, zoomed = c.b & BTN.zoom ? 0.55 : 1;
-    const spread = w.spread * moving * zoomed * (f.ground ? 1 : 1.6);
     const dealt = new Map<number, { d: number; head: boolean; x: number; y: number; z: number }>();
     for (let n = 0; n < w.pellets; n++) {
       const a = this.rand() * PI2, r = Math.sqrt(this.rand()) * spread;
@@ -491,10 +497,10 @@ export class World {
 
   // --- Seats --------------------------------------------------------------
 
-  seatHuman(id: number, name: string, look?: Look) {
+  seatHuman(id: number, name: string, look?: Look, gear: Gear = []) {
     const f = this.fighters[id];
     Object.assign(f, { human: true, name, queue: [], ack: 0, credit: 3 });
-    if (look) f.look = look;
+    if (look) { f.gear = gear; f.look = dress(look, gear); }
   }
   seatBot(id: number, name: string) {
     const f = this.fighters[id];

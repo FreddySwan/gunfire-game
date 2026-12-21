@@ -112,6 +112,23 @@ const THEMES: Record<string, Theme> = {
   },
 };
 
+/** Splits scenery into squares, so whatever is behind the camera is not drawn at all. */
+function chunks(scene: THREE.Group, g: THREE.BufferGeometry, mat: THREE.Material) {
+  const N = 4, p = g.attributes.position.array, cells = Array.from({ length: N * N }, () => [] as number[]), part = (v: number, size: number) => Math.max(0, Math.min(N - 1, Math.floor((v / (size * CELL)) * N)));
+  for (let t = 0; t < p.length; t += 9) cells[part((p[t + 2] + p[t + 5] + p[t + 8]) / 3, H) * N + part((p[t] + p[t + 3] + p[t + 6]) / 3, W)].push(t / 3);
+  for (const list of cells) {
+    if (!list.length) continue;
+    const q = new THREE.BufferGeometry();
+    for (const [name, a] of Object.entries(g.attributes)) {
+      const n = a.itemSize, out = new Float32Array(list.length * 3 * n), src = a.array;
+      list.forEach((v, i) => { for (let k = 0; k < 3 * n; k++) out[i * 3 * n + k] = src[v * n + k]; });
+      q.setAttribute(name, new THREE.BufferAttribute(out, n));
+    }
+    const m = new THREE.Mesh(q, mat); m.castShadow = m.receiveShadow = true; m.matrixAutoUpdate = false; scene.add(m);
+  }
+  g.dispose();
+}
+
 export function buildLevel(map: GameMap) {
   const scene = new THREE.Group(), theme = THEMES[map.id], { heights, props } = map, snow = map.id === 'peak', fair = map.id === 'fair';
   const pos: number[] = [], nor: number[] = [], uv: number[] = [], col: number[] = [];
@@ -143,9 +160,7 @@ export function buildLevel(map: GameMap) {
   }
   const g = new THREE.BufferGeometry();
   for (const [k, a, n] of [['position', pos, 3], ['normal', nor, 3], ['uv', uv, 2], ['color', col, 3]] as [string, number[], number][]) g.setAttribute(k, new THREE.Float32BufferAttribute(a, n));
-  const walls = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ map: wallTex(), vertexColors: true }));
-  walls.castShadow = walls.receiveShadow = true;
-  scene.add(walls);
+  chunks(scene, g, new THREE.MeshLambertMaterial({ map: wallTex(), vertexColors: true }));
 
   const ft = floorTex(theme); ft.repeat.set(W / 2, H / 2);
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(W * CELL, H * CELL), new THREE.MeshLambertMaterial({ map: ft }));
@@ -205,8 +220,7 @@ export function buildLevel(map: GameMap) {
     for (let n = 0; n < 14; n++) b.box(0.6 + rnd(n) * 1.6, 0.012, 0.04, '#ffffff', [(i + 0.5 + rnd(n + 2) * (w - 1)) * CELL, 0.025, (j + 0.5 + rnd(n + 5) * (h - 1)) * CELL], { r: [0, rnd(n + 9) * 3, 0] });
   }
   theme.scenery(b, (i, j) => heights[j * W + i] === WALL);
-  const pm = new THREE.Mesh(b.geo(), new THREE.MeshLambertMaterial({ vertexColors: true }));
-  pm.castShadow = pm.receiveShadow = true; scene.add(pm);
+  chunks(scene, b.geo(), new THREE.MeshLambertMaterial({ vertexColors: true }));
   if (!glass.empty) scene.add(new THREE.Mesh(glass.geo(), new THREE.MeshPhongMaterial({ vertexColors: true, transparent: true, opacity: 0.38, shininess: 90, depthWrite: false })));
 
   // Site letters painted on the floor

@@ -5,17 +5,21 @@ import type { GameMap } from '../sim/map.ts';
 export const ease = (rate: number, dt: number) => 1 - Math.exp(-rate * dt);
 
 export class Rig {
-  back = 3.1; side = 0.72; y = 0; zoom = 1; x = 0; camY = 0; z = 0;
-  reset(y: number) { this.y = y; this.back = 3.1; this.side = 0.72; }
+  back = 3.1; side = 0.72; y = 0; zoom = 1; x = 0; camY = 0; z = 0; private fx = NaN; private fz = NaN;
+  reset(y: number) { this.fx = NaN; this.y = y; this.back = 3.1; this.side = 0.72; }
 
   /** Softens steps, landings and crate edges without lagging behind a jump. */
   height(y: number, dt: number) {
-    this.y += (y - this.y) * ease(18, dt);
+    this.y += (y - this.y) * ease(14, dt);
     this.y = Math.max(y - 0.45, Math.min(y + 0.45, this.y));
     return this.y;
   }
 
   third(map: GameMap, x: number, y: number, z: number, yaw: number, pitch: number, zoom: number, dt: number) {
+    // The camera trails its player by a few centimetres, which hides the small
+    // corrections and direction changes that would otherwise shake the whole view.
+    if (!(Math.hypot(x - this.fx, z - this.fz) < 3)) { this.fx = x; this.fz = z; }
+    this.fx += (x - this.fx) * ease(20, dt); this.fz += (z - this.fz) * ease(20, dt); x = this.fx; z = this.fz;
     const s = Math.sin(yaw), c = Math.cos(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch), py = this.height(y, dt) + 1.72;
     const free = (ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, d: number, gap: number) => {
       const h = map.raycast(ox, oy, oz, dx, dy, dz, d + gap); return h ? Math.max(0, h.t - gap) : d;

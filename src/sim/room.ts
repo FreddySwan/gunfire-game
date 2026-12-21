@@ -1,12 +1,20 @@
 // One game room: lobby, seats and the running match. The server uses it with
 // WebSockets and solo play uses it directly inside the page.
 import { BOT_NAMES, PLANT_TIME, PERKS, SQUAD_SIZE, TICK, UNPLUG_TIME, RAIDER, cleanLook, type Look } from './config.ts';
+import { NO_GEAR, type Gear, type Profile, type Reward, type Tally } from './items.ts';
 import { MAPS, RANDOM_MAP } from './map.ts';
 import type { Cmd } from './move.ts';
 import { FLAG, type ClientMsg, type ServerMsg, type Snap } from './protocol.ts';
 import { World, type Fighter } from './world.ts';
 
-export interface Player { id: number; token: string; name: string; look: Look; squad: 0 | 1; seat: number; send: ((m: ServerMsg) => void) | null; events: World['events']; goneAt: number }
+export interface Player { id: number; token: string; name: string; look: Look; squad: 0 | 1; seat: number; send: ((m: ServerMsg) => void) | null; events: World['events']; goneAt: number;
+  gear: Gear; level: number; account: number;
+  /** Takes a finished message instead of an object, so the shared part is only written once. */
+  raw: ((s: string) => void) | null;
+  tally: Tally; moves: number }
+/** What a logged-in player brings along. */
+export interface Extra { gear?: Gear; level?: number; account?: number; raw?: (s: string) => void }
+const noTally = (): Tally => ({ ko: 0, goals: 0, rounds: 0, won: false });
 
 const num = (v: unknown, lo: number, hi: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : 0);
 const r2 = (v: number) => Math.round(v * 100) / 100;
@@ -16,6 +24,10 @@ export class Room {
   players: Player[] = [];
   world: World | null = null;
   level = 1; map = RANDOM_MAP; host = 0; emptySince = 0;
+  /** One player against bots: starts at once and nobody else can join. */
+  solo = false;
+  /** Called for every player who finished a match. */
+  onReward: ((p: Player, m: Tally) => { r: Reward | null; p: Profile | null }) | null = null;
   readonly code: string;
   readonly every: number;
   private nextId = 1; private tickN = 0; private playing = -1; private bots: string[] = [];
@@ -24,12 +36,13 @@ export class Room {
 
   get online() { return this.players.filter((p) => p.send).length; }
 
-  join(name: string, token: string, send: (m: ServerMsg) => void, look: unknown = null): Player | string {
+  join(name: string, token: string, send: (m: ServerMsg) => void, look: unknown = null, x: Extra = {}): Player | string {
     let p = this.players.find((o) => o.token === token);
-    if (p) { p.look = cleanLook(look); p.send = send; p.events = []; } else {
+    const extra = { gear: x.gear ?? NO_GEAR, level: x.level ?? 0, account: x.account ?? 0, raw: x.raw ?? null };
+    if (p) { Object.assign(p, extra); p.look = cleanLook(look); p.send = send; p.events = []; } else {
       if (this.players.length >= SQUAD_SIZE * 2) return 'This game is full.';
       const n = [0, 1].map((s) => this.players.filter((o) => o.squad === s).length);
-      p = { id: this.nextId++, token, name, look: cleanLook(look), squad: n[0] <= n[1] ? 0 : 1, seat: -1, send, events: [], goneAt: 0 };
+      p = { id: this.nextId++, token, name, look: cleanLook(look), squad: n[0] <= n[1] ? 0 : 1, seat: -1, send, events: [], goneAt: 0, ...extra, tally: noTally(), moves: 0 };
       this.players.push(p);
     }
     if (!this.players.some((o) => o.id === this.host && o.send)) this.host = p.id;
@@ -39,7 +52,7 @@ export class Room {
   }
 
   drop(p: Player, forGood = false) {
-    p.send = null; p.goneAt = Date.now();
+    p.send = p.raw = null; p.goneAt = Date.now();
     if (this.world && p.seat >= 0) { this.world.seatBot(p.seat, forGood ? this.botName() : p.name); }
     if (forGood || !this.world) this.players = this.players.filter((o) => o !== p);
     if (p.id === this.host) this.host = this.players.find((o) => o.send)?.id ?? 0;
@@ -57,11 +70,11 @@ export class Room {
       case 'map': if (p.id === this.host && !this.world) { this.map = Math.round(num(m.map, RANDOM_MAP, MAPS.length - 1)); this.lobby(); } break;
       case 'start': if (p.id === this.host && !this.world) this.start(); break;
       case 'again':
-        if (p.id === this.host && this.world?.phase === 'done') { this.world = null; this.players = this.players.filter((o) => o.send); for (const o of this.players) o.seat = -1; this.lobby(); }
+        if (p.id === this.host && this.world?.phase === 'done') { this.world = null; this.players = this.players.filter((o) => o.send); for (const o of this.players) o.seat = -1; if (this.solo) this.start(); else this.lobby(); }
         break;
       case 'card': if (f) this.world!.chooseCard(f, Math.round(num(m.i, 0, 2))); break;
       case 'cmd':
-        if (f && Array.isArray(m.c)) for (const c of m.c.slice(0, 4)) if (c && typeof c === 'object') this.queue(f, c);
+        if (f && Array.isArray(m.c)) for (const c of m.c.slice(0, 4)) if (c && typeof c === 'object') { this.queue(f, c); if (c.mx || c.mz) p.moves++; }
         break;
       case 'ping': p.send?.({ t: 'pong', n: num(m.n, 0, 1e15) }); break;
     }
@@ -87,6 +100,7 @@ export class Room {
     this.playing = this.map === RANDOM_MAP ? pool[Math.floor(Math.random() * pool.length)] : this.map;
     this.world = new World(names, this.level, Math.random, MAPS[this.playing]);
     this.tickN = 0;
+    for (const p of this.players) { p.tally = noTally(); p.moves = 0; }
     this.lobby();
     for (const p of this.players) this.sit(p);
   }
@@ -100,19 +114,19 @@ export class Room {
       if (!f) return;
       p.seat = f.id; p.squad = f.squad;
     }
-    w.seatHuman(p.seat, p.name, p.look);
+    w.seatHuman(p.seat, p.name, p.look, p.gear);
     this.names();
   }
 
   private names() {
     const w = this.world;
-    if (w) for (const p of this.players) if (p.seat >= 0) p.send?.({ t: 'go', you: p.seat, every: this.every, map: this.playing, names: w.fighters.map((f) => f.name), humans: w.fighters.map((f) => f.human), looks: w.fighters.map((f) => f.look) });
+    if (w) for (const p of this.players) if (p.seat >= 0) p.send?.({ t: 'go', you: p.seat, every: this.every, map: this.playing, names: w.fighters.map((f) => f.name), humans: w.fighters.map((f) => f.human), looks: w.fighters.map((f) => f.look), gear: w.fighters.map((f) => f.gear), levels: w.fighters.map((f) => this.players.find((o) => o.seat === f.id && f.human)?.level ?? 0) });
   }
 
   private lobby() {
     for (const p of this.players) p.send?.({
-      t: 'lobby', code: this.code, you: p.id, host: this.host, level: this.level, map: this.map, playing: !!this.world,
-      players: this.players.map((o) => ({ id: o.id, name: o.name, squad: o.squad, on: !!o.send })),
+      t: 'lobby', code: this.code, you: p.id, host: this.host, level: this.level, map: this.map, playing: !!this.world, solo: this.solo,
+      players: this.players.map((o) => ({ id: o.id, name: o.name, squad: o.squad, on: !!o.send, level: o.level })),
     });
   }
 
@@ -121,13 +135,36 @@ export class Room {
     if (!w) return;
     w.step();
     const ev = w.events; w.events = [];
+    for (const e of ev) this.count(e, w);
     for (const p of this.players) p.events.push(...ev);
     if (++this.tickN % this.every) return;
-    const shared = this.shared(w);
+    const shared = this.shared(w); let text = '';
     for (const p of this.players) {
       if (!p.send || p.seat < 0) { p.events = []; continue; }
-      p.send({ t: 'snap', s: { ...shared, me: this.self(w, w.fighters[p.seat]), ev: p.events } });
+      const me = this.self(w, w.fighters[p.seat]);
+      if (p.raw) { text ||= JSON.stringify(shared).slice(0, -1); p.raw(`{"t":"snap","s":${text},"me":${JSON.stringify(me)},"ev":${JSON.stringify(p.events)}}}`); } else p.send({ t: 'snap', s: { ...shared, me, ev: p.events } });
       p.events = [];
+    }
+  }
+
+  /** Keeps score for the reward at the end. Only counts what happened while seated. */
+  private count(e: World['events'][0], w: World) {
+    if (e.e === 'done') { this.finish(e.squad as number, w); return; }
+    for (const p of this.players) {
+      if (p.seat < 0 || !w.fighters[p.seat].human) continue;
+      if (e.e === 'ko' && e.by === p.seat && e.to !== p.seat) p.tally.ko++;
+      if ((e.e === 'plant' || e.e === 'unplug') && e.i === p.seat) p.tally.goals++;
+      if (e.e === 'over') p.tally.rounds++;
+    }
+  }
+  private finish(squad: number, w: World) {
+    const paid = new Set<number>();
+    for (const p of this.players) {
+      if (!p.send || p.seat < 0 || !this.onReward) continue;
+      p.tally.won = w.fighters[p.seat].squad === squad;
+      // Standing still all match, or a second window on the same account, earns nothing.
+      const idle = p.moves < 60 * p.tally.rounds || !p.tally.rounds, twice = p.account > 0 && paid.has(p.account); paid.add(p.account);
+      if (!idle && !twice) p.send({ t: 'reward', ...this.onReward(p, p.tally) });
     }
   }
 

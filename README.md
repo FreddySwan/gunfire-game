@@ -31,11 +31,11 @@ Keep the service at **one replica**. Rooms live in memory, so a second replica w
 
 5. For accounts, right-click the project canvas, create a volume, connect it to this service and set the mount path to `/data`. Railway passes the path to the server. Without a volume, accounts stay off and everyone plays as a guest, because a redeploy would erase them.
 
-Optional variables: `MAX_ROOMS` (default 60) and `DATA_DIR` (where accounts are kept, `data/` when run locally).
+Optional variables: `MAX_ROOMS` (default 80) and `DATA_DIR` (where accounts are kept, `data/` when run locally).
 
 ## Accounts
 
-An account is a name, a password and an outfit in one SQLite file (`src/server/accounts.ts`). Passwords are stored as salted scrypt hashes. A device stays logged in through a cookie that scripts cannot read, for 400 days after its last visit. Guests can play too, but not under a name that has an account. There is no password recovery.
+An account is a name, a password, an outfit and an inventory in one SQLite file (`src/server/accounts.ts`). Passwords are stored as salted scrypt hashes. A device stays logged in through a cookie that scripts cannot read, for 400 days after its last visit. Guests can play too, but not under a name that has an account. There is no password recovery.
 
 ## How a round works
 
@@ -56,6 +56,10 @@ The interface is in English and Ukrainian. It follows the browser's language, an
 Seven weapons are shared, and each side has two of its own: Popcorn Maker and Subwoofer for Raiders, Label Gun and Brine Hose for Wardens. Ammo is limited. Green boxes on the map refill it and return after 18 seconds. All stats and descriptions live in `src/sim/config.ts`, and the Arsenal screen is built from them.
 
 Players choose a hat, face, skin and detail colour. The server checks the choice and shares it with the room.
+
+Matches give experience, coins and sometimes a case or a skin. Coins come only from playing and are spent in the shop. Everything is listed in `src/sim/items.ts` with its rank and odds. Skins change looks only, never damage or speed. For logged-in players the server picks every drop and keeps the inventory; the offline build keeps it in the browser.
+
+How far the stick is pushed sets the walking speed. On a keyboard, hold Shift to walk. Standing still or walking makes shots tighter, and each weapon has its own recoil (`src/sim/config.ts`).
 
 ## Layout
 

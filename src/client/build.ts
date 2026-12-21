@@ -8,6 +8,8 @@ interface Opt { r?: V3; s?: V3 }
 
 export class Build {
   private parts: THREE.BufferGeometry[] = [];
+  /** Set these to mark parts of that colour for the paint shader: 1 is the main colour, 2 the trim. */
+  main = ''; trims: string[] = [];
 
   get empty() { return !this.parts.length; }
 
@@ -19,6 +21,7 @@ export class Build {
     const c = new THREE.Color(color), n = q.attributes.position.count, a = new Float32Array(n * 3);
     for (let i = 0; i < n; i++) { a[i * 3] = c.r; a[i * 3 + 1] = c.g; a[i * 3 + 2] = c.b; }
     q.setAttribute('color', new THREE.BufferAttribute(a, 3));
+    if (this.main) q.setAttribute('paint', new THREE.BufferAttribute(new Float32Array(n).fill(color === this.main ? 1 : this.trims.includes(String(color)) ? 2 : 0), 1));
     this.parts.push(q);
     return this;
   }

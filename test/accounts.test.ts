@@ -40,3 +40,13 @@ test('accounts stay off on Railway until there is a volume', () => {
   a = new Accounts(':memory:');
   expect(openAccounts({ RAILWAY_ENVIRONMENT_ID: 'x' })).toBeNull();
 });
+
+test('accounts from before levels keep working and can earn', async () => {
+  const { DatabaseSync } = await import('node:sqlite'), { mkdtempSync } = await import('node:fs'), { join } = await import('node:path'), { tmpdir } = await import('node:os');
+  const file = join(mkdtempSync(join(tmpdir(), 'gunfire-')), 'old.db'), old = new DatabaseSync(file);
+  old.exec('CREATE TABLE accounts (id INTEGER PRIMARY KEY, name TEXT NOT NULL, folded TEXT NOT NULL UNIQUE, salt BLOB NOT NULL, hash BLOB NOT NULL, look TEXT NOT NULL, created INTEGER NOT NULL)');
+  old.prepare('INSERT INTO accounts VALUES (7, ?, ?, ?, ?, ?, 1)').run('Old', 'old', new Uint8Array(1), new Uint8Array(1), '[0,0,0,0]'); old.close();
+  a = new Accounts(file);
+  const { r, p } = a.reward(7, { ko: 3, goals: 0, rounds: 6, won: true }); expect(r!.xp).toBe(265); expect(p!.coins).toBeGreaterThan(200);
+  a.close(); a = new Accounts(file); expect(a.reward(7, { ko: 0, goals: 0, rounds: 1, won: false }).p!.xp).toBe(285);
+});

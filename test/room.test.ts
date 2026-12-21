@@ -66,3 +66,24 @@ describe('room', () => {
     expect(bytes).toBeLessThan(40_000);
   });
 });
+
+it('pays out a finished match once per account, and nothing for standing still', () => {
+  const room = new Room('PAYDY'), got: [string, number, boolean][] = [], paid: string[] = [];
+  room.onReward = (p, m) => { got.push([p.name, m.rounds, m.won]); return { r: null, p: null }; };
+  const send = (name: string) => (m: ServerMsg) => { if (m.t === 'reward') paid.push(name); };
+  const a = room.join('Ann', 'token-ann-1', send('Ann'), null, { account: 1 }) as Player, twin = room.join('Twin', 'token-ann-2', send('Twin'), null, { account: 1 }) as Player, idle = room.join('Idle', 'token-idle', send('Idle'), null, { account: 2 }) as Player;
+  room.handle(a, { t: 'start' });
+  for (let i = 1; room.world!.phase !== 'done' && i < 60_000; i++) {
+    for (const p of [a, twin]) room.handle(p, { t: 'cmd', c: [{ seq: i, mx: 1, mz: 0, yaw: 0, pitch: 0, ay: 0, ap: 0, b: 0, rt: 0 }] });
+    room.handle(idle, { t: 'cmd', c: [{ seq: i, mx: 0, mz: 0, yaw: 0, pitch: 0, ay: 0, ap: 0, b: 0, rt: 0 }] });
+    room.tick();
+  }
+  expect(paid).toEqual(['Ann']); expect(got[0][1]).toBeGreaterThanOrEqual(5);
+});
+
+it('a finished message carries the same snapshot as an object', () => {
+  const room = new Room('RAWWW'), texts: string[] = [];
+  const p = room.join('Ann', 'token-ann-1', () => {}, null, { raw: (s) => texts.push(s) }) as Player;
+  room.handle(p, { t: 'start' }); room.tick(); room.tick();
+  const m = JSON.parse(texts[0]); expect(m.t).toBe('snap'); expect(m.s.f).toHaveLength(8); expect(m.s.me.cards).toHaveLength(3); expect(m.s.ev).toBeInstanceOf(Array);
+});

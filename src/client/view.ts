@@ -5,7 +5,9 @@ import { EYE, LOOK, RAIDER, WEAPONS, type Look, type Role } from '../sim/config.
 import { Fx } from './fx.ts';
 import { buildLevel } from './level.ts';
 import { Rig, ease } from './rig.ts';
-import { ammoGeo, boomboxGeo, crateGeo, jarGeo, makeFighter, makeGun, makeMag, vinyl, type FighterParts } from './models.ts';
+import { CASES, ITEMS, type Gear, type Item } from '../sim/items.ts';
+import { paintTime } from './paint.ts';
+import { GOLDEN, ammoGeo, boomboxGeo, caseGeo, crateGeo, jarGeo, makeFighter, makeGun, makeMag, vinyl, type FighterParts } from './models.ts';
 
 export interface Pose { x: number; y: number; z: number; yaw: number; pitch: number; alive: boolean; ground: boolean; using: boolean; gold: boolean; carrier: boolean; weapon: number; reloading?: boolean }
 
@@ -27,8 +29,8 @@ export class FighterView {
   private walk = 0; private speed = 0; private lx = 0; private lz = 0; private fall = 0; private kick = 0; private reload = 0; private gunKey = ''; private shadow: THREE.Mesh;
   tag: THREE.Sprite | null = null;
 
-  constructor(readonly role: Role, look: Look, blob: THREE.Material) {
-    this.parts = makeFighter(role, look); this.group.add(this.parts.root);
+  constructor(readonly role: Role, look: Look, blob: THREE.Material, readonly gear: Gear = []) {
+    this.parts = makeFighter(role, look, gear); this.group.add(this.parts.root);
     this.shadow = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 1.3).rotateX(-Math.PI / 2), blob); this.shadow.position.y = 0.03; this.group.add(this.shadow);
   }
   setTag(name: string, color: string) {
@@ -38,6 +40,7 @@ export class FighterView {
     this.tag.scale.set(0.22, 0.048, 1); this.tag.position.y = 2.25; this.tag.renderOrder = 5; this.group.add(this.tag);
   }
   recoil() { this.kick = 1; }
+  get pace() { return this.speed; }
 
   update(p: Pose, dt: number, bigHead: boolean, moon: boolean) {
     const q = this.parts;
@@ -65,7 +68,7 @@ export class FighterView {
     if (this.tag) this.tag.visible = p.alive;
     const key = `${p.weapon}${p.gold}`;
     if (key !== this.gunKey) {
-      this.gunKey = key; q.gun.clear(); q.mag.clear(); q.mag.add(makeMag(WEAPONS[p.weapon].id)); const g = makeGun(WEAPONS[p.weapon].id, p.gold); g.mesh.scale.setScalar(1.15); q.gun.add(g.mesh);
+      this.gunKey = key; q.gun.clear(); q.mag.clear(); q.mag.add(makeMag(WEAPONS[p.weapon].id)); const g = makeGun(WEAPONS[p.weapon].id, p.gold ? GOLDEN : this.gear[3 + p.weapon]); g.mesh.scale.setScalar(1.15); q.gun.add(g.mesh);
       this.muzzle.position.set(0, 0.07, g.muzzle * 1.15); q.gun.add(this.muzzle);
     }
   }
@@ -78,9 +81,9 @@ export class Stage {
   blob: THREE.Material; bomb: THREE.Mesh; private crates = new Map<number, THREE.Group>(); private jars = new Map<number, THREE.Mesh>(); private fog = new THREE.Fog('#cfe9dc', 60, 230); private beam: THREE.Mesh;
   private ratio = 1; private slow = 0; private frames = 0; shake = 0; private time = 0; rig = new Rig(); map: GameMap = MAPS[0]; private level: THREE.Group | null = null; private clear = '#cfe9dc';
 
-  constructor(canvas: HTMLCanvasElement) {
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-    this.renderer.shadowMap.enabled = true; this.renderer.shadowMap.type = THREE.PCFShadowMap; this.renderer.shadowMap.autoUpdate = false; this.renderer.autoClear = false;
+  constructor(canvas: HTMLCanvasElement, private lite = false) {
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: !lite, powerPreference: 'high-performance' });
+    this.renderer.shadowMap.enabled = !lite; this.renderer.shadowMap.type = THREE.PCFShadowMap; this.renderer.shadowMap.autoUpdate = false; this.renderer.autoClear = false;
     this.scene.fog = this.fog;
     this.setMap(MAPS[0]);
     this.blob = new THREE.MeshBasicMaterial({ map: blobTex(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 });
@@ -105,13 +108,24 @@ export class Stage {
     this.renderer.shadowMap.needsUpdate = true; this.setFog(false);
   }
   resize() {
-    const w = innerWidth, h = innerHeight; this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2) * this.ratio); this.renderer.setSize(w, h, false);
+    const w = innerWidth, h = innerHeight; this.renderer.setPixelRatio(Math.min(devicePixelRatio, this.lite ? 1 : 2) * this.ratio); this.renderer.setSize(w, h, false);
     this.cam.aspect = this.handCam.aspect = w / h; this.handCam.fov = w < h ? 74 : 58; this.cam.updateProjectionMatrix(); this.handCam.updateProjectionMatrix();
   }
   /** Lowers the resolution on phones that cannot hold a smooth frame rate. */
   pace(dt: number) {
-    this.frames++; if (dt > 1 / 40) this.slow++;
-    if (this.frames >= 90) { if (this.slow > 45 && this.ratio > 0.5) { this.ratio = Math.max(0.5, this.ratio - 0.15); this.resize(); } this.frames = this.slow = 0; }
+    this.frames++; if (dt > 1 / 48) this.slow++;
+    if (this.frames < 90) return;
+    const share = this.slow / this.frames; this.frames = this.slow = 0; this.good = share < 0.04 ? this.good + 1 : 0;
+    if (share > 0.35 && this.ratio > 0.5) { this.ratio = Math.max(0.5, this.ratio - 0.12); this.tries++; this.resize(); }
+    // Sharpen again after a long smooth stretch, for example once a hot phone has cooled down.
+    else if (this.good > 12 * this.tries && this.ratio < 1) { this.ratio = Math.min(1, this.ratio + 0.12); this.good = 0; this.resize(); }
+  }
+  private good = 0; private tries = 1;
+  /** Simple graphics for older devices: no shadows and at most one pixel per point. */
+  setLite(on: boolean) {
+    if (on === this.lite) return;
+    this.lite = on; this.renderer.shadowMap.enabled = !on; this.renderer.shadowMap.needsUpdate = true;
+    this.scene.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.Material | undefined; if (m) m.needsUpdate = true; }); this.resize();
   }
   setFog(thick: boolean) { this.fog.near = thick ? 3 : 60; this.fog.far = thick ? 19 : 230; this.fog.color.set(thick ? '#c9dba0' : this.clear); }
 
@@ -138,11 +152,11 @@ export class Stage {
     this.cam.lookAt(land ? 30.1 : 31.3, land ? 1.3 : 0.35, 52);
   }
 
-  handsUpdate(role: Role, look: Look, weapon: number, gold: boolean, dt: number, moving: number, reload: number, yawV: number) {
-    const key = `${role}${weapon}${gold}${look[3]}`;
+  handsUpdate(role: Role, look: Look, weapon: number, skin: number, dt: number, moving: number, reload: number, yawV: number) {
+    const key = `${role},${weapon},${skin},${look[3]}`;
     if (key !== this.handKey) {
       this.handKey = key; this.handRoot.clear();
-      const g = makeGun(WEAPONS[weapon].id, gold); this.handMuzzle = g.muzzle; this.handRoot.add(g.mesh);
+      const g = makeGun(WEAPONS[weapon].id, skin); this.handMuzzle = g.muzzle; this.handRoot.add(g.mesh);
       this.handL.clear(); this.handMag.clear(); this.handMag.add(makeMag(WEAPONS[weapon].id)); this.handMag.position.set(-0.03, 0.08, -0.27); this.handL.add(this.handMag); this.handRoot.add(this.handL);
       const c = role === RAIDER ? ['#4b2e55', '#e8553a'] : ['#f6c945', '#1b8a84']; if (look[3]) c[0] = LOOK.accent[look[3]];
       const mat = (h: string) => new THREE.MeshPhongMaterial({ color: h, shininess: 38, specular: '#333' });
@@ -175,19 +189,44 @@ export class Stage {
 
   render(withHands: boolean, dt: number) {
     this.shake = Math.max(0, this.shake - dt * 3); this.fx.update(dt);
+    paintTime(this.time);
     this.renderer.clear(); this.renderer.render(this.scene, this.cam);
     if (withHands) { this.renderer.clearDepth(); this.renderer.render(this.hands, this.handCam); }
   }
+}
 
-  /** Small pictures of every weapon for the cards. */
-  thumbs(): string[][] {
-    const s = new THREE.Scene(), c = new THREE.PerspectiveCamera(24, 2, 0.1, 10), cv = document.createElement('canvas'); cv.width = 280; cv.height = 140;
-    s.add(new THREE.HemisphereLight('#fff', '#c9a87a', 2.6)); const l = new THREE.DirectionalLight('#fff', 2.4); l.position.set(2, 3, 1); s.add(l);
-    const r = new THREE.WebGLRenderer({ canvas: cv, alpha: true, antialias: true, preserveDrawingBuffer: true });
-    const out = WEAPONS.map((w) => [false, true].map((gold) => {
-      const g = makeGun(w.id, gold).mesh, b = new THREE.Box3().setFromObject(g), m = b.getCenter(new THREE.Vector3()), z = b.getSize(new THREE.Vector3());
-      s.add(g); const d = Math.max(z.z * 1.25, z.y * 2.8) + 0.25; c.position.set(m.x + d * 0.98, m.y + d * 0.25, m.z - d * 0.3); c.lookAt(m); r.render(s, c); s.remove(g); return cv.toDataURL('image/png');
-    }));
-    r.dispose(); r.forceContextLoss(); return out;
+/** Small pictures for cards, inventory and shop. Made on demand and kept. */
+export class Thumbs {
+  private r: THREE.WebGLRenderer | null = null; private scene = new THREE.Scene(); private cam = new THREE.PerspectiveCamera(24, 2, 0.1, 20); private cv = document.createElement('canvas'); private done = new Map<string, string>();
+  constructor() {
+    this.cv.width = 280; this.cv.height = 140;
+    this.scene.add(new THREE.HemisphereLight('#fff', '#c9a87a', 2.6)); const l = new THREE.DirectionalLight('#fff', 2.4); l.position.set(2, 3, 1); this.scene.add(l);
   }
+  private shoot(key: string, make: () => THREE.Object3D, frame: (box: THREE.Box3) => void) {
+    let url = this.done.get(key); if (url) return url;
+    this.r ??= new THREE.WebGLRenderer({ canvas: this.cv, alpha: true, antialias: true, preserveDrawingBuffer: true });
+    const o = make(); this.scene.add(o); o.updateMatrixWorld(true); frame(new THREE.Box3().setFromObject(o)); this.r.render(this.scene, this.cam); this.scene.remove(o);
+    url = this.cv.toDataURL('image/png'); this.done.set(key, url); return url;
+  }
+  /** `skin` as in makeGun. */
+  gun(weapon: number, skin = 0) {
+    return this.shoot(`g${weapon},${skin}`, () => makeGun(WEAPONS[weapon].id, skin).mesh, (b) => {
+      const m = b.getCenter(new THREE.Vector3()), z = b.getSize(new THREE.Vector3()), d = Math.max(z.z * 1.25, z.y * 2.8) + 0.25;
+      this.cam.position.set(m.x + d * 0.98, m.y + d * 0.25, m.z - d * 0.3); this.cam.lookAt(m);
+    });
+  }
+  item(q: Item) {
+    if (q.kind === 'gun') return this.gun(q.gun, ITEMS.indexOf(q) + 1);
+    return this.shoot(q.id, () => {
+      const look: Look = [1, q.kind === 'hat' ? q.model! : 7, q.kind === 'face' ? q.model! : 6, 0], p = makeFighter(q.case === 1 ? 0 : 1, look, [0, 0, q.kind === 'suit' ? ITEMS.indexOf(q) + 1 : 0]);
+      if (q.kind !== 'suit') { const g = new THREE.Group(); p.head.position.set(0, 0, 0); g.add(p.head); return g; }
+      return p.root;
+    }, () => {
+      const [y, d] = q.kind === 'suit' ? [0.98, 3.2] : q.kind === 'hat' ? [0.52, 2.75] : [0.32, 1.75];
+      this.cam.position.set(d * 0.42, y + d * 0.12, -d * 0.9); this.cam.lookAt(0, y, 0);
+    });
+  }
+  box(c: number) { return this.shoot(`c${c}`, () => new THREE.Mesh(caseGeo(CASES[c].colors[0], CASES[c].colors[1]), vinyl), () => { this.cam.position.set(1.7, 1.55, -2.75); this.cam.lookAt(0, 0.42, 0); }); }
+  /** Gives the graphics memory back before a match. Finished pictures stay. */
+  rest() { this.r?.dispose(); this.r?.forceContextLoss(); this.r = null; this.cv = Object.assign(document.createElement('canvas'), { width: 280, height: 140 }); }
 }

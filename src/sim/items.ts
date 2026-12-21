@@ -1,0 +1,165 @@
+// Skins, cases, levels and coins. Pure rules over a plain profile object, so the
+// server, the offline build and the tests all run the same code. Coins are only
+// earned by playing; nothing here can be bought with money.
+import { LOOK, WEAPONS, type Look } from './config.ts';
+
+export const RANKS = [
+  { name: 'Common', color: '#9fb6c3', odds: 50, price: 120 },
+  { name: 'Uncommon', color: '#4c9df0', odds: 28, price: 250 },
+  { name: 'Rare', color: '#9a62f2', odds: 14, price: 600 },
+  { name: 'Epic', color: '#f0509f', odds: 6, price: 1500 },
+  { name: 'Legendary', color: '#ffb81f', odds: 2, price: 4000 },
+] as const;
+
+/** Patterns the paint shader can draw. The order is the number the shader checks. */
+export const PATTERNS = ['solid', 'stripes', 'dots', 'camo', 'fade', 'zigzag', 'checks', 'galaxy', 'lava'] as const;
+export type Pattern = (typeof PATTERNS)[number];
+/** Main colour, trim colour, pattern colour. */
+export interface Paint { p: Pattern; c: [main: string, trim: string, extra: string]; size?: number }
+
+export type Kind = 'gun' | 'hat' | 'face' | 'suit';
+export interface Item { id: string; kind: Kind; name: string; rank: number; case: number; gun: number; paint?: Paint; model?: number }
+
+export const CASES = [
+  { name: 'Brine Case', colors: ['#2f7a4a', '#a9d86e'] },
+  { name: 'Fair Case', colors: ['#7b3fa0', '#f6c945'] },
+  { name: 'Frost Case', colors: ['#2f7fb8', '#e8f6ff'] },
+] as const;
+export const CASE_PRICE = 200;
+
+const list: Item[] = [];
+const gunAt = (id: string) => WEAPONS.findIndex((w) => w.id === id);
+const guns = (c: number, rows: [gun: string, name: string, rank: number, p: Pattern, main: string, trim: string, extra: string, size?: number][]) =>
+  rows.forEach(([g, name, rank, p, a, b, x, size]) => list.push({ id: `${g}-${name.toLowerCase().replace(/[^a-z]+/g, '-')}`, kind: 'gun', name, rank, case: c, gun: gunAt(g), paint: { p, c: [a, b, x], size } }));
+const wear = (kind: 'hat' | 'face', c: number, name: string, rank: number, model: number) => list.push({ id: `${kind}-${name.toLowerCase().replace(/[^a-z]+/g, '-')}`, kind, name, rank, case: c, gun: -1, model });
+const suit = (c: number, name: string, rank: number, p: Pattern, extra: string, trim: string, size?: number) => list.push({ id: `suit-${name.toLowerCase().replace(/[^a-z]+/g, '-')}`, kind: 'suit', name, rank, case: c, gun: -1, paint: { p, c: ['', trim, extra], size } });
+
+/** The first numbers belong to the free choices in LOOK. */
+export const HAT0 = LOOK.hat.length, FACE0 = LOOK.face.length;
+
+guns(0, [
+  ['popper', 'Dill', 0, 'dots', '#6fae3a', '#f4ead0', '#3f7a24'], ['rattler', 'Rust Bucket', 0, 'camo', '#a65a36', '#39404f', '#d88d52'], ['chugger', 'Bottle Green', 0, 'solid', '#2f7a4a', '#d9c98c', '#2f7a4a'],
+  ['knocker', 'Crate Wood', 0, 'stripes', '#b87a3f', '#4a2f1c', '#8c5a2e'], ['hose', 'Garden', 1, 'camo', '#4f8a2c', '#e8553a', '#a9d86e'], ['lobber', 'Jam Label', 1, 'checks', '#f4ead0', '#b8432f', '#e8553a'],
+  ['labeler', 'Barcode', 1, 'stripes', '#ffffff', '#22242e', '#22242e', 0.6], ['postcard', 'Seaside', 2, 'zigzag', '#1b8a84', '#f4ead0', '#8fe0d8'], ['chugger', 'Hazard', 2, 'stripes', '#f6c945', '#22242e', '#22242e'],
+  ['popcorn', 'Salted Caramel', 3, 'fade', '#5a2f18', '#fff0b8', '#f2a63b'], ['woofer', 'Deep Sea', 3, 'galaxy', '#0b2a4a', '#58e0d0', '#58e0d0'], ['rattler', 'Molten Brine', 4, 'lava', '#1d1a22', '#ff8a2a', '#c8ff3a'],
+]);
+guns(1, [
+  ['rattler', 'Bubblegum', 0, 'dots', '#f28aa5', '#ffffff', '#ffffff'], ['honker', 'Clown Car', 0, 'checks', '#e8553a', '#f6c945', '#ffffff'], ['popper', 'Ticket Stub', 0, 'solid', '#f0a03c', '#7b3fa0', '#f0a03c'],
+  ['popcorn', 'Blue Cinema', 1, 'solid', '#2f7fb8', '#ffffff', '#2f7fb8'], ['woofer', 'Dance Floor', 1, 'checks', '#7b3fa0', '#f6c945', '#f28aa5', 1.4], ['knocker', 'Big Top', 1, 'stripes', '#ffffff', '#e8553a', '#e8553a', 1.6],
+  ['lobber', 'Candy Swirl', 2, 'zigzag', '#ff7fae', '#ffffff', '#7fe3ff'], ['chugger', 'Carousel', 2, 'fade', '#7b3fa0', '#f6c945', '#f28aa5'], ['hose', 'Water Pistol', 2, 'fade', '#19c3e6', '#ff5fa2', '#b6ff5a'],
+  ['postcard', 'Night Ride', 3, 'galaxy', '#2a1147', '#ffd257', '#ff7fd0'], ['honker', 'Golden Parade', 3, 'zigzag', '#ffc928', '#7b1f3a', '#fff2b0'], ['popper', 'Fireworks', 4, 'galaxy', '#140b2e', '#ff4f8b', '#ffe066'],
+]);
+guns(2, [
+  ['chugger', 'Snowdrift', 0, 'camo', '#eaf4fb', '#7f9cc0', '#b8d3e8'], ['postcard', 'Pine', 0, 'camo', '#2f5a44', '#e8f6ff', '#5c8f6d'], ['labeler', 'Frostbite', 0, 'solid', '#8fd0ee', '#ffffff', '#8fd0ee'],
+  ['knocker', 'Ski Lodge', 1, 'checks', '#c23b3b', '#5a3420', '#f4ead0'], ['rattler', 'Mint Chip', 1, 'dots', '#9be0c4', '#5a3420', '#5a3420', 0.7], ['popper', 'Icicle', 1, 'fade', '#ffffff', '#2f7fb8', '#7fd0ee'],
+  ['hose', 'Glacier', 2, 'zigzag', '#2f7fb8', '#ffffff', '#bfe8ff'], ['honker', 'Raspberry', 2, 'fade', '#e2336b', '#ffffff', '#ff9ec1'], ['lobber', 'Avalanche', 3, 'galaxy', '#3b5f8a', '#ffffff', '#ffffff'],
+  ['labeler', 'Northern Lights', 3, 'fade', '#1b1f4a', '#9dffcf', '#3affb0'], ['popcorn', 'Volcano Sundae', 4, 'lava', '#3a1420', '#ffd257', '#ff5a1f'], ['woofer', 'Black Ice', 4, 'lava', '#0a0f1c', '#7fe9ff', '#43c8ff'],
+]);
+wear('hat', 0, 'Traffic cone', 0, HAT0); wear('hat', 0, 'Saucepan', 1, HAT0 + 1); wear('hat', 0, 'Octopus', 3, HAT0 + 2);
+wear('hat', 1, 'Doughnut', 1, HAT0 + 3); wear('hat', 1, 'Top hat', 2, HAT0 + 4); wear('hat', 1, 'Crown', 4, HAT0 + 5);
+wear('hat', 2, 'Headphones', 1, HAT0 + 6); wear('hat', 2, 'Horned helmet', 2, HAT0 + 7); wear('hat', 2, 'Halo', 4, HAT0 + 8);
+wear('face', 0, 'Diving mask', 2, FACE0); wear('face', 1, 'Star glasses', 2, FACE0 + 1); wear('face', 2, 'Robot visor', 3, FACE0 + 2);
+suit(0, 'Polka dots', 1, 'dots', '#fff6de', '#fff6de'); suit(0, 'Factory camo', 2, 'camo', '#3b3a2c', '#3b3a2c', 1.4); suit(0, 'Lava lamp', 4, 'lava', '#ffd257', '#22242e');
+suit(1, 'Ringmaster', 1, 'stripes', '#fff1d6', '#22242e', 1.3); suit(1, 'Harlequin', 2, 'checks', '#22242e', '#f6c945', 1.6); suit(1, 'Stardust', 3, 'galaxy', '#ffe066', '#2a1147');
+suit(2, 'Knitted jumper', 0, 'zigzag', '#ffffff', '#5c7fa0'); suit(2, 'Winter camo', 1, 'camo', '#eaf4fb', '#eaf4fb', 1.4); suit(2, 'Aurora', 3, 'fade', '#9dffcf', '#1b1f4a');
+
+export const ITEMS: readonly Item[] = list;
+const index = new Map(ITEMS.map((q, i) => [q.id, i]));
+export const itemAt = (id: string) => ITEMS[index.get(id) ?? -1] as Item | undefined;
+
+// --- Gear: what somebody wears, as item numbers + 1. 0 means nothing special.
+
+export const SLOTS = 3 + WEAPONS.length;
+export type Gear = number[];
+export const slotOf = (q: Item) => (q.kind === 'hat' ? 0 : q.kind === 'face' ? 1 : q.kind === 'suit' ? 2 : 3 + q.gun);
+export const NO_GEAR: Gear = Array(SLOTS).fill(0);
+/** Free choices with the owned hat and face on top. */
+export const dress = (look: Look, gear: Gear): Look => [look[0], ITEMS[gear[0] - 1]?.model ?? look[1], ITEMS[gear[1] - 1]?.model ?? look[2], look[3]];
+export function randomGear(rand: () => number): Gear {
+  return Array.from({ length: SLOTS }, (_, s) => { if (rand() > (s < 3 ? 0.2 : 0.35)) return 0; const fit = ITEMS.map((q, i) => i).filter((i) => slotOf(ITEMS[i]) === s && ITEMS[i].rank < 3); return fit.length ? fit[Math.floor(rand() * fit.length)] + 1 : 0; });
+}
+
+// --- Profile ------------------------------------------------------------------
+
+export interface Profile { xp: number; coins: number; cases: number[]; items: Record<string, number>; gear: (string | null)[]; played: number; won: number }
+export const newProfile = (): Profile => ({ xp: 0, coins: 200, cases: [1, 0, 0], items: {}, gear: Array(SLOTS).fill(null), played: 0, won: 0 });
+
+/** Reads a stored profile and drops whatever no longer exists. */
+export function readProfile(v: unknown): Profile {
+  const p = newProfile(), o = (v && typeof v === 'object' ? v : {}) as Partial<Profile>, n = (q: unknown, d: number) => (Number.isFinite(q) ? Math.max(0, Math.floor(q as number)) : d);
+  if (!('xp' in o)) return p;
+  p.xp = n(o.xp, 0); p.coins = n(o.coins, 0); p.cases = CASES.map((_, i) => n(o.cases?.[i], 0)); p.played = n(o.played, 0); p.won = n(o.won, 0);
+  for (const [id, c] of Object.entries(o.items ?? {})) if (itemAt(id) && n(c, 0)) p.items[id] = n(c, 0);
+  p.gear = p.gear.map((_, s) => { const id = o.gear?.[s], q = id && p.items[id] ? itemAt(id) : undefined; return q && slotOf(q) === s ? q.id : null; });
+  return p;
+}
+export const gearOf = (p: Profile): Gear => p.gear.map((id) => (id ? index.get(id)! + 1 : 0));
+
+/** Total experience needed to reach a level. Level 1 is where everybody starts. */
+export const xpFor = (level: number) => (level - 1) * 300 + ((level - 1) * (level - 2) / 2) * 120;
+export function levelOf(xp: number) { let l = 1; while (l < 999 && xp >= xpFor(l + 1)) l++; return l; }
+
+const roll = (rand: () => number, max = RANKS.length) => {
+  let r = rand() * RANKS.slice(0, max).reduce((s, q) => s + q.odds, 0);
+  for (let i = 0; i < max; i++) if ((r -= RANKS[i].odds) < 0) return i;
+  return 0;
+};
+const any = <T>(a: readonly T[], rand: () => number) => a[Math.min(a.length - 1, Math.floor(rand() * a.length))];
+export const caseItems = (c: number) => ITEMS.filter((q) => q.case === c);
+export function drawFrom(c: number, rand: () => number) { const rank = roll(rand); return any(caseItems(c).filter((q) => q.rank === rank), rand); }
+
+// --- After a match --------------------------------------------------------------
+
+export interface Tally { ko: number; goals: number; rounds: number; won: boolean }
+export interface Reward { xp: number; coins: number; from: number; level: number; item?: string; case?: number; bonus: number[] }
+
+export function reward(p: Profile, m: Tally, rand: () => number): Reward {
+  const xp = 20 * m.rounds + 15 * m.ko + 40 * m.goals + (m.won ? 100 : 0);
+  let coins = 8 * m.rounds + 6 * m.ko + 15 * m.goals + (m.won ? 60 : 20);
+  const from = p.xp, was = levelOf(from), out: Reward = { xp, coins: 0, from, level: 0, bonus: [] };
+  p.xp += xp; p.played++; if (m.won) p.won++; out.level = levelOf(p.xp);
+  // Every new level brings a case and some coins.
+  for (let l = was; l < out.level; l++) { const c = Math.floor(rand() * CASES.length); p.cases[c]++; out.bonus.push(c); coins += 100; }
+  const luck = rand();
+  if (luck < 0.45) { out.case = Math.floor(rand() * CASES.length); p.cases[out.case]++; } else if (luck < 0.8) { const rank = roll(rand); out.item = any(ITEMS.filter((q) => q.rank === rank), rand).id; add(p, out.item); }
+  p.coins += coins; out.coins = coins; return out;
+}
+const add = (p: Profile, id: string) => { p.items[id] = (p.items[id] ?? 0) + 1; };
+
+// --- Shop and inventory ----------------------------------------------------------
+
+export const today = () => Math.floor(Date.now() / 86_400_000);
+/** Six skins a day, the same for everyone. */
+export function shopOf(day: number): Item[] {
+  let s = (day * 2654435761) >>> 0;
+  const rand = () => { s = (s + 0x6d2b79f5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const out: Item[] = [], slots = [0, 0, 1, 2, 3, rand() < 0.25 ? 4 : 2];
+  for (const rank of slots) out.push(any(ITEMS.filter((q) => q.rank === rank && !out.includes(q)), rand));
+  return out;
+}
+export const sellPrice = (q: Item) => Math.floor(RANKS[q.rank].price / 4);
+
+export type Action = { a: 'open' | 'case'; c: number } | { a: 'buy' | 'sell' | 'wear' | 'off'; id: string };
+/** Applies one tap in the inventory or shop. Returns an error text, or the item a case gave. */
+export function act(p: Profile, m: Action, rand: () => number, day: number): { error?: string; got?: string } {
+  if (m.a === 'open' || m.a === 'case') {
+    const c = m.c; if (!Number.isInteger(c) || !CASES[c]) return { error: 'That does not exist.' };
+    if (m.a === 'case') { if (p.coins < CASE_PRICE) return { error: 'Not enough coins.' }; p.coins -= CASE_PRICE; p.cases[c]++; return {}; }
+    if (p.cases[c] < 1) return { error: 'You have no case of this kind.' };
+    p.cases[c]--; const q = drawFrom(c, rand); add(p, q.id); return { got: q.id };
+  }
+  const q = itemAt(String((m as { id?: unknown }).id)); if (!q) return { error: 'That does not exist.' };
+  if (m.a === 'buy') {
+    if (!shopOf(day).includes(q)) return { error: 'The shop has changed. Look again.' };
+    if (p.coins < RANKS[q.rank].price) return { error: 'Not enough coins.' };
+    p.coins -= RANKS[q.rank].price; add(p, q.id); return { got: q.id };
+  }
+  if (!p.items[q.id]) return { error: 'You do not have that.' };
+  const slot = slotOf(q);
+  if (m.a === 'wear') p.gear[slot] = q.id;
+  else if (m.a === 'off') { if (p.gear[slot] === q.id) p.gear[slot] = null; } else if (m.a === 'sell') {
+    p.coins += sellPrice(q);
+    if (--p.items[q.id] < 1) { delete p.items[q.id]; if (p.gear[slot] === q.id) p.gear[slot] = null; }
+  } else return { error: 'That does not exist.' };
+  return {};
+}

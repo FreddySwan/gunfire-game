@@ -2,6 +2,7 @@
 import { DRAW_TIME, LOOT_TEXT, PERKS, RAIDER, TWISTS, WEAPONS, type Card } from '../sim/config.ts';
 import { CELL, H, MAPS, W, type GameMap } from '../sim/map.ts';
 import { t } from './i18n.ts';
+import type { Thumbs } from './view.ts';
 import { FLAG, type LobbyPlayer, type Snap } from '../sim/protocol.ts';
 import { play } from './audio.ts';
 
@@ -9,7 +10,10 @@ export const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.g
 const last = new Map<string, string>();
 /** Writes only when the value changed, to avoid layout work every frame. */
 const set = (id: string, v: string) => { if (last.get(id) !== v) { last.set(id, v); $(id).textContent = v; } };
-const el = (tag: string, cls = '', text = '') => { const e = document.createElement(tag); if (cls) e.className = cls; e.textContent = text; return e; };
+const width = (id: string, v: number) => { const k = `${id}%`, q = String(v); if (last.get(k) !== q) { last.set(k, q); $(id).style.width = `${q}%`; } };
+/** Full width of the shot cone in degrees. */
+const cone = (r: number) => +((r * 2 * 180) / Math.PI).toFixed(1);
+export const el = (tag: string, cls = '', text = '') => { const e = document.createElement(tag); if (cls) e.className = cls; e.textContent = text; return e; };
 export const roleName = (r: number) => t(r === RAIDER ? 'Raiders' : 'Wardens');
 const gunName = (w: number, gold: boolean) => (gold ? t('Golden {w}', { w: t(WEAPONS[w].name) }) : t(WEAPONS[w].name));
 
@@ -19,14 +23,16 @@ let toastT = 0;
 export function toast(s: string) { const box = $('toast'); box.textContent = s; box.classList.add('on'); clearTimeout(toastT); toastT = window.setTimeout(() => box.classList.remove('on'), 2400); }
 
 export class Hud {
-  names: string[] = []; you = 0; thumbs: string[][] = [];
-  private drawKey = ''; private wheelT = 0; private spin = 0; private bannerT = 0; private grid: HTMLCanvasElement; private hurtV = 0; private level: GameMap = MAPS[0]; private want = -1; private lastSec = -1;
+  names: string[] = []; you = 0; levels: number[] = []; thumbs!: Thumbs;
+  /** Skin somebody wears on a weapon, as makeGun takes it. */
+  skinOf: (w: number) => number = () => 0;
+  private drawKey = ''; private wheelT = 0; private mapT = 1; private spin = 0; private bannerT = 0; private grid: HTMLCanvasElement; private hurtV = 0; private level: GameMap = MAPS[0]; private want = -1; private lastSec = -1;
   onCard = (_: number) => {};
 
-  constructor() { this.grid = document.createElement('canvas'); this.grid.width = 176; this.grid.height = 198; this.setMap(MAPS[0]); }
+  constructor() { this.grid = document.createElement('canvas'); this.grid.width = 352; this.grid.height = 396; this.setMap(MAPS[0]); }
   setMap(m: GameMap) {
     this.level = m;
-    const g = this.grid.getContext('2d')!, s = 5.5; g.clearRect(0, 0, 176, 198);
+    const g = this.grid.getContext('2d')!, s = 5.5; g.setTransform(2, 0, 0, 2, 0, 0); g.clearRect(0, 0, 176, 198);
     for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { const c = j * W + i, h = m.heights[c]; if (h === 4) continue; g.fillStyle = h ? '#7f9a8a' : m.ground[c] === 1 ? '#9bdcf2' : m.ground[c] === 2 ? '#ef7a60' : '#e9d9b0'; g.fillRect(i * s, j * s, s + 0.5, s + 0.5); }
     g.font = "400 26px 'Lilita One'"; g.textAlign = 'center'; g.fillStyle = '#0f4c55';
     for (const q of m.sites) g.fillText(q.name, ((q.x0 + q.x1) / 2 / CELL) * s, ((q.z0 + q.z1) / 2 / CELL) * s + 9);
@@ -44,7 +50,7 @@ export class Hud {
     set('clock', s.ph === 'live' || s.ph === 'draw' ? `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` : '-'); $('clock').classList.toggle('hot', hot);
     set('twist', s.ph !== 'draw' && s.tw ? t(TWISTS[s.tw].name) : '');
 
-    const hp = Math.max(0, me[6]); set('hpn', String(hp)); $('hp').style.width = `${hp}%`; $('hp').classList.toggle('low', hp < 35); $('ar').style.width = `${Math.min(100, me[7])}%`;
+    const hp = Math.max(0, me[6]); set('hpn', String(hp)); width('hp', hp); width('ar', Math.min(100, me[7])); $('life').classList.toggle('low', hp < 35);
     set('perk', alive && s.ph !== 'draw' ? `${me[8] & FLAG.slow ? `${t('Soaked!')} ` : ''}${t(PERKS[s.me.perk].name)} · ${t('{p}% luck', { p: Math.round(s.me.luck * 100) })}` : '');
     set('gname', gunName(me[9], (me[8] & FLAG.gold) !== 0)); $('gun').classList.toggle('gold', (me[8] & FLAG.gold) !== 0);
     set('ammo', String(s.me.ammo)); const none = s.me.ammo + s.me.spare <= 0; set('spare', none ? t('No ammo') : `/ ${s.me.spare}`);
@@ -65,7 +71,8 @@ export class Hud {
     this.hurtV = Math.max(0, this.hurtV - dt * 2.2); $('hurt').style.opacity = String(this.hurtV);
     document.body.classList.toggle('said', this.bannerT > 0);
     if (this.bannerT > 0 && (this.bannerT -= dt) <= 0) $('banner').textContent = '';
-    this.map(s, yaw, pos, mine, squad); this.draw(s, dt);
+    // Twenty times a second is plenty for a map this small.
+    if ((this.mapT += dt) > 0.05) { this.mapT = 0; this.map(s, yaw, pos, mine, squad); } this.draw(s, dt);
   }
 
   private marks = new Map<string, HTMLElement>();
@@ -104,7 +111,7 @@ export class Hud {
   loot(id: string) { toast(t(LOOT_TEXT[id] ?? id)); }
 
   private map(s: Snap, yaw: number, pos: { x: number; z: number }, mine: number, squad: number) {
-    const g = $<HTMLCanvasElement>('map').getContext('2d')!, k = 5.5 / CELL; g.clearRect(0, 0, 176, 198); g.globalAlpha = 0.85; g.drawImage(this.grid, 0, 0); g.globalAlpha = 1;
+    const g = $<HTMLCanvasElement>('map').getContext('2d')!, k = 5.5 / CELL; g.setTransform(2, 0, 0, 2, 0, 0); g.clearRect(0, 0, 176, 198); g.globalAlpha = 0.85; g.drawImage(this.grid, 0, 0, 176, 198); g.globalAlpha = 1;
     const dot = (x: number, z: number, c: string, r = 5) => { g.fillStyle = c; g.strokeStyle = '#16232b'; g.lineWidth = 1.5; g.beginPath(); g.arc(x * k, z * k, r, 0, 7); g.fill(); g.stroke(); };
     this.level.ammoSpots.forEach(([x, z], i) => { if (s.bx[i]) { g.fillStyle = '#2f8a3a'; g.fillRect(x * k - 4, z * k - 3, 8, 6); } });
     for (const c of s.c) { g.fillStyle = '#7b3fa0'; g.fillRect(c[1] * k - 4, c[2] * k - 4, 8, 8); }
@@ -147,12 +154,12 @@ export class Hud {
 
   arsenal() {
     const list: (Node | string)[] = [], top = (f: (w: (typeof WEAPONS)[0]) => number) => Math.max(...WEAPONS.map(f));
-    const dmg = (w: (typeof WEAPONS)[0]) => w.dmg * w.pellets, bars: [string, (w: (typeof WEAPONS)[0]) => number][] = [['Damage', dmg], ['Shots per second', (w) => w.rate * (w.ramp ? 2 : 1)], ['Range', (w) => w.range], ['Magazine', (w) => w.mag]];
+    const dmg = (w: (typeof WEAPONS)[0]) => w.dmg * w.pellets, bars: [string, (w: (typeof WEAPONS)[0]) => number][] = [['Damage', dmg], ['Shots per second', (w) => w.rate * (w.ramp ? 2 : 1)], ['Range', (w) => w.range], ['Magazine', (w) => w.mag], ['Recoil', (w) => +((w.kick * 180) / Math.PI).toFixed(1)], ['Spread, still', (w) => cone(w.spread)], ['Spread, running', (w) => cone(w.spread * w.run)]];
     for (const [side, title] of [[undefined, 'Both sides'], [0, 'Raiders only'], [1, 'Wardens only']] as [number | undefined, string][]) {
       list.push(el('h3', '', t(title)));
       WEAPONS.forEach((w, i) => {
         if (w.side !== side) return;
-        const row = el('div', `gunrow${side === 0 ? ' r' : ''}`), img = document.createElement('img'), text = el('div'); img.src = this.thumbs[i][0]; img.alt = '';
+        const row = el('div', `gunrow${side === 0 ? ' r' : ''}`), img = document.createElement('img'), text = el('div'); img.src = this.thumbs.gun(i); img.alt = '';
         text.append(el('b', '', t(w.name)), el('p', '', t(w.about)));
         for (const [name, f] of bars) { const s = el('div', 'stat'), bar = el('i'), fill = el('u'); fill.style.width = `${Math.max(3, (f(w) / top(f)) * 100)}%`; bar.append(fill); s.append(el('span', '', t(name)), bar, el('span', '', String(f(w)))); text.append(s); }
         const sp = el('div', 'stat'); sp.append(el('span', '', t('Spare ammo')), el('span'), el('span', '', String(w.mag * w.spare))); text.append(sp);
@@ -164,16 +171,16 @@ export class Hud {
 
   choose(i: number) { if ($('draw').hidden) return; this.want = i; this.onCard(i); }
   private card(c: Card, i: number) {
-    const b = el('button', `card${c.gold ? ' gold' : ''}`), img = document.createElement('img'); img.src = this.thumbs[c.w][c.gold ? 1 : 0]; img.alt = ''; b.style.animationDelay = `${i * 0.09}s`;
+    const b = el('button', `card${c.gold ? ' gold' : ''}`), img = document.createElement('img'); img.src = this.thumbs.gun(c.w, c.gold ? -1 : this.skinOf(c.w)); img.alt = ''; b.style.animationDelay = `${i * 0.09}s`;
     b.append(el('i', 'tick', `✓ ${t('Selected')}`), img, el('b', '', gunName(c.w, c.gold)), el('span', '', t(c.gold ? 'Hits harder, holds more' : WEAPONS[c.w].blurb)), el('hr'), el('b', '', t(PERKS[c.k].name)), el('span', '', t(PERKS[c.k].blurb)));
     b.onclick = () => { play('click'); this.choose(i); }; return b;
   }
 
   board(s: Snap, title: string, final: boolean) {
-    $('boardh').textContent = title; $('boardrow').hidden = !final;
+    $('boardh').textContent = title; $('boardrow').hidden = !final; if (!final) $('reward').hidden = true;
     for (const q of [0, 1]) {
       const tb = $(`tb${q}`), cap = el('caption', '', `${roleName(s.roles[q])}: ${s.sc[q]}`), head = el('tr'); head.append(el('th', '', t('Player')), el('th', '', t('KO')), el('th', '', t('Out')));
-      const rows = s.f.slice(q * 4, q * 4 + 4).sort((a, b) => b[10] - a[10]).map((f) => { const r = el('tr', f[0] === this.you ? 'me' : ''); r.append(el('td', '', this.names[f[0]]), el('td', '', String(f[10])), el('td', '', String(f[11]))); return r; });
+      const rows = s.f.slice(q * 4, q * 4 + 4).sort((a, b) => b[10] - a[10]).map((f) => { const r = el('tr', f[0] === this.you ? 'me' : ''); r.append(el('td', '', this.names[f[0]] + (this.levels[f[0]] ? ` · ${t('lv {n}', { n: this.levels[f[0]] })}` : '')), el('td', '', String(f[10])), el('td', '', String(f[11]))); return r; });
       tb.replaceChildren(cap, head, ...rows);
     }
     $('board').hidden = false;
@@ -182,7 +189,7 @@ export class Hud {
   lobby(players: LobbyPlayer[], you: number, host: number, onSquad: (n: 0 | 1) => void) {
     for (const q of [0, 1] as const) {
       const box = $(`sq${q}`), list = players.filter((p) => p.squad === q);
-      box.replaceChildren(el('h3', '', t(q ? 'Start as Wardens' : 'Start as Raiders')), ...list.map((p) => el('div', '', `${p.name}${p.id === you ? ` ${t('(you)')}` : ''}${p.id === host ? `, ${t('host')}` : ''}`)), ...Array.from({ length: 4 - list.length }, () => el('div', 'bot', t('Bot'))));
+      box.replaceChildren(el('h3', '', t(q ? 'Start as Wardens' : 'Start as Raiders')), ...list.map((p) => el('div', '', `${p.name}${p.level ? ` · ${t('lv {n}', { n: p.level })}` : ''}${p.id === you ? ` ${t('(you)')}` : ''}${p.id === host ? `, ${t('host')}` : ''}`)), ...Array.from({ length: 4 - list.length }, () => el('div', 'bot', t('Bot'))));
       box.onclick = () => onSquad(q);
     }
   }
