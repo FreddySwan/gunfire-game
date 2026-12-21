@@ -5,7 +5,7 @@ import {
   PERKS, PLANT_TIME, RAIDER, SQUAD_SIZE, SWAP_AFTER, TICK, TWISTS, UNPLUG_TIME, WARDEN, WEAPONS, WIN_ROUNDS,
   type Card, type Role,
 } from './config.ts';
-import { CRATE_SPOTS, SPAWNS, cellAt, cellCenter, distanceField, heightAt, raycast, siteAt } from './map.ts';
+import { MAPS, cellAt, type GameMap } from './map.ts';
 import { moveBody, type Body, type Cmd, type MoveEnv } from './move.ts';
 import { Brain } from './bots.ts';
 
@@ -40,10 +40,11 @@ export class World {
   bomb: Boombox = { state: 'none', x: 0, y: 0, z: 0, by: -1, t: 0, site: -1, prog: 0 };
   reveal = [0, 0];
   events: GameEvent[] = [];
-  difficulty: number; rand: () => number;
+  difficulty: number; rand: () => number; readonly map: GameMap;
   private nextId = 1; private crateT = 0; private shuffleT = 0;
 
-  constructor(names: string[], difficulty = 1, rand: () => number = Math.random) {
+  constructor(names: string[], difficulty = 1, rand: () => number = Math.random, map: GameMap = MAPS[0]) {
+    this.map = map;
     this.difficulty = difficulty; this.rand = rand;
     for (let i = 0; i < SQUAD_SIZE * 2; i++) {
       this.fighters.push({
@@ -76,9 +77,9 @@ export class World {
     this.crateT = 8; this.shuffleT = 15;
     const seat = [0, 0];
     for (const f of this.fighters) {
-      const role = this.roleOf(f.squad), [x, z] = SPAWNS[role][seat[f.squad]++];
+      const role = this.roleOf(f.squad), [x, z] = this.map.spawns[role][seat[f.squad]++];
       Object.assign(f, {
-        x, z, y: 0, vx: 0, vy: 0, vz: 0, ground: true, jumps: 0, yaw: role === RAIDER ? 0 : Math.PI, pitch: 0,
+        x, z, y: 0, vx: 0, vy: 0, vz: 0, ground: true, jumps: 0, yaw: this.map.spawnYaw(x, z), pitch: 0,
         hp: 100, armor: 0, alive: true, jars: 1, jarT: 0, rushT: 0, wobbled: false, using: 0, reloadT: 0, fireT: 0, hurtT: 9, picked: -1, trail: [],
       });
       f.cards = this.drawCards(f);
@@ -198,7 +199,7 @@ export class World {
     f.jarT = Math.max(0, f.jarT - dt); f.fireT = Math.max(0, f.fireT - dt);
     this.useBomb(f, (c.b & BTN.use) !== 0, dt);
     const landing = f.y;
-    moveBody(f, c, this.envOf(f), dt);
+    moveBody(this.map, f, c, this.envOf(f), dt);
     if (landing > f.y + 3) f.y = Math.max(f.y, 0);
     if (this.phase !== 'live' && this.phase !== 'over') return;
 
@@ -240,7 +241,7 @@ export class World {
       let [dx, dy, dz] = dirOf(c.ay + Math.cos(a) * r, c.ap + Math.sin(a) * r);
       let ox = f.x, oy = f.y + EYE, oz = f.z, left = w.range;
       for (let bounce = 0; bounce < (this.twistIs('bouncy') ? 4 : 1); bounce++) {
-        const wall = raycast(ox, oy, oz, dx, dy, dz, left);
+        const wall = this.map.raycast(ox, oy, oz, dx, dy, dz, left);
         const far = wall ? wall.t : left;
         const hit = this.hitFighter(f, ox, oy, oz, dx, dy, dz, far, c.rt);
         const t = hit ? hit.t : far, ex = ox + dx * t, ey = oy + dy * t, ez = oz + dz * t;
@@ -302,7 +303,7 @@ export class World {
     for (const o of this.foes(f)) {
       const lx = o.x - f.x, ly = o.y - f.y, lz = o.z - f.z, d = Math.hypot(lx, ly, lz) || 1;
       if (d > range || (lx * dx + ly * dy + lz * dz) / d < 0.85) continue;
-      const wall = raycast(f.x, f.y + EYE, f.z, lx / d, ly / d, lz / d, d);
+      const wall = this.map.raycast(f.x, f.y + EYE, f.z, lx / d, ly / d, lz / d, d);
       if (wall) continue;
       const k = 1 - (d / range) * 0.6;
       o.vx += (lx / d) * 19 * k; o.vz += (lz / d) * 19 * k; o.vy = 5; o.ground = false; o.using = 0;
@@ -327,7 +328,7 @@ export class World {
     if (by && by !== to) { by.kills++; if (perkIs(by, 'snack')) by.hp = Math.min(100, by.hp + 40); }
     this.emit('ko', { by: by?.id ?? -1, to: to.id, w: by?.weapon ?? -1, l: lucky, h: head });
     if (this.bomb.state === 'held' && this.bomb.by === to.id) {
-      Object.assign(this.bomb, { state: 'dropped', x: to.x, y: Math.max(0, heightAt(to.x, to.z)), z: to.z, by: -1 });
+      Object.assign(this.bomb, { state: 'dropped', x: to.x, y: Math.max(0, this.map.heightAt(to.x, to.z)), z: to.z, by: -1 });
       this.emit('dropped');
     }
     if (perkIs(to, 'party')) this.explode(to.x, to.y + 0.8, to.z, 4.5, 75, to);
@@ -339,7 +340,7 @@ export class World {
       if (!f.alive || (f.squad === by.squad && f !== by)) continue;
       const dx = f.x - x, dy = f.y + 0.8 - y, dz = f.z - z, d = Math.hypot(dx, dy, dz) || 0.1;
       if (d > r) continue;
-      if (d > 0.6 && raycast(x, y + 0.2, z, dx / d, dy / d, dz / d, d - 0.3)) continue;
+      if (d > 0.6 && this.map.raycast(x, y + 0.2, z, dx / d, dy / d, dz / d, d - 0.3)) continue;
       const k = 1 - (d / r) * 0.75;
       f.vx += (dx / d) * 8 * k; f.vz += (dz / d) * 8 * k; f.vy = Math.max(f.vy, 4 * k); f.ground = false;
       this.hurt(f, by, dmg * k * (f === by ? 0.5 : 1), false, f.x, f.y + 1, f.z);
@@ -350,7 +351,7 @@ export class World {
     for (const j of [...this.jars]) {
       j.fuse -= dt; j.vy -= (this.twistIs('moon') ? 6 : 16) * dt;
       const d = Math.hypot(j.vx, j.vy, j.vz) * dt || 1e-6, s = dt / d;
-      const h = raycast(j.x, j.y, j.z, j.vx * s, j.vy * s, j.vz * s, d);
+      const h = this.map.raycast(j.x, j.y, j.z, j.vx * s, j.vy * s, j.vz * s, d);
       let pop = j.fuse <= 0;
       if (h) {
         if (j.contact && !this.twistIs('bouncy')) pop = true;
@@ -368,7 +369,7 @@ export class World {
   canUse(f: Fighter): 'plant' | 'unplug' | null {
     if (this.phase !== 'live' || !f.alive || !f.ground) return null;
     const b = this.bomb, role = this.roleOf(f.squad);
-    if (role === RAIDER && b.state === 'held' && b.by === f.id && siteAt(f.x, f.z) >= 0) return 'plant';
+    if (role === RAIDER && b.state === 'held' && b.by === f.id && this.map.siteAt(f.x, f.z) >= 0) return 'plant';
     if (role === WARDEN && b.state === 'planted' && Math.hypot(b.x - f.x, b.z - f.z) < 1.9) return 'unplug';
     return null;
   }
@@ -384,7 +385,7 @@ export class World {
     if (f.using < need) return;
     f.using = 0;
     if (what === 'plant') {
-      this.bomb = { state: 'planted', x: f.x, y: f.y, z: f.z, by: f.id, t: BOOM_TIME, site: siteAt(f.x, f.z), prog: 0 };
+      this.bomb = { state: 'planted', x: f.x, y: f.y, z: f.z, by: f.id, t: BOOM_TIME, site: this.map.siteAt(f.x, f.z), prog: 0 };
       this.emit('plant', { i: f.id, site: this.bomb.site });
       for (const o of this.fighters) o.brain.replan();
     } else {
@@ -415,7 +416,7 @@ export class World {
   // --- Crates -------------------------------------------------------------
 
   private dropCrate() {
-    const free = CRATE_SPOTS.filter(([x, z]) => heightAt(x, z) === 0 && !this.crates.some((c) => c.x === x && c.z === z));
+    const free = this.map.crateSpots.filter(([x, z]) => this.map.heightAt(x, z) === 0 && !this.crates.some((c) => c.x === x && c.z === z));
     if (!free.length) return;
     const [x, z] = this.pick(free);
     this.crates.push({ id: this.nextId++, x, z, y: 14 });
@@ -461,6 +462,5 @@ export class World {
     f.brain.newRound(this, f);
     if (this.phase === 'draw' && f.picked < 0) this.chooseCard(f, 0);
   }
-  pathLength(f: Fighter, x: number, z: number) { return distanceField(cellAt(x, z))[cellAt(f.x, f.z)]; }
-  cellPos(c: number) { return cellCenter(c); }
+  pathLength(f: Fighter, x: number, z: number) { return this.map.distanceField(cellAt(x, z))[cellAt(f.x, f.z)]; }
 }

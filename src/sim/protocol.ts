@@ -7,6 +7,7 @@ export type ClientMsg =
   | { t: 'join'; code: string; name: string; token: string }
   | { t: 'squad'; squad: 0 | 1 }
   | { t: 'bots'; level: number }
+  | { t: 'map'; map: number }
   | { t: 'start' }
   | { t: 'again' }
   | { t: 'cmd'; c: Cmd[] }
@@ -16,8 +17,8 @@ export type ClientMsg =
 
 export interface LobbyPlayer { id: number; name: string; squad: number; on: boolean }
 export type ServerMsg =
-  | { t: 'lobby'; code: string; you: number; host: number; players: LobbyPlayer[]; level: number; playing: boolean }
-  | { t: 'go'; you: number; every: number; names: string[]; humans: boolean[] }
+  | { t: 'lobby'; code: string; you: number; host: number; players: LobbyPlayer[]; level: number; map: number; playing: boolean }
+  | { t: 'go'; you: number; every: number; map: number; names: string[]; humans: boolean[] }
   | { t: 'snap'; s: Snap }
   | { t: 'pong'; n: number }
   | { t: 'error'; m: string };

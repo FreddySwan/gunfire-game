@@ -1,6 +1,6 @@
 // Bot decisions. Each bot produces the same command a human client sends.
 import { BTN, EYE, RAIDER, WEAPONS } from './config.ts';
-import { SITES, W, canSee, cellAt, cellCenter, nextStep, openCells, SPAWNS } from './map.ts';
+import { cellAt, cellCenter } from './map.ts';
 import type { Cmd } from './move.ts';
 import { angDiff, type Fighter, type World } from './world.ts';
 
@@ -9,8 +9,6 @@ const SKILL = [
   { react: 0.45, err: 0.05, turn: 6.5, burst: 0.6 },
   { react: 0.26, err: 0.028, turn: 10, burst: 0.8 },
 ];
-const siteCells = SITES.map((s) => openCells(s.x0, s.z0, s.x1, s.z1));
-const midCells = openCells(24, 18, 40, 34);
 
 /** The site bots attack this round is shared by the squad. */
 const plans = new WeakMap<World, { round: number; site: number }>();
@@ -74,14 +72,14 @@ export class Brain {
       c.mx = this.strafe * 0.75; c.mz = d > like + 3 ? 0.7 : d < like - 4 ? -0.6 : 0;
     } else {
       const target = this.objective(w, f, dt);
-      if (target >= 0 && target !== cellAt(f.x, f.z)) { [gx, gz] = nextStep(f.x, f.z, target); moving = true; }
+      if (target >= 0 && target !== cellAt(f.x, f.z)) { [gx, gz] = w.map.nextStep(f.x, f.z, target); moving = true; }
       if (this.alarm && (this.alarm.t -= dt) > 0) wantYaw = Math.atan2(-(this.alarm.x - f.x), -(this.alarm.z - f.z));
       else if (moving) wantYaw = Math.atan2(-(gx - f.x), -(gz - f.z));
       else {
         // Holding: watch the way the other side comes from.
         if ((this.lookT -= dt) <= 0) {
           this.lookT = 1.2 + w.rand() * 1.8;
-          const [sx, sz] = SPAWNS[1 - w.roleOf(f.squad)][1], [nx, nz] = nextStep(f.x, f.z, cellAt(sx, sz));
+          const [sx, sz] = w.map.spawns[1 - w.roleOf(f.squad)][1], [nx, nz] = w.map.nextStep(f.x, f.z, cellAt(sx, sz));
           this.ex = Math.atan2(-(nx - f.x), -(nz - f.z)) + (w.rand() - 0.5) * 1.6;
         }
         wantYaw = this.ex;
@@ -119,13 +117,13 @@ export class Brain {
       if (d >= bd) continue;
       const a = Math.abs(angDiff(Math.atan2(-(o.x - f.x), -(o.z - f.z)), this.yaw));
       if (a > (o.id === this.foe ? 2 : 1.05) && d > 3) continue;
-      if (!canSee(f.x, f.y + EYE, f.z, o.x, o.y + 1.2, o.z)) continue;
+      if (!w.map.canSee(f.x, f.y + EYE, f.z, o.x, o.y + 1.2, o.z)) continue;
       best = o; bd = d;
     }
     if (best) {
       if (best.id !== this.foe) { this.foe = best.id; this.seenT = 0; }
       this.seenT += dt; this.lostT = 0;
-      const site = best.x < 32 ? 0 : 1;
+      const site = w.map.nearSite(best.x, best.z);
       if (w.mates(best).filter((o) => o.alive && Math.hypot(o.x - best.x, o.z - best.z) < 14).length > 1) callouts.set(w, { squad: f.squad, site, t: w.t });
       return best;
     }
@@ -152,13 +150,13 @@ export class Brain {
 
     if (raider) {
       // One Raider without the Boombox wanders through mid to split the defence.
-      const cells = this.post === 2 && b.by !== f.id && w.phaseT > 55 ? midCells : siteCells[planOf(w).site];
+      const cells = this.post === 2 && b.by !== f.id && w.phaseT > 55 ? w.map.midCells : w.map.siteCells[planOf(w).site];
       return this.hold(w, here, () => w.pick(cells));
     }
     // Wardens rotate when a team-mate runs into the carrier's group.
     const call = callouts.get(w);
     if (call && call.squad === f.squad && w.t - call.t < 6 && call.site !== this.post) { this.post = call.site; this.goal = -1; }
-    return this.hold(w, here, () => w.pick(this.post === 2 ? midCells : siteCells[this.post]));
+    return this.hold(w, here, () => w.pick(this.post === 2 ? w.map.midCells : w.map.siteCells[this.post]));
   }
 
   /** Walk to a cell, stay a few seconds, then choose another. */
@@ -170,9 +168,9 @@ export class Brain {
 }
 
 function near(w: World, x: number, z: number) {
-  const cells = openCells(x - 11, z - 11, x + 11, z + 11).filter((c) => {
+  const cells = w.map.openCells(x - 11, z - 11, x + 11, z + 11).filter((c) => {
     const [cx, cz] = cellCenter(c);
-    return canSee(cx, EYE, cz, x, 0.6, z);
+    return w.map.canSee(cx, EYE, cz, x, 0.6, z);
   });
-  return cells.length ? w.pick(cells) : Math.floor(z / 2) * W + Math.floor(x / 2);
+  return cells.length ? w.pick(cells) : cellAt(x, z);
 }

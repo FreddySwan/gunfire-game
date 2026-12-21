@@ -3,17 +3,21 @@ import '@fontsource/rubik/latin-500.css';
 import '@fontsource/rubik/latin-700.css';
 import '@fontsource/rubik/cyrillic-500.css';
 import '@fontsource/rubik/cyrillic-700.css';
+import '@fontsource/rubik/latin-900.css';
+import '@fontsource/rubik/cyrillic-900.css';
 import './style.css';
 import * as THREE from 'three';
 import { BTN, EYE, HEAD_R, HEAD_Y, RAIDER, TICK, WEAPONS, type Role } from '../sim/config.ts';
-import { canSee, raycast } from '../sim/map.ts';
+import { MAPS, RANDOM_MAP, type GameMap } from '../sim/map.ts';
 import { moveBody, type Body, type Cmd } from '../sim/move.ts';
 import { FLAG, type FighterRow, type ServerMsg, type Snap } from '../sim/protocol.ts';
 import { angDiff, dirOf, type GameEvent } from '../sim/world.ts';
 import * as audio from './audio.ts';
-import { $, Hud, roleName, toast } from './hud.ts';
+import { $, Hud, toast } from './hud.ts';
+import { collect, detect, getLang, setLang, t as tr, type Lang } from './i18n.ts';
 import { Input, saveSettings, settings } from './input.ts';
 import { onlineLink, soloLink, type Link } from './net.ts';
+import { ease } from './rig.ts';
 import { FighterView, Stage, type Pose } from './view.ts';
 
 const stage = new Stage($<HTMLCanvasElement>('view')), hud = new Hud(), input = new Input($('view'));
@@ -22,6 +26,9 @@ let snaps: { at: number; s: Snap }[] = [], snap: Snap | null = null, offset = -I
 let views: (FighterView | null)[] = Array(8).fill(null);
 const body: Body = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, ground: true, jumps: 0, held: false };
 let prev = { x: 0, y: 0, z: 0 }, err = { x: 0, y: 0, z: 0 }, pending: Cmd[] = [], seq = 0, acc = 0;
+let map: GameMap = MAPS[0], clock = 0, assistK = 0, recoil = 0, spYaw = 0, spPitch = 0;
+/** `yaw`/`pitch` ease towards these, which follow the thumb or mouse directly. */
+let yawTo = 0, pitchTo = 0;
 let yaw = 0, pitch = 0, aimYaw = 0, aimPitch = 0, fireT = 0, fireHeld = false, onFoe = 0, camBack = 3, watch = -1, stepD = 0, lastRound = 0, showScore = false, wasAlive = true;
 const now = () => performance.now() / 1000;
 const muzzleTmp = new THREE.Vector3();
@@ -33,16 +40,18 @@ function onMsg(m: ServerMsg) {
     isHost = m.you === m.host;
     if (!link?.solo) {
       $('roomcode').textContent = m.code; hud.lobby(m.players, m.you, m.host, (n) => link?.send({ t: 'squad', squad: n }));
-      ($('start') as HTMLButtonElement).disabled = !isHost; $('start').textContent = isHost ? 'Start game' : 'Waiting for the host';
+      ($('start') as HTMLButtonElement).disabled = !isHost; $('start').textContent = tr(isHost ? 'Start game' : 'Waiting for the host');
       seg('level2', m.level, (v) => link?.send({ t: 'bots', level: v }), isHost);
+      const ms = $<HTMLSelectElement>('mapsel2'); ms.value = String(m.map); ms.disabled = !isHost;
       if (!m.playing) { stopPlay(); show('lobby'); }
-      $('again').textContent = isHost ? 'Play again' : 'Waiting for the host'; ($('again') as HTMLButtonElement).disabled = !isHost;
+      $('again').textContent = tr(isHost ? 'Play again' : 'Waiting for the host'); ($('again') as HTMLButtonElement).disabled = !isHost;
     }
   } else if (m.t === 'go') {
-    const fresh = !playing || you !== m.you; you = hud.you = m.you; every = m.every; hud.names = m.names; humans = m.humans;
+    const fresh = !playing || you !== m.you; you = hud.you = m.you; every = m.every; humans = m.humans; hud.names = m.names.map((n, i) => (humans[i] ? n : tr(n)));
+    if (MAPS[m.map] !== map) { map = MAPS[m.map]; stage.setMap(map); hud.setMap(map); }
     if (fresh) startPlay(); else dropViews();
   } else if (m.t === 'snap') onSnap(m.s);
-  else if (m.t === 'error') { link = null; show('menu'); $('err').textContent = m.m; }
+  else if (m.t === 'error') { link = null; show('menu'); $('err').textContent = tr(m.m); }
 }
 
 function onSnap(s: Snap) {
@@ -55,11 +64,12 @@ function onSnap(s: Snap) {
   Object.assign(body, { x: me.x, y: me.y, z: me.z, vx: me.vx, vy: me.vy, vz: me.vz, ground: me.ground, jumps: me.jumps, held: me.held });
   pending = pending.filter((c) => c.seq > me.ack);
   const env = { speed: me.speed, gravity: me.gravity, jumps: me.mj, frozen: me.frozen };
-  for (const c of pending) { prev = { x: body.x, y: body.y, z: body.z }; moveBody(body, c, env, TICK); }
+  if (!pending.length) { prev.x += body.x - ox; prev.y += body.y - oy; prev.z += body.z - oz; }
+  for (const c of pending) { prev = { x: body.x, y: body.y, z: body.z }; moveBody(map, body, c, env, TICK); }
   if (first || newRound || Math.hypot(ox - body.x, oz - body.z) > 4) {
     prev = { x: body.x, y: body.y, z: body.z }; err = { x: 0, y: 0, z: 0 };
   } else { err.x += ox - body.x; err.y += oy - body.y; err.z += oz - body.z; }
-  if (first || newRound) { lastRound = s.r; yaw = s.f[you][4]; pitch = 0; watch = -1; dropViews(); snaps = [{ at, s }]; $('board').hidden = true; input.zoom = false; }
+  if (first || newRound) { lastRound = s.r; yaw = yawTo = spYaw = s.f[you][4]; pitch = pitchTo = spPitch = recoil = 0; stage.rig.reset(me.y); clock = 0; watch = -1; dropViews(); snaps = [{ at, s }]; $('board').hidden = true; input.zoom = false; }
   for (const e of s.ev) onEvent(e, s);
 }
 
@@ -88,22 +98,26 @@ function onEvent(e: GameEvent, s: Snap) {
     }
     case 'ko': {
       const t = s.f[n('to')]; stage.fx.confetti(t[1], t[2] + 1, t[3], 40, 5); audio.play('ko', at(n('to'))); hud.feed(n('by'), n('to'), n('w'), s.roles, !!e.l);
-      if (n('to') === you) { hud.banner('Knocked out', n('by') >= 0 && n('by') !== you ? `by ${hud.names[n('by')]}` : '', 2.2); input.clear(); }
-      else if (n('by') === you) hud.banner('Knockout!', e.l ? 'Pure luck' : hud.names[n('to')], 1.1);
+      if (n('to') === you) { hud.banner(tr('Knocked out'), n('by') >= 0 && n('by') !== you ? tr('by {n}', { n: hud.names[n('by')] }) : '', 2.2); input.clear(); }
+      else if (n('by') === you) hud.banner(tr('Knockout!'), e.l ? tr('Pure luck') : hud.names[n('to')], 1.1);
       break;
     }
-    case 'wobble': if (mine) toast('Wobble Toy saved you!'); else toast(`${hud.names[n('i')]} wobbled back up`); audio.play('spring', at(n('i'))); break;
+    case 'wobble': if (mine) toast(tr('Wobble Toy saved you!')); else toast(tr('{n} wobbled back up', { n: hud.names[n('i')] })); audio.play('spring', at(n('i'))); break;
     case 'boom': stage.fx.boom(n('x'), n('y'), n('z'), n('r')); audio.play('boom', { x: n('x'), z: n('z') }); stage.shake = Math.max(stage.shake, 1.2 - Math.hypot(n('x') - body.x, n('z') - body.z) / 14); break;
     case 'finale': for (let k = 0; k < 3; k++) stage.fx.boom(n('x'), n('y') + k, n('z'), 6 + k * 4); audio.play('finale', { x: n('x'), z: n('z') }); stage.shake = 2.5; break;
     case 'crate': stage.fx.confetti(n('x'), 0.8, n('z'), 26, 4); audio.play(e.loot === 'dud' ? 'dud' : e.loot === 'spring' ? 'spring' : 'crate', at(n('i'))); if (mine) hud.loot(e.loot as string); break;
-    case 'plant': hud.banner('Boombox planted', `Site ${n('site') ? 'B' : 'A'}`, 2.4); audio.play('plant'); break;
-    case 'pickup': if (mine) toast('You have the Boombox'); break;
-    case 'dropped': if (s.roles[you < 4 ? 0 : 1] === RAIDER) toast('The Boombox was dropped'); break;
-    case 'shuffle': toast('Weapons shuffled!'); audio.play('crate'); break;
+    case 'plant': hud.banner(tr('Boombox planted'), tr('Site {s}', { s: n('site') ? 'B' : 'A' }), 2.4); audio.play('plant'); break;
+    case 'pickup': if (mine) hud.banner(tr('You carry the Boombox!'), tr('Take it to A or B, then hold Plant'), 3); break;
+    case 'dropped': if (s.roles[you < 4 ? 0 : 1] === RAIDER) toast(tr('The Boombox was dropped')); break;
+    case 'shuffle': toast(tr('Weapons shuffled!')); audio.play('crate'); break;
     case 'reload': if (mine) audio.play('reload'); break;
-    case 'live': audio.play('live'); hud.banner('Go!', '', 0.9); break;
-    case 'over': { const w = n('squad') === (you < 4 ? 0 : 1); hud.banner(w ? 'Round won' : 'Round lost', e.reason as string, 4.6); audio.play(w ? 'win' : 'lose'); break; }
-    case 'done': { const w = n('squad') === (you < 4 ? 0 : 1); input.active = false; $('toast').classList.remove('on'); $('banner').textContent = ''; document.exitPointerLock?.(); hud.board(s, w ? 'Your squad wins!' : 'The other squad wins', true); audio.play(w ? 'win' : 'lose'); if (w) for (let k = 0; k < 5; k++) stage.fx.confetti(body.x, body.y + 2, body.z, 60, 7); break; }
+    case 'live': audio.play('live'); {
+      const b = s.b.by, raider = s.roles[you < 4 ? 0 : 1] === RAIDER;
+      if (raider && b === you) hud.banner(tr('You carry the Boombox!'), tr('Take it to A or B, then hold Plant'), 4); else hud.banner(tr('Go!'), raider && b >= 0 ? tr('{n} carries the Boombox', { n: hud.names[b] }) : '', raider ? 2.4 : 0.9);
+      break;
+    }
+    case 'over': { const w = n('squad') === (you < 4 ? 0 : 1); hud.banner(tr(w ? 'Round won' : 'Round lost'), tr(e.reason as string), 4.6); audio.play(w ? 'win' : 'lose'); break; }
+    case 'done': { const w = n('squad') === (you < 4 ? 0 : 1); input.active = false; $('toast').classList.remove('on'); $('banner').textContent = ''; document.exitPointerLock?.(); hud.board(s, tr(w ? 'Your squad wins!' : 'The other squad wins'), true); audio.play(w ? 'win' : 'lose'); if (w) for (let k = 0; k < 5; k++) stage.fx.confetti(body.x, body.y + 2, body.z, 60, 7); break; }
   }
 }
 
@@ -114,13 +128,13 @@ const firstPerson = () => settings.first || camBack < 0.7;
 /** Where the crosshair points, and which enemy is on or near it. */
 function aim(rows: FighterRow[], eye: { x: number; y: number; z: number }) {
   const c = stage.cam.position, [dx, dy, dz] = dirOf(yaw, pitch), skip = settings.first ? 0 : Math.max(0, (eye.x - c.x) * dx + (eye.y - c.y) * dy + (eye.z - c.z) * dz);
-  const sx = c.x + dx * skip, sy = c.y + dy * skip, sz = c.z + dz * skip, wall = raycast(sx, sy, sz, dx, dy, dz, 90);
+  const sx = c.x + dx * skip, sy = c.y + dy * skip, sz = c.z + dz * skip, wall = map.raycast(sx, sy, sz, dx, dy, dz, 90);
   let t = wall ? wall.t : 90, foe = -1, near = -1, bestA = 0.12, dYaw = 0, dPitch = 0; const big = snap!.tw === 2 ? 2 : 1;
   for (const f of rows) {
     if (!(f[8] & FLAG.alive) || (f[0] < 4) === (you < 4)) continue;
     const lx = f[1] - sx, lz = f[3] - sz, ly = f[2] + 1 - sy, d = Math.hypot(lx, ly, lz) || 1; if (d > 60 || lx * dx + lz * dz < 0) continue;
     const a = angDiff(Math.atan2(-lx, -lz), yaw), b = Math.atan2(ly, Math.hypot(lx, lz)) - pitch, gap = Math.hypot(a, b * 0.7);
-    if (gap < bestA + 0.5 / d && canSee(eye.x, eye.y, eye.z, f[1], f[2] + 1.1, f[3])) { bestA = gap; near = f[0]; dYaw = a; dPitch = b; }
+    if (gap < bestA + 0.5 / d && map.canSee(eye.x, eye.y, eye.z, f[1], f[2] + 1.1, f[3])) { bestA = gap; near = f[0]; dYaw = a; dPitch = b; }
     const m = lx * dx + ly * dy + lz * dz, px = sx + dx * m - f[1], py = sy + dy * m - f[2], pz = sz + dz * m - f[3], r = Math.hypot(px, pz);
     if (m < t && ((py > 0 && py < 1.25 && r < 0.5) || Math.hypot(r, py - HEAD_Y - HEAD_R * (big - 1)) < HEAD_R * big)) { t = m; foe = f[0]; }
   }
@@ -146,7 +160,7 @@ function pump(rt: number, fire: boolean) {
   };
   if (alive) {
     prev = { x: body.x, y: body.y, z: body.z }; const g = body.ground;
-    moveBody(body, c, { speed: s.me.speed, gravity: s.me.gravity, jumps: s.me.mj, frozen: s.me.frozen }, TICK);
+    moveBody(map, body, c, { speed: s.me.speed, gravity: s.me.gravity, jumps: s.me.mj, frozen: s.me.frozen }, TICK);
     if (g && !body.ground && body.vy > 2) audio.play('jump');
     stepD += body.ground ? Math.hypot(body.x - prev.x, body.z - prev.z) : 0; if (stepD > 2.3) { stepD = 0; audio.play('step'); }
     pending.push(c); if (pending.length > 60) pending.shift();
@@ -154,7 +168,7 @@ function pump(rt: number, fire: boolean) {
     const w = WEAPONS[s.f[you][9]]; fireT = Math.max(0, fireT - TICK);
     if (fire && fireT <= 0 && (w.auto || !fireHeld) && s.me.ammo > 0 && s.me.reload <= 0 && s.me.use <= 0 && s.ph !== 'draw') {
       fireT = 1 / w.rate; audio.shot(s.f[you][9], null); views[you]?.recoil(); stage.handsKick(); stage.fx.flash(firstPerson() ? stage.handMuzzleWorld() : views[you]!.muzzleAt());
-      pitch = Math.min(1.4, pitch + 0.0035 * Math.min(8, w.dmg * w.pellets / 12)); stage.shake = Math.max(stage.shake, 0.12);
+      recoil += 0.0035 * Math.min(8, (w.dmg * w.pellets) / 12);
     }
     fireHeld = fire;
   }
@@ -165,22 +179,30 @@ const pose = (r: FighterRow): Pose => ({ x: r[1], y: r[2], z: r[3], yaw: r[4], p
 function dropViews() { for (const v of views) if (v) stage.scene.remove(v.group); views = Array(8).fill(null); }
 
 let last = now();
-function frame() {
+function frame(ts = performance.now()) {
   requestAnimationFrame(frame);
-  const t = now(), dt = Math.min(0.1, t - last); last = t;
+  // The browser's frame time is steadier than reading the clock here.
+  const t = ts / 1000, dt = Math.max(0, Math.min(0.1, t - last)); last = t;
   if (playing && !snap && link?.solo) link.tick();
   if (!playing || !snap) { menuScene(t, dt); return; }
   stage.pace(dt);
 
-  const rt = t + offset - (link!.solo ? TICK : every * TICK + 0.05), rows = sample(rt), s = snap, alive = (s.f[you][8] & FLAG.alive) !== 0;
+  // The playback clock runs at an even pace and is only nudged towards the server's.
+  const want = t + offset - (link!.solo ? TICK : every * TICK + 0.05); clock += dt;
+  clock = Math.abs(want - clock) > 0.25 ? want : clock + (want - clock) * ease(2.5, dt);
+  const rt = clock, rows = sample(rt), s = snap, alive = (s.f[you][8] & FLAG.alive) !== 0;
   if (wasAlive && !alive) watch = you; wasAlive = alive;
   const zoom = input.zoom && alive ? WEAPONS[s.f[you][9]].zoom : 1;
 
   // Look, slowed down near a target on touch screens.
   const assist = input.touch && alive && s.ph !== 'draw', near = lastAim?.near ?? -1;
-  const speed = (settings.sens / zoom) * (assist && near >= 0 ? 0.6 : 1), turn = input.lookX * speed;
-  yaw -= turn; pitch = Math.max(-1.4, Math.min(1.4, pitch - input.lookY * speed)); input.lookX = input.lookY = 0;
-  if (assist && near >= 0 && lastAim && (input.mx || input.mz || Math.abs(turn) > 0.0005)) { yaw += lastAim.dYaw * Math.min(1, dt * 3.2); pitch += lastAim.dPitch * Math.min(1, dt * 2.2); }
+  assistK += ((assist && near >= 0 ? 1 : 0) - assistK) * ease(9, dt);
+  const speed = (settings.sens / zoom) * (1 - 0.4 * assistK), turn = input.lookX * speed;
+  yawTo -= turn; pitchTo -= input.lookY * speed; input.lookX = input.lookY = 0;
+  if (assist && near >= 0 && lastAim && (input.mx || input.mz || Math.abs(turn) > 0.0005)) { yawTo += lastAim.dYaw * ease(3, dt) * assistK; pitchTo += lastAim.dPitch * ease(2, dt) * assistK; }
+  const kick = recoil * ease(22, dt); recoil -= kick; pitchTo = Math.max(-1.4, Math.min(1.4, pitchTo + kick));
+  // Thumbs report unevenly, so touch gets more smoothing than a mouse.
+  const follow = ease(input.touch ? 26 : 70, dt); yaw += (yawTo - yaw) * follow; pitch += (pitchTo - pitch) * follow;
 
   const w = WEAPONS[s.f[you][9]], reach = w.kind === 'honk' ? 8 : w.range * 0.8;
   onFoe = assist && settings.auto && lastAim && lastAim.foe >= 0 && lastAim.dist < reach && w.kind !== 'lob' ? onFoe + dt : 0;
@@ -198,9 +220,10 @@ function frame() {
     if (watch === you || watch < 0 || !(s.f[watch][8] & 1)) { const m = s.f.find((f) => f[0] !== you && (f[0] < 4) === (you < 4) && f[8] & 1); if (m && s.ph === 'live') watch = m[0]; }
     if (watch >= 0) focus = watch;
   }
-  const f = rows[focus], eye = { x: f[1], y: f[2] + EYE, z: f[3] };
-  if (settings.first && alive) { camBack = 0; stage.first(eye.x, eye.y, eye.z, yaw, pitch, zoom); } else camBack = stage.third(f[1], f[2], f[3], alive || focus === you ? yaw : f[4], alive || focus === you ? pitch : f[5], zoom);
-  const text = !alive && s.ph === 'live' ? (focus === you ? '' : `Watching ${hud.names[focus]}`) : ''; if ($('spec').textContent !== text) $('spec').textContent = text;
+  const f = rows[focus], eye = { x: f[1], y: f[2] + EYE, z: f[3] }, live = alive || focus === you;
+  spYaw = live ? yaw : spYaw + angDiff(f[4], spYaw) * ease(5, dt); spPitch = live ? pitch : spPitch + (f[5] - spPitch) * ease(5, dt);
+  if (settings.first && alive) { camBack = 0; stage.first(f[1], f[2], f[3], yaw, pitch, zoom, dt); } else camBack = stage.third(f[1], f[2], f[3], spYaw, spPitch, zoom, dt);
+  const text = !alive && s.ph === 'live' ? (focus === you ? '' : tr('Watching {n}', { n: hud.names[focus] })) : ''; if ($('spec').textContent !== text) $('spec').textContent = text;
   stage.cam.updateMatrixWorld();
   lastAim = alive ? aim(rows, eye) : null;
 
@@ -219,7 +242,18 @@ function frame() {
   stage.render(showHands, dt);
   hud.frame(s, dt, focus === you ? yaw : f[4], { x: f[1], z: f[3] }, you);
   $('cross').style.display = alive && s.ph !== 'draw' ? '' : 'none'; $('cross').classList.toggle('foe', (lastAim?.foe ?? -1) >= 0); $('cross').style.setProperty('--g', `${Math.round(3 + (w.spread * 260 * (Math.hypot(body.vx, body.vz) > 2.5 ? 1.5 : 1)) / zoom)}px`);
-  if (showScore && $('board').hidden) hud.board(s, 'Scores', false);
+  hud.signs(s, you, alive, onScreen);
+  if (showScore && $('board').hidden) hud.board(s, tr('Scores'), false);
+}
+const point = new THREE.Vector3();
+function onScreen(x: number, y: number, z: number) {
+  const d = Math.hypot(x - body.x, z - body.z); point.set(x, y, z).applyMatrix4(stage.cam.matrixWorldInverse);
+  const behind = point.z > -0.1, side = Math.sign(point.x || 1);
+  point.applyMatrix4(stage.cam.projectionMatrix);
+  // Behind the camera: park the sign at the edge to turn towards.
+  const nx = behind ? side * 2 : point.x, ny = behind ? 0.1 : point.y;
+  const pad = 34, top = input.touch && innerHeight > innerWidth ? 190 : 128, low = innerHeight * 0.62;
+  return { x: Math.max(pad, Math.min(innerWidth - pad, ((nx + 1) / 2) * innerWidth)), y: Math.max(top, Math.min(low, ((1 - ny) / 2) * innerHeight)), d };
 }
 let lastAim: ReturnType<typeof aim> | null = null;
 
@@ -228,7 +262,7 @@ let lastAim: ReturnType<typeof aim> | null = null;
 const cast = [[29.0, 52.4, 0, 0, 2, -0.35], [30.9, 52.0, 1, 1, 6, 0.3], [27.4, 50.7, 0, 1, 3, -0.6], [32.7, 50.8, 1, 0, 5, 0.55]].map(([x, z, role, v, weapon, turn]) => ({ v: new FighterView(role as Role, v, stage.blob), p: { x: x + 1.6, y: 0, z, yaw: Math.PI + turn, pitch: 0, alive: true, ground: true, using: false, gold: false, carrier: false, weapon } }));
 let castIn = false;
 function menuScene(t: number, dt: number) {
-  if (!castIn) { castIn = true; for (const c of cast) stage.scene.add(c.v.group); stage.setFog(false); }
+  if (!castIn) { castIn = true; map = MAPS[0]; stage.setMap(map); hud.setMap(map); stage.shake = 0; for (const c of cast) stage.scene.add(c.v.group); stage.setFog(false); }
   cast.forEach((c, i) => { c.p.pitch = Math.sin(t * 1.3 + i) * 0.06; c.p.yaw += Math.sin(t * 0.8 + i * 2) * 0.0006; c.v.update(c.p, dt, false, false); });
   stage.items([], [], { s: 'menu', x: 31.6, y: 0, z: 53.4, t: 28 }, dt); stage.orbit(t); stage.render(false, dt);
 }
@@ -243,26 +277,26 @@ function startPlay() {
 }
 function stopPlay() { playing = false; snap = null; input.active = false; input.clear(); dropViews(); $('hud').hidden = true; $('draw').hidden = true; document.exitPointerLock?.(); }
 function toMenu() { link?.close(); link = null; stopPlay(); show('menu'); try { history.replaceState(null, '', location.pathname); } catch { /* framed page */ } }
-const viewLabel = () => { $('b-view').textContent = settings.first ? '3rd' : '1st'; $('b-view').setAttribute('aria-label', settings.first ? 'Switch to third person' : 'Switch to first person'); };
+const viewLabel = () => { $('b-view').textContent = tr(settings.first ? '3rd' : '1st'); $('b-view').setAttribute('aria-label', tr(settings.first ? 'Switch to third person' : 'Switch to first person')); };
 function seg(id: string, v: number, on: (v: number) => void, enabled = true) { for (const b of $(id).querySelectorAll('button')) { b.classList.toggle('on', +b.dataset.v! === v); b.setAttribute('aria-pressed', String(+b.dataset.v! === v)); b.disabled = !enabled; b.onclick = () => on(+b.dataset.v!); } }
 const pickLevel = (v: number) => { settings.level = v; saveSettings(); seg('level', v, pickLevel); };
 pickLevel(settings.level);
 
 const nameBox = $<HTMLInputElement>('name'); nameBox.value = settings.name;
-const myName = () => { settings.name = nameBox.value.trim(); saveSettings(); return settings.name || 'Player'; };
+const myName = () => { settings.name = nameBox.value.trim(); saveSettings(); return settings.name || tr('Player'); };
 function full() { audio.wake(); if (input.touch) document.documentElement.requestFullscreen?.().then(() => (screen.orientation as unknown as { lock?: (o: string) => Promise<void> }).lock?.('landscape')).catch(() => {}); }
-function solo(squad: 0 | 1) { full(); link = null; const l: ServerMsg[] = []; let ready = false; const k = soloLink(myName(), squad, settings.level, (m) => (ready ? onMsg(m) : l.push(m))); link = k; ready = true; l.forEach(onMsg); }
+function solo(squad: 0 | 1) { full(); link = null; const l: ServerMsg[] = []; let ready = false; const k = soloLink(myName(), squad, settings.level, settings.map, (m) => (ready ? onMsg(m) : l.push(m))); link = k; ready = true; l.forEach(onMsg); }
 function online(code: string | null) {
-  full(); $('err').textContent = 'Connecting'; link?.close();
-  link = onlineLink(myName(), code, onMsg, (s) => { if (s === 'retry') toast('Connection lost. Reconnecting'); if (s === 'lost') { toMenu(); $('err').textContent = 'Could not reach the server.'; } });
+  full(); $('err').textContent = tr('Connecting'); link?.close();
+  link = onlineLink(myName(), code, onMsg, (s) => { if (s === 'retry') toast(tr('Connection lost. Reconnecting')); if (s === 'lost') { toMenu(); $('err').textContent = tr('Could not reach the server.'); } });
 }
 $('soloR').onclick = () => solo(0); $('soloW').onclick = () => solo(1);
 $('create').onclick = () => online(null);
-$('joinform').onsubmit = (e) => { e.preventDefault(); const c = $<HTMLInputElement>('code').value.trim().toUpperCase(); if (c.length === 5) online(c); else $('err').textContent = 'Room codes have 5 letters.'; };
+$('joinform').onsubmit = (e) => { e.preventDefault(); const c = $<HTMLInputElement>('code').value.trim().toUpperCase(); if (c.length === 5) online(c); else $('err').textContent = tr('Room codes have 5 letters.'); };
 $('invite').onclick = async () => {
   const url = `${location.origin}/?g=${$('roomcode').textContent}`;
-  if (input.touch && navigator.share) { try { await navigator.share({ title: 'Gunfire', text: 'Join my Gunfire game', url }); return; } catch (e) { if ((e as Error).name === 'AbortError') return; } }
-  try { await navigator.clipboard.writeText(url); toast('Invite link copied'); } catch { toast(url); }
+  if (input.touch && navigator.share) { try { await navigator.share({ title: 'Gunfire', text: tr('Join my Gunfire game'), url }); return; } catch (e) { if ((e as Error).name === 'AbortError') return; } }
+  try { await navigator.clipboard.writeText(url); toast(tr('Invite link copied')); } catch { toast(url); }
 };
 $('start').onclick = () => { audio.wake(); link?.send({ t: 'start' }); }; $('leave').onclick = toMenu; $('quit').onclick = toMenu; $('pquit').onclick = toMenu;
 $('again').onclick = () => { stopPlay(); link?.send({ t: 'again' }); };
@@ -271,16 +305,27 @@ $('b-menu').onclick = () => { input.clear(); input.active = false; $('pause').hi
 const sens = $<HTMLInputElement>('sens'), auto = $<HTMLInputElement>('auto'), mute = $<HTMLInputElement>('mute');
 sens.value = String(settings.sens); auto.checked = settings.auto; mute.checked = settings.mute; audio.setMuted(settings.mute);
 sens.oninput = () => { settings.sens = +sens.value; saveSettings(); }; auto.onchange = () => { settings.auto = auto.checked; saveSettings(); }; mute.onchange = () => { settings.mute = mute.checked; audio.setMuted(mute.checked); saveSettings(); };
-hud.onCard = input.onCard = (i) => link?.send({ t: 'card', i });
+hud.onCard = (i) => link?.send({ t: 'card', i }); input.onCard = (i) => hud.choose(i);
 input.onView = () => { settings.first = !settings.first; saveSettings(); viewLabel(); };
 input.onScore = (on) => { showScore = on; if (!on && playing && snap?.ph !== 'done') $('board').hidden = true; };
 document.addEventListener('visibilitychange', () => { if (document.hidden) input.clear(); });
 for (const k of ['touchmove', 'gesturestart', 'dblclick']) document.addEventListener(k, (e) => { if (!(e.target as HTMLElement).closest?.('.screen')) e.preventDefault(); }, { passive: false });
 
+function fillMaps() {
+  for (const id of ['mapsel', 'mapsel2']) {
+    const s = $<HTMLSelectElement>(id), v = s.value || String(settings.map);
+    s.replaceChildren(new Option(tr('Random map'), String(RANDOM_MAP)), ...MAPS.map((m, i) => new Option(tr(m.name), String(i)))); s.value = v;
+  }
+}
+$<HTMLSelectElement>('mapsel').onchange = (e) => { settings.map = +(e.target as HTMLSelectElement).value; saveSettings(); };
+$<HTMLSelectElement>('mapsel2').onchange = (e) => link?.send({ t: 'map', map: +(e.target as HTMLSelectElement).value });
+function language(l: Lang) { setLang(l); $('lang').textContent = l === 'uk' ? 'English' : 'Українська'; $('lang').lang = l === 'uk' ? 'en' : 'uk'; fillMaps(); viewLabel(); }
+collect(document.body); language(settings.lang || detect());
+$('lang').onclick = () => { settings.lang = getLang() === 'uk' ? 'en' : 'uk'; saveSettings(); $('err').textContent = ''; language(settings.lang); };
+
 if (__SOLO__) { $('online').hidden = true; $('nonet').hidden = false; }
 const invited = new URLSearchParams(location.search).get('g');
-if (invited && !__SOLO__) { $<HTMLInputElement>('code').value = invited.slice(0, 5).toUpperCase(); $('create').hidden = true; $('joinform').querySelector('button')!.classList.add('big'); $('err').textContent = 'You were invited. Enter a name and tap Join.'; }
-void roleName;
+if (invited && !__SOLO__) { $<HTMLInputElement>('code').value = invited.slice(0, 5).toUpperCase(); $('create').hidden = true; $('joinform').querySelector('button')!.classList.add('big'); $('err').textContent = tr('You were invited. Enter a name and tap Join.'); }
 hud.thumbs = stage.thumbs();
 void document.fonts?.ready.then(() => frame()); if (!document.fonts) frame();
-if (import.meta.env.DEV || new URLSearchParams(location.search).has('debug')) Object.assign(window, { dbg: { stage, input, get link() { return link; }, get snap() { return snap; }, get aim() { return lastAim; }, look: (y: number, p: number) => { yaw = y; pitch = p; } } });
+if (import.meta.env.DEV || new URLSearchParams(location.search).has('debug')) Object.assign(window, { dbg: { stage, input, get link() { return link; }, get snap() { return snap; }, get aim() { return lastAim; }, look: (y: number, p: number) => { yaw = yawTo = y; pitch = pitchTo = p; } } });

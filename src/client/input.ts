@@ -1,6 +1,6 @@
 // Touch sticks and buttons, plus keyboard and mouse. Produces one state object.
-export interface Settings { sens: number; auto: boolean; first: boolean; mute: boolean; name: string; level: number }
-export const settings: Settings = { sens: 1, auto: true, first: false, mute: false, name: '', level: 1 };
+export interface Settings { sens: number; auto: boolean; first: boolean; mute: boolean; name: string; level: number; map: number; lang: '' | 'en' | 'uk' }
+export const settings: Settings = { sens: 1, auto: true, first: false, mute: false, name: '', level: 1, map: -1, lang: '' };
 try { Object.assign(settings, JSON.parse(localStorage.getItem('gunfire') ?? '{}')); } catch { /* storage blocked */ }
 export const saveSettings = () => { try { localStorage.setItem('gunfire', JSON.stringify(settings)); } catch { /* storage blocked */ } };
 
