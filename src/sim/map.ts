@@ -1,33 +1,31 @@
 // Grid maps. Every cell has a height, so collision, bullets and bot navigation
-// all read from the same array. All maps share one grid size.
+// all read from the same array. Maps have their own size and can have raised floors.
 
 export const CELL = 2;
-export const W = 32;
-export const H = 36;
 export const WALL = 4;
 export const LOW = 1.1;
 export const TALL = 2.2;
 export const VAT = 3.2;
+/** Highest step anybody walks up without jumping. */
+export const STEP = 0.35;
 
 export type Prop = 'crate' | 'tall' | 'barrel' | 'vat' | 'counter' | 'ride';
-export interface Box { x: number; y: number; prop: Prop }
+export interface Box { x: number; y: number; prop: Prop; base: number }
 export interface Site { name: string; x0: number; z0: number; x1: number; z1: number }
 export interface Hit { t: number; nx: number; ny: number; nz: number }
 type Cell = [number, number];
 /** x, y, width, height in cells */
 type Rect = [number, number, number, number];
+/** Direction that stairs climb in, as seen on the map with north at the top. */
+type Way = 'n' | 's' | 'e' | 'w';
 
 const PROP_H: Record<Prop, number> = { crate: LOW, tall: TALL, barrel: LOW, vat: VAT, counter: LOW, ride: VAT };
 const mid = ([x, y]: Cell): [number, number] => [(x + 0.5) * CELL, (y + 0.5) * CELL];
 
-export const cellAt = (x: number, z: number) => {
-  const i = Math.floor(x / CELL), j = Math.floor(z / CELL);
-  return i < 0 || j < 0 || i >= W || j >= H ? -1 : j * W + i;
-};
-export const cellCenter = (c: number): [number, number] => mid([c % W, Math.floor(c / W)]);
-
 interface MapDef {
-  id: string; name: string; blurb: string;
+  id: string; name: string; blurb: string; size: Cell;
+  /** Raised floors, and stairs that climb to `top` from the ground. */
+  raised?: [Rect, number][]; stairs?: [Rect, Way, number][];
   open: Rect[]; props: Partial<Record<Prop, Cell[]>>;
   sites: [Rect, Rect];
   /** By role: Raiders, then Wardens. */
@@ -37,9 +35,14 @@ interface MapDef {
 
 export class GameMap {
   readonly id: string; readonly name: string; readonly blurb: string;
-  readonly heights = new Float32Array(W * H).fill(WALL);
+  /** Size in cells. */
+  readonly w: number; readonly h: number;
+  /** Top of whatever stands in a cell: the floor itself, a prop on it, or a wall. */
+  readonly heights: Float32Array;
+  /** Floor height alone. The same as `heights` wherever somebody can walk. */
+  readonly floor: Float32Array;
   /** 1 slippery ice, 2 bounce pad */
-  readonly ground = new Uint8Array(W * H);
+  readonly ground: Uint8Array;
   readonly props: Box[] = [];
   readonly sites: Site[]; readonly spawns: [number, number][][]; readonly crateSpots: [number, number][]; readonly ammoSpots: [number, number][];
   readonly pads: Cell[]; readonly ice: Rect[];
@@ -48,8 +51,16 @@ export class GameMap {
 
   constructor(d: MapDef) {
     this.id = d.id; this.name = d.name; this.blurb = d.blurb; this.pads = d.pads ?? []; this.ice = d.ice ?? [];
-    for (const [x, y, w, h] of d.open) for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) this.heights[j * W + i] = 0;
-    for (const [prop, cells] of Object.entries(d.props) as [Prop, Cell[]][]) for (const [x, y] of cells) { this.heights[y * W + x] = PROP_H[prop]; this.props.push({ x, y, prop }); }
+    const W = this.w = d.size[0], H = this.h = d.size[1];
+    this.heights = new Float32Array(W * H).fill(WALL); this.floor = new Float32Array(W * H); this.ground = new Uint8Array(W * H);
+    const lay = ([x, y, w, h]: Rect, v: (i: number, j: number) => number) => { for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) this.heights[j * W + i] = this.floor[j * W + i] = v(i, j); };
+    for (const q of d.open) lay(q, () => 0);
+    for (const [q, top] of d.raised ?? []) lay(q, () => top);
+    for (const [q, way, top] of d.stairs ?? []) {
+      const [x, y, w, h] = q, n = way === 'n' || way === 's' ? h : w;
+      lay(q, (i, j) => (top * (way === 'n' ? y + h - j : way === 's' ? j - y + 1 : way === 'e' ? i - x + 1 : x + w - i)) / (n + 1));
+    }
+    for (const [prop, cells] of Object.entries(d.props) as [Prop, Cell[]][]) for (const [x, y] of cells) { const base = this.floor[y * W + x]; this.heights[y * W + x] = base + PROP_H[prop]; this.props.push({ x, y, prop, base }); }
     for (const [x, y, w, h] of this.ice) for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) this.ground[j * W + i] = 1;
     for (const [x, y] of this.pads) this.ground[y * W + x] = 2;
     this.sites = d.sites.map(([x, y, w, h], i) => ({ name: 'AB'[i], x0: x * CELL, z0: y * CELL, x1: (x + w) * CELL, z1: (y + h) * CELL }));
@@ -57,6 +68,15 @@ export class GameMap {
     this.siteCells = this.sites.map((s) => this.openCells(s.x0, s.z0, s.x1, s.z1));
     const [mx, my, mw, mh] = d.middle; this.midCells = this.openCells(mx * CELL, my * CELL, (mx + mw) * CELL, (my + mh) * CELL);
   }
+
+  cellAt(x: number, z: number) {
+    const i = Math.floor(x / CELL), j = Math.floor(z / CELL);
+    return i < 0 || j < 0 || i >= this.w || j >= this.h ? -1 : j * this.w + i;
+  }
+  cellCenter(c: number): [number, number] { return mid([c % this.w, Math.floor(c / this.w)]); }
+  /** Whether a cell is floor, without a wall or prop on it. */
+  open(c: number) { return c >= 0 && this.heights[c] === this.floor[c]; }
+  floorAt(x: number, z: number) { const c = this.cellAt(x, z); return c < 0 ? 0 : this.floor[c]; }
 
   siteAt(x: number, z: number) { return this.sites.findIndex((s) => x > s.x0 && x < s.x1 && z > s.z0 && z < s.z1); }
   /** The site whose centre is closest. */
@@ -69,10 +89,11 @@ export class GameMap {
     const [nx, nz] = this.nextStep(x, z, this.midCells[Math.floor(this.midCells.length / 2)]);
     return Math.atan2(-(nx - x), -(nz - z));
   }
-  heightAt(x: number, z: number) { const c = cellAt(x, z); return c < 0 ? WALL : this.heights[c]; }
+  heightAt(x: number, z: number) { const c = this.cellAt(x, z); return c < 0 ? WALL : this.heights[c]; }
 
   /** Marches a ray through the grid. Returns the first solid surface within `max`. */
   raycast(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, max: number): Hit | null {
+    const W = this.w, H = this.h;
     let i = Math.floor(ox / CELL), j = Math.floor(oz / CELL);
     const si = dx > 0 ? 1 : -1, sj = dz > 0 ? 1 : -1;
     const tdx = dx ? Math.abs(CELL / dx) : Infinity, tdz = dz ? Math.abs(CELL / dz) : Infinity;
@@ -103,17 +124,18 @@ export class GameMap {
     return !this.raycast(ax, ay, az, dx / d, dy / d, dz / d, d - 0.05);
   }
 
-  /** Steps from every walkable cell to `target`, cached per target. */
+  /** Steps from every walkable cell to `target`, cached per target. Raised floors can be dropped off, but only climbed by stairs. */
   distanceField(target: number): Uint16Array {
     let f = this.fields.get(target);
     if (f) return f;
+    const W = this.w, H = this.h;
     f = new Uint16Array(W * H).fill(65535);
     f[target] = 0;
     const q = [target];
     for (let n = 0; n < q.length; n++) {
       const c = q[n], x = c % W;
       for (const [d, ok] of [[-1, x > 0], [1, x < W - 1], [-W, c >= W], [W, c < W * (H - 1)]] as [number, boolean][]) {
-        if (ok && this.heights[c + d] === 0 && f[c + d] === 65535) { f[c + d] = f[c] + 1; q.push(c + d); }
+        if (ok && this.open(c + d) && f[c + d] === 65535 && this.floor[c] - this.floor[c + d] <= STEP) { f[c + d] = f[c] + 1; q.push(c + d); }
       }
     }
     this.fields.set(target, f);
@@ -122,29 +144,30 @@ export class GameMap {
 
   /** True when a body can walk straight between two points on the floor. */
   clearWalk(ax: number, az: number, bx: number, bz: number, r = 0.5) {
-    const d = Math.hypot(bx - ax, bz - az), n = Math.ceil(d / 0.4) || 1;
+    const d = Math.hypot(bx - ax, bz - az), n = Math.ceil(d / 0.4) || 1; let was = this.floorAt(ax, az);
     for (let k = 1; k <= n; k++) {
       const x = ax + ((bx - ax) * k) / n, z = az + ((bz - az) * k) / n;
-      if (this.heightAt(x - r, z - r) || this.heightAt(x + r, z - r) || this.heightAt(x - r, z + r) || this.heightAt(x + r, z + r)) return false;
+      for (const [i, j] of [[-r, -r], [r, -r], [-r, r], [r, r]]) { const c = this.cellAt(x + i, z + j); if (!this.open(c) || this.floor[c] - was > STEP) return false; }
+      was = this.floorAt(x, z);
     }
     return true;
   }
 
   /** Next point to walk to on the way to `target`. */
   nextStep(x: number, z: number, target: number): [number, number] {
-    const f = this.distanceField(target);
-    let c = cellAt(x, z);
-    if (c < 0) return cellCenter(target);
+    const f = this.distanceField(target), W = this.w, walk = (a: number, b: number) => this.floor[b] - this.floor[a] <= STEP;
+    let c = this.cellAt(x, z);
+    if (c < 0) return this.cellCenter(target);
     if (f[c] === 65535) {
       // Standing on a crate: step to the closest reachable neighbour.
       let best = c, bd = 65535;
-      for (const d of [-1, 1, -W, W, -W - 1, -W + 1, W - 1, W + 1]) if (f[c + d] < bd) { bd = f[c + d]; best = c + d; }
-      return cellCenter(best);
+      for (const d of [-1, 1, -W, W, -W - 1, -W + 1, W - 1, W + 1]) if (f[c + d] < bd && (this.open(c) ? walk(c, c + d) : true)) { bd = f[c + d]; best = c + d; }
+      return this.cellCenter(best);
     }
-    let out = cellCenter(c), first = true;
+    let out = this.cellCenter(c), first = true;
     for (let n = 0; n < 7 && f[c] > 0; n++) {
-      for (const d of [-1, 1, -W, W]) if (f[c + d] === f[c] - 1) { c += d; break; }
-      const p = cellCenter(c);
+      for (const d of [-1, 1, -W, W]) if (f[c + d] === f[c] - 1 && walk(c, c + d)) { c += d; break; }
+      const p = this.cellCenter(c);
       if (!first && !this.clearWalk(x, z, p[0], p[1])) break;
       out = p; first = false;
     }
@@ -154,9 +177,9 @@ export class GameMap {
   /** Walkable cells within a rectangle given in metres. */
   openCells(x0: number, z0: number, x1: number, z1: number) {
     const out: number[] = [];
-    for (let c = 0; c < W * H; c++) {
-      const [x, z] = cellCenter(c);
-      if (this.heights[c] === 0 && x > x0 && x < x1 && z > z0 && z < z1) out.push(c);
+    for (let c = 0; c < this.w * this.h; c++) {
+      const [x, z] = this.cellCenter(c);
+      if (this.open(c) && x > x0 && x < x1 && z > z0 && z < z1) out.push(c);
     }
     return out;
   }
@@ -164,7 +187,7 @@ export class GameMap {
 
 export const MAPS: GameMap[] = [
   new GameMap({
-    id: 'brine', name: 'Brine Works', blurb: 'Seaside pickle factory, three lanes',
+    id: 'brine', name: 'Brine Works', blurb: 'Seaside pickle factory, three lanes', size: [32, 36],
     open: [[12, 1, 8, 4], [8, 3, 4, 3], [20, 3, 4, 3], [2, 5, 9, 8], [21, 5, 9, 8], [14, 5, 4, 4], [12, 9, 8, 8], [11, 9, 1, 3], [20, 9, 1, 3],
       [3, 13, 4, 12], [25, 13, 4, 12], [14, 17, 4, 8], [2, 25, 28, 3], [11, 28, 10, 6], [7, 19, 7, 2], [18, 15, 7, 2], [7, 14, 3, 3], [22, 19, 3, 3]],
     props: {
@@ -181,7 +204,7 @@ export const MAPS: GameMap[] = [
     middle: [12, 9, 8, 8],
   }),
   new GameMap({
-    id: 'fair', name: 'Wobbly Fair', blurb: 'Funfair at dusk, open middle, bounce pads',
+    id: 'fair', name: 'Wobbly Fair', blurb: 'Funfair at dusk, open middle, bounce pads', size: [32, 36],
     open: [[2, 28, 8, 6], [22, 2, 8, 6], [2, 3, 10, 9], [20, 24, 10, 9], [9, 12, 14, 12], [3, 12, 4, 16], [25, 8, 4, 16], [12, 4, 10, 4], [10, 28, 10, 4],
       [7, 16, 2, 3], [23, 17, 2, 3], [15, 8, 3, 4], [14, 24, 3, 4]],
     props: {
@@ -200,7 +223,7 @@ export const MAPS: GameMap[] = [
     pads: [[11, 15], [20, 20], [5, 23], [26, 12]],
   }),
   new GameMap({
-    id: 'peak', name: 'Snowcone Peak', blurb: 'Mountain ice cream plant, slippery pond',
+    id: 'peak', name: 'Snowcone Peak', blurb: 'Mountain ice cream plant, slippery pond', size: [32, 36],
     open: [[1, 14, 5, 8], [26, 14, 5, 8], [12, 3, 9, 8], [11, 25, 10, 8], [2, 5, 3, 9], [5, 5, 7, 3], [27, 6, 3, 8], [21, 6, 6, 3],
       [2, 22, 3, 9], [5, 28, 6, 3], [27, 22, 3, 8], [21, 27, 6, 3], [6, 16, 20, 4], [12, 14, 8, 8], [13, 11, 2, 3], [18, 11, 2, 3], [12, 22, 2, 3], [17, 22, 3, 3],
       [7, 8, 3, 8], [23, 20, 3, 7]],
@@ -218,6 +241,106 @@ export const MAPS: GameMap[] = [
     middle: [10, 14, 12, 8],
     ice: [[13, 16, 6, 4]],
   }),
+  // --- Large maps: long lanes, connectors and raised floors ---
+  new GameMap({
+    id: 'harbour', name: 'Old Harbour', blurb: 'Long quay, tunnels and a raised loading dock', size: [44, 50],
+    open: [
+      // Raider yard, the way west and the tunnels to B
+      [15, 42, 14, 6], [4, 42, 11, 3], [3, 33, 6, 10], [5, 25, 3, 8], [8, 27, 10, 3],
+      // B, with its back door to the Wardens
+      [2, 9, 13, 12], [5, 21, 3, 4], [15, 11, 4, 3], [15, 17, 3, 2],
+      // Middle
+      [18, 17, 6, 25], [17, 10, 7, 7],
+      // Warden yard
+      [15, 3, 13, 7],
+      // The long quay, its gate and the way up to A
+      [29, 43, 9, 3], [35, 34, 7, 12], [37, 29, 3, 5], [35, 17, 7, 12],
+      // Short way from the middle
+      [24, 25, 6, 3], [28, 21, 3, 5],
+      // Wardens to A
+      [28, 5, 3, 3],
+    ],
+    raised: [[[31, 4, 11, 9], 1.2], [[27, 12, 4, 6], 1.2]],
+    stairs: [[[28, 5, 3, 3], 'e', 1.2], [[36, 13, 4, 4], 'n', 1.2], [[28, 18, 3, 3], 'n', 1.2]],
+    props: {
+      vat: [[7, 14], [8, 14], [7, 15], [8, 15], [21, 8], [38, 23]],
+      crate: [[3, 11], [12, 10], [4, 18], [12, 18], [16, 12], [19, 14], [22, 19], [18, 24], [22, 30], [19, 35], [23, 38], [6, 28], [12, 27], [15, 29], [5, 36], [7, 40], [35, 21], [40, 19], [36, 27], [40, 32], [36, 37], [40, 41], [31, 45], [33, 7], [39, 5], [36, 10], [28, 14], [26, 27], [18, 44], [25, 46], [20, 5], [25, 8], [34, 11]],
+      tall: [[4, 11], [13, 18], [21, 24], [18, 30], [22, 35], [41, 23], [35, 24], [36, 38], [10, 29], [18, 14], [3, 36], [17, 4]],
+      barrel: [[2, 20], [14, 9], [23, 25], [23, 17], [35, 34], [41, 28], [15, 42], [28, 47], [8, 33], [41, 12], [31, 4], [24, 13], [5, 44]],
+      counter: [[10, 13], [10, 16], [35, 5], [36, 5], [24, 4]],
+    },
+    sites: [[33, 5, 7, 7], [4, 11, 9, 8]],
+    spawns: [[[19, 45], [21, 45], [23, 45], [21, 47]], [[19, 6], [21, 6], [23, 6], [19, 8]]],
+    crates: [[6, 26], [20, 27], [38, 31], [29, 23], [3, 9], [40, 10], [20, 40], [37, 19], [16, 18], [13, 28], [38, 44]],
+    ammo: [[13, 11], [41, 5], [6, 34], [39, 36], [23, 22], [29, 13], [17, 15], [19, 33], [6, 22]],
+    middle: [18, 17, 6, 16], pads: [[27, 26], [36, 18]],
+  }),
+  new GameMap({
+    id: 'bazaar', name: 'Night Bazaar', blurb: 'Lantern streets, a balcony and a busy middle', size: [50, 44],
+    open: [
+      [1, 18, 7, 9],
+      // North: back streets to B
+      [4, 8, 3, 10], [4, 5, 14, 4], [15, 9, 3, 4], [18, 5, 7, 3],
+      // B and the Wardens' ways in
+      [25, 2, 12, 11], [37, 4, 9, 3], [43, 7, 3, 11],
+      // Middle street, with the underpass to B
+      [8, 20, 11, 5], [18, 17, 10, 11], [28, 20, 7, 4], [20, 12, 3, 5], [23, 12, 2, 3],
+      // Market between the middle, B and the Wardens
+      [35, 16, 4, 9], [36, 13, 3, 3], [39, 19, 3, 3],
+      // Warden yard
+      [42, 18, 7, 9],
+      // South: ramp and balcony to A
+      [3, 27, 3, 12], [6, 32, 10, 4], [16, 32, 6, 3], [6, 37, 4, 3],
+      // A
+      [22, 30, 13, 11], [24, 28, 3, 2], [35, 25, 3, 6], [35, 33, 11, 3], [43, 27, 3, 6],
+    ],
+    raised: [[[13, 37, 9, 3], 1.2], [[22, 36, 2, 5], 1.2]],
+    stairs: [[[10, 37, 3, 3], 'e', 1.2], [[24, 38, 3, 3], 'w', 1.2]],
+    props: {
+      ride: [[22, 21], [23, 21], [24, 21], [22, 22], [23, 22], [24, 22], [22, 23], [23, 23], [24, 23]],
+      vat: [[30, 7], [31, 7], [29, 35], [29, 36]],
+      crate: [[5, 11], [9, 6], [14, 8], [16, 11], [21, 6], [26, 4], [34, 3], [27, 10], [34, 11], [40, 5], [44, 10], [11, 21], [14, 23], [19, 18], [26, 26], [30, 21], [33, 23], [36, 18], [38, 23], [4, 31], [8, 33], [12, 34], [18, 33], [23, 32], [33, 31], [26, 36], [33, 38], [36, 28], [40, 34], [44, 30], [16, 38], [6, 20], [46, 20], [20, 15]],
+      tall: [[27, 4], [35, 11], [13, 20], [19, 26], [27, 18], [35, 20], [3, 34], [32, 31], [34, 38], [12, 5], [7, 38], [43, 15]],
+      barrel: [[4, 5], [24, 7], [36, 2], [25, 12], [27, 27], [18, 22], [37, 13], [22, 30], [34, 40], [45, 35], [15, 32], [2, 26], [48, 18], [21, 39]],
+      counter: [[10, 24], [15, 20], [36, 24], [30, 12], [31, 12], [27, 40], [28, 40], [37, 35]],
+    },
+    sites: [[25, 31, 9, 8], [27, 4, 8, 8]],
+    spawns: [[[2, 20], [2, 22], [2, 24], [4, 22]], [[47, 20], [47, 22], [47, 24], [45, 22]]],
+    crates: [[5, 14], [21, 13], [16, 7], [20, 24], [26, 19], [32, 22], [37, 15], [14, 33], [20, 38], [36, 30], [44, 13], [30, 9]],
+    ammo: [[11, 7], [35, 6], [9, 22], [37, 21], [4, 36], [24, 40], [33, 33], [25, 17], [44, 28]],
+    middle: [18, 17, 10, 11], pads: [[5, 9], [36, 27]],
+  }),
+  new GameMap({
+    id: 'glacier', name: 'Glacier Station', blurb: 'Frozen yard under a high platform, very long halls', size: [46, 48],
+    open: [
+      // Yards of both squads
+      [2, 39, 10, 7], [34, 11, 10, 7],
+      // West and north halls to A
+      [3, 17, 3, 22], [6, 26, 3, 4], [37, 3, 4, 8], [17, 3, 20, 3], [27, 6, 3, 3],
+      [3, 5, 14, 12],
+      // South and east halls to B
+      [12, 41, 18, 3], [16, 38, 3, 3], [40, 18, 3, 14], [37, 24, 3, 3],
+      [30, 32, 14, 12],
+      // Frozen yard and its exits
+      [14, 15, 18, 18], [9, 31, 5, 3], [9, 34, 3, 5], [32, 14, 2, 3], [10, 17, 4, 3], [19, 6, 3, 9], [32, 28, 2, 4], [24, 33, 3, 8],
+    ],
+    raised: [[[19, 21, 8, 6], 1.2], [[27, 23, 13, 3], 1.2]],
+    stairs: [[[19, 27, 3, 3], 'n', 1.2], [[24, 18, 3, 3], 's', 1.2], [[37, 26, 3, 3], 'n', 1.2]],
+    props: {
+      vat: [[9, 10], [10, 10], [36, 37], [37, 37], [22, 23], [23, 23]],
+      crate: [[4, 7], [14, 7], [6, 14], [13, 13], [20, 4], [29, 3], [21, 10], [16, 17], [29, 17], [15, 24], [17, 30], [28, 29], [30, 21], [4, 22], [5, 33], [8, 27], [38, 7], [41, 21], [42, 28], [32, 34], [41, 35], [33, 41], [40, 42], [15, 42], [22, 41], [27, 43], [25, 36], [10, 35], [20, 25], [25, 22], [5, 41], [39, 13], [31, 26], [34, 23]],
+      tall: [[5, 7], [13, 14], [25, 5], [30, 17], [16, 24], [18, 30], [3, 27], [42, 29], [41, 36], [33, 42], [19, 43], [35, 16], [10, 43], [28, 30], [19, 11]],
+      barrel: [[3, 16], [16, 5], [36, 5], [31, 15], [14, 32], [24, 38], [43, 43], [30, 32], [43, 17], [2, 39], [21, 14], [27, 19], [11, 33]],
+      counter: [[7, 8], [12, 11], [34, 35], [39, 39]],
+    },
+    sites: [[6, 7, 8, 8], [31, 34, 8, 8]],
+    spawns: [[[4, 42], [6, 42], [8, 42], [6, 44]], [[36, 11], [37, 11], [39, 11], [38, 13]]],
+    crates: [[7, 28], [20, 8], [28, 7], [38, 25], [17, 39], [25, 34], [15, 19], [30, 30], [4, 12], [42, 40], [23, 20], [11, 32]],
+    ammo: [[4, 30], [24, 4], [41, 24], [20, 42], [12, 8], [35, 40], [17, 27], [29, 19], [26, 24]],
+    middle: [14, 15, 18, 18], ice: [[15, 19, 4, 5], [28, 18, 3, 5], [22, 28, 6, 4]],
+  }),
 ];
-/** Map choice meaning "pick one at random when the match starts". */
+/** Maps from this one on are large. Random picks one of them, the small ones are there for quick games. */
+export const LARGE = 3;
+/** Map choice meaning "pick a large one at random when the match starts". */
 export const RANDOM_MAP = -1;

@@ -36,7 +36,17 @@ export type Role = 0 | 1;
 export const RAIDER = 0;
 export const WARDEN = 1;
 
-export const BTN = { fire: 1, jump: 2, reload: 4, use: 8, jar: 16, zoom: 32 } as const;
+export const BTN = { fire: 1, jump: 2, reload: 4, use: 8, jar: 16, zoom: 32, slide: 64 } as const;
+/** The kind of grenade travels in the bits above the buttons. */
+export const NADE_BITS = 7;
+
+/** Running straight ahead without shooting turns into a sprint after a moment. */
+export const SPRINT = { after: 0.5, ramp: 0.35, boost: 0.25 };
+export const SLIDE = { time: 0.65, wait: 1.1, speed: 9.4, need: 3.6, low: 0.55 };
+/** Tallest ledge, measured from the feet, that a jumping player pulls themselves onto. */
+export const LEDGE = 1.35;
+/** Health slowly comes back after a quiet moment, but never all of it. */
+export const REST = { after: 5, rate: 8, upTo: 60 };
 
 export interface Weapon {
   id: string; name: string; blurb: string;
@@ -84,9 +94,27 @@ export const WEAPONS: Weapon[] = [
 ];
 
 /** Points for a match, separate from shop coins. Everybody starts at zero and spends them before a round. */
-export const POINTS = { ko: 100, goal: 100, win: 50, loss: 75 };
+export const POINTS = { ko: 100, goal: 100, win: 50, loss: 75, assist: 50, chain: 50 };
+/** Damage counts as help, and knockouts as a chain, within this many seconds. */
+export const ASSIST_TIME = 8;
+export const CHAIN_TIME = 6;
 /** What points buy for one round: gold for the weapon on the card (`w` -1), or a stronger weapon. */
 export const OFFERS = [{ w: -1, price: 200 }, ...WEAPONS.flatMap((q, w) => (q.price ? [{ w, price: q.price }] : []))];
+
+/** Everybody starts a round with one of each. */
+export interface Nade { id: string; name: string; blurb: string; speed: number; fuse: number;
+  /** Opens on the first floor it lands on instead of bouncing on. */
+  splat?: boolean }
+export const NADES: Nade[] = [
+  { id: 'jar', name: 'Pickle jar', blurb: 'Blows up after a moment', speed: 16, fuse: 1.6 },
+  { id: 'flour', name: 'Flour bag', blurb: 'A thick cloud nobody can see through', speed: 16, fuse: 3, splat: true },
+  { id: 'glitter', name: 'Glitter ball', blurb: 'Dazzles everyone who looks at it', speed: 17, fuse: 1.3 },
+  { id: 'sauce', name: 'Hot sauce', blurb: 'Sets the floor on fire', speed: 15, fuse: 3, splat: true },
+];
+export const NADE_GRAVITY = 16;
+/** Patches that grenades leave behind: radius, seconds, damage per second. */
+export const ZONES = { flour: { r: 3.6, time: 10, dps: 0 }, sauce: { r: 2.7, time: 6, dps: 22 } };
+export const DAZZLE = { range: 24, time: 2.4 };
 
 export interface Perk { id: string; name: string; blurb: string }
 export const PERKS: Perk[] = [
@@ -118,7 +146,7 @@ export const AMMO_RESPAWN = 18;
 export const BONK = { dmg: 34, range: 2.3, wait: 0.7 };
 export const LOOT_TEXT: Record<string, string> = {
   heal: 'Snack! +50 health', armor: 'Bubble wrap! +50 armor', golden: 'Your weapon turned golden!',
-  reveal: 'Your team can see everyone', rush: 'Turbo shoes!', jars: '+2 pickle jars',
+  reveal: 'Your team can see everyone', rush: 'Turbo shoes!', jars: 'Grenades! +1 of each kind',
   spring: 'It was a spring!', dud: 'Empty. Just confetti.',
 };
 

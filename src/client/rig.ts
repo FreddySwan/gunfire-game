@@ -6,6 +6,10 @@ export const ease = (rate: number, dt: number) => 1 - Math.exp(-rate * dt);
 
 export class Rig {
   back = 3.1; side = 0.72; y = 0; zoom = 1; x = 0; camY = 0; z = 0; private fx = NaN; private fz = NaN;
+  /** Follows the lowered eyes of a slide. */
+  private low = 0;
+  duck(low: number, dt: number) { this.low += (low - this.low) * ease(12, dt); }
+  get drop() { return this.low; }
   reset(y: number) { this.fx = NaN; this.y = y; this.back = 3.1; this.side = 0.72; }
 
   /** Softens steps, landings and crate edges without lagging behind a jump. */
@@ -20,7 +24,7 @@ export class Rig {
     // corrections and direction changes that would otherwise shake the whole view.
     if (!(Math.hypot(x - this.fx, z - this.fz) < 3)) { this.fx = x; this.fz = z; }
     this.fx += (x - this.fx) * ease(20, dt); this.fz += (z - this.fz) * ease(20, dt); x = this.fx; z = this.fz;
-    const s = Math.sin(yaw), c = Math.cos(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch), py = this.height(y, dt) + 1.72;
+    const s = Math.sin(yaw), c = Math.cos(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch), py = this.height(y, dt) + 1.72 - this.low;
     const free = (ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, d: number, gap: number) => {
       const h = map.raycast(ox, oy, oz, dx, dy, dz, d + gap); return h ? Math.max(0, h.t - gap) : d;
     };

@@ -2,8 +2,8 @@
 // WebSockets and solo play uses it directly inside the page.
 import { BOT_NAMES, OFFERS, PLANT_TIME, PERKS, SQUAD_SIZE, TICK, UNPLUG_TIME, RAIDER, cleanLook, type Look } from './config.ts';
 import { NO_GEAR, type Gear, type Profile, type Reward, type Tally } from './items.ts';
-import { MAPS, RANDOM_MAP } from './map.ts';
-import type { Cmd } from './move.ts';
+import { LARGE, MAPS, RANDOM_MAP } from './map.ts';
+import { sprintOf, type Cmd } from './move.ts';
 import { FLAG, type ClientMsg, type ServerMsg, type Snap } from './protocol.ts';
 import { BACKLOG, World, type Fighter } from './world.ts';
 
@@ -83,7 +83,7 @@ export class Room {
     const seq = num(c.seq, 0, 1e9);
     const last = f.queue.length ? f.queue[f.queue.length - 1].seq : f.ack;
     if (seq <= last) return;
-    f.queue.push({ seq, mx: num(c.mx, -1, 1), mz: num(c.mz, -1, 1), yaw: num(c.yaw, -1e4, 1e4), pitch: num(c.pitch, -1.5, 1.5), ay: num(c.ay, -1e4, 1e4), ap: num(c.ap, -1.5, 1.5), b: num(c.b, 0, 63) | 0, rt: num(c.rt, 0, 1e9) });
+    f.queue.push({ seq, mx: num(c.mx, -1, 1), mz: num(c.mz, -1, 1), yaw: num(c.yaw, -1e4, 1e4), pitch: num(c.pitch, -1.5, 1.5), ay: num(c.ay, -1e4, 1e4), ap: num(c.ap, -1.5, 1.5), b: num(c.b, 0, 511) | 0, rt: num(c.rt, 0, 1e9) });
     if (f.queue.length > BACKLOG) f.queue.splice(0, f.queue.length - BACKLOG);
   }
 
@@ -95,7 +95,7 @@ export class Room {
   start() {
     const names = [...BOT_NAMES].sort(() => Math.random() - 0.5).slice(0, SQUAD_SIZE * 2);
     // Random never repeats the map that was just played.
-    const pool = MAPS.map((_, i) => i).filter((i) => i !== this.playing);
+    const pool = MAPS.map((_, i) => i).filter((i) => i >= LARGE && i !== this.playing);
     this.playing = this.map === RANDOM_MAP ? pool[Math.floor(Math.random() * pool.length)] : this.map;
     this.world = new World(names, this.level, Math.random, MAPS[this.playing]);
     this.tickN = 0;
@@ -173,11 +173,12 @@ export class Room {
     return {
       n: this.tickN, t: +w.t.toFixed(3), ph: w.phase, pt: r2(w.phaseT), r: w.round, sc: w.score, tw: w.twist, win: w.winner, why: w.reason,
       f: w.fighters.map((f) => [
-        f.id, r2(f.x), r2(f.y), r2(f.z), r2(f.yaw), r2(f.pitch), f.hp, f.armor,
-        (f.alive ? FLAG.alive : 0) | (f.ground ? FLAG.ground : 0) | (f.using > 0 ? FLAG.using : 0) | (f.reloadT > 0 ? FLAG.reloading : 0) | (f.gold ? FLAG.gold : 0) | (b.state === 'held' && b.by === f.id ? FLAG.carrier : 0) | (f.rushT > 0 ? FLAG.rush : 0) | (f.slowT > 0 ? FLAG.slow : 0) | (f.markT > 0 ? FLAG.marked : 0),
-        f.weapon, f.kills, f.deaths,
+        f.id, r2(f.x), r2(f.y), r2(f.z), r2(f.yaw), r2(f.pitch), Math.ceil(f.hp), f.armor,
+        (f.alive ? FLAG.alive : 0) | (f.ground ? FLAG.ground : 0) | (f.using > 0 ? FLAG.using : 0) | (f.reloadT > 0 ? FLAG.reloading : 0) | (f.gold ? FLAG.gold : 0) | (b.state === 'held' && b.by === f.id ? FLAG.carrier : 0) | (f.rushT > 0 ? FLAG.rush : 0) | (f.slowT > 0 ? FLAG.slow : 0) | (f.markT > 0 ? FLAG.marked : 0) | (f.slide > 0 ? FLAG.slide : 0) | (sprintOf(f) > 0.5 ? FLAG.sprint : 0) | (f.blindT > 0.5 ? FLAG.blind : 0),
+        f.weapon, f.kills, f.deaths, f.assists,
       ]),
-      j: w.jars.map((j) => [j.id, r2(j.x), r2(j.y), r2(j.z)]),
+      j: w.jars.map((j) => [j.id, r2(j.x), r2(j.y), r2(j.z), j.kind]),
+      z: w.zones.map((z) => [z.id, z.kind === 'flour' ? 0 : 1, z.x, r2(z.y), z.z, z.r, r2(z.t)]),
       c: w.crates.map((c) => [c.id, c.x, c.z, r2(c.y)]),
       bx: w.boxes.map((v) => (v > 0 ? 0 : 1)),
       b: { s: b.state, x: r2(b.x), y: r2(b.y), z: r2(b.z), t: r2(b.t), site: b.site, by: b.by },
@@ -189,9 +190,9 @@ export class Room {
     const e = w.envOf(f), can = w.canUse(f);
     const need = (w.roleOf(f.squad) === RAIDER ? PLANT_TIME : UNPLUG_TIME) / (PERKS[f.perk].id === 'hands' ? 2 : 1);
     return {
-      ack: f.ack, x: f.x, y: f.y, z: f.z, vx: f.vx, vy: f.vy, vz: f.vz, ground: f.ground, jumps: f.jumps, held: f.held,
+      ack: f.ack, x: f.x, y: f.y, z: f.z, vx: f.vx, vy: f.vy, vz: f.vz, ground: f.ground, jumps: f.jumps, held: f.held, slide: f.slide, run: f.run,
       speed: e.speed, gravity: e.gravity, mj: e.jumps, frozen: e.frozen,
-      ammo: f.ammo, spare: f.spare, mag: w.magOf(f), reload: r2(f.reloadT), jars: f.jars, perk: f.perk, luck: r2(w.luckOf(f)),
+      ammo: f.ammo, spare: f.spare, mag: w.magOf(f), reload: r2(f.reloadT), nades: f.nades, blind: r2(f.blindT), perk: f.perk, luck: r2(w.luckOf(f)),
       use: r2(f.using / need), can: can ?? '', cards: f.cards, picked: f.picked, pts: f.points, buy: f.buy,
     };
   }

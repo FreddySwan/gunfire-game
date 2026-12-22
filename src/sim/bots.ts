@@ -1,8 +1,7 @@
 // Bot decisions. Each bot produces the same command a human client sends.
-import { BTN, EYE, OFFERS, RAIDER, WEAPONS } from './config.ts';
-import { cellAt, cellCenter } from './map.ts';
+import { BTN, EYE, NADES, NADE_BITS, NADE_GRAVITY, OFFERS, RAIDER, WEAPONS } from './config.ts';
 import type { Cmd } from './move.ts';
-import { angDiff, type Fighter, type World } from './world.ts';
+import { angDiff, lowOf, veiled, type Fighter, type World } from './world.ts';
 
 const SKILL = [
   { react: 0.75, err: 0.085, turn: 4.5, burst: 0.45 },
@@ -10,12 +9,20 @@ const SKILL = [
   { react: 0.26, err: 0.028, turn: 10, burst: 0.8 },
 ];
 
-/** The site bots attack this round is shared by the squad. */
-const plans = new WeakMap<World, { round: number; site: number }>();
+/** The site bots attack this round is shared by the squad. Two groups get their own way there, `via` a cell or -1. */
+const plans = new WeakMap<World, { round: number; site: number; via: number[] }>();
 function planOf(w: World) {
   let p = plans.get(w);
-  if (!p || p.round !== w.round) { p = { round: w.round, site: w.rand() < 0.5 ? 0 : 1 }; plans.set(w, p); }
+  if (!p || p.round !== w.round) { const site = w.rand() < 0.5 ? 0 : 1; p = { round: w.round, site, via: [0, 1].map(() => detour(w, site)) }; plans.set(w, p); }
   return p;
+}
+
+/** A place that makes the walk to a site different without making it much longer. */
+function detour(w: World, site: number) {
+  if (w.rand() < 0.25) return -1;
+  const m = w.map, [x, z] = m.spawns[RAIDER][1], from = m.cellAt(x, z), to = m.distanceField(m.siteCells[site][0]), straight = to[from];
+  const ways = m.crateSpots.map(([a, b]) => m.cellAt(a, b)).filter((c) => to[c] > 5 && m.distanceField(c)[from] + to[c] < straight * 1.5 + 4);
+  return ways.length ? w.pick(ways) : -1;
 }
 
 const callouts = new WeakMap<World, { squad: number; site: number; t: number }>();
@@ -24,12 +31,12 @@ export class Brain {
   private yaw = 0; private pitch = 0; private foe = -1; private seenT = 0; private lostT = 9; private lookT = 0;
   private goal = -1; private holdT = 0; private strafe = 1; private strafeT = 0; private ex = 0; private ey = 0; private errT = 0;
   private stuckT = 0; private px = 0; private pz = 0; private sideT = 0; private post = 0; private wait = 0;
-  private alarm: { x: number; z: number; t: number } | null = null; private pickAt = 0;
+  private alarm: { x: number; z: number; t: number } | null = null; private pickAt = 0; private nadeT = 0; private viaDone = false;
 
   newRound(w: World, f: Fighter) {
     this.yaw = f.yaw; this.pitch = 0; this.foe = -1; this.goal = -1; this.holdT = 0; this.alarm = null; this.seenT = 0; this.lostT = 9;
     this.post = f.id % 4 === 3 ? 2 : f.id % 2;
-    this.wait = w.rand() * 1.5; this.pickAt = 1 + w.rand() * 3;
+    this.viaDone = false; this.nadeT = 3 + w.rand() * 5; this.wait = w.rand() * 1.5; this.pickAt = 1 + w.rand() * 3;
   }
   replan() { this.goal = -1; this.holdT = 0; }
   onHurt(by: Fighter) { this.alarm = { x: by.x, z: by.z, t: 1.5 }; }
@@ -49,7 +56,7 @@ export class Brain {
     if ((this.wait -= dt) > 0) return c;
 
     const sk = SKILL[w.difficulty] ?? SKILL[1], gun = WEAPONS[f.weapon];
-    const foe = this.look(w, f, dt);
+    const foe = this.look(w, f, dt); this.nadeT -= dt;
     let wantYaw = this.yaw, wantPitch = 0, gx = f.x, gz = f.z, moving = false;
 
     const using = w.canUse(f);
@@ -66,25 +73,24 @@ export class Brain {
       }
       const drop = gun.shell ? d * 0.004 - 0.05 : gun.kind === 'lob' ? d * 0.012 : 0;
       wantYaw = Math.atan2(-dx, -dz) + this.ex;
-      wantPitch = Math.atan2(foe.y + 1 - f.y - EYE, d) + this.ey + drop;
+      wantPitch = Math.atan2(foe.y + 1 - lowOf(foe) * 0.6 - f.y - EYE + lowOf(f), d) + this.ey + drop;
       const off = Math.abs(angDiff(wantYaw, this.yaw));
       const empty = f.ammo + f.spare <= 0, reach = empty ? 2 : gun.kind === 'honk' ? gun.range * 0.8 : gun.range;
       if (this.seenT > sk.react && off < 0.12 && d < reach && w.rand() < sk.burst) c.b |= BTN.fire;
-      if (this.seenT > sk.react + 0.6 && d > 7 && d < 17 && f.jars > 0 && w.rand() < 0.01) { c.b |= BTN.jar; }
       // Keep a comfortable distance while side-stepping.
       const like = empty ? 0 : gun.kind === 'honk' ? 4 : gun.range < 20 ? 6 : gun.pellets > 1 ? 5 : gun.zoom > 2 ? 24 : 12;
-      if ((this.strafeT -= dt) <= 0) { this.strafeT = 0.5 + w.rand() * 0.9; this.strafe = this.pickSide(w); if (w.rand() < 0.08) c.b |= BTN.jump; }
+      if ((this.strafeT -= dt) <= 0) { this.strafeT = 0.5 + w.rand() * 0.9; this.strafe = this.pickSide(w); const r = w.rand(); if (r < 0.08) c.b |= BTN.jump; else if (r < 0.2 && d > 5) c.b |= BTN.slide; }
       c.mx = this.strafe * 0.75; c.mz = d > like + 3 ? 0.7 : d < like - 4 ? -0.6 : 0;
     } else {
       const target = this.objective(w, f, dt);
-      if (target >= 0 && target !== cellAt(f.x, f.z)) { [gx, gz] = w.map.nextStep(f.x, f.z, target); moving = true; }
+      if (target >= 0 && target !== w.map.cellAt(f.x, f.z)) { [gx, gz] = w.map.nextStep(f.x, f.z, target); moving = true; }
       if (this.alarm && (this.alarm.t -= dt) > 0) wantYaw = Math.atan2(-(this.alarm.x - f.x), -(this.alarm.z - f.z));
       else if (moving) wantYaw = Math.atan2(-(gx - f.x), -(gz - f.z));
       else {
         // Holding: watch the way the other side comes from.
         if ((this.lookT -= dt) <= 0) {
           this.lookT = 1.2 + w.rand() * 1.8;
-          const [sx, sz] = w.map.spawns[1 - w.roleOf(f.squad)][1], [nx, nz] = w.map.nextStep(f.x, f.z, cellAt(sx, sz));
+          const [sx, sz] = w.map.spawns[1 - w.roleOf(f.squad)][1], [nx, nz] = w.map.nextStep(f.x, f.z, w.map.cellAt(sx, sz));
           this.ex = Math.atan2(-(nx - f.x), -(nz - f.z)) + (w.rand() - 0.5) * 1.6;
         }
         wantYaw = this.ex;
@@ -97,6 +103,8 @@ export class Brain {
     this.pitch += (wantPitch - this.pitch) * Math.min(1, dt * 10);
     c.yaw = c.ay = this.yaw; c.pitch = c.ap = this.pitch;
 
+    this.grenade(w, f, foe, c);
+
     if (moving) {
       const a = angDiff(Math.atan2(-(gx - f.x), -(gz - f.z)), this.yaw);
       c.mz = Math.cos(a); c.mx = -Math.sin(a);
@@ -105,6 +113,10 @@ export class Brain {
         this.stuckT = 0; this.px = f.x; this.pz = f.z;
       }
       if ((this.sideT -= dt) > 0) c.mx = this.strafe;
+      // Wait for burning sauce on the way to die down instead of walking into it.
+      const ax = f.x + ((gx - f.x) / (Math.hypot(gx - f.x, gz - f.z) || 1)) * 1.6, az = f.z + ((gz - f.z) / (Math.hypot(gx - f.x, gz - f.z) || 1)) * 1.6;
+      const burns = (x: number, z: number) => w.zones.some((q) => q.kind === 'sauce' && w.fighters[q.by].squad !== f.squad && Math.hypot(q.x - x, q.z - z) < q.r + 0.4);
+      if (burns(ax, az) && !burns(f.x, f.z) && w.bomb.state !== 'planted') c.mx = c.mz = 0;
       // Spread out from team-mates walking the same line.
       for (const o of w.fighters) if (o !== f && o.alive && o.squad === f.squad && o.id < f.id && Math.hypot(o.x - f.x, o.z - f.z) < 1.2) { c.mx *= 0.5; c.mz *= 0.5; }
     }
@@ -113,16 +125,34 @@ export class Brain {
 
   private pickSide(w: World) { return w.rand() < 0.5 ? -1 : 1; }
 
+  /** Throws whatever fits the moment: something that hurts at a known enemy, cover or glitter before entering a site. */
+  private grenade(w: World, f: Fighter, foe: Fighter | null, c: Cmd) {
+    if (this.nadeT > 0 || w.phase !== 'live' || c.b & BTN.use) return;
+    const throwAt = (x: number, y: number, z: number, kinds: string[]) => {
+      const d = Math.hypot(x - f.x, z - f.z), have = NADES.map((n, i) => i).filter((i) => f.nades[i] > 0 && kinds.includes(NADES[i].id));
+      if (d < 6.5 || d > 20 || !have.length) return;
+      const k = w.pick(have), v = NADES[k].speed, arc = 0.5 * Math.asin(Math.min(1, (NADE_GRAVITY * d * 0.8) / (v * v)));
+      c.ay = Math.atan2(-(x - f.x), -(z - f.z)) + (w.rand() - 0.5) * 0.12; c.ap = Math.max(-0.2, arc - 0.2 + (y - f.y) / d); c.b = (c.b & ~BTN.fire) | BTN.jar | (k << NADE_BITS);
+      this.nadeT = 6 + w.rand() * 9;
+    };
+    this.nadeT = 0.5;
+    if (foe) { if (w.rand() < 0.3) throwAt(foe.x, foe.y, foe.z, ['jar', 'sauce', 'glitter']); return; }
+    // Somebody just went behind a corner.
+    if (this.foe >= 0 && this.lostT < 1.5 && this.alarm) { if (w.rand() < 0.4) throwAt(this.alarm.x, w.map.floorAt(this.alarm.x, this.alarm.z), this.alarm.z, ['jar', 'sauce']); return; }
+    if (w.roleOf(f.squad) === RAIDER && w.bomb.state !== 'planted' && w.rand() < 0.5) { const s = w.map.sites[planOf(w).site]; throwAt((s.x0 + s.x1) / 2, w.map.floorAt((s.x0 + s.x1) / 2, (s.z0 + s.z1) / 2), (s.z0 + s.z1) / 2, ['flour', 'glitter']); }
+  }
+
   /** Nearest visible enemy, or null. Keeps a target for a moment after losing it. */
   private look(w: World, f: Fighter, dt: number): Fighter | null {
-    const fog = w.twistIs('brine') ? 15 : 60;
+    if (f.blindT > 0.3) { this.seenT = 0; return null; }
+    const fog = w.twistIs('brine') ? 15 : 60, clouds = w.clouds();
     let best: Fighter | null = null, bd = fog;
     for (const o of w.foes(f)) {
       const d = Math.hypot(o.x - f.x, o.z - f.z);
       if (d >= bd) continue;
       const a = Math.abs(angDiff(Math.atan2(-(o.x - f.x), -(o.z - f.z)), this.yaw));
       if (a > (o.id === this.foe ? 2 : 1.05) && d > 3) continue;
-      if (!w.map.canSee(f.x, f.y + EYE, f.z, o.x, o.y + 1.2, o.z)) continue;
+      if (!w.map.canSee(f.x, f.y + EYE, f.z, o.x, o.y + 1.2 - lowOf(o), o.z) || veiled(clouds, f.x, f.y + EYE, f.z, o.x, o.y + 1, o.z)) continue;
       best = o; bd = d;
     }
     if (best) {
@@ -138,29 +168,32 @@ export class Brain {
   }
 
   private objective(w: World, f: Fighter, dt: number): number {
-    const b = w.bomb, raider = w.roleOf(f.squad) === RAIDER, here = cellAt(f.x, f.z);
+    const b = w.bomb, raider = w.roleOf(f.squad) === RAIDER, here = w.map.cellAt(f.x, f.z);
     this.holdT -= dt;
 
     if (b.state === 'planted') {
-      if (!raider) return cellAt(b.x, b.z);
+      if (!raider) return w.map.cellAt(b.x, b.z);
       return this.hold(w, here, () => near(w, b.x, b.z));
     }
     if (raider && b.state === 'dropped') {
       const mates = w.mates(f).filter((o) => o.alive && !o.human);
       mates.sort((p, q) => w.pathLength(p, b.x, b.z) - w.pathLength(q, b.x, b.z));
-      if (mates[0] === f) return cellAt(b.x, b.z);
+      if (mates[0] === f) return w.map.cellAt(b.x, b.z);
     }
     // Detour for a crate that is close by, unless carrying.
-    if (b.by !== f.id) for (const c of w.crates) if (c.y < 3 && (c.id + f.id) % 2 === 0 && w.pathLength(f, c.x, c.z) < 6) return cellAt(c.x, c.z);
+    if (b.by !== f.id) for (const c of w.crates) if (c.y < 3 && (c.id + f.id) % 2 === 0 && w.pathLength(f, c.x, c.z) < 6) return w.map.cellAt(c.x, c.z);
 
     // Nearly out: fetch an ammo box unless carrying the Boombox.
     if (b.by !== f.id && f.ammo + f.spare < w.magOf(f)) {
       let best = -1, bd = 22;
       w.map.ammoSpots.forEach(([x, z], i) => { const d = w.boxes[i] > 0 ? 99 : w.pathLength(f, x, z); if (d < bd) { bd = d; best = i; } });
-      if (best >= 0) return cellAt(...w.map.ammoSpots[best]);
+      if (best >= 0) return w.map.cellAt(...w.map.ammoSpots[best]);
     }
 
     if (raider) {
+      const via = planOf(w).via[f.id % 2];
+      if (!this.viaDone && via >= 0 && w.phaseT > 50 && w.map.distanceField(via)[here] > 3) return via;
+      this.viaDone = true;
       // One Raider without the Boombox wanders through mid to split the defence.
       const cells = this.post === 2 && b.by !== f.id && w.phaseT > 55 ? w.map.midCells : w.map.siteCells[planOf(w).site];
       return this.hold(w, here, () => w.pick(cells));
@@ -181,8 +214,8 @@ export class Brain {
 
 function near(w: World, x: number, z: number) {
   const cells = w.map.openCells(x - 11, z - 11, x + 11, z + 11).filter((c) => {
-    const [cx, cz] = cellCenter(c);
-    return w.map.canSee(cx, EYE, cz, x, 0.6, z);
+    const [cx, cz] = w.map.cellCenter(c);
+    return w.map.canSee(cx, w.map.floorAt(cx, cz) + EYE, cz, x, w.map.floorAt(x, z) + 0.6, z);
   });
-  return cells.length ? w.pick(cells) : cellAt(x, z);
+  return cells.length ? w.pick(cells) : w.map.cellAt(x, z);
 }

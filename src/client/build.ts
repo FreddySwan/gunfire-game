@@ -10,13 +10,15 @@ export class Build {
   private parts: THREE.BufferGeometry[] = [];
   /** Set these to mark parts of that colour for the paint shader: 1 is the main colour, 2 the trim. */
   main = ''; trims: string[] = [];
+  /** Raises everything added from now on, for props on a raised floor. */
+  lift = 0;
 
   get empty() { return !this.parts.length; }
 
   add(g: THREE.BufferGeometry, color: string | number, p: V3, o: Opt = {}) {
     const q = g.index ? g.toNonIndexed() : g.clone();
     for (const k of Object.keys(q.attributes)) if (k !== 'position' && k !== 'normal') q.deleteAttribute(k);
-    const m = new THREE.Matrix4().compose(new THREE.Vector3(...p), new THREE.Quaternion().setFromEuler(new THREE.Euler(...(o.r ?? [0, 0, 0]))), new THREE.Vector3(...(o.s ?? [1, 1, 1])));
+    const m = new THREE.Matrix4().compose(new THREE.Vector3(p[0], p[1] + this.lift, p[2]), new THREE.Quaternion().setFromEuler(new THREE.Euler(...(o.r ?? [0, 0, 0]))), new THREE.Vector3(...(o.s ?? [1, 1, 1])));
     q.applyMatrix4(m);
     const c = new THREE.Color(color), n = q.attributes.position.count, a = new Float32Array(n * 3);
     for (let i = 0; i < n; i++) { a[i * 3] = c.r; a[i * 3 + 1] = c.g; a[i * 3 + 2] = c.b; }

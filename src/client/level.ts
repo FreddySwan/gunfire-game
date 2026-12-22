@@ -1,6 +1,6 @@
 // Scenery for every map: walls, floor, props and sky, merged into few meshes.
 import * as THREE from 'three';
-import { CELL, H, W, WALL, type GameMap } from '../sim/map.ts';
+import { CELL, WALL, type GameMap } from '../sim/map.ts';
 import { Build } from './build.ts';
 
 const rnd = (i: number) => { const s = Math.sin(i * 127.1 + 11.7) * 43758.5; return s - Math.floor(s); };
@@ -35,7 +35,9 @@ type V3 = [number, number, number];
 export interface Theme {
   wall: (i: number, j: number) => string; trim: string; roofs: string[]; grout: string; tile: V3; planks?: boolean;
   sky: [V3, V3, V3]; hemi: [string, string, number]; sun: [string, number]; fog: string; around: string; clouds: string;
-  scenery: (b: Build, solid: (i: number, j: number) => boolean) => void;
+  /** Shapes of crates, barrels and tanks. */
+  kind: 'works' | 'fair' | 'snow';
+  scenery: (b: Build, solid: (i: number, j: number) => boolean, map: GameMap) => void;
 }
 
 /** Striped awning made of slats. */
@@ -48,8 +50,77 @@ function awning(b: Build, x: number, z: number, len: number, along: 'x' | 'z', o
 }
 const at = (i: number, j: number): [number, number] => [(i + 0.5) * CELL, (j + 0.5) * CELL];
 
+/** Building tops picked at random but always the same: x, z and a number from 0 to 1. */
+function tops(map: GameMap, share: number, salt: number) {
+  const out: V3[] = [];
+  for (let j = 1; j < map.h - 1; j++) for (let i = 1; i < map.w - 1; i++) {
+    if (map.heights[j * map.w + i] !== WALL || rnd(i * 13 + j * 7 + salt) > share) continue;
+    const [x, z] = at(i, j); out.push([x, z, rnd(i * 5 + j * 3 + salt)]);
+  }
+  return out;
+}
+const pine = (b: Build, x: number, y: number, z: number, k: number) => { b.tube(0.16 * k, 0.2 * k, 0.8 * k, '#7a5236', [x, y + 0.4 * k, z], {}, 7); for (let n = 0; n < 3; n++) { b.add(new THREE.ConeGeometry((1.25 - n * 0.3) * k, 1.4 * k, 9), '#2f7a5a', [x, y + (1.3 + n * 0.85) * k, z]); b.add(new THREE.ConeGeometry((0.72 - n * 0.18) * k, 0.8 * k, 9), '#ffffff', [x, y + (1.64 + n * 0.85) * k, z]); } };
+function mountains(b: Build, W: number, H: number, rock: string) {
+  for (let n = 0; n < 11; n++) { const a = (n / 11) * 6.28 + 0.3, r = 125 + rnd(n) * 40, h = 38 + rnd(n + 4) * 34, x = W + Math.cos(a) * r, z = H + Math.sin(a) * r; b.add(new THREE.ConeGeometry(h * 0.9, h, 7), rock, [x, h / 2 - 3, z], { r: [0, n, 0] }); b.add(new THREE.ConeGeometry(h * 0.42, h * 0.46, 7), '#ffffff', [x, h * 0.775 - 3 + 0.4, z], { r: [0, n, 0] }); }
+}
+/** Lamps on a string between two walls. */
+function bulbs(b: Build, x0: number, z0: number, x1: number, z1: number, colors: string[]) {
+  const n = Math.round(Math.hypot(x1 - x0, z1 - z0) / 1.3);
+  for (let k = 0; k <= n; k++) { const t = k / n, y = 5.4 - Math.sin(t * Math.PI) * 1.1; b.ball(0.2, colors[k % colors.length], [x0 + (x1 - x0) * t, y, z0 + (z1 - z0) * t], { s: [1, 1.25, 1] }, 7); }
+  b.box(Math.abs(x1 - x0) || 0.04, 0.03, Math.abs(z1 - z0) || 0.04, '#39404f', [(x0 + x1) / 2, 5.1, (z0 + z1) / 2]);
+}
+
 const THEMES: Record<string, Theme> = {
+  harbour: {
+    kind: 'works',
+    wall: (i, j) => (i < 17 ? (j < 24 ? '#e9c46a' : '#d98f6a') : i > 26 ? (j < 17 ? '#7fb4c9' : '#e6d3b1') : j < 11 ? '#9cc5a1' : '#efe3c8'),
+    trim: '#fffaf0', roofs: ['#3f6f86', '#4a7d95', '#386477'], grout: '#b9b09c', tile: [32, 20, 70],
+    sky: [[1, 0.78, 0.56], [0.62, 0.78, 0.86], [0.2, 0.44, 0.68]], hemi: ['#e6f0ff', '#d0a878', 1.75], sun: ['#ffdca8', 2.6], fog: '#e3d3bb', around: '#2b86a3', clouds: '#fff0dc',
+    scenery: (b, solid, map) => {
+      for (const [x, z, k] of tops(map, 0.05, 3)) {
+        if (k < 0.4) { b.box(1.8, 1.1, 1.8, '#efe3c8', [x, 4.55, z]); b.add(new THREE.ConeGeometry(1.55, 1.1, 4), '#c95f45', [x, 5.6, z], { r: [0, Math.PI / 4, 0] }); }
+        else if (k < 0.7) { b.tube(0.4, 0.5, 2.6, '#d9785a', [x, 5.3, z], {}, 10); b.tube(0.5, 0.5, 0.25, '#fff6de', [x, 6.5, z], {}, 10); } else for (let n = 0; n < 3; n++) b.box(1.8, 0.55, 0.8, ['#e8553a', '#1b8a84', '#f6c945'][(n + Math.floor(k * 30)) % 3], [x, 4.3 + n * 0.56, z + (n % 2) * 0.12]);
+      }
+      // Loading cranes along the quay
+      for (const z of [30, 62, 88]) { const x = 90; for (const s of [-1, 1]) for (const t of [-1, 1]) b.box(0.5, 16, 0.5, '#e8553a', [x + s * 2, 7, z + t * 2]); b.box(5, 0.7, 5, '#c63f2a', [x, 15, z]); b.box(24, 0.8, 1, '#e8553a', [x - 6, 17.5, z]); b.box(2.4, 2, 2.4, '#fff6de', [x, 16.4, z]); b.box(0.08, 6, 0.08, '#39404f', [x - 15, 14.2, z]); b.box(2.6, 1.5, 1.6, '#2f7fb8', [x - 15, 10.6, z]); }
+      // Lighthouse and boats
+      for (let n = 0; n < 6; n++) b.tube(2.5 - n * 0.22, 2.7 - n * 0.22, 3, n % 2 ? '#e8553a' : '#fff6de', [-14, n * 3, 24], {}, 16); b.tube(1.4, 1.4, 1.8, '#ffe27a', [-14, 17.6, 24], {}, 12); b.add(new THREE.ConeGeometry(1.9, 1.6, 14), '#c63f2a', [-14, 19.3, 24]);
+      for (const [x, z, c] of [[-18, 62, '#1b8a84'], [112, 44, '#e8553a'], [108, 84, '#f6c945'], [40, 118, '#2f7fb8'], [30, -20, '#c63f2a']] as [number, number, string][]) { b.soft(5, 2.2, 14, c, [x, -0.4, z], {}, 0.9); b.box(3, 2.4, 4, '#fff6de', [x, 1.9, z + 2.4]); b.tube(0.12, 0.16, 9, '#7a5236', [x, 5, z - 2], {}, 8); b.add(new THREE.ConeGeometry(2.6, 6.5, 3), '#fffaf0', [x, 5.8, z - 2], { s: [0.12, 1, 1] }); }
+      awning(b, 42, 6, 8, 'x', 1, '#e8553a'); awning(b, 36, 60, 8, 'z', 1, '#1b8a84'); awning(b, 84, 48, 8, 'z', -1, '#2f7fb8');
+    },
+  },
+  bazaar: {
+    kind: 'fair',
+    wall: (i, j) => (j < 14 ? (i > 24 ? '#e0a05f' : '#c98aa8') : j > 27 ? (i > 20 ? '#e58f7a' : '#8fa8d8') : i < 9 ? '#b08ad0' : i > 38 ? '#7fc0b0' : '#e8c987'),
+    trim: '#ffe9b8', roofs: ['#3d3470', '#4a3f82', '#352d63'], grout: '#6d5f86', tile: [28, 24, 58],
+    sky: [[0.95, 0.5, 0.42], [0.36, 0.28, 0.58], [0.08, 0.09, 0.28]], hemi: ['#d8ccff', '#e0a070', 1.95], sun: ['#ffd2a8', 1.9], fog: '#a5708f', around: '#3b4a5e', clouds: '#c98aa8',
+    scenery: (b, solid, map) => {
+      for (const [x, z, k] of tops(map, 0.06, 11)) {
+        if (k < 0.55) { const c = ['#e8553a', '#1b8a84', '#2f7fb8', '#c94f8a'][Math.floor(k * 7)]; for (let n = 0; n < 8; n++) b.add(new THREE.ConeGeometry(1.5, 1.6, 2, 1, false, (n / 8) * Math.PI * 2, Math.PI / 4), n % 2 ? '#fff1d6' : c, [x, 4.8, z]); b.ball(0.16, '#f6c945', [x, 5.65, z], {}, 7); }
+        else { b.ball(1, k < 0.8 ? '#2f8f8a' : '#d9a441', [x, 4.6, z], { s: [1, 1.15, 1] }, 12); b.box(2, 0.7, 2, '#fff1d6', [x, 4.3, z]); b.tube(0.03, 0.06, 1, '#f6c945', [x, 6.1, z], {}, 6); }
+      }
+      const c = ['#ffd873', '#ff9a5c', '#ff6f91', '#8fe0d0'];
+      for (const z of [35, 41, 50, 55]) bulbs(b, 36, z, 56, z, c); for (const x of [18, 24, 30, 62, 68]) bulbs(b, x, 40, x, 49, c);
+      for (const x of [52, 60, 68]) bulbs(b, x, 60, x, 82, c); for (const x of [54, 62, 70]) bulbs(b, x, 4, x, 26, c); for (const z of [14, 24, 32]) bulbs(b, 8, z, 14, z, c); for (const z of [60, 68]) bulbs(b, 6, z, 12, z, c); for (const x of [16, 24]) bulbs(b, x, 64, x, 72, c);
+      b.ball(9, '#fff3cf', [150, 95, -120], {}, 20);
+      awning(b, 20, 40, 6, 'x', 1, '#e8553a'); awning(b, 70, 66, 8, 'x', 1, '#c94f8a'); awning(b, 50, 16, 6, 'z', 1, '#1b8a84'); awning(b, 70, 40, 6, 'z', 1, '#2f7fb8'); awning(b, 14, 10, 8, 'x', 1, '#7b3fa0'); awning(b, 14, 64, 8, 'x', 1, '#1b8a84');
+    },
+  },
+  glacier: {
+    kind: 'snow',
+    wall: (i, j) => (i < 17 && j < 18 ? '#e79a8a' : i > 29 && j > 26 ? '#7fb0dc' : i > 13 && i < 33 && j > 13 && j < 34 ? '#cfd8e6' : i < 13 ? '#b3a0d8' : '#93cdbf'),
+    trim: '#ffffff', roofs: ['#f4f8ff', '#e6eefb', '#ffffff'], grout: '#a9bfd6', tile: [214, 30, 80],
+    sky: [[0.72, 0.9, 0.86], [0.36, 0.62, 0.82], [0.12, 0.24, 0.55]], hemi: ['#e8f4ff', '#a2b4d8', 1.75], sun: ['#ffeccc', 2.1], fog: '#c6dcea', around: '#d5e6f2', clouds: '#f2fbff',
+    scenery: (b, solid, map) => {
+      for (const [x, z, k] of tops(map, 0.1, 5)) {
+        if (k < 0.72) pine(b, x, WALL, z, 0.8 + k); else if (k < 0.88) { b.ball(1.15, '#ffffff', [x, 4.1, z], {}, 12); b.box(0.5, 0.7, 2.5, '#5b86b8', [x, 4.3, z]); } else { b.tube(0.1, 0.1, 4, '#39404f', [x, 6, z], {}, 6); b.add(new THREE.SphereGeometry(1, 14, 6, 0, 6.3, 0, 1.1), '#e8eef5', [x, 7.6, z], { r: [1.9, k * 20, 0] }); b.ball(0.16, '#e8553a', [x, 8.1, z], {}, 7); }
+      }
+      mountains(b, map.w, map.h, '#6f8cb8');
+      awning(b, 14, 11, 8, 'x', 1, '#e8553a', '#ffffff'); awning(b, 76, 65, 8, 'x', 1, '#2f7fb8', '#ffffff');
+    },
+  },
   brine: {
+    kind: 'works',
     wall: (i, j) => (j >= 24 ? '#f0b45c' : i < 12 ? (j < 13 ? '#8ccfb4' : '#f1e2bd') : i > 19 ? (j < 13 ? '#ef8a6c' : '#f1e2bd') : '#7fc0d6'),
     trim: '#fff6de', roofs: ['#c95f45', '#d9785a', '#b9543f'], grout: '#d9c9a3', tile: [40, 34, 72],
     sky: [[1, 0.86, 0.62], [0.45, 0.8, 0.88], [0.13, 0.5, 0.72]], hemi: ['#dff3ff', '#d9a86a', 1.75], sun: ['#ffe9c2', 2.5], fog: '#cfe9dc', around: '#2fa4b8', clouds: '#fffaf0',
@@ -65,6 +136,7 @@ const THEMES: Record<string, Theme> = {
     },
   },
   fair: {
+    kind: 'fair',
     wall: (i, j) => (i + j < 20 ? '#e58fb0' : i + j > 48 ? '#7fb7e8' : i < 9 || i > 23 ? '#f3d9a4' : '#b79be0'),
     trim: '#fff1d6', roofs: ['#6b4a9c', '#7a56ad', '#5d3f8c'], grout: '#8d7a9a', tile: [285, 14, 70], planks: true,
     sky: [[1, 0.66, 0.5], [0.72, 0.47, 0.75], [0.24, 0.2, 0.5]], hemi: ['#e9d4ff', '#c98a8f', 1.8], sun: ['#ffc79a', 2.3], fog: '#d9a6b8', around: '#5a8a6a', clouds: '#ffc9c0',
@@ -90,12 +162,12 @@ const THEMES: Record<string, Theme> = {
     },
   },
   peak: {
+    kind: 'snow',
     wall: (i, j) => (j < 12 ? '#a7d3e8' : j > 21 ? '#f2b3bd' : i < 6 || i > 25 ? '#d8c3a5' : '#c7b5e0'),
     trim: '#ffffff', roofs: ['#f7fbff', '#eaf3fb', '#ffffff'], grout: '#c3d7e6', tile: [205, 34, 86],
     sky: [[0.95, 0.93, 0.92], [0.6, 0.82, 0.95], [0.2, 0.48, 0.8]], hemi: ['#eef8ff', '#a9c2dd', 1.7], sun: ['#fff4dc', 2.1], fog: '#dcebf5', around: '#e6f1f8', clouds: '#ffffff',
-    scenery: (b, solid) => {
-      const pine = (x: number, y: number, z: number, k: number) => { b.tube(0.16 * k, 0.2 * k, 0.8 * k, '#7a5236', [x, y + 0.4 * k, z], {}, 7); for (let n = 0; n < 3; n++) { b.add(new THREE.ConeGeometry((1.25 - n * 0.3) * k, 1.4 * k, 9), '#2f7a5a', [x, y + (1.3 + n * 0.85) * k, z]); b.add(new THREE.ConeGeometry((0.72 - n * 0.18) * k, 0.8 * k, 9), '#ffffff', [x, y + (1.64 + n * 0.85) * k, z]); } };
-      for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) if (solid(i, j) && rnd(i * 13 + j * 7) > 0.86) { const [x, z] = at(i, j); pine(x, WALL, z, 0.8 + rnd(i + j * 3) * 0.7); }
+    scenery: (b, solid, { w: W, h: H }) => {
+      for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) if (solid(i, j) && rnd(i * 13 + j * 7) > 0.86) { const [x, z] = at(i, j); pine(b, x, WALL, z, 0.8 + rnd(i + j * 3) * 0.7); }
       // Giant cones on the plant roof
       for (const [i, j, c] of [[10, 12, '#f28aa5'], [21, 11, '#9be0c4'], [15, 23, '#f6c945'], [8, 23, '#9be0c4'], [16, 1, '#f28aa5']] as [number, number, string][]) {
         if (!solid(i, j)) continue;
@@ -113,8 +185,8 @@ const THEMES: Record<string, Theme> = {
 };
 
 /** Splits scenery into squares, so whatever is behind the camera is not drawn at all. */
-function chunks(scene: THREE.Group, g: THREE.BufferGeometry, mat: THREE.Material) {
-  const N = 4, p = g.attributes.position.array, cells = Array.from({ length: N * N }, () => [] as number[]), part = (v: number, size: number) => Math.max(0, Math.min(N - 1, Math.floor((v / (size * CELL)) * N)));
+function chunks(scene: THREE.Group, g: THREE.BufferGeometry, mat: THREE.Material, W: number, H: number) {
+  const N = W > 40 ? 6 : 4, p = g.attributes.position.array, cells = Array.from({ length: N * N }, () => [] as number[]), part = (v: number, size: number) => Math.max(0, Math.min(N - 1, Math.floor((v / (size * CELL)) * N)));
   for (let t = 0; t < p.length; t += 9) cells[part((p[t + 2] + p[t + 5] + p[t + 8]) / 3, H) * N + part((p[t] + p[t + 3] + p[t + 6]) / 3, W)].push(t / 3);
   for (const list of cells) {
     if (!list.length) continue;
@@ -130,7 +202,7 @@ function chunks(scene: THREE.Group, g: THREE.BufferGeometry, mat: THREE.Material
 }
 
 export function buildLevel(map: GameMap) {
-  const scene = new THREE.Group(), theme = THEMES[map.id], { heights, props } = map, snow = map.id === 'peak', fair = map.id === 'fair';
+  const scene = new THREE.Group(), theme = THEMES[map.id], { heights, props, w: W, h: H } = map, snow = theme.kind === 'snow', fair = theme.kind === 'fair';
   const pos: number[] = [], nor: number[] = [], uv: number[] = [], col: number[] = [];
   const quad = (p: number[][], n: number[], w: number, h: number, c: THREE.Color, k0 = 1, k1 = 1) => {
     const [a, b, d, e] = p;
@@ -158,19 +230,37 @@ export function buildLevel(map: GameMap) {
     const roof = new THREE.Color(theme.roofs[Math.floor(rnd(j * W + i) * 3)]);
     quad([[x0, WALL, z1], [x1, WALL, z1], [x1, WALL, z0], [x0, WALL, z0]], [0, 1, 0], 1, 1, roof);
   }
+  // Raised floors: the sides go with the walls, the tops get the floor pattern.
+  const tp: number[] = [], tuv: number[] = [];
+  for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
+    const y = map.floor[j * W + i]; if (!y || solid(i, j)) continue;
+    const x0 = i * CELL, x1 = x0 + CELL, z0 = j * CELL, z1 = z0 + CELL;
+    for (const [x, z] of [[x0, z1], [x1, z1], [x1, z0], [x0, z1], [x1, z0], [x0, z0]]) { tp.push(x, y, z); tuv.push(x / (W * CELL), 1 - z / (H * CELL)); }
+    const face = new THREE.Color(theme.wall(i, j)).multiplyScalar(0.72), lip = new THREE.Color(theme.trim);
+    for (const [di, dj, a, b, n] of [[-1, 0, [x0, z0], [x0, z1], [-1, 0, 0]], [1, 0, [x1, z1], [x1, z0], [1, 0, 0]], [0, -1, [x1, z0], [x0, z0], [0, 0, -1]], [0, 1, [x0, z1], [x1, z1], [0, 0, 1]]] as [number, number, number[], number[], number[]][]) {
+      const low = solid(i + di, j + dj) ? y : map.floor[(j + dj) * W + i + di]; if (low >= y - 0.01) continue;
+      const edge = Math.max(low, y - 0.14);
+      if (edge > low) quad([[a[0], low, a[1]], [b[0], low, b[1]], [b[0], edge, b[1]], [a[0], edge, a[1]]], n, 1, (edge - low) / 2, face);
+      quad([[a[0], edge, a[1]], [b[0], edge, b[1]], [b[0], y, b[1]], [a[0], y, a[1]]], n, 1, 0.07, lip);
+    }
+  }
   const g = new THREE.BufferGeometry();
   for (const [k, a, n] of [['position', pos, 3], ['normal', nor, 3], ['uv', uv, 2], ['color', col, 3]] as [string, number[], number][]) g.setAttribute(k, new THREE.Float32BufferAttribute(a, n));
-  chunks(scene, g, new THREE.MeshLambertMaterial({ map: wallTex(), vertexColors: true }));
+  chunks(scene, g, new THREE.MeshLambertMaterial({ map: wallTex(), vertexColors: true }), W, H);
 
   const ft = floorTex(theme); ft.repeat.set(W / 2, H / 2);
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(W * CELL, H * CELL), new THREE.MeshLambertMaterial({ map: ft }));
   floor.rotation.x = -Math.PI / 2; floor.position.set(W, 0, H); floor.receiveShadow = true;
   scene.add(floor);
+  if (tp.length) {
+    const tg = new THREE.BufferGeometry(); tg.setAttribute('position', new THREE.Float32BufferAttribute(tp, 3)); tg.setAttribute('uv', new THREE.Float32BufferAttribute(tuv, 2)); tg.computeVertexNormals();
+    const top = new THREE.Mesh(tg, floor.material); top.castShadow = top.receiveShadow = true; scene.add(top);
+  }
 
   // --- Props ---
   const b = new Build(), glass = new Build();
   for (const p of props) {
-    const x = (p.x + 0.5) * CELL, z = (p.y + 0.5) * CELL, k = rnd(p.x * 31 + p.y);
+    const x = (p.x + 0.5) * CELL, z = (p.y + 0.5) * CELL, k = rnd(p.x * 31 + p.y); b.lift = glass.lift = p.base;
     const wood = (fair ? ['#e58fb0', '#7fb7e8', '#f3d9a4'] : snow ? ['#bfe3f2', '#d6eefa', '#aed6ea'] : ['#c98d4e', '#b87a3f', '#d79c5b'])[Math.floor(k * 3)], edge = fair ? '#6b4a9c' : snow ? '#ffffff' : '#8c5a2e';
     if (p.prop === 'crate' || p.prop === 'tall') {
       for (let n = 0; n < (p.prop === 'tall' ? 2 : 1); n++) {
@@ -207,6 +297,7 @@ export function buildLevel(map: GameMap) {
       glass.tube(0.95, 0.95, 2.55, '#d6f5a8', [x, 1.62, z], {}, 22);
     }
   }
+  b.lift = glass.lift = 0;
   const rides = props.filter((p) => p.prop === 'ride');
   if (rides.length) {
     const cx = (Math.min(...rides.map((p) => p.x)) + Math.max(...rides.map((p) => p.x)) + 1) * CELL / 2, cz = (Math.min(...rides.map((p) => p.y)) + Math.max(...rides.map((p) => p.y)) + 1) * CELL / 2;
@@ -219,8 +310,8 @@ export function buildLevel(map: GameMap) {
     ice.rotation.x = -Math.PI / 2; ice.position.set((i + w / 2) * CELL, 0.015, (j + h / 2) * CELL); ice.receiveShadow = true; scene.add(ice);
     for (let n = 0; n < 14; n++) b.box(0.6 + rnd(n) * 1.6, 0.012, 0.04, '#ffffff', [(i + 0.5 + rnd(n + 2) * (w - 1)) * CELL, 0.025, (j + 0.5 + rnd(n + 5) * (h - 1)) * CELL], { r: [0, rnd(n + 9) * 3, 0] });
   }
-  theme.scenery(b, (i, j) => heights[j * W + i] === WALL);
-  chunks(scene, b.geo(), new THREE.MeshLambertMaterial({ vertexColors: true }));
+  theme.scenery(b, (i, j) => heights[j * W + i] === WALL, map);
+  chunks(scene, b.geo(), new THREE.MeshLambertMaterial({ vertexColors: true }), W, H);
   if (!glass.empty) scene.add(new THREE.Mesh(glass.geo(), new THREE.MeshPhongMaterial({ vertexColors: true, transparent: true, opacity: 0.38, shininess: 90, depthWrite: false })));
 
   // Site letters painted on the floor
@@ -233,15 +324,15 @@ export function buildLevel(map: GameMap) {
       c.fillStyle = '#fff6de'; c.font = "190px 'Lilita One', sans-serif"; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(s.name, S / 2, S / 2 + 10);
     }, false);
     const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshLambertMaterial({ map: t, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
-    m.rotation.x = -Math.PI / 2; m.position.set((s.x0 + s.x1) / 2, 0.02, (s.z0 + s.z1) / 2); scene.add(m);
+    m.rotation.x = -Math.PI / 2; m.position.set((s.x0 + s.x1) / 2, map.floorAt((s.x0 + s.x1) / 2, (s.z0 + s.z1) / 2) + 0.02, (s.z0 + s.z1) / 2); scene.add(m);
   });
 
   // --- Light, sea and sky ---
   scene.add(new THREE.HemisphereLight(...theme.hemi));
   const sun = new THREE.DirectionalLight(...theme.sun);
   sun.position.set(W + 34, 52, H + 22); sun.target.position.set(W, 0, H); sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
-  Object.assign(sun.shadow.camera, { left: -46, right: 46, top: 46, bottom: -46, near: 5, far: 130 });
+  const span = Math.max(46, Math.hypot(W, H) * 0.97), res = span > 50 ? 3072 : 2048; sun.shadow.mapSize.set(res, res);
+  Object.assign(sun.shadow.camera, { left: -span, right: span, top: span, bottom: -span, near: 5 - (span - 46), far: 130 + (span - 46) });
   sun.shadow.bias = -0.0008; sun.shadow.normalBias = 0.05;
   scene.add(sun, sun.target);
 

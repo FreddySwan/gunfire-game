@@ -284,6 +284,15 @@ export const jarGeo = () => memo('jar', () => {
   return b.geo();
 });
 
+/** Grenades by kind: pickle jar, flour bag, glitter ball, hot sauce. */
+export const nadeGeo = (kind: number) => (kind === 0 ? jarGeo() : memo(`nade${kind}`, () => {
+  const b = new Build();
+  if (kind === 1) { b.soft(0.26, 0.28, 0.2, '#f4ead0', [0, 0, 0], {}, 0.08); b.soft(0.2, 0.08, 0.12, '#e3d3ac', [0, 0.17, 0], {}, 0.03); b.box(0.14, 0.12, 0.21, '#2f7fb8', [0, -0.01, 0]); }
+  if (kind === 2) { b.ball(0.15, '#dfe6f2', [0, 0, 0], {}, 12); for (let n = 0; n < 18; n++) { const y = 1 - (n / 17) * 2, r = Math.sqrt(1 - y * y), a = n * 2.4; b.box(0.055, 0.055, 0.055, ['#ff6f91', '#f6c945', '#6fd0ff', '#ffffff'][n % 4], [Math.cos(a) * r * 0.14, y * 0.14, Math.sin(a) * r * 0.14], { r: [a, n, 0] }); } b.tube(0.03, 0.03, 0.07, '#f6c945', [0, 0.17, 0], {}, 8); }
+  if (kind === 3) { b.tube(0.09, 0.1, 0.24, '#d8321c', [0, -0.03, 0]); b.tube(0.035, 0.08, 0.1, '#d8321c', [0, 0.13, 0]); b.tube(0.045, 0.045, 0.07, '#2f8a3a', [0, 0.21, 0]); b.box(0.02, 0.1, 0.12, '#ffe27a', [0.095, -0.03, 0]); }
+  return b.geo();
+}));
+
 export const crateGeo = () => memo('mystery', () => {
   const b = new Build();
   b.soft(0.8, 0.8, 0.8, '#7b3fa0', [0, 0.45, 0], {}, 0.08);
