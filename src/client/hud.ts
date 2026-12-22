@@ -1,6 +1,6 @@
 // Everything drawn with HTML on top of the 3D view.
-import { DRAW_TIME, LOOT_TEXT, OFFERS, PERKS, RAIDER, TWISTS, WEAPONS, type Card } from '../sim/config.ts';
-import { CELL, H, MAPS, W, type GameMap } from '../sim/map.ts';
+import { DRAW_TIME, LOOT_TEXT, NADES, OFFERS, PERKS, RAIDER, TWISTS, WEAPONS, type Card } from '../sim/config.ts';
+import { CELL, MAPS, type GameMap } from '../sim/map.ts';
 import { t } from './i18n.ts';
 import type { Thumbs } from './view.ts';
 import { FLAG, type LobbyPlayer, type Snap } from '../sim/protocol.ts';
@@ -32,11 +32,11 @@ export class Hud {
   onCard = (_: number) => {}; onBuy = (_: number) => {};
   private wantBuy = -2;
 
-  constructor() { this.grid = document.createElement('canvas'); this.grid.width = 352; this.grid.height = 396; this.setMap(MAPS[0]); }
+  constructor() { this.grid = document.createElement('canvas'); this.setMap(MAPS[0]); }
   setMap(m: GameMap) {
     this.level = m;
-    const g = this.grid.getContext('2d')!, s = 5.5; g.setTransform(2, 0, 0, 2, 0, 0); g.clearRect(0, 0, 176, 198);
-    for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { const c = j * W + i, h = m.heights[c]; if (h === 4) continue; g.fillStyle = h ? '#7f9a8a' : m.ground[c] === 1 ? '#9bdcf2' : m.ground[c] === 2 ? '#ef7a60' : '#e9d9b0'; g.fillRect(i * s, j * s, s + 0.5, s + 0.5); }
+    const g = this.grid.getContext('2d')!, s = 5.5, W = m.w, H = m.h; this.grid.width = W * s * 2; this.grid.height = H * s * 2; g.setTransform(2, 0, 0, 2, 0, 0);
+    for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { const c = j * W + i, h = m.heights[c]; if (h === 4) continue; g.fillStyle = !m.open(c) ? '#7f9a8a' : m.floor[c] ? (m.floor[c] > 1 ? '#fff3cf' : '#d2bb8a') : m.ground[c] === 1 ? '#9bdcf2' : m.ground[c] === 2 ? '#ef7a60' : '#e9d9b0'; g.fillRect(i * s, j * s, s + 0.5, s + 0.5); }
     g.font = "400 26px 'Lilita One'"; g.textAlign = 'center'; g.fillStyle = '#0f4c55';
     for (const q of m.sites) g.fillText(q.name, ((q.x0 + q.x1) / 2 / CELL) * s, ((q.z0 + q.z1) / 2 / CELL) * s + 9);
   }
@@ -58,7 +58,7 @@ export class Hud {
     set('pts', String(s.me.pts));
     set('gname', gunName(me[9], (me[8] & FLAG.gold) !== 0)); $('gun').classList.toggle('gold', (me[8] & FLAG.gold) !== 0);
     set('ammo', String(s.me.ammo)); const none = s.me.ammo + s.me.spare <= 0; set('spare', none ? t('No ammo') : `/ ${s.me.spare}`);
-    $('gun').classList.toggle('low', s.me.ammo <= s.me.mag * 0.25); $('gun').classList.toggle('out', none || s.me.spare <= 0); set('jars', String(s.me.jars));
+    $('gun').classList.toggle('low', s.me.ammo <= s.me.mag * 0.25); $('gun').classList.toggle('out', none || s.me.spare <= 0); this.nades(s.me.nades); const bl = (s.ph === 'draw' ? 0 : Math.min(1, s.me.blind / 0.8)).toFixed(2); if (last.get('blind') !== bl) { last.set('blind', bl); $('blind').style.opacity = bl; }
     const raider = s.roles[squad] === RAIDER;
     $('b-use').classList.toggle('show', s.me.can !== '' || s.me.use > 0); set('b-use', t(raider ? 'Plant' : 'Unplug'));
     $('prog').style.display = s.me.use > 0 ? 'block' : 'none'; ($('prog').firstElementChild as HTMLElement).style.width = `${s.me.use * 100}%`; $('prog').lastElementChild!.textContent = t(raider ? 'Planting' : 'Unplugging');
@@ -77,6 +77,22 @@ export class Hud {
     if (this.bannerT > 0 && (this.bannerT -= dt) <= 0) $('banner').textContent = '';
     // Twenty times a second is plenty for a map this small.
     if ((this.mapT += dt) > 0.05) { this.mapT = 0; this.map(s, yaw, pos, mine, squad); } this.draw(s, dt);
+  }
+
+  nade = 0; onNade = (_: number) => {}; private stock: number[] = [];
+  /** Shows the grenades. Moves on to another kind once the chosen one has run out. */
+  private nades(have: number[]) {
+    this.stock = have; const box = $('nades');
+    if (!box.children.length) NADES.forEach((n, i) => { const b = el('button'), img = document.createElement('img'); img.src = this.thumbs.nade(i); img.alt = t(n.name); b.append(img, el('em')); b.addEventListener('pointerdown', (e) => { e.stopPropagation(); this.pickNade(i); }); box.append(b); });
+    if (!have[this.nade]) { const n = have.findIndex((v) => v > 0); if (n >= 0) this.nade = n; }
+    const key = `${have}|${this.nade}`; if (last.get('nades') === key) return; last.set('nades', key); this.onNade(this.nade);
+    [...box.children].forEach((b, i) => { b.className = `${i === this.nade ? 'pick' : ''}${have[i] ? '' : ' none'}`; b.lastElementChild!.textContent = have[i] > 1 ? String(have[i]) : ''; });
+    $<HTMLImageElement>('jarpic').src = this.thumbs.nade(this.nade); set('jars', String(have[this.nade])); $('b-jar').classList.toggle('none', !have[this.nade]); set('nname', t(NADES[this.nade].name));
+  }
+  /** A kind by number, -1 for the next one that is left, -2 for the one before. */
+  pickNade(i: number) {
+    if (i < 0) { const step = i === -1 ? 1 : NADES.length - 1; let n = this.nade; for (let k = 0; k < NADES.length; k++) { n = (n + step) % NADES.length; if (this.stock[n]) break; } i = n; }
+    if (i >= NADES.length || !this.stock[i] || i === this.nade) return; this.nade = i; play('click'); this.nades(this.stock);
   }
 
   private marks = new Map<string, HTMLElement>();
@@ -119,7 +135,11 @@ export class Hud {
   loot(id: string) { toast(t(LOOT_TEXT[id] ?? id)); }
 
   private map(s: Snap, yaw: number, pos: { x: number; z: number }, mine: number, squad: number) {
-    const g = $<HTMLCanvasElement>('map').getContext('2d')!, k = 5.5 / CELL; g.setTransform(2, 0, 0, 2, 0, 0); g.clearRect(0, 0, 176, 198); g.globalAlpha = 0.85; g.drawImage(this.grid, 0, 0, 176, 198); g.globalAlpha = 1;
+    const g = $<HTMLCanvasElement>('map').getContext('2d')!, k = 5.5 / CELL; g.setTransform(2, 0, 0, 2, 0, 0); g.clearRect(0, 0, 176, 198);
+    // Large maps do not fit at a readable size, so the picture follows the player.
+    const fit = (p: number, view: number, all: number) => (all <= view ? (all - view) / 2 : Math.max(0, Math.min(all - view, p * k - view / 2))), full = 5.5, ox = fit(pos.x, 176, this.level.w * full), oz = fit(pos.z, 198, this.level.h * full);
+    g.translate(-ox, -oz); g.globalAlpha = 0.85; g.drawImage(this.grid, 0, 0, this.level.w * full, this.level.h * full); g.globalAlpha = 1;
+    for (const z of s.z) { g.fillStyle = z[1] ? 'rgba(232,60,30,.75)' : 'rgba(255,255,255,.85)'; g.beginPath(); g.arc(z[2] * k, z[4] * k, z[5] * k, 0, 7); g.fill(); }
     const dot = (x: number, z: number, c: string, r = 5) => { g.fillStyle = c; g.strokeStyle = '#16232b'; g.lineWidth = 1.5; g.beginPath(); g.arc(x * k, z * k, r, 0, 7); g.fill(); g.stroke(); };
     this.level.ammoSpots.forEach(([x, z], i) => { if (s.bx[i]) { g.fillStyle = '#2f8a3a'; g.fillRect(x * k - 4, z * k - 3, 8, 6); } });
     for (const c of s.c) { g.fillStyle = '#7b3fa0'; g.fillRect(c[1] * k - 4, c[2] * k - 4, 8, 8); }
@@ -179,6 +199,8 @@ export class Hud {
         row.append(img, text); list.push(row);
       });
     }
+    list.push(el('h3', '', t('Grenades')));
+    NADES.forEach((n, i) => { const row = el('div', 'gunrow'), img = document.createElement('img'), text = el('div'); img.src = this.thumbs.nade(i); img.alt = ''; text.append(el('b', '', t(n.name)), el('p', '', t(n.blurb))); row.append(img, text); list.push(row); });
     $('guns').replaceChildren(...list);
   }
 
@@ -208,8 +230,8 @@ export class Hud {
   board(s: Snap, title: string, final: boolean) {
     $('boardh').textContent = title; $('boardrow').hidden = !final; if (!final) $('reward').hidden = true;
     for (const q of [0, 1]) {
-      const tb = $(`tb${q}`), cap = el('caption', '', `${roleName(s.roles[q])}: ${s.sc[q]}`), head = el('tr'); head.append(el('th', '', t('Player')), el('th', '', t('KO')), el('th', '', t('Out')));
-      const rows = s.f.slice(q * 4, q * 4 + 4).sort((a, b) => b[10] - a[10]).map((f) => { const r = el('tr', f[0] === this.you ? 'me' : ''); r.append(el('td', '', this.names[f[0]] + (this.levels[f[0]] ? ` · ${t('lv {n}', { n: this.levels[f[0]] })}` : '')), el('td', '', String(f[10])), el('td', '', String(f[11]))); return r; });
+      const tb = $(`tb${q}`), cap = el('caption', '', `${roleName(s.roles[q])}: ${s.sc[q]}`), head = el('tr'); head.append(el('th', '', t('Player')), el('th', '', t('KO')), el('th', '', t('Help')), el('th', '', t('Out')));
+      const rows = s.f.slice(q * 4, q * 4 + 4).sort((a, b) => b[10] - a[10]).map((f) => { const r = el('tr', f[0] === this.you ? 'me' : ''); r.append(el('td', '', this.names[f[0]] + (this.levels[f[0]] ? ` · ${t('lv {n}', { n: this.levels[f[0]] })}` : '')), el('td', '', String(f[10])), el('td', '', String(f[12] ?? 0)), el('td', '', String(f[11]))); return r; });
       tb.replaceChildren(cap, head, ...rows);
     }
     $('board').hidden = false;

@@ -48,7 +48,11 @@ An account is a name, a password, an outfit and an inventory in one SQLite file 
 
 ## Maps and languages
 
-The host picks one of three maps, or leaves it on random: Brine Works (seaside pickle factory), Wobbly Fair (funfair with bounce pads) and Snowcone Peak (ice cream plant with a slippery pond). A map is one entry in `src/sim/map.ts` plus a look in `src/client/level.ts`.
+There are six maps. The three large ones have long lanes, connectors, raised floors with stairs and several ways to each site: Old Harbour, Night Bazaar and Glacier Station. Three small ones are there for quick games: Brine Works, Wobbly Fair (bounce pads) and Snowcone Peak (slippery pond). Random picks a large one. A map is one entry in `src/sim/map.ts` plus a look in `src/client/level.ts`, and can have any size.
+
+## Moving and grenades
+
+Running straight ahead turns into a sprint, C or the slide button slides under shots, and jumping at a tall crate climbs it. Everybody starts a round with a pickle jar (explodes), a flour bag (cloud that blocks sight, for bots too), a glitter ball (dazzles whoever looks at it) and hot sauce (burning floor). Hold the button to see the path, let go to throw. Helping with a knockout and several knockouts in a row give extra match points.
 
 The interface is in English and Ukrainian. It follows the browser's language, and the menu has a switch. Texts are in `src/client/i18n.ts`, and a test fails when one is missing.
 

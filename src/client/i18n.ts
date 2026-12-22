@@ -13,7 +13,7 @@ export const UK: Record<string, string> = {
   'Invite link copied': 'Запрошення скопійовано', 'Join my Gunfire game': 'Приєднуйся до моєї гри в Gunfire', 'You were invited. Enter a name and tap Join.': "Тебе запросили. Введи ім'я й натисни «Увійти».",
   'Connecting': "З'єднуємося", 'Connection lost. Reconnecting': "Зв'язок втрачено. Підключаємося знову", 'Could not reach the server.': "Не вдалося з'єднатися із сервером.", 'Room codes have 5 letters.': 'Код кімнати має 5 літер.',
   'This game is full.': 'У цій грі вже немає місць.', 'Please reload the page.': 'Перезавантаж сторінку.', 'The server is full. Try again in a few minutes.': 'Сервер переповнений. Спробуй за кілька хвилин.', 'No game with that code. It may have ended.': 'Гри з таким кодом немає. Можливо, вона вже закінчилася.',
-  'Map': 'Мапа', 'Random map': 'Випадкова мапа', 'Brine Works': 'Розсільний завод', 'Wobbly Fair': 'Хиткий ярмарок', 'Snowcone Peak': 'Вершина Морозива',
+  'Map': 'Мапа', 'Random large map': 'Випадкова велика мапа', 'small': 'мала', 'Old Harbour': 'Стара гавань', 'Night Bazaar': 'Нічний базар', 'Glacier Station': 'Станція «Льодовик»', 'Brine Works': 'Розсільний завод', 'Wobbly Fair': 'Хиткий ярмарок', 'Snowcone Peak': 'Вершина Морозива',
   // Settings and help
   'Settings': 'Налаштування', 'Look speed': 'Швидкість огляду', 'Auto-fire on touch when aiming at someone': 'Автовогонь на сенсорі, коли приціл на супернику', 'Mute sound': 'Вимкнути звук', 'Leave game': 'Вийти з гри', 'Resume': 'Продовжити', 'Got it': 'Зрозуміло',
   'Raiders': 'Рейдери', 'Wardens': 'Вартові', 'Cards:': 'Картки:', 'Purple crates': 'Фіолетові ящики', 'Lucky hits': 'Щасливі влучання', 'Touch:': 'Сенсор:', 'Keyboard:': 'Клавіатура:',
@@ -21,9 +21,16 @@ export const UK: Record<string, string> = {
   'stop them, or hold Unplug next to the planted Boombox for 5 seconds.': 'зупиняють їх або тримають «Вимкнути» біля встановленого Бумбокса 5 секунд.',
   'before every round, keep one of three random weapon and perk pairs.': 'перед кожним раундом обери одну з трьох випадкових пар «зброя та бонус».',
   'hold something good. Usually.': 'ховають щось корисне. Зазвичай.', 'do double damage. A squad that is behind gets more of them.': 'завдають подвійної шкоди. Команді, що програє, щастить частіше.',
-  'Maps:': 'Мапи:', 'red pads throw you into the air, and the frozen pond is slippery.': 'червоні батути підкидають угору, а замерзлий ставок слизький.',
+  'Maps:': 'Мапи:', 'the large ones have long lanes, raised floors and several ways to each site. Red pads throw you into the air, and ice is slippery.': 'на великих є довгі проходи, підвищення та кілька шляхів до кожної точки. Червоні батути підкидають угору, а лід слизький.',
+  'Grenades:': 'Гранати:', 'one of each kind every round. A pickle jar explodes, a flour bag hides everyone, a glitter ball dazzles whoever looks at it, and hot sauce sets the floor on fire. Hold the button to see where it lands, let go to throw.': 'щораунду по одній кожного виду. Банка огірків вибухає, мішок борошна ховає всіх у хмарі, куля блискіток засліплює тих, хто на неї дивиться, а гострий соус підпалює підлогу. Утримуй кнопку, щоб побачити, куди впаде, і відпусти, щоб кинути.',
+  'Moving:': 'Рух:', 'run straight ahead without shooting and you start to sprint. Slide to duck under shots. Jump at a tall crate to climb it.': 'біжи прямо й не стріляй, і почнеться спринт. Підкат допомагає пройти під пострілами. Стрибни на високий ящик, щоб вилізти на нього.',
+  'Teamwork:': 'Команда:', 'hurting or dazzling somebody a team-mate knocks out gives 50 points. Several knockouts in a row give a bonus.': 'якщо ти поранив або засліпив того, кого вибив товариш, отримуєш 50 очок. За кілька нокаутів поспіль є бонус.',
+  'Health': "Здоров'я", 'slowly returns up to 60 when nobody has hit you for 5 seconds.': 'повільно відновлюється до 60, якщо в тебе 5 секунд ніхто не влучав.',
   // Buttons
-  'Fire': 'Вогонь', 'Jump': 'Стрибок', 'Aim': 'Приціл', 'Reload': 'Перезарядити', 'Throw pickle jar': 'Кинути банку огірків', 'Menu': 'Меню', 'Plant': 'Поставити', 'Unplug': 'Вимкнути', '1st': '1-ша', '3rd': '3-тя',
+  'Fire': 'Вогонь', 'Jump': 'Стрибок', 'Aim': 'Приціл', 'Reload': 'Перезарядити', 'Throw grenade': 'Кинути гранату', 'Slide': 'Підкат', 'Help': 'Допомога',
+  'Grenades': 'Гранати', 'Blows up after a moment': 'Вибухає за мить', 'A thick cloud nobody can see through': 'Густа хмара, крізь яку нічого не видно', 'Dazzles everyone who looks at it': 'Засліплює всіх, хто на неї дивиться', 'Sets the floor on fire': 'Підпалює підлогу',
+  'Pickle jar': 'Банка огірків', 'Flour bag': 'Мішок борошна', 'Glitter ball': 'Куля блискіток', 'Hot sauce': 'Гострий соус',
+  'Double knockout!': 'Подвійний нокаут!', 'Triple knockout!': 'Потрійний нокаут!', 'Unstoppable!': 'Не спинити!', 'Bonus points': 'Бонусні очки', 'You helped knock out {n}': 'Ти допоміг вибити: {n}', '{n} is dazzled': '{n}: засліплення', 'Menu': 'Меню', 'Plant': 'Поставити', 'Unplug': 'Вимкнути', '1st': '1-ша', '3rd': '3-тя',
   'Switch to first person': 'Вид від першої особи', 'Switch to third person': 'Вид від третьої особи', 'Main menu': 'Головне меню', 'Play again': 'Грати ще',
   // Draw
   'Round {n}: you are a Raider': 'Раунд {n}: ти Рейдер', 'Round {n}: you are a Warden': 'Раунд {n}: ти Вартовий',
@@ -46,7 +53,7 @@ export const UK: Record<string, string> = {
   'Plain Day': 'Звичайний день', 'Nothing weird. Suspicious.': 'Нічого дивного. Підозріло.', 'Moon Shoes': 'Місячні черевики', 'Gravity is on a break': 'Гравітація на перерві', 'Big Noggins': 'Великі голови', 'Heads are twice the size': 'Голови вдвічі більші', 'Bouncy Bullets': 'Стрибучі кулі', 'Shots ricochet off walls': 'Постріли відскакують від стін',
   'Lucky Hour': 'Щаслива година', 'Lucky hits happen three times as often': 'Щасливі влучання втричі частіші', 'Sugar Rush': 'Цукровий вибух', 'Everybody runs faster': 'Усі бігають швидше', 'Crate Rain': 'Дощ із ящиків', 'Mystery crates keep falling': 'Таємничі ящики падають і падають', 'Brine Fog': 'Розсільний туман', 'You can barely see': 'Майже нічого не видно',
   // Crates
-  'Snack! +50 health': "Перекус! +50 здоров'я", 'Bubble wrap! +50 armor': 'Бульбашкова плівка! +50 броні', 'Your weapon turned golden!': 'Твоя зброя стала золотою!', '{n} ms': '{n} мс', 'Counting your reward': 'Рахуємо нагороду', 'The reward could not be saved.': 'Не вдалося зберегти нагороду.', 'Your team can see everyone': 'Твоя команда бачить усіх', 'Turbo shoes!': 'Турбокросівки!', '+2 pickle jars': '+2 банки огірків', 'It was a spring!': 'Це була пружина!', 'Empty. Just confetti.': 'Порожньо. Лише конфеті.',
+  'Snack! +50 health': "Перекус! +50 здоров'я", 'Bubble wrap! +50 armor': 'Бульбашкова плівка! +50 броні', 'Your weapon turned golden!': 'Твоя зброя стала золотою!', '{n} ms': '{n} мс', 'Counting your reward': 'Рахуємо нагороду', 'The reward could not be saved.': 'Не вдалося зберегти нагороду.', 'Your team can see everyone': 'Твоя команда бачить усіх', 'Turbo shoes!': 'Турбокросівки!', 'Grenades! +1 of each kind': 'Гранати! +1 кожного виду', 'It was a spring!': 'Це була пружина!', 'Empty. Just confetti.': 'Порожньо. Лише конфеті.',
   // Skins, cases, levels and shop
   "Inventory": "Інвентар",
   "Shop": "Магазин",
@@ -63,7 +70,7 @@ export const UK: Record<string, string> = {
   "Levels:": "Рівні:",
   "every match gives experience and coins, and often a case or a skin. Skins only change looks.": "кожен матч дає досвід і монети, а часто ще й кейс або скін. Скіни змінюють лише вигляд.",
   "left thumb moves, right thumb looks. Push the stick a little to walk, all the way to run. Drag the fire button to aim while shooting.": "лівий палець рухає, правий обертає камеру. Трохи відхили джойстик, щоб іти, і до краю, щоб бігти. Тягни кнопку вогню, щоб цілитися під час стрільби.",
-  "WASD, mouse, Shift walk, Space jump, R reload, E plant or unplug, G jar, V camera, Tab scores.": "WASD, миша, Shift: повільна хода, пробіл: стрибок, R: перезаряджання, E: поставити або вимкнути, G: банка, V: камера, Tab: рахунок.",
+  "WASD, mouse, Shift walk, Space jump, C slide, R reload, E plant or unplug, hold G to throw, Q or 1 to 4 to choose a grenade, V camera, Tab scores.": "WASD, миша, Shift: повільна хода, пробіл: стрибок, C: підкат, R: перезаряджання, E: поставити або вимкнути, утримуй G: кидок, Q або 1–4: вибір гранати, V: камера, Tab: рахунок.",
   "Suit": "Костюм",
   "Work clothes": "Робочий одяг",
   "Recoil": "Віддача, °",

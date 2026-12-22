@@ -37,6 +37,9 @@ export class Fx {
     this.confetti(x, y + 0.3, z, Math.min(160, Math.round(r * 16)), 4 + r);
   }
 
+  /** Bright sparkle that spreads out, for a glitter ball. */
+  sparkle(x: number, y: number, z: number) { const q = this.rings.find((o) => o.t > 0.4) ?? this.rings[0]; q.t = 0; q.r = 2.4; q.m.position.set(x, y, z); q.m.visible = true; this.confetti(x, y, z, 120, 8); }
+
   update(dt: number) {
     const o = this.o;
     // Nothing in the air: skip the work and the upload to the graphics chip.

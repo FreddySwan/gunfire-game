@@ -19,9 +19,11 @@ const $ = (id: string) => document.getElementById(id)!;
 
 export class Input {
   mx = 0; mz = 0; lookX = 0; lookY = 0; touch = matchMedia('(pointer: coarse)').matches;
-  down = { fire: false, jump: false, reload: false, use: false, jar: false };
+  down = { fire: false, jump: false, reload: false, use: false, jar: false, slide: false };
+  /** Chosen kind of grenade. Holding its button aims, letting go throws. */
+  nade = 0; toss = false;
   zoom = false; active = false;
-  onView = () => {}; onCard = (_: number) => {}; onScore = (_: boolean) => {};
+  onView = () => {}; onCard = (_: number) => {}; onScore = (_: boolean) => {}; onNade = (_: number) => {};
   private keys = new Set<string>(); private move = -1; private mox = 0; private moy = 0; private looks = new Map<number, [number, number]>();
 
   constructor(surface: HTMLElement) {
@@ -64,10 +66,10 @@ export class Input {
     addEventListener('pointerup', up); addEventListener('pointercancel', up);
     addEventListener('contextmenu', (e) => e.preventDefault());
 
-    for (const k of ['fire', 'jump', 'reload', 'use', 'jar'] as const) {
+    for (const k of ['fire', 'jump', 'reload', 'use', 'jar', 'slide'] as const) {
       const b = $(`b-${k}`);
-      b.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); b.setPointerCapture(e.pointerId); this.down[k] = true; b.classList.add('on'); if (k === 'fire') this.looks.set(e.pointerId, [e.clientX, e.clientY]); });
-      for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(t, () => { this.down[k] = false; b.classList.remove('on'); });
+      b.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); b.setPointerCapture(e.pointerId); this.down[k] = true; b.classList.add('on'); if (k === 'fire' || k === 'jar') this.looks.set(e.pointerId, [e.clientX, e.clientY]); });
+      for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(t, () => { if (k === 'jar' && this.down.jar && t === 'pointerup') this.toss = true; this.down[k] = false; b.classList.remove('on'); });
     }
     $('b-zoom').addEventListener('pointerdown', (e) => { e.stopPropagation(); this.zoom = !this.zoom; });
     $('b-view').addEventListener('pointerdown', (e) => { e.stopPropagation(); this.onView(); });
@@ -80,17 +82,19 @@ export class Input {
       this.mode(false); this.keys.add(e.code);
       if (e.code === 'KeyV') this.onView();
       if (/^Digit[1-7]$/.test(e.code)) this.onCard(+e.code[5] - 1);
+      if (e.code === 'KeyQ') this.onNade(-1);
       this.fromKeys();
     });
     addEventListener('keyup', (e) => { this.keys.delete(e.code); if (e.code === 'Tab') this.onScore(false); if (this.active && !this.touch) this.fromKeys(); });
+    addEventListener('wheel', (e) => { if (this.active && document.pointerLockElement === surface) this.onNade(e.deltaY > 0 ? -1 : -2); }, { passive: true });
     addEventListener('blur', () => this.clear());
   }
   private fromKeys() {
     const k = (...c: string[]) => c.some((q) => this.keys.has(q));
     this.mx = +k('KeyD', 'ArrowRight') - +k('KeyA', 'ArrowLeft'); this.mz = +k('KeyW', 'ArrowUp') - +k('KeyS', 'ArrowDown');
     const pace = (k('ShiftLeft', 'ShiftRight') ? STROLL : 1) / Math.max(1, Math.hypot(this.mx, this.mz)); this.mx *= pace; this.mz *= pace;
-    this.down.jump = k('Space'); this.down.reload = k('KeyR'); this.down.use = k('KeyE', 'KeyF'); this.down.jar = k('KeyG', 'KeyQ');
+    this.down.jump = k('Space'); this.down.reload = k('KeyR'); this.down.use = k('KeyE', 'KeyF'); this.down.slide = k('KeyC'); const jar = k('KeyG'); if (this.down.jar && !jar) this.toss = true; this.down.jar = jar;
   }
-  clear() { this.keys.clear(); this.mx = this.mz = 0; for (const k of Object.keys(this.down) as (keyof Input['down'])[]) this.down[k] = false; this.zoom = false; this.move = -1; this.looks.clear(); $('stick').classList.remove('on'); }
+  clear() { this.keys.clear(); this.mx = this.mz = 0; for (const k of Object.keys(this.down) as (keyof Input['down'])[]) this.down[k] = false; this.toss = false; this.zoom = false; this.move = -1; this.looks.clear(); $('stick').classList.remove('on'); }
   private mode(t: boolean) { this.touch = t; document.body.classList.toggle('touch', t); }
 }

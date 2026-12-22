@@ -1,11 +1,11 @@
 // The authoritative match. No rendering, no networking, no timers of its own:
 // call step() at TICK and read the state back.
 import {
-  AMMO_RESPAWN, BODY_R, BONK, BOOM_TIME, BTN, CRATE_LOOT, DRAW_TIME, EYE, GRAVITY, HEAD_R, HEAD_Y, LIVE_TIME, OVER_TIME,
-  OFFERS, PERKS, PLANT_TIME, POINTS, RAIDER, SQUAD_SIZE, SWAP_AFTER, TICK, TWISTS, UNPLUG_TIME, WARDEN, WEAPONS, WIN_ROUNDS, lookSize,
+  AMMO_RESPAWN, ASSIST_TIME, BODY_R, BONK, BOOM_TIME, BTN, CHAIN_TIME, CRATE_LOOT, DAZZLE, DRAW_TIME, EYE, GRAVITY, HEAD_R, HEAD_Y, LIVE_TIME, NADES, NADE_BITS, NADE_GRAVITY, OVER_TIME,
+  OFFERS, PERKS, PLANT_TIME, POINTS, RAIDER, REST, SLIDE, SQUAD_SIZE, SWAP_AFTER, TICK, TWISTS, UNPLUG_TIME, WARDEN, WEAPONS, WIN_ROUNDS, ZONES, lookSize,
   type Card, type Look, type Role,
 } from './config.ts';
-import { MAPS, cellAt, type GameMap } from './map.ts';
+import { MAPS, type GameMap } from './map.ts';
 import { moveBody, type Body, type Cmd, type MoveEnv } from './move.ts';
 import { Brain } from './bots.ts';
 import { dress, randomGear, type Gear } from './items.ts';
@@ -17,19 +17,37 @@ export interface Fighter extends Body {
   id: number; squad: 0 | 1; name: string; human: boolean; brain: Brain;
   yaw: number; pitch: number; hp: number; armor: number; alive: boolean;
   weapon: number; gold: boolean; perk: number; look: Look; gear: Gear; ammo: number; spare: number; heat: number; slowT: number; markT: number; reloadT: number; fireT: number;
-  jars: number; jarT: number; rushT: number; wobbled: boolean; using: number; badLuck: number;
+  /** Grenades left of each kind, in the order of NADES. */
+  nades: number[]; blindT: number; hitBy: Map<number, number>; chain: number; chainT: number; assists: number;
+  jarT: number; rushT: number; wobbled: boolean; using: number; badLuck: number;
   cards: Card[]; picked: number; points: number; buy: number; kills: number; deaths: number; hurtT: number;
-  trail: { t: number; x: number; y: number; z: number }[];
+  trail: { t: number; x: number; y: number; z: number; low: number }[];
   queue: Cmd[]; ack: number; credit: number;
 }
 
-interface Jar { id: number; by: number; x: number; y: number; z: number; vx: number; vy: number; vz: number; fuse: number; dmg: number; contact: boolean; blast: number }
+interface Jar { id: number; by: number; kind: number; x: number; y: number; z: number; vx: number; vy: number; vz: number; fuse: number; dmg: number; contact: boolean; blast: number }
+/** `y` is the height above the floor while it falls. */
 export interface Crate { id: number; x: number; z: number; y: number }
+/** What a flour bag or a bottle of hot sauce leaves behind. */
+export interface Zone { id: number; kind: 'flour' | 'sauce'; by: number; x: number; y: number; z: number; r: number; t: number }
 export interface Boombox { state: 'none' | 'held' | 'dropped' | 'planted' | 'done'; x: number; y: number; z: number; by: number; t: number; site: number; prog: number }
 
 const PI2 = Math.PI * 2;
 /** Longest delay that shots are corrected for: the trip to the server plus the client's playback delay. */
 const REWIND = 0.4;
+/** Where a grenade leaves the hand and how fast. The aiming line uses this too. */
+export function tossFrom(f: { x: number; y: number; z: number; vx: number; vz: number; slide: number }, yaw: number, pitch: number, speed: number) {
+  const [dx, dy, dz] = dirOf(yaw, Math.min(1.4, pitch + 0.12));
+  return { x: f.x + dx * 0.5, y: f.y + EYE - lowOf(f) + dy * 0.3, z: f.z + dz * 0.5, vx: dx * speed + f.vx * 0.4, vy: dy * speed + 1.5, vz: dz * speed + f.vz * 0.4 };
+}
+/** Moves a grenade by one step and bounces it. Returns what it touched. */
+export function fly(map: GameMap, j: { x: number; y: number; z: number; vx: number; vy: number; vz: number }, gravity: number, dt: number) {
+  j.vy -= gravity * dt;
+  const d = Math.hypot(j.vx, j.vy, j.vz) * dt || 1e-6, s = dt / d, h = map.raycast(j.x, j.y, j.z, j.vx * s, j.vy * s, j.vz * s, d), go = h ? s * Math.max(0, h.t - 0.02) : dt;
+  j.x += j.vx * go; j.y += j.vy * go; j.z += j.vz * go;
+  if (h) { if (h.nx) j.vx *= -0.5; else if (h.nz) j.vz *= -0.5; else { j.vy *= -0.45; j.vx *= 0.7; j.vz *= 0.7; } }
+  return h;
+}
 export const angDiff = (a: number, b: number) => { const d = (a - b) % PI2; return d > Math.PI ? d - PI2 : d < -Math.PI ? d + PI2 : d; };
 export const dirOf = (yaw: number, pitch: number): [number, number, number] =>
   [-Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch)];
@@ -40,6 +58,13 @@ export function spreadOf(w: { spread: number; run: number; bloom: number }, v: n
   const running = Math.max(0, Math.min(1, (v - 0.8) / 4));
   return (w.spread * (1 + (w.run - 1) * running) * (1 + w.bloom * heat) + (ground || !w.spread ? 0 : 0.03)) * (zoom ? 0.55 : 1);
 }
+/** How far a sliding body is lowered. Eyes, head and body all go down by this much. */
+export const lowOf = (b: { slide: number }) => (b.slide > 0 ? SLIDE.low : 0);
+/** Whether a flour cloud hides one point from the other. Each cloud is x, y, z, radius. */
+export function veiled(clouds: readonly (readonly number[])[], ax: number, ay: number, az: number, bx: number, by: number, bz: number) {
+  const dx = bx - ax, dy = by - ay, dz = bz - az, d2 = dx * dx + dy * dy + dz * dz || 1e-6;
+  return clouds.some(([x, y, z, r]) => { const k = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy + (z - az) * dz) / d2)); return Math.hypot(ax + dx * k - x, ay + dy * k - y, az + dz * k - z) < r * 0.85; });
+}
 const perkIs = (f: Fighter, id: string) => PERKS[f.perk]?.id === id;
 
 /** Commands kept while a connection stalls, half a second's worth. */
@@ -49,7 +74,7 @@ export class World {
   t = 0; phase: Phase = 'draw'; phaseT = DRAW_TIME; round = 0; score: [number, number] = [0, 0];
   twist = 0; winner = -1; reason = '';
   fighters: Fighter[] = [];
-  jars: Jar[] = []; crates: Crate[] = [];
+  jars: Jar[] = []; zones: Zone[] = []; crates: Crate[] = [];
   /** Ammo boxes: seconds until each one is back. 0 means it is there. */
   boxes: number[] = [];
   bomb: Boombox = { state: 'none', x: 0, y: 0, z: 0, by: -1, t: 0, site: -1, prog: 0 };
@@ -64,9 +89,9 @@ export class World {
     for (let i = 0; i < SQUAD_SIZE * 2; i++) {
       this.fighters.push({
         id: i, squad: (i < SQUAD_SIZE ? 0 : 1), name: names[i], human: false, brain: new Brain(),
-        x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, ground: true, jumps: 0, held: false,
+        x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, ground: true, jumps: 0, held: false, slide: 0, run: 0,
         yaw: 0, pitch: 0, hp: 100, armor: 0, alive: true, weapon: 0, gold: false, perk: 0, look: [0, 0, 0, 0], gear: [], ammo: 0, spare: 0, heat: 0, slowT: 0, markT: 0, reloadT: 0, fireT: 0,
-        jars: 1, jarT: 0, rushT: 0, wobbled: false, using: 0, badLuck: 0, cards: [], picked: -1, points: 0, buy: -1, kills: 0, deaths: 0, hurtT: 9,
+        nades: NADES.map(() => 1), blindT: 0, hitBy: new Map(), chain: 0, chainT: 0, assists: 0, jarT: 0, rushT: 0, wobbled: false, using: 0, badLuck: 0, cards: [], picked: -1, points: 0, buy: -1, kills: 0, deaths: 0, hurtT: 9,
         trail: [], queue: [], ack: 0, credit: 0,
       });
     }
@@ -90,17 +115,17 @@ export class World {
   private startRound() {
     this.round++;
     this.phase = 'draw'; this.phaseT = DRAW_TIME; this.reason = ''; this.winner = -1;
-    this.jars = []; this.crates = []; this.boxes = this.map.ammoSpots.map(() => 0); this.reveal = [0, 0];
+    this.jars = []; this.zones = []; this.crates = []; this.boxes = this.map.ammoSpots.map(() => 0); this.reveal = [0, 0];
     this.twist = this.round === 1 ? 0 : 1 + Math.floor(this.rand() * (TWISTS.length - 1));
     this.crateT = 8;
     const seat = [0, 0];
     for (const f of this.fighters) {
       const role = this.roleOf(f.squad), [x, z] = this.map.spawns[role][seat[f.squad]++];
       Object.assign(f, {
-        x, z, y: 0, vx: 0, vy: 0, vz: 0, ground: true, jumps: 0, yaw: this.map.spawnYaw(x, z), pitch: 0,
-        hp: 100, armor: 0, alive: true, jars: 1, jarT: 0, rushT: 0, wobbled: false, using: 0, reloadT: 0, fireT: 0, hurtT: 9, picked: -1, buy: -1, trail: [], heat: 0, slowT: 0, markT: 0,
+        x, z, y: this.map.floorAt(x, z), vx: 0, vy: 0, vz: 0, ground: true, jumps: 0, slide: 0, run: 0, yaw: this.map.spawnYaw(x, z), pitch: 0,
+        hp: 100, armor: 0, alive: true, nades: NADES.map(() => 1), blindT: 0, chain: 0, chainT: 0, jarT: 0, rushT: 0, wobbled: false, using: 0, reloadT: 0, fireT: 0, hurtT: 9, picked: -1, buy: -1, trail: [], heat: 0, slowT: 0, markT: 0,
       });
-      f.cards = this.drawCards(f);
+      f.hitBy.clear(); f.cards = this.drawCards(f);
       f.brain.newRound(this, f);
     }
     // A human raider carries the Boombox when there is one.
@@ -197,12 +222,13 @@ export class World {
         f.credit = Math.min(BACKLOG, f.credit + 1);
         while (f.queue.length && f.credit >= 1) { f.credit--; const c = f.queue.shift()!; this.apply(f, c, dt); f.ack = c.seq; }
       } else this.apply(f, f.brain.think(this, f, dt), dt);
-      f.trail.push({ t: this.t, x: f.x, y: f.y, z: f.z });
+      f.trail.push({ t: this.t, x: f.x, y: f.y, z: f.z, low: lowOf(f) });
       if (f.trail.length > 20) f.trail.shift();
-      f.rushT = Math.max(0, f.rushT - dt); f.slowT = Math.max(0, f.slowT - dt); f.markT = Math.max(0, f.markT - dt); f.hurtT += dt;
+      f.rushT = Math.max(0, f.rushT - dt); f.slowT = Math.max(0, f.slowT - dt); f.markT = Math.max(0, f.markT - dt); f.hurtT += dt; f.blindT = Math.max(0, f.blindT - dt); f.chainT = Math.max(0, f.chainT - dt);
+      if (f.alive && this.phase === 'live' && f.hurtT > REST.after && f.hp < REST.upTo) f.hp = Math.min(REST.upTo, f.hp + REST.rate * dt);
     }
     this.stepJars(dt);
-    if (this.phase === 'live') { this.stepBomb(dt); this.stepCrates(dt); this.checkEnd(); }
+    if (this.phase === 'live') { this.stepBomb(dt); this.stepCrates(dt); this.stepZones(dt); this.checkEnd(); }
     this.reveal = this.reveal.map((r) => Math.max(0, r - dt));
   }
 
@@ -227,9 +253,7 @@ export class World {
     f.yaw = c.yaw; f.pitch = Math.max(-1.45, Math.min(1.45, c.pitch));
     f.jarT = Math.max(0, f.jarT - dt); f.fireT = Math.max(0, f.fireT - dt);
     this.useBomb(f, (c.b & BTN.use) !== 0, dt);
-    const landing = f.y;
     moveBody(this.map, f, c, this.envOf(f), dt);
-    if (landing > f.y + 3) f.y = Math.max(f.y, 0);
     if (this.phase !== 'live' && this.phase !== 'over') return;
 
     const w = WEAPONS[f.weapon], fire = (c.b & BTN.fire) !== 0 && f.using <= 0;
@@ -246,24 +270,27 @@ export class World {
       this.shoot(f, c);
     }
     f.heat = Math.max(0, Math.min(1, f.heat + (fire && f.ammo > 0 && f.reloadT <= 0 ? dt / 1.6 : -dt * 1.5)));
-    if ((c.b & BTN.jar) && f.jars > 0 && f.jarT <= 0) {
-      f.jars--; f.jarT = 0.8;
-      this.launch(f, c, 13, 60, 1.5, false);
+    const kind = (c.b >> NADE_BITS) & 3;
+    if ((c.b & BTN.jar) && f.nades[kind] > 0 && f.jarT <= 0 && f.using <= 0) {
+      f.nades[kind]--; f.jarT = 0.8; const n = NADES[kind];
+      this.jars.push({ id: this.nextId++, by: f.id, kind, ...tossFrom(f, c.ay, c.ap, n.speed), fuse: n.fuse, dmg: 60, contact: false, blast: 4.2 });
+      this.emit('throw', { i: f.id, k: kind });
     }
   }
 
   // --- Weapons ------------------------------------------------------------
 
+  /** Shells of the weapons that fire in an arc. */
   private launch(f: Fighter, c: Cmd, speed: number, dmg: number, fuse: number, contact: boolean, blast = 4.2) {
     const [dx, dy, dz] = dirOf(c.ay, Math.min(1.4, c.ap + (speed > 30 ? 0.02 : 0.12)));
-    this.jars.push({ id: this.nextId++, by: f.id, x: f.x + dx * 0.5, y: f.y + EYE + dy * 0.3, z: f.z + dz * 0.5, vx: dx * speed + f.vx * 0.4, vy: dy * speed + (speed > 30 ? 0 : 1.5), vz: dz * speed + f.vz * 0.4, fuse, dmg, contact, blast });
+    this.jars.push({ id: this.nextId++, by: f.id, kind: 0, x: f.x + dx * 0.5, y: f.y + EYE - lowOf(f) + dy * 0.3, z: f.z + dz * 0.5, vx: dx * speed + f.vx * 0.4, vy: dy * speed + (speed > 30 ? 0 : 1.5), vz: dz * speed + f.vz * 0.4, fuse, dmg, contact, blast });
     this.emit('throw', { i: f.id });
   }
 
   private bonk(f: Fighter, c: Cmd) {
     this.emit('bonk', { i: f.id });
-    const [dx, dy, dz] = dirOf(c.ay, c.ap), hit = this.hitFighter(f, f.x, f.y + EYE, f.z, dx, dy, dz, BONK.range, c.rt);
-    if (!hit || this.map.raycast(f.x, f.y + EYE, f.z, dx, dy, dz, hit.t)) return;
+    const [dx, dy, dz] = dirOf(c.ay, c.ap), hit = this.hitFighter(f, f.x, f.y + EYE - lowOf(f), f.z, dx, dy, dz, BONK.range, c.rt);
+    if (!hit || this.map.raycast(f.x, f.y + EYE - lowOf(f), f.z, dx, dy, dz, hit.t)) return;
     hit.f.vx += dx * 7; hit.f.vz += dz * 7;
     this.hurt(hit.f, f, BONK.dmg, false, hit.f.x, hit.f.y + 1.2, hit.f.z);
   }
@@ -278,7 +305,7 @@ export class World {
     for (let n = 0; n < w.pellets; n++) {
       const a = this.rand() * PI2, r = Math.sqrt(this.rand()) * spread;
       let [dx, dy, dz] = dirOf(c.ay + Math.cos(a) * r, c.ap + Math.sin(a) * r);
-      let ox = f.x, oy = f.y + EYE, oz = f.z, left = w.range;
+      let ox = f.x, oy = f.y + EYE - lowOf(f), oz = f.z, left = w.range;
       for (let bounce = 0; bounce < (this.twistIs('bouncy') ? 4 : 1); bounce++) {
         const wall = this.map.raycast(ox, oy, oz, dx, dy, dz, left);
         const far = wall ? wall.t : left;
@@ -317,8 +344,8 @@ export class World {
     const hr = HEAD_R * (this.twistIs('noggin') ? 2 : 1), hy = HEAD_Y + (hr - HEAD_R);
     for (const f of this.fighters) {
       if (!f.alive || f.squad === by.squad || skip?.has(f.id)) continue;
-      const p = by.human ? this.past(f, rt) : f;
-      const lx = p.x - ox, ly = p.y + hy - oy, lz = p.z - oz;
+      const p = by.human ? this.past(f, rt) : { x: f.x, y: f.y, z: f.z, low: lowOf(f) };
+      const lx = p.x - ox, ly = p.y + hy - p.low - oy, lz = p.z - oz;
       const m = lx * dx + ly * dy + lz * dz, d2 = lx * lx + ly * ly + lz * lz - m * m;
       if (m > 0 && d2 < hr * hr) {
         const t = m - Math.sqrt(hr * hr - d2);
@@ -328,7 +355,7 @@ export class World {
       const a = dx * dx + dz * dz, b = lx * dx + lz * dz, q = b * b - a * (lx * lx + lz * lz - BODY_R * BODY_R);
       if (a > 1e-6 && q > 0) {
         const t = (b - Math.sqrt(q)) / a, y = oy + dy * t;
-        if (t > 0 && t < max && y > p.y && y < p.y + 1.25 && (!best || t < best.t)) best = { f, t, head: false };
+        if (t > 0 && t < max && y > p.y && y < p.y + 1.25 - p.low && (!best || t < best.t)) best = { f, t, head: false };
       }
     }
     return best;
@@ -341,10 +368,10 @@ export class World {
       const a = f.trail[i - 1], b = f.trail[i];
       if (a.t <= t) {
         const k = Math.min(1, (t - a.t) / (b.t - a.t));
-        return { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, z: a.z + (b.z - a.z) * k };
+        return { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, z: a.z + (b.z - a.z) * k, low: b.low };
       }
     }
-    return f;
+    return { x: f.x, y: f.y, z: f.z, low: lowOf(f) };
   }
 
   private honk(f: Fighter, c: Cmd, dmg: number, range: number) {
@@ -368,20 +395,29 @@ export class World {
     const soak = Math.min(to.armor, Math.round(d * 0.7));
     to.armor -= soak; d -= soak; to.hp -= d; to.hurtT = 0;
     this.emit('hit', { by: by?.id ?? -1, to: to.id, d: d + soak, l: lucky, h: head, x: +x.toFixed(1), y: +y.toFixed(1), z: +z.toFixed(1) });
-    if (by && by !== to) to.brain.onHurt(by);
+    if (by && by !== to) { to.brain.onHurt(by); if (by.squad !== to.squad) to.hitBy.set(by.id, this.t); }
     if (to.hp > 0) return;
     if (perkIs(to, 'wobble') && !to.wobbled) {
       to.wobbled = true;
       if (this.rand() < 0.5) { to.hp = 25; this.emit('wobble', { i: to.id }); return; }
     }
     to.hp = 0; to.alive = false; to.deaths++; to.using = 0;
-    if (by && by !== to) { by.kills++; this.earn(by, POINTS.ko); if (perkIs(by, 'snack')) by.hp = Math.min(100, by.hp + 40); }
+    if (by && by !== to) { by.kills++; if (perkIs(by, 'snack')) by.hp = Math.min(100, by.hp + 40); }
     this.emit('ko', { by: by?.id ?? -1, to: to.id, w: by?.weapon ?? -1, l: lucky, h: head });
+    if (by && by !== to) this.credit(by, to);
     if (this.bomb.state === 'held' && this.bomb.by === to.id) {
       Object.assign(this.bomb, { state: 'dropped', x: to.x, y: Math.max(0, this.map.heightAt(to.x, to.z)), z: to.z, by: -1 });
       this.emit('dropped');
     }
     if (perkIs(to, 'party')) this.explode(to.x, to.y + 0.8, to.z, 4.5, 75, to);
+  }
+
+  /** Points for a knockout, for a quick row of them and for whoever helped. */
+  private credit(by: Fighter, to: Fighter) {
+    by.chain = by.chainT > 0 ? by.chain + 1 : 1; by.chainT = CHAIN_TIME;
+    this.earn(by, POINTS.ko + Math.min(3, by.chain - 1) * POINTS.chain);
+    if (by.chain > 1) this.emit('chain', { i: by.id, n: by.chain });
+    for (const [id, t] of to.hitBy) if (id !== by.id && this.t - t < ASSIST_TIME && this.fighters[id].squad === by.squad) { this.fighters[id].assists++; this.earn(this.fighters[id], POINTS.assist); this.emit('assist', { i: id, to: to.id }); }
   }
 
   private explode(x: number, y: number, z: number, r: number, dmg: number, by: Fighter) {
@@ -399,18 +435,53 @@ export class World {
 
   private stepJars(dt: number) {
     for (const j of [...this.jars]) {
-      j.fuse -= dt; j.vy -= (this.twistIs('moon') ? 6 : 16) * dt;
-      const d = Math.hypot(j.vx, j.vy, j.vz) * dt || 1e-6, s = dt / d;
-      const h = this.map.raycast(j.x, j.y, j.z, j.vx * s, j.vy * s, j.vz * s, d);
+      j.fuse -= dt;
+      const h = fly(this.map, j, this.twistIs('moon') ? 6 : NADE_GRAVITY, dt);
       let pop = j.fuse <= 0;
-      if (h) {
-        if (j.contact && !this.twistIs('bouncy')) pop = true;
-        j.x += j.vx * s * Math.max(0, h.t - 0.02); j.y += j.vy * s * Math.max(0, h.t - 0.02); j.z += j.vz * s * Math.max(0, h.t - 0.02);
-        if (h.nx) j.vx *= -0.5; else if (h.nz) j.vz *= -0.5; else { j.vy *= -0.45; j.vx *= 0.7; j.vz *= 0.7; }
-      } else { j.x += j.vx * dt; j.y += j.vy * dt; j.z += j.vz * dt; }
+      if (h && j.contact && !this.twistIs('bouncy')) pop = true;
+      if (h?.ny && NADES[j.kind].splat) pop = true;
       const by = this.fighters[j.by];
       if (j.contact && this.foes(by).some((o) => Math.hypot(o.x - j.x, o.y + 0.9 - j.y, o.z - j.z) < 0.95)) pop = true;
-      if (pop) { this.jars.splice(this.jars.indexOf(j), 1); this.explode(j.x, Math.max(0.1, j.y), j.z, j.blast, j.dmg, by); }
+      if (pop) { this.jars.splice(this.jars.indexOf(j), 1); this.pop(j, by); }
+    }
+  }
+
+  private pop(j: Jar, by: Fighter) {
+    const kind = NADES[j.kind].id, floor = this.map.floorAt(j.x, j.z), at = { x: +j.x.toFixed(1), y: +j.y.toFixed(1), z: +j.z.toFixed(1) };
+    if (kind === 'jar') { this.explode(j.x, Math.max(0.1, j.y), j.z, j.blast, j.dmg, by); return; }
+    this.emit('pop', { ...at, k: j.kind });
+    if (kind === 'glitter') { this.dazzle(j); return; }
+    const z = ZONES[kind as 'flour' | 'sauce'];
+    // Flour smothers burning sauce, and sauce does not catch where flour hangs.
+    if (kind === 'flour') this.zones = this.zones.filter((o) => o.kind !== 'sauce' || Math.hypot(o.x - j.x, o.z - j.z) > z.r + o.r * 0.6);
+    else if (this.zones.some((o) => o.kind === 'flour' && Math.hypot(o.x - j.x, o.z - j.z) < o.r)) return;
+    this.zones.push({ id: this.nextId++, kind: kind as 'flour' | 'sauce', by: j.by, x: at.x, y: kind === 'flour' ? floor + 1.1 : floor, z: at.z, r: z.r, t: z.time });
+  }
+
+  private dazzle(j: Jar) {
+    for (const f of this.fighters) {
+      if (!f.alive || (f.squad === this.fighters[j.by].squad && f.id !== j.by)) continue;
+      const dx = j.x - f.x, dy = j.y - f.y - EYE, dz = j.z - f.z, d = Math.hypot(dx, dy, dz) || 0.1;
+      if (d > DAZZLE.range || !this.map.canSee(f.x, f.y + EYE, f.z, j.x, j.y + 0.1, j.z) || veiled(this.clouds(), f.x, f.y + EYE, f.z, j.x, j.y, j.z)) continue;
+      const [ax, ay, az] = dirOf(f.yaw, f.pitch), facing = (ax * dx + ay * dy + az * dz) / d;
+      const t = DAZZLE.time * (facing > 0.45 ? 1 : facing > -0.1 ? 0.5 : 0.15) * (1 - (d / DAZZLE.range) * 0.5);
+      f.blindT = Math.max(f.blindT, t);
+      if (f.id !== j.by && t > 0.8) { this.emit('dazzled', { by: j.by, to: f.id }); f.hitBy.set(j.by, this.t); }
+    }
+  }
+
+  clouds() { return this.zones.filter((z) => z.kind === 'flour' && z.t > 0.8).map((z) => [z.x, z.y, z.z, z.r]); }
+
+  private zoneT = 0;
+  private stepZones(dt: number) {
+    for (const z of this.zones) z.t -= dt;
+    this.zones = this.zones.filter((z) => z.t > 0);
+    if ((this.zoneT -= dt) > 0) return;
+    this.zoneT = 0.25;
+    for (const z of this.zones) if (z.kind === 'sauce') for (const f of this.fighters) {
+      const own = f.id === z.by;
+      if (!f.alive || (!own && f.squad === this.fighters[z.by].squad) || f.y > z.y + 0.9 || f.y < z.y - 0.9 || Math.hypot(f.x - z.x, f.z - z.z) > z.r) continue;
+      this.hurt(f, this.fighters[z.by], ZONES.sauce.dps * this.zoneT, false, f.x, f.y + 0.6, f.z);
     }
   }
 
@@ -466,7 +537,7 @@ export class World {
   // --- Crates -------------------------------------------------------------
 
   private dropCrate() {
-    const free = this.map.crateSpots.filter(([x, z]) => this.map.heightAt(x, z) === 0 && !this.crates.some((c) => c.x === x && c.z === z));
+    const free = this.map.crateSpots.filter(([x, z]) => this.map.open(this.map.cellAt(x, z)) && !this.crates.some((c) => c.x === x && c.z === z));
     if (!free.length) return;
     const [x, z] = this.pick(free);
     this.crates.push({ id: this.nextId++, x, z, y: 14 });
@@ -476,12 +547,12 @@ export class World {
     if (this.twistIs('crates') && (this.crateT -= dt) <= 0) { this.crateT = 5; this.dropCrate(); }
     this.boxes.forEach((left, i) => {
       if (left > 0) { this.boxes[i] = Math.max(0, left - dt); return; }
-      const [x, z] = this.map.ammoSpots[i], f = this.fighters.find((o) => o.alive && Math.hypot(o.x - x, o.z - z) < 1.2 && o.y < 1.2 && this.refill(o, 1));
+      const [x, z] = this.map.ammoSpots[i], f = this.fighters.find((o) => o.alive && Math.hypot(o.x - x, o.z - z) < 1.2 && Math.abs(o.y - this.map.floorAt(x, z)) < 1.2 && this.refill(o, 1));
       if (f) { this.boxes[i] = AMMO_RESPAWN; this.emit('ammo', { i: f.id, x, z }); }
     });
     for (const c of [...this.crates]) {
       c.y = Math.max(0, c.y - 7 * dt);
-      const f = c.y < 0.5 && this.fighters.find((o) => o.alive && Math.hypot(o.x - c.x, o.z - c.z) < 1.25 && o.y < 1.2);
+      const f = c.y < 0.5 && this.fighters.find((o) => o.alive && Math.hypot(o.x - c.x, o.z - c.z) < 1.25 && Math.abs(o.y - this.map.floorAt(c.x, c.z)) < 1.2);
       if (f) { this.crates.splice(this.crates.indexOf(c), 1); this.open(f, c); }
     }
   }
@@ -503,7 +574,7 @@ export class World {
     if (loot === 'golden') this.arm(f, f.weapon, true); else this.refill(f, 1);
     if (loot === 'reveal') this.reveal[f.squad] = 7;
     if (loot === 'rush') f.rushT = 9;
-    if (loot === 'jars') f.jars += 2;
+    if (loot === 'jars') f.nades = f.nades.map((n) => n + 1);
     if (loot === 'spring') { f.vy = 13; f.ground = false; f.jumps = 9; }
     this.emit('crate', { i: f.id, loot, x: c.x, z: c.z });
   }
@@ -521,5 +592,5 @@ export class World {
     f.brain.newRound(this, f);
     if (this.phase === 'draw' && f.picked < 0) this.chooseCard(f, 0);
   }
-  pathLength(f: Fighter, x: number, z: number) { return this.map.distanceField(cellAt(x, z))[cellAt(f.x, f.z)]; }
+  pathLength(f: Fighter, x: number, z: number) { return this.map.distanceField(this.map.cellAt(x, z))[this.map.cellAt(f.x, f.z)]; }
 }
