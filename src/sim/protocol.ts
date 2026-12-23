@@ -1,11 +1,12 @@
 import type { Card, Look } from './config.ts';
 import type { Gear, Profile, Reward } from './items.ts';
+import type { Badge, Person } from './people.ts';
 import type { Cmd } from './move.ts';
 import type { GameEvent, Phase } from './world.ts';
 
 export type ClientMsg =
-  | { t: 'create'; name: string; token: string; look: Look }
-  | { t: 'join'; code: string; name: string; token: string; look: Look }
+  | { t: 'create'; name: string; token: string; look: Look; badge?: Badge }
+  | { t: 'join'; code: string; name: string; token: string; look: Look; badge?: Badge }
   | { t: 'squad'; squad: 0 | 1 }
   | { t: 'bots'; level: number }
   | { t: 'map'; map: number }
@@ -17,10 +18,10 @@ export type ClientMsg =
   | { t: 'ping'; n: number }
   | { t: 'leave' };
 
-export interface LobbyPlayer { id: number; name: string; squad: number; on: boolean; level: number }
+export interface LobbyPlayer { id: number; name: string; squad: number; on: boolean; look: Look; person: Person }
 export type ServerMsg =
   | { t: 'lobby'; code: string; you: number; host: number; players: LobbyPlayer[]; level: number; map: number; playing: boolean }
-  | { t: 'go'; you: number; every: number; map: number; names: string[]; humans: boolean[]; looks: Look[]; gear: Gear[]; levels: number[] }
+  | { t: 'go'; you: number; every: number; map: number; names: string[]; humans: boolean[]; looks: Look[]; gear: Gear[]; people: Person[]; levels?: number[] }
   | { t: 'reward'; r: Reward | null; p: Profile | null }
   | { t: 'snap'; s: Snap }
   | { t: 'pong'; n: number }

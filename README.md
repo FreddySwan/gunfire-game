@@ -37,6 +37,16 @@ Optional variables: `MAX_ROOMS` (default 80) and `DATA_DIR` (where accounts are 
 
 An account is a name, a password, an outfit and an inventory in one SQLite file (`src/server/accounts.ts`). Passwords are stored as salted scrypt hashes. A device stays logged in through a cookie that scripts cannot read, for 400 days after its last visit. Guests can play too, but not under a name that has an account. There is no password recovery.
 
+## Profiles, levels and bots
+
+A profile has a badge, a level, a title, a match record and medals. Tap your card in the menu to open it, or any name on the scoreboard to see somebody else's. New badges open with levels. The record is kept from the first match after this was added, so older accounts start it at zero.
+
+Bots have the same kind of profile, always the same one for the same nickname (`src/sim/people.ts`). Their card says that they are bots.
+
+## Music
+
+There are no audio files. The tunes are written as notes in `src/client/score.ts`, and `synth.ts` turns them into sound in a worker when the game opens. During a round, drums and melody join in as the fight heats up. Music and effects have their own volume in the settings.
+
 ## How a round works
 
 - Draw: three random cards, each a weapon plus a perk. Keep one.

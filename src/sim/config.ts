@@ -160,4 +160,3 @@ export const LOOT_TEXT: Record<string, string> = {
 
 export interface Card { w: number; k: number; gold: boolean }
 
-export const BOT_NAMES = ['Biscuit', 'Mop', 'Gherkin', 'Waffles', 'Dumpling', 'Socks', 'Turnip', 'Noodle', 'Crumpet', 'Pogo', 'Radish', 'Button'];
