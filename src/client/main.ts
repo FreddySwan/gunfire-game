@@ -1,22 +1,24 @@
-import '@fontsource/lilita-one/latin-400.css';
+import '@fontsource/russo-one/latin-400.css';
+import '@fontsource/russo-one/cyrillic-400.css';
 import '@fontsource/rubik/latin-500.css';
 import '@fontsource/rubik/latin-700.css';
 import '@fontsource/rubik/cyrillic-500.css';
 import '@fontsource/rubik/cyrillic-700.css';
-import '@fontsource/rubik/latin-900.css';
-import '@fontsource/rubik/cyrillic-900.css';
 import './style.css';
 import './menu.css';
 import './hud.css';
+import './classes.css';
 import * as THREE from 'three';
-import { BTN, EYE, HEAD_R, NADES, NADE_BITS, SLOT_BITS, SWITCH_TIME, HEAD_Y, LOOK, RAIDER, TICK, WALK, WEAPONS, cleanLook, lookSize, ZONES, type Look, type Role } from '../sim/config.ts';
+import logo from './logo.svg?raw';
+import { loadTime, BTN, EYE, HEAD_R, NADES, NADE_BITS, SLOT_BITS, SWITCH_TIME, HEAD_Y, LOOK, RAIDER, TICK, WALK, WEAPONS, cleanLook, lookSize, ZONES, type Look, type Role } from '../sim/config.ts';
 import { dress, ITEMS, readProfile, type Gear, type Profile, type Reward, type Tally } from '../sim/items.ts';
-import { LARGE, MAPS, RANDOM_MAP, type GameMap } from '../sim/map.ts';
+import { CELL, LARGE, MAPS, RANDOM_MAP, type GameMap } from '../sim/map.ts';
 import { moveBody, sprintOf, type Body, type Cmd } from '../sim/move.ts';
 import { FLAG, type FighterRow, type ServerMsg, type Snap } from '../sim/protocol.ts';
 import { angDiff, dirOf, lowOf, rampOf, spreadOf, tossFrom, veiled, type GameEvent } from '../sim/world.ts';
 import { me as account, setupAccount } from './account.ts';
 import * as audio from './audio.ts';
+import { drawClass, hideClasses, myClass, setupClasses } from './classes.ts';
 import { $, Hud, drawMap, nextSlot, toast } from './hud.ts';
 import { collect, detect, getLang, setLang, t as tr, type Lang } from './i18n.ts';
 import { Input, saveSettings, settings } from './input.ts';
@@ -62,9 +64,10 @@ function onMsg(m: ServerMsg) {
     }
   } else if (m.t === 'go') {
     const fresh = !playing || you !== m.you; you = hud.you = m.you; every = m.every; humans = m.humans; looks = m.looks; gears = m.gear; 
-    if (MAPS[m.map] !== map) { map = MAPS[m.map]; stage.setMap(map); hud.setMap(map); }
+    map = MAPS[m.map].fork(); stage.setMap(map); hud.setMap(map);
     hud.cast(m.names, m.people, looks.map((l, i) => thumbs.face(l, i < 4 ? 0 : 1)), humans);
     if (fresh) startPlay(); else { thumbs.rest(); dropViews(); }
+    link?.send({ t: 'class', i: myClass() });
   } else if (m.t === 'reward') { pay = m; if (m.p) setWallet(readProfile(m.p)); }
   else if (m.t === 'pong') hud.ping(performance.now() - m.n);
   else if (m.t === 'snap') onSnap(m.s);
@@ -78,7 +81,7 @@ function onSnap(s: Snap) {
   const slip = Math.min(0.25, offset - o); late += (slip - late) * (slip > late ? 0.2 : 0.012);
   const first = !snap, newRound = s.r !== lastRound;
   snaps.push({ at, s }); if (snaps.length > 30) snaps.shift();
-  snap = s;
+  snap = s; map.setBroken(s.bk); if (stage.breakage()) hud.setMap(map);
   const ox = body.x, oy = body.y, oz = body.z, me = s.me;
   Object.assign(body, { x: me.x, y: me.y, z: me.z, vx: me.vx, vy: me.vy, vz: me.vz, ground: me.ground, jumps: me.jumps, held: me.held, slide: me.slide, run: me.run });
   pending = pending.filter((c) => c.seq > me.ack);
@@ -102,9 +105,11 @@ function onEvent(e: GameEvent, s: Snap) {
       const i = n('i'), v = views[i], p = (e.p as number[]) ?? [];
       const m = mine && firstPerson() ? stage.handMuzzleWorld() : v ? v.muzzleAt() : muzzleTmp.set(s.f[i][1], s.f[i][2] + EYE, s.f[i][3]).clone();
       if (!mine) { audio.shot(n('w'), at(i)); v?.recoil(); stage.fx.flash(m); }
+      let flown = 0;
       for (let k = 0; k < p.length; k += 6) {
-        const start = k === 0 || Math.hypot(p[k] - p[0], p[k + 2] - p[2]) < 0.01 ? m : new THREE.Vector3(p[k], p[k + 1], p[k + 2]);
-        stage.fx.bullet(start, new THREE.Vector3(p[k + 3], p[k + 4], p[k + 5]), n('w'));
+        // A piece that starts elsewhere belongs to a bullet that bounced or went through something.
+        const own = k === 0 || Math.hypot(p[k] - p[0], p[k + 2] - p[2]) < 0.01, start = own ? m : new THREE.Vector3(p[k], p[k + 1], p[k + 2]), end = new THREE.Vector3(p[k + 3], p[k + 4], p[k + 5]); if (own) flown = 0;
+        stage.fx.bullet(start, end, n('w'), flown); flown += start.distanceTo(end);
       }
       if (e.e === 'honk') { const d = dirOf(n('yaw'), n('pitch')); for (let k = 1; k < 5; k++) stage.fx.confetti(m.x + d[0] * k * 1.6, m.y + d[1] * k * 1.6, m.z + d[2] * k * 1.6, 5, 2.5); }
       break;
@@ -119,7 +124,7 @@ function onEvent(e: GameEvent, s: Snap) {
       const t = s.f[n('to')]; stage.fx.confetti(t[1], t[2] + 1, t[3], 40, 5); audio.play('ko', at(n('to'))); hud.feed(n('by'), n('to'), n('w'), s.roles, !!e.l, !!e.h);
       if (n('to') === you) { hud.banner(tr('Knocked out'), '', 2.2); const by = n('by'); if (by >= 0 && by !== you) hud.outBy(by, Math.max(0, n('w')), Math.max(0, s.f[by][6])); input.clear(); }
       else if (n('by') === you) hud.mark('k');
-      if (n('by') === you && n('to') !== you) hud.banner(tr('Knockout!'), e.l ? tr('Pure luck') : hud.names[n('to')], 1.1);
+      if (n('by') === you && n('to') !== you) hud.banner(tr('Knockout!'), e.l ? tr('Critical hit') : hud.names[n('to')], 1.1);
       break;
     }
     case 'chain': if (mine) hud.banner(tr(n('n') === 2 ? 'Double knockout!' : n('n') === 3 ? 'Triple knockout!' : 'Unstoppable!'), tr('Bonus points'), 1.6); break;
@@ -127,20 +132,25 @@ function onEvent(e: GameEvent, s: Snap) {
     case 'dazzled': if (n('by') === you) { hud.mark(); toast(tr('{n} is dazzled', { n: hud.names[n('to')] })); } break;
     case 'throw': if (!mine) audio.play('toss', at(n('i'))); break;
     case 'pop': { const x = n('x'), y = n('y'), z = n('z'), k = n('k'); if (k === 2) stage.fx.sparkle(x, y, z); audio.play(k === 1 ? 'flour' : k === 2 ? 'glitter' : 'burn', { x, z }); break; }
-    case 'wobble': if (mine) toast(tr('Wobble Toy saved you!')); else toast(tr('{n} wobbled back up', { n: hud.names[n('i')] })); audio.play('spring', at(n('i'))); break;
+    case 'wobble': if (mine) toast(tr('Second Wind saved you!')); else toast(tr('{n} is back up', { n: hud.names[n('i')] })); audio.play('spring', at(n('i'))); break;
     case 'boom': stage.fx.boom(n('x'), n('y'), n('z'), n('r')); audio.play('boom', { x: n('x'), z: n('z') }); stage.shake = Math.max(stage.shake, 1.2 - Math.hypot(n('x') - body.x, n('z') - body.z) / 14); break;
+    case 'break': {
+      const q = map.props[n('n')], x = (q.x + 0.5) * CELL, z = (q.y + 0.5) * CELL; stage.fx.release(x, z, q.base);
+      if (q.prop !== 'barrel') { stage.fx.bitsOf(x, q.base + 0.7, z, q.prop === 'tall' ? 70 : 45, 3.4, ['#94794a', '#6f5a35', '#b5986a', '#4f5736'], 2.4); for (let k = 0; k < 7; k++) stage.fx.puff(x + Math.cos(k) * 0.6, q.base + 0.4, z + Math.sin(k) * 0.6, Math.cos(k), 0.9, Math.sin(k), 0.45, 1, '#c9b48c'); audio.play('smash', { x, z }); }
+      break;
+    }
     case 'finale': for (let k = 0; k < 3; k++) stage.fx.boom(n('x'), n('y') + k, n('z'), 6 + k * 4); audio.play('finale', { x: n('x'), z: n('z') }); stage.shake = 2.5; break;
     case 'crate': stage.fx.confetti(n('x'), map.floorAt(n('x'), n('z')) + 0.8, n('z'), 26, 4); audio.play(e.loot === 'dud' ? 'dud' : e.loot === 'spring' ? 'spring' : 'crate', at(n('i'))); if (mine) hud.loot(e.loot as string); break;
-    case 'plant': stage.bomb.rotation.y = s.f[n('i')][4] + Math.PI; hud.banner(tr('Boombox planted'), tr('Site {s}', { s: n('site') ? 'B' : 'A' }), 2.4); audio.play('plant'); break;
+    case 'plant': stage.bomb.rotation.y = s.f[n('i')][4] + Math.PI; hud.banner(tr('Beacon planted'), tr('Site {s}', { s: n('site') ? 'B' : 'A' }), 2.4); audio.play('plant'); break;
     case 'ammo': if (mine) { toast(tr('Ammo refilled')); audio.play('ammo'); } else audio.play('ammo', at(n('i'))); break;
     case 'points': if (mine) { hud.gain(n('n')); if (s.ph === 'live') audio.play('coin'); } break;
     case 'bonk': if (!mine) { audio.shot(s.f[n('i')][9], at(n('i'))); views[n('i')]?.recoil(); } break;
-    case 'pickup': if (mine) hud.banner(tr('You carry the Boombox!'), tr('Take it to A or B, then hold Plant'), 3); break;
-    case 'dropped': if (s.roles[you < 4 ? 0 : 1] === RAIDER) toast(tr('The Boombox was dropped')); break;
-    case 'reload': if (mine) { audio.play('reload'); const long = WEAPONS[s.f[you][9]].reload * 1000, later = (k: number, sound: audio.Sfx) => setTimeout(() => { if (playing && snap && snap.me.reload > 0) audio.play(sound); }, long * k); later(SEATED, 'ammo'); later(0.83, 'bolt'); } break;
+    case 'pickup': if (mine) hud.banner(tr('You carry the beacon!'), tr('Take it to A or B, then hold Plant'), 3); break;
+    case 'dropped': if (s.roles[you < 4 ? 0 : 1] === RAIDER) toast(tr('The beacon was dropped')); break;
+    case 'reload': if (mine) { audio.play('reload'); const long = loadTime(s.f[you][9], s.me.cls) * 1000, later = (k: number, sound: audio.Sfx) => setTimeout(() => { if (playing && snap && snap.me.reload > 0) audio.play(sound); }, long * k); later(SEATED, 'ammo'); later(0.83, 'bolt'); } break;
     case 'live': audio.play('live'); sting('go'); {
       const b = s.b.by, raider = s.roles[you < 4 ? 0 : 1] === RAIDER;
-      if (raider && b === you) hud.banner(tr('You carry the Boombox!'), tr('Take it to A or B, then hold Plant'), 4); else hud.banner(tr('Go!'), raider && b >= 0 ? tr('{n} carries the Boombox', { n: hud.names[b] }) : '', raider ? 2.4 : 0.9);
+      if (raider && b === you) hud.banner(tr('You carry the beacon!'), tr('Take it to A or B, then hold Plant'), 4); else hud.banner(tr('Go!'), raider && b >= 0 ? tr('{n} carries the beacon', { n: hud.names[b] }) : '', raider ? 2.4 : 0.9);
       break;
     }
     case 'over': { const w = n('squad') === (you < 4 ? 0 : 1); hud.banner(tr(w ? 'Round won' : 'Round lost'), tr(e.reason as string), 4.6); hud.outBy(-1); sting(w ? 'roundwin' : 'roundlose'); break; }
@@ -220,7 +230,7 @@ function mood(s: Snap) {
   return s.pt < 25 || Math.min(left(0), left(1)) < 2 ? 'hot' : 'live';
 }
 
-const pose = (r: FighterRow): Pose => ({ x: r[1], y: r[2], z: r[3], yaw: r[4], pitch: r[5], alive: (r[8] & 1) !== 0, ground: (r[8] & 2) !== 0, using: (r[8] & 4) !== 0, gold: (r[8] & 16) !== 0, carrier: (r[8] & 32) !== 0, weapon: r[9], reloading: (r[8] & 8) !== 0, slide: (r[8] & FLAG.slide) !== 0, sprint: (r[8] & FLAG.sprint) !== 0, blind: (r[8] & FLAG.blind) !== 0, ammo: r[0] === you && snap ? snap.me.ammo / snap.me.mag : r[13] / 10, work: r[14] / 100, bomb: snap?.b.s === 'planted' ? [snap.b.x, snap.b.y, snap.b.z] : undefined, floor: groundBelow(r[1], r[2], r[3]) });
+const pose = (r: FighterRow): Pose => ({ x: r[1], y: r[2], z: r[3], yaw: r[4], pitch: r[5], alive: (r[8] & 1) !== 0, ground: (r[8] & 2) !== 0, using: (r[8] & 4) !== 0, gold: (r[8] & 16) !== 0, carrier: (r[8] & 32) !== 0, weapon: r[9], load: loadTime(r[9], r[15]), reloading: (r[8] & 8) !== 0, slide: (r[8] & FLAG.slide) !== 0, sprint: (r[8] & FLAG.sprint) !== 0, blind: (r[8] & FLAG.blind) !== 0, ammo: r[0] === you && snap ? snap.me.ammo / snap.me.mag : r[13] / 10, work: r[14] / 100, bomb: snap?.b.s === 'planted' ? [snap.b.x, snap.b.y, snap.b.z] : undefined, floor: groundBelow(r[1], r[2], r[3]) });
 /** Top of whatever is under somebody: a prop they stand on, or the floor. */
 function groundBelow(x: number, y: number, z: number) { const h = map.heightAt(x, z); return h <= y + 0.3 ? h : map.floorAt(x, z); }
 function dropViews() { stage.fx.clean(); stage.patches([], PATCH); stage.aimArc(null, 0, false, false); for (const v of views) v?.dispose(); views = Array(8).fill(null); }
@@ -265,7 +275,7 @@ function frame(ts = performance.now()) {
   const w0 = WEAPONS[s.f[you][9]]; if (s.f[you][9] !== reloadOf) { reloadOf = s.f[you][9]; reloadLeft = 0; fireT = SWITCH_TIME; heat = 0; if (w0.kind === 'melee') input.zoom = false; }
   if (s.me.reload <= 0) reloadLeft = reloadLeft > 0.3 ? 0 : Math.max(0, reloadLeft - dt);
   else { const gone = reloadLeft - dt; reloadLeft = reloadLeft <= 0 || Math.abs(gone - s.me.reload) > 0.4 ? s.me.reload : Math.max(0.01, gone + (s.me.reload - gone) * ease(3, dt)); }
-  const w = WEAPONS[s.f[you][9]], loaded = alive && reloadLeft > 0 ? 1 - reloadLeft / w.reload : 0, reach = w.kind === 'honk' ? 8 : w.range * 0.8;
+  const w = WEAPONS[s.f[you][9]], loaded = alive && reloadLeft > 0 ? 1 - reloadLeft / loadTime(s.f[you][9], s.me.cls) : 0, reach = w.kind === 'honk' ? 8 : w.range * 0.8;
   onFoe = assist && settings.auto && lastAim && lastAim.foe >= 0 && lastAim.dist < reach && w.kind !== 'lob' && s.me.ammo > 0 ? onFoe + dt : 0;
   const fire = input.down.fire || onFoe > 0.13;
   acc += dt; while (acc >= TICK) { acc -= TICK; pump(rt, fire); if (!playing) return; }
@@ -333,7 +343,7 @@ let lastAim: ReturnType<typeof aim> | null = null;
 
 // --- Menu scene ---------------------------------------------------------------
 
-const CAST_LOOKS: Look[] = [[0, 0, 0, 0], [2, 0, 0, 0], [4, 3, 1, 2], [1, 6, 3, 5]];
+const CAST_LOOKS: Look[] = [[0, 0, 0, 0], [2, 0, 0, 0], [4, 2, 1, 4], [1, 5, 3, 7]];
 const cast = [[29.0, 52.4, 0, 0, 2, -0.35], [30.9, 52.0, 1, 1, 6, 0.3], [27.4, 50.7, 0, 1, 3, -0.6], [32.7, 50.8, 1, 0, 5, 0.55]].map(([x, z, role, v, weapon, turn]) => ({ v: new FighterView(role as Role, CAST_LOOKS[role ? v + 1 : v ? 3 : 0], stage.blob), p: { x: x + 1.6, y: 0, z, yaw: Math.PI + turn, pitch: 0, alive: true, ground: true, using: false, gold: false, carrier: false, weapon } }));
 let castIn = false, dressing = false, dressSide: Role = 0, model: FighterView | null = null, modelKey = '';
 function undress() { model?.dispose(); model = null; modelKey = ''; for (const c of cast) c.v.group.visible = true; }
@@ -355,7 +365,7 @@ function menuScene(t: number, dt: number) {
 
 // --- Screens ------------------------------------------------------------------
 
-function show(id: string) { for (const s of ['menu', 'lobby', 'board', 'pause', 'help', 'arsenal', 'wardrobe', 'account', 'inventory', 'shop', 'casev', 'profile']) $(s).hidden = s !== id; if (id !== 'menu') $('err').textContent = ''; covered = ['inventory', 'shop', 'casev', 'profile'].includes(id); }
+function show(id: string) { hideClasses(); for (const s of ['menu', 'lobby', 'board', 'pause', 'help', 'arsenal', 'wardrobe', 'account', 'inventory', 'shop', 'casev', 'profile']) $(s).hidden = s !== id; if (id !== 'menu') $('err').textContent = ''; covered = ['inventory', 'shop', 'casev', 'profile'].includes(id); }
 let covered = false;
 function startPlay() {
   dressing = false; undress(); $('detail').hidden = true;
@@ -413,7 +423,7 @@ function outfit() {
   const swatches = (i: number, colors: readonly string[], label: string) => {
     const d = document.createElement('div'); d.className = 'sw';
     colors.forEach((c, k) => {
-      const b = document.createElement('button'), on = settings.look[i] === k; b.style.background = c || 'linear-gradient(135deg,#4b2e55 50%,#14304a 50%)'; b.className = on ? 'on' : '';
+      const b = document.createElement('button'), on = settings.look[i] === k; b.style.background = c || 'linear-gradient(135deg,#a08a60 50%,#46525b 50%)'; b.className = on ? 'on' : '';
       b.setAttribute('aria-label', `${tr(label)} ${k + 1}`); b.setAttribute('aria-pressed', String(on)); b.onclick = () => set(i, k); d.append(b);
     });
     return d;
@@ -430,7 +440,7 @@ function outfit() {
     const mk = (s: string, by: number, a: string) => { const b = document.createElement('button'); b.textContent = s; b.setAttribute('aria-label', `${tr(label)}: ${tr(a)}`); b.onclick = () => void go(now + by); return b; };
     d.append(mk('‹', -1, 'previous'), n, mk('›', 1, 'next')); return d;
   };
-  $('opts').replaceChildren(row('Hat', stepper(1, LOOK.hat, 'Hat', 'hat')), row('Face', stepper(2, LOOK.face, 'Face', 'face')), row('Suit', stepper(-1, ['Work clothes'], 'Suit', 'suit')), row('Skin', swatches(0, LOOK.skin, 'Skin')), row('Details', swatches(3, LOOK.accent, 'Details')));
+  $('opts').replaceChildren(row('Headgear', stepper(1, LOOK.hat, 'Headgear', 'hat')), row('Face', stepper(2, LOOK.face, 'Face', 'face')), row('Suit', stepper(-1, ['Work clothes'], 'Suit', 'suit')), row('Skin', swatches(0, LOOK.skin, 'Skin')), row('Details', swatches(3, LOOK.accent, 'Details')));
 }
 settings.look = cleanLook(settings.look);
 $('dress').onclick = () => { dressing = true; outfit(); show('wardrobe'); }; $('dressx').onclick = () => { dressing = false; drawMe(); show('menu'); login?.saveLook(); };
@@ -462,7 +472,7 @@ for (const k of ['pointerup', 'keydown']) addEventListener(k, () => audio.wake()
 for (const k of ['touchmove', 'gesturestart', 'dblclick']) document.addEventListener(k, (e) => { if (!(e.target as HTMLElement).closest?.('.screen')) e.preventDefault(); }, { passive: false });
 
 const thumbs = hud.thumbs = new Thumbs(); hud.skinOf = (w) => myGear()[3 + w];
-setupVault(thumbs, show); setupProfile(thumbs, () => thumbs.face(dress(settings.look, myGear()), settings.side), show); wallet.changed = () => { drawWallet(); drawMe(); };
+setupClasses(thumbs, (i) => { if (playing) link?.send({ t: 'class', i }); }, () => playing); setupVault(thumbs, show); setupProfile(thumbs, () => thumbs.face(dress(settings.look, myGear()), settings.side), show); wallet.changed = () => { drawWallet(); drawMe(); };
 for (const b of document.querySelectorAll<HTMLElement>('.gate button')) b.onclick = () => login?.open();
 
 function fillMaps() {
@@ -470,8 +480,9 @@ function fillMaps() {
   s.replaceChildren(...ORDER.map((i) => new Option(MAPS[i] ? tr(MAPS[i].name) + (i < LARGE ? ` · ${tr('small')}` : '') : tr('Random large map'), String(i)))); s.value = v; drawMapPick();
 }
 $<HTMLSelectElement>('mapsel2').onchange = (e) => link?.send({ t: 'map', map: +(e.target as HTMLSelectElement).value });
-function language(l: Lang) { setLang(l); $('lang').textContent = l === 'uk' ? 'EN' : 'УК'; $('lang').setAttribute('aria-label', l === 'uk' ? 'English' : 'Українська'); $('lang').lang = l === 'uk' ? 'en' : 'uk'; fillMaps(); viewLabel(); login?.relabel(); drawWallet(); drawMe(); }
+function language(l: Lang) { setLang(l); $('lang').textContent = l === 'uk' ? 'EN' : 'УК'; $('lang').setAttribute('aria-label', l === 'uk' ? 'English' : 'Українська'); $('lang').lang = l === 'uk' ? 'en' : 'uk'; fillMaps(); viewLabel(); drawClass(); login?.relabel(); drawWallet(); drawMe(); }
 collect(document.body); language(settings.lang || detect());
+$('logo').innerHTML = logo;
 $('lang').onclick = () => { settings.lang = getLang() === 'uk' ? 'en' : 'uk'; saveSettings(); $('err').textContent = ''; language(settings.lang); };
 
 const invited = new URLSearchParams(location.search).get('g');

@@ -66,7 +66,7 @@ export const squat = (drop: number): Leg => { const a = Math.acos(clamp(1 - drop
 /** How far the sole is below the hip. */
 export const reach = (l: Leg) => THIGH * Math.cos(l.thigh) + SHIN * Math.cos(l.thigh - l.knee) + SOLE;
 
-/** Setting the Boombox down or taking its plug out, `k` from 0 to 1. The space is the kneeling person's: the floor in front is at `floor`. */
+/** Setting the beacon down or switching it off, `k` from 0 to 1. The space is the kneeling person's: the floor in front is at `floor`. */
 export interface Work { kneel: number; box: P3; spin: number; right: P3; left: P3; onBack: boolean }
 /** The box goes down a little to the right, where the third-person camera sees it past the body. */
 export const PLANT_SIDE = 0.26;
@@ -83,7 +83,7 @@ export function plantAt(k: number, t: number, floor: number): Work {
     left: k < 0.2 ? [-0.3, -0.1 * kneel, -0.25] : k < 0.38 ? mix([-0.3, -0.1, -0.25], onBox(-0.3, 0.28), ramp(k, 0.24, 0.34)) : path(k, [[0.38, onBox(-0.3, 0.28)], [0.44, onBox(-0.3, 0.46)], [0.54, onBox(-0.42, 0.72)], [0.62, onBox(-0.34, 0.34)], [1, onBox(-0.34, 0.34)]]),
   };
 }
-export function unplugAt(k: number, t: number, box: P3): Work {
+export function disarmAt(k: number, t: number, box: P3): Work {
   const kneel = ramp(k, 0, 0.07), pull = ramp(k, 0.9, 0.97), twist = Math.sin(t * 5), hold = ramp(k, 0.03, 0.1);
   const on = (x: number, y: number, z: number): P3 => [box[0] + x, box[1] + y, box[2] + z], rest: P3 = [0.2, 0, -0.35];
   return { kneel, box, spin: Math.PI, onBack: false, right: mix(rest, on(0.14 + twist * 0.03, 0.2 + Math.cos(t * 5) * 0.03 + pull * 0.35, 0.16 + pull * 0.3), hold), left: mix([-0.25, 0, -0.3], on(-0.24, 0.5 + Math.sin(t * 2.5) * 0.01, 0.02), hold) };

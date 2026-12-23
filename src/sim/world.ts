@@ -1,11 +1,11 @@
 // The authoritative match. No rendering, no networking, no timers of its own:
 // call step() at TICK and read the state back.
 import {
-  AMMO_RESPAWN, ASSIST_TIME, BODY_R, BOOM_TIME, BTN, CHAIN_TIME, CRATE_LOOT, DAZZLE, DRAW_TIME, EYE, GRAVITY, HEAD_R, HEAD_Y, LIVE_TIME, MELEE, NADES, NADE_BITS, NADE_GRAVITY, OVER_TIME,
-  OFFERS, PERKS, PISTOL, PLANT_TIME, POINTS, RAIDER, REST, SLIDE, SLOT_BITS, SQUAD_SIZE, SWAP_AFTER, SWITCH_TIME, TICK, TWISTS, UNPLUG_TIME, WARDEN, WEAPONS, WIN_ROUNDS, ZONES, lookSize,
+  AMMO_RESPAWN, ASSIST_TIME, AURA, BARREL, BODY_R, BOOM_TIME, BTN, CHAIN_TIME, CLASSES, CRATE_LOOT, DAZZLE, DRAW_TIME, EYE, GRAVITY, HEAD_R, HEAD_Y, HEAVY, LIVE_TIME, MEDIC, MELEE, NADES, NADE_BITS, NADE_GRAVITY, OVER_TIME,
+  OFFERS, PERKS, PISTOL, POINTS, RAIDER, REST, SLIDE, SLOT_BITS, SNIPER, SQUAD_SIZE, SWAP_AFTER, SWITCH_TIME, TICK, TOUGH, TWISTS, WARDEN, WEAPONS, WIN_ROUNDS, ZONES, loadTime, lookSize, workTime,
   type Card, type Look, type Role,
 } from './config.ts';
-import { MAPS, type GameMap } from './map.ts';
+import { CELL, MAPS, type GameMap } from './map.ts';
 import { moveBody, type Body, type Cmd, type MoveEnv } from './move.ts';
 import { Brain } from './bots.ts';
 import { dress, randomGear, type Gear } from './items.ts';
@@ -22,6 +22,8 @@ export interface Fighter extends Body {
   weapon: number; gold: boolean; perk: number; look: Look; gear: Gear; ammo: number; spare: number; heat: number; slowT: number; markT: number; reloadT: number; fireT: number;
   /** Main weapon, pistol and melee weapon, and which one is in the hands. `forced` when the last one ran dry by itself. */
   packs: Pack[]; slot: number; forced: boolean;
+  /** Number in CLASSES, and the one that takes over next round. */
+  cls: number; nextCls: number;
   /** Grenades left of each kind, in the order of NADES. */
   nades: number[]; blindT: number; hitBy: Map<number, number>; chain: number; chainT: number; assists: number;
   jarT: number; rushT: number; wobbled: boolean; using: number; badLuck: number;
@@ -35,7 +37,7 @@ interface Jar { id: number; by: number; kind: number; x: number; y: number; z: n
 export interface Crate { id: number; x: number; z: number; y: number }
 /** What a flour bag or a bottle of hot sauce leaves behind. */
 export interface Zone { id: number; kind: 'flour' | 'sauce'; by: number; x: number; y: number; z: number; r: number; t: number }
-export interface Boombox { state: 'none' | 'held' | 'dropped' | 'planted' | 'done'; x: number; y: number; z: number; by: number; t: number; site: number; prog: number }
+export interface Beacon { state: 'none' | 'held' | 'dropped' | 'planted' | 'done'; x: number; y: number; z: number; by: number; t: number; site: number; prog: number }
 
 const PI2 = Math.PI * 2;
 /** Longest delay that shots are corrected for: the trip to the server plus the client's playback delay. */
@@ -82,26 +84,28 @@ export class World {
   jars: Jar[] = []; zones: Zone[] = []; crates: Crate[] = [];
   /** Ammo boxes: seconds until each one is back. 0 means it is there. */
   boxes: number[] = [];
-  bomb: Boombox = { state: 'none', x: 0, y: 0, z: 0, by: -1, t: 0, site: -1, prog: 0 };
+  bomb: Beacon = { state: 'none', x: 0, y: 0, z: 0, by: -1, t: 0, site: -1, prog: 0 };
   reveal = [0, 0];
   events: GameEvent[] = [];
   difficulty: number; rand: () => number; readonly map: GameMap;
   private nextId = 1; private crateT = 0;
+  /** Damage every prop can still take, 0 for those that cannot break. */
+  private tough: number[] = [];
 
   constructor(names: string[], difficulty = 1, rand: () => number = Math.random, map: GameMap = MAPS[0]) {
-    this.map = map;
+    this.map = map.fork();
     this.difficulty = difficulty; this.rand = rand;
     for (let i = 0; i < SQUAD_SIZE * 2; i++) {
       this.fighters.push({
         id: i, squad: (i < SQUAD_SIZE ? 0 : 1), name: names[i], human: false, brain: new Brain(),
         x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, ground: true, jumps: 0, held: false, slide: 0, run: 0,
-        yaw: 0, pitch: 0, hp: 100, armor: 0, alive: true, weapon: 0, gold: false, perk: 0, look: [0, 0, 0, 0], gear: [], ammo: 0, spare: 0, heat: 0, slowT: 0, markT: 0, reloadT: 0, fireT: 0, packs: [], slot: 0, forced: false,
+        yaw: 0, pitch: 0, hp: 100, armor: 0, alive: true, weapon: 0, gold: false, perk: 0, look: [0, 0, 0, 0], gear: [], ammo: 0, spare: 0, heat: 0, slowT: 0, markT: 0, reloadT: 0, fireT: 0, packs: [], slot: 0, forced: false, cls: 0, nextCls: 0,
         nades: NADES.map(() => 1), blindT: 0, hitBy: new Map(), chain: 0, chainT: 0, assists: 0, jarT: 0, rushT: 0, wobbled: false, using: 0, badLuck: 0, cards: [], picked: -1, points: 0, buy: -1, kills: 0, deaths: 0, hurtT: 9,
         trail: [], queue: [], ack: 0, credit: 0,
       });
     }
     // Bots show off a few skins too, all from the lower ranks.
-    for (const f of this.fighters) { this.arm(f, 0, false); f.gear = randomGear(this.rand); f.look = dress(this.randomLook(), f.gear); }
+    for (const f of this.fighters) { f.cls = f.nextCls = Math.floor(this.rand() * CLASSES.length); this.arm(f, 0, false); f.gear = randomGear(this.rand); f.look = dress(this.randomLook(), f.gear); }
     this.startRound();
   }
   randomLook(): Look { return lookSize.map((n, i) => (i && this.rand() < 0.4 ? 0 : Math.floor(this.rand() * n))) as Look; }
@@ -122,7 +126,7 @@ export class World {
     this.phase = 'draw'; this.phaseT = DRAW_TIME; this.reason = ''; this.winner = -1;
     this.jars = []; this.zones = []; this.crates = []; this.boxes = this.map.ammoSpots.map(() => 0); this.reveal = [0, 0];
     this.twist = this.round === 1 ? 0 : 1 + Math.floor(this.rand() * (TWISTS.length - 1));
-    this.crateT = 8;
+    this.crateT = 8; this.map.setBroken(''); this.tough = this.map.props.map((p) => TOUGH[p.prop]?.hp ?? 0);
     const seat = [0, 0];
     for (const f of this.fighters) {
       const role = this.roleOf(f.squad), [x, z] = this.map.spawns[role][seat[f.squad]++];
@@ -130,10 +134,10 @@ export class World {
         x, z, y: this.map.floorAt(x, z), vx: 0, vy: 0, vz: 0, ground: true, jumps: 0, slide: 0, run: 0, yaw: this.map.spawnYaw(x, z), pitch: 0,
         hp: 100, armor: 0, alive: true, nades: NADES.map(() => 1), blindT: 0, chain: 0, chainT: 0, jarT: 0, rushT: 0, wobbled: false, using: 0, reloadT: 0, fireT: 0, hurtT: 9, picked: -1, buy: -1, trail: [], heat: 0, slowT: 0, markT: 0,
       });
-      f.hitBy.clear(); f.cards = this.drawCards(f);
+      f.cls = f.nextCls; f.hitBy.clear(); f.cards = this.drawCards(f);
       f.brain.newRound(this, f);
     }
-    // A human raider carries the Boombox when there is one.
+    // A human raider carries the beacon when there is one.
     const raiders = this.fighters.filter((f) => this.roleOf(f.squad) === RAIDER);
     const humans = raiders.filter((f) => f.human);
     const c = this.pick(humans.length && this.rand() < 0.6 ? humans : raiders);
@@ -149,19 +153,27 @@ export class World {
     WEAPONS.forEach((w, i) => { if (w.side === undefined || w.side === role) for (let n = 0; n < w.weight * 10; n++) bag.push(i); });
     const out: Card[] = [];
     while (out.length < 3) {
-      const w = this.pick(bag), k = Math.floor(this.rand() * PERKS.length);
+      // The weapon of the class always comes first.
+      const w = out.length ? this.pick(bag) : CLASSES[f.cls].w, k = Math.floor(this.rand() * PERKS.length);
       if (out.some((c) => c.w === w || c.k === k)) continue;
       out.push({ w, k, gold: this.rand() < 0.08 + this.behind(f) * 0.05 });
     }
     return out;
   }
 
+  /** Before a round it counts at once and swaps the first card. Later it waits for the next round. */
+  chooseClass(f: Fighter, i: number) {
+    if (!CLASSES[i]) return;
+    f.nextCls = i; if (this.phase !== 'draw' || f.cls === i) return;
+    f.cls = i; if (f.cards[0]) f.cards[0].w = CLASSES[i].w;
+    if (f.picked >= 0) this.chooseCard(f, f.picked);
+  }
   chooseCard(f: Fighter, i: number) {
     if (this.phase !== 'draw' || !f.cards[i]) return;
     f.picked = i;
     const c = f.cards[i];
     f.perk = c.k;
-    f.armor = perkIs(f, 'padded') ? 45 : 0;
+    f.armor = (perkIs(f, 'padded') ? 45 : 0) + (f.cls === HEAVY ? 40 : 0);
     this.equip(f);
   }
   /** Picks an offer for this round, or -1 for none. It is paid for when the round starts, so changing your mind is free. */
@@ -213,7 +225,7 @@ export class World {
 
   envOf(f: Fighter): MoveEnv {
     return {
-      speed: WEAPONS[f.weapon].speed * (perkIs(f, 'slippers') ? 1.15 : 1) * (f.rushT > 0 ? 1.35 : 1) * (this.twistIs('sugar') ? 1.3 : 1) * (f.slowT > 0 ? 0.6 : 1),
+      speed: WEAPONS[f.weapon].speed * (perkIs(f, 'slippers') ? 1.15 : 1) * (f.rushT > 0 ? 1.35 : 1) * (this.twistIs('sugar') ? 1.3 : 1) * (f.slowT > 0 ? 0.6 : 1) * (f.cls === HEAVY ? 0.94 : 1),
       gravity: this.twistIs('moon') ? GRAVITY * 0.35 : GRAVITY,
       jumps: perkIs(f, 'springy') ? 2 : 1,
       frozen: this.phase === 'draw' || this.phase === 'done' || !f.alive || f.using > 0,
@@ -241,6 +253,7 @@ export class World {
       if (f.trail.length > 20) f.trail.shift();
       f.rushT = Math.max(0, f.rushT - dt); f.slowT = Math.max(0, f.slowT - dt); f.markT = Math.max(0, f.markT - dt); f.hurtT += dt; f.blindT = Math.max(0, f.blindT - dt); f.chainT = Math.max(0, f.chainT - dt);
       if (f.alive && this.phase === 'live' && f.hurtT > REST.after && f.hp < REST.upTo) f.hp = Math.min(REST.upTo, f.hp + REST.rate * dt);
+      if (f.cls === MEDIC && f.alive && this.phase === 'live') for (const o of this.fighters) if (o !== f && o.alive && o.squad === f.squad && o.hp < 100 && Math.hypot(o.x - f.x, o.y - f.y, o.z - f.z) < AURA.range) o.hp = Math.min(100, o.hp + AURA.rate * dt);
     }
     this.stepJars(dt);
     if (this.phase === 'live') { this.stepBomb(dt); this.stepCrates(dt); this.stepZones(dt); this.checkEnd(); }
@@ -279,7 +292,7 @@ export class World {
       f.reloadT -= dt;
       if (f.reloadT <= 0) { const n = Math.min(this.magOf(f) - f.ammo, f.spare); f.reloadT = 0; f.ammo += n; f.spare -= n; }
     } else if (f.spare > 0 && (f.ammo <= 0 || ((c.b & BTN.reload) && f.ammo < this.magOf(f)))) {
-      f.reloadT = w.reload; this.emit('reload', { i: f.id });
+      f.reloadT = loadTime(f.weapon, f.cls); this.emit('reload', { i: f.id });
     } else if (w.kind === 'melee') {
       if (fire && f.fireT <= 0) { f.fireT = 1 / w.rate; this.swing(f, c, w.dmg, w.range); }
     } else if (fire && f.fireT <= 0 && f.ammo > 0) {
@@ -314,6 +327,7 @@ export class World {
       const back = Math.abs(angDiff(hit.f.yaw, c.ay)) < 0.9; hit.f.vx += dx * 5; hit.f.vz += dz * 5;
       this.hurt(hit.f, f, dmg * (back ? 2 : 1), back, hit.f.x, hit.f.y + 1.2, hit.f.z); return;
     }
+    const [dx, dy, dz] = dirOf(c.ay, c.ap), h = this.map.raycast(f.x, y, f.z, dx, dy, dz, range); if (h) this.chip(this.propHit(f.x, y, f.z, dx, dy, dz, h.t), dmg, f);
   }
 
   private shoot(f: Fighter, c: Cmd) {
@@ -326,7 +340,7 @@ export class World {
     for (let n = 0; n < w.pellets; n++) {
       const a = this.rand() * PI2, r = Math.sqrt(this.rand()) * spread;
       let [dx, dy, dz] = dirOf(c.ay + Math.cos(a) * r, c.ap + Math.sin(a) * r);
-      let ox = f.x, oy = f.y + EYE - lowOf(f), oz = f.z, left = w.range;
+      let ox = f.x, oy = f.y + EYE - lowOf(f), oz = f.z, left = w.range, force = 1, holes = 0;
       for (let bounce = 0; bounce < (this.twistIs('bouncy') ? 4 : 1); bounce++) {
         const wall = this.map.raycast(ox, oy, oz, dx, dy, dz, left);
         const far = wall ? wall.t : left;
@@ -335,20 +349,26 @@ export class World {
           const seen = new Set<number>();
           for (let q; (q = this.hitFighter(f, ox, oy, oz, dx, dy, dz, far, c.rt, seen));) {
             seen.add(q.f.id); const o = dealt.get(q.f.id) ?? { d: 0, head: false, x: ox + dx * q.t, y: oy + dy * q.t, z: oz + dz * q.t };
-            o.d += w.dmg * power * (q.head ? 1.8 : 1); o.head ||= q.head; dealt.set(q.f.id, o);
+            o.d += w.dmg * power * force * (q.head ? 1.8 : 1); o.head ||= q.head; dealt.set(q.f.id, o);
           }
         }
         const hit = w.pierce ? null : this.hitFighter(f, ox, oy, oz, dx, dy, dz, far, c.rt);
         const t = hit ? hit.t : far, ex = ox + dx * t, ey = oy + dy * t, ez = oz + dz * t;
         p.push(+ox.toFixed(2), +oy.toFixed(2), +oz.toFixed(2), +ex.toFixed(2), +ey.toFixed(2), +ez.toFixed(2));
         if (hit) {
-          const fall = Math.max(0.55, 1 - Math.max(0, t - w.range * 0.35) / w.range);
+          const fall = Math.max(0.55, 1 - Math.max(0, w.range - left + t - w.range * 0.35) / w.range);
           const o = dealt.get(hit.f.id) ?? { d: 0, head: false, x: ex, y: ey, z: ez };
-          o.d += w.dmg * power * fall * (hit.head ? 1.8 : 1); o.head ||= hit.head;
+          o.d += w.dmg * power * force * fall * (hit.head ? 1.8 : 1); o.head ||= hit.head;
           dealt.set(hit.f.id, o);
           break;
         }
         if (!wall) break;
+        // Wood takes some of the force and lets the rest through. Everything else stops the bullet.
+        const prop = this.propHit(ox, oy, oz, dx, dy, dz, t);
+        if (prop >= 0) {
+          const soft = TOUGH[this.map.props[prop].prop]!, end = this.map.through(prop, ox, oy, oz, dx, dy, dz, t); this.chip(prop, w.dmg * power * force * (w.wreck ?? 1), f);
+          if (soft.left && holes++ < 3 && end + 0.02 < left) { if (!w.punch) force *= soft.left; left -= end + 0.02; ox += dx * (end + 0.02); oy += dy * (end + 0.02); oz += dz * (end + 0.02); bounce--; continue; }
+        }
         left -= t; ox = ex + wall.nx * 0.02; oy = ey + wall.ny * 0.02; oz = ez + wall.nz * 0.02;
         if (wall.nx) dx = -dx; else if (wall.ny) dy = -dy; else dz = -dz;
       }
@@ -356,8 +376,19 @@ export class World {
     this.emit('shot', { i: f.id, w: f.weapon, p });
     for (const [id, o] of dealt) {
       const q = this.fighters[id]; this.hurt(q, f, o.d, o.head, o.x, o.y, o.z);
-      if (w.slow) q.slowT = w.slow; if (w.mark) q.markT = w.mark;
+      if (w.slow) q.slowT = w.slow; if (w.mark) q.markT = w.mark; else if (f.cls === SNIPER) q.markT = Math.max(q.markT, 2.5);
+      if (w.rush) f.rushT = Math.max(f.rushT, w.rush); if (w.heal && f.alive) f.hp = Math.min(100, f.hp + o.d * w.heal);
     }
+  }
+
+  /** The breakable prop a ray runs into at distance `t`, or -1. */
+  private propHit(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, t: number) { const q = t + 0.01, n = this.map.propAt(this.map.cellAt(ox + dx * q, oz + dz * q)); return n >= 0 && this.tough[n] > 0 && oy + dy * q > this.map.props[n].base ? n : -1; }
+  /** Damages a prop. Wood falls apart, a barrel goes off and can set off its neighbours. */
+  private chip(n: number, dmg: number, by: Fighter) {
+    if (n < 0 || !(this.tough[n] > 0) || (this.tough[n] -= dmg) > 0) return;
+    const p = this.map.props[n], [x, z] = this.map.cellCenter(p.y * this.map.w + p.x), b = this.bomb; this.tough[n] = 0; this.map.breakProp(n); this.emit('break', { n });
+    if (b.state !== 'held' && this.map.cellAt(b.x, b.z) === p.y * this.map.w + p.x) b.y = Math.min(b.y, p.base);
+    if (TOUGH[p.prop]!.boom) this.explode(x, p.base + 0.6, z, BARREL.r, BARREL.dmg, by);
   }
 
   private hitFighter(by: Fighter, ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, max: number, rt: number, skip?: Set<number>) {
@@ -452,6 +483,13 @@ export class World {
       f.vx += (dx / d) * 8 * k; f.vz += (dz / d) * 8 * k; f.vy = Math.max(f.vy, 4 * k); f.ground = false;
       this.hurt(f, by, dmg * k * (f === by ? 0.5 : 1), false, f.x, f.y + 1, f.z);
     }
+    // Cover in the open takes twice as much, but a wall in between protects it.
+    this.map.props.forEach((p, n) => {
+      if (!(this.tough[n] > 0)) return;
+      const dx = (p.x + 0.5) * CELL - x, dy = p.base + 0.6 - y, dz = (p.y + 0.5) * CELL - z, d = Math.hypot(dx, dy, dz) || 0.1; if (d - 0.9 >= r) return;
+      const h = this.map.raycast(x, y + 0.1, z, dx / d, dy / d, dz / d, d);
+      if (!h || this.propHit(x, y + 0.1, z, dx / d, dy / d, dz / d, h.t) === n) this.chip(n, dmg * 2 * (1 - Math.max(0, d - 0.9) / r), by);
+    });
   }
 
   private stepJars(dt: number) {
@@ -506,13 +544,13 @@ export class World {
     }
   }
 
-  // --- Boombox ------------------------------------------------------------
+  // --- Beacon ------------------------------------------------------------
 
-  canUse(f: Fighter): 'plant' | 'unplug' | null {
+  canUse(f: Fighter): 'plant' | 'disarm' | null {
     if (this.phase !== 'live' || !f.alive || !f.ground) return null;
     const b = this.bomb, role = this.roleOf(f.squad);
     if (role === RAIDER && b.state === 'held' && b.by === f.id && this.map.siteAt(f.x, f.z) >= 0) return 'plant';
-    if (role === WARDEN && b.state === 'planted' && Math.hypot(b.x - f.x, b.z - f.z) < 1.9) return 'unplug';
+    if (role === WARDEN && b.state === 'planted' && Math.hypot(b.x - f.x, b.z - f.z) < 1.9) return 'disarm';
     return null;
   }
 
@@ -520,10 +558,10 @@ export class World {
     const what = on ? this.canUse(f) : null;
     if (!what) { f.using = 0; return; }
     // Only one Warden can work on the plug at a time.
-    if (what === 'unplug' && this.fighters.some((o) => o !== f && o.alive && o.squad === f.squad && o.using > f.using)) { f.using = 0; return; }
+    if (what === 'disarm' && this.fighters.some((o) => o !== f && o.alive && o.squad === f.squad && o.using > f.using)) { f.using = 0; return; }
     if (f.using === 0) this.emit('use', { i: f.id, what });
     f.using += dt;
-    const need = (what === 'plant' ? PLANT_TIME : UNPLUG_TIME) / (perkIs(f, 'hands') ? 2 : 1);
+    const need = workTime(this.roleOf(f.squad), f.perk, f.cls);
     if (f.using < need) return;
     f.using = 0;
     if (what === 'plant') {
@@ -533,12 +571,12 @@ export class World {
       for (const o of this.fighters) o.brain.replan();
     } else {
       this.bomb.state = 'done';
-      this.emit('unplug', { i: f.id }); this.earn(f, POINTS.goal);
-      this.endRound(f.squad, 'Boombox unplugged');
+      this.emit('disarm', { i: f.id }); this.earn(f, POINTS.goal);
+      this.endRound(f.squad, 'Beacon disarmed');
     }
   }
 
-  /** The Boombox goes on the floor in front of whoever plants it, or at their feet when something is in the way. */
+  /** The beacon goes on the floor in front of whoever plants it, or at their feet when something is in the way. */
   private bombSpot(f: Fighter): [number, number] {
     const s = Math.sin(f.yaw), k = Math.cos(f.yaw), x = f.x - s * 0.55 + k * 0.26, z = f.z - k * 0.55 - s * 0.26, c = this.map.cellAt(x, z);
     return this.map.open(c) && this.map.floor[c] === this.map.floorAt(f.x, f.z) && this.map.siteAt(x, z) === this.map.siteAt(f.x, f.z) ? [x, z] : [f.x, f.z];
@@ -556,7 +594,7 @@ export class World {
       if (b.t <= 0) {
         b.state = 'done';
         this.emit('finale', { x: +b.x.toFixed(1), y: +b.y.toFixed(1), z: +b.z.toFixed(1) });
-        this.endRound(this.squadOf(RAIDER), 'The Boombox dropped the beat');
+        this.endRound(this.squadOf(RAIDER), 'The beacon called in the strike');
         for (const f of this.fighters) if (f.alive && Math.hypot(f.x - b.x, f.z - b.z) < 13) { f.alive = false; f.hp = 0; this.emit('ko', { by: -1, to: f.id, w: -1, l: false, h: false }); }
       }
     }

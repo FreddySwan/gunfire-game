@@ -1,6 +1,6 @@
 // One game room: lobby, seats and the running match. The server uses it with
 // WebSockets and solo play uses it directly inside the page.
-import { OFFERS, PLANT_TIME, PERKS, SQUAD_SIZE, TICK, UNPLUG_TIME, RAIDER, WEAPONS, cleanLook, type Look } from './config.ts';
+import { CLASSES, OFFERS, SQUAD_SIZE, TICK, WEAPONS, cleanLook, workTime, type Look } from './config.ts';
 import { NO_GEAR, dress, type Gear, type Profile, type Reward, type Tally } from './items.ts';
 import { BOT_NAMES, botPerson, cleanBadge, nobody, type Person } from './people.ts';
 import { LARGE, MAPS, RANDOM_MAP } from './map.ts';
@@ -73,6 +73,7 @@ export class Room {
         break;
       case 'card': if (f) this.world!.chooseCard(f, Math.round(num(m.i, 0, 2))); break;
       case 'buy': if (f) this.world!.chooseOffer(f, Math.round(num(m.i, -1, OFFERS.length - 1))); break;
+      case 'class': if (f) this.world!.chooseClass(f, Math.round(num(m.i, 0, CLASSES.length - 1))); break;
       case 'cmd':
         if (f && Array.isArray(m.c)) for (const c of m.c.slice(0, 4)) if (c && typeof c === 'object') { this.queue(f, c); if (c.mx || c.mz) p.moves++; }
         break;
@@ -159,7 +160,7 @@ export class Room {
       if (p.seat < 0 || !w.fighters[p.seat].human) continue;
       if (e.e === 'ko' && e.by === p.seat && e.to !== p.seat) p.tally.ko++;
       if (e.e === 'ko' && e.to === p.seat) p.tally.out = (p.tally.out ?? 0) + 1;
-      if ((e.e === 'plant' || e.e === 'unplug') && e.i === p.seat) p.tally.goals++;
+      if ((e.e === 'plant' || e.e === 'disarm') && e.i === p.seat) p.tally.goals++;
       if (e.e === 'over') p.tally.rounds++;
     }
   }
@@ -182,19 +183,19 @@ export class Room {
       f: w.fighters.map((f) => [
         f.id, r2(f.x), r2(f.y), r2(f.z), r2(f.yaw), r2(f.pitch), Math.ceil(f.hp), f.armor,
         (f.alive ? FLAG.alive : 0) | (f.ground ? FLAG.ground : 0) | (f.using > 0 ? FLAG.using : 0) | (f.reloadT > 0 ? FLAG.reloading : 0) | (f.gold ? FLAG.gold : 0) | (b.state === 'held' && b.by === f.id ? FLAG.carrier : 0) | (f.rushT > 0 ? FLAG.rush : 0) | (f.slowT > 0 ? FLAG.slow : 0) | (f.markT > 0 ? FLAG.marked : 0) | (f.slide > 0 ? FLAG.slide : 0) | (sprintOf(f) > 0.5 ? FLAG.sprint : 0) | (f.blindT > 0.5 ? FLAG.blind : 0),
-        f.weapon, f.kills, f.deaths, f.assists, Math.ceil((f.ammo / w.magOf(f)) * 10), Math.round((f.using / this.needOf(w, f)) * 100),
+        f.weapon, f.kills, f.deaths, f.assists, Math.ceil((f.ammo / w.magOf(f)) * 10), Math.round((f.using / this.needOf(w, f)) * 100), f.cls,
       ]),
       j: w.jars.map((j) => [j.id, r2(j.x), r2(j.y), r2(j.z), j.kind]),
       z: w.zones.map((z) => [z.id, z.kind === 'flour' ? 0 : 1, z.x, r2(z.y), z.z, z.r, r2(z.t)]),
       c: w.crates.map((c) => [c.id, c.x, c.z, r2(c.y)]),
       bx: w.boxes.map((v) => (v > 0 ? 0 : 1)),
       b: { s: b.state, x: r2(b.x), y: r2(b.y), z: r2(b.z), t: r2(b.t), site: b.site, by: b.by },
-      rv: w.reveal.map(r2), roles: [w.roleOf(0), w.roleOf(1)],
+      rv: w.reveal.map(r2), bk: w.map.broken, roles: [w.roleOf(0), w.roleOf(1)],
     };
   }
 
-  /** Seconds that planting or unplugging takes somebody. */
-  private needOf(w: World, f: Fighter) { return (w.roleOf(f.squad) === RAIDER ? PLANT_TIME : UNPLUG_TIME) / (PERKS[f.perk].id === 'hands' ? 2 : 1); }
+  /** Seconds that planting or disarming takes somebody. */
+  private needOf(w: World, f: Fighter) { return workTime(w.roleOf(f.squad), f.perk, f.cls); }
 
   private self(w: World, f: Fighter): Snap['me'] {
     const e = w.envOf(f), can = w.canUse(f), need = this.needOf(w, f);
@@ -202,7 +203,7 @@ export class Room {
       ack: f.ack, x: f.x, y: f.y, z: f.z, vx: f.vx, vy: f.vy, vz: f.vz, ground: f.ground, jumps: f.jumps, held: f.held, slide: f.slide, run: f.run,
       speed: e.speed, gravity: e.gravity, mj: e.jumps, frozen: e.frozen,
       ammo: f.ammo, spare: f.spare, mag: w.magOf(f), reload: r2(f.reloadT), nades: f.nades, blind: r2(f.blindT), perk: f.perk, luck: r2(w.luckOf(f)),
-      use: r2(f.using / need), can: can ?? '', cards: f.cards, picked: f.picked, pts: f.points, buy: f.buy, slot: f.slot, slots: w.carried(f).map((p) => [p.w, WEAPONS[p.w].kind === 'melee' ? -1 : p.ammo, p.spare]),
+      use: r2(f.using / need), can: can ?? '', cards: f.cards, picked: f.picked, pts: f.points, buy: f.buy, cls: f.cls, next: f.nextCls, slot: f.slot, slots: w.carried(f).map((p) => [p.w, WEAPONS[p.w].kind === 'melee' ? -1 : p.ammo, p.spare]),
     };
   }
 }

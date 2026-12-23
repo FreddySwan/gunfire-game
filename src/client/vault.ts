@@ -9,7 +9,7 @@ import type { Thumbs } from './view.ts';
 import { doAct, wallet } from './wallet.ts';
 
 let thumbs: Thumbs, show: (id: string) => void, tab: 'gun' | 'wear' | 'case' = 'gun', back = 'inventory', spinning = 0;
-const KINDS: Record<string, string> = { hat: 'Hat', face: 'Face', suit: 'Suit' };
+const KINDS: Record<string, string> = { hat: 'Headgear', face: 'Face', suit: 'Suit' };
 const what = (q: Item) => (q.kind === 'gun' ? t(WEAPONS[q.gun].name) : t(KINDS[q.kind]));
 const pic = (src: string) => { const i = document.createElement('img'); i.src = src; i.alt = ''; i.draggable = false; return i; };
 const btn = (text: string, cls: string, on: () => void) => { const b = el('button', cls, text) as HTMLButtonElement; b.onclick = () => { audio.wake(); audio.play('click'); on(); }; return b; };
