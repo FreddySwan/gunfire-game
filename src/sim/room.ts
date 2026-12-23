@@ -188,7 +188,7 @@ export class Room {
         f.weapon, f.kills, f.deaths, f.assists, Math.ceil((f.ammo / w.magOf(f)) * 10), Math.round((f.using / this.needOf(w, f)) * 100), f.cls,
       ]),
       j: w.jars.map((j) => [j.id, r2(j.x), r2(j.y), r2(j.z), j.kind]),
-      z: w.zones.map((z) => [z.id, z.kind === 'flour' ? 0 : z.kind === 'sauce' ? 1 : 2, z.x, r2(z.y), z.z, z.r, r2(z.t)]),
+      z: w.zones.map((z) => [z.id, z.kind === 'flour' ? 0 : z.kind === 'sauce' ? 1 : 2, z.x, r2(z.y), z.z, z.r, r2(z.t), z.by]),
       c: w.crates.map((c) => [c.id, c.x, c.z, r2(c.y)]),
       bx: w.boxes.map((v) => (v > 0 ? 0 : 1)),
       b: { s: b.state, x: r2(b.x), y: r2(b.y), z: r2(b.z), t: r2(b.t), site: b.site, by: b.by },

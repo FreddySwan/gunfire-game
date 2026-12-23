@@ -1,0 +1,15 @@
+/* Marks and numbers that show what a shot did */
+#mark{--s:1}#mark.metal{--c:#aeb4ac}#mark.guard{--c:#7fd0ff}#mark.armor{--c:#a9d4ff}#mark.head{--c:#ff9d3c}#mark.lucky{--c:var(--amber)}#mark.ko{--c:#ff4a2e}
+#mark.head i,#mark.lucky i{width:4px;left:-2px}#mark.ko i{width:4px;height:17px;left:-2px;top:-8px}#mark.go.ko{animation:mkko .55s ease-out}#mark.go.head,#mark.go.lucky{animation-duration:.4s}
+#mark::after{content:"";position:absolute;left:-22px;top:-22px;width:44px;height:44px;border-radius:50%;border:2px solid #ff4a2e;opacity:0}#mark.go.ko::after{animation:mkring .45s ease-out}
+@keyframes mkko{0%{opacity:1;transform:scale(1.7)}22%{opacity:1;transform:scale(.9)}70%{opacity:1;transform:none}to{opacity:0;transform:none}}@keyframes mkring{0%{opacity:.9;transform:scale(.6)}to{opacity:0;transform:scale(1.7)}}
+.hit{--c:#fff;position:absolute;left:0;top:0;width:64px;margin-top:-22px;will-change:transform}
+.hit b{display:block;width:max-content;transform-origin:0 70%;font:400 23px/1.05 var(--t);color:var(--c);text-shadow:0 0 3px #14160f,0 1px 2px #14160f,0 0 7px rgba(20,22,15,.6)}.hit b small{margin-left:5px;font-size:12px}
+.hit i{display:block;position:relative;height:5px;background:rgba(20,22,15,.72);box-shadow:0 0 0 1px rgba(20,22,15,.72);overflow:hidden}.hit i u{position:absolute;left:0;top:0;height:100%}.hit .hp{background:#fff}.hit .ghost{background:#ff4a2e;transition:width .35s .12s ease-out}.hit .arm{display:block;height:3px;margin-bottom:2px;background:#7fb8ff;box-shadow:0 0 0 1px rgba(20,22,15,.5);transition:width .1s}
+.hit.metal{--c:#c9cec5}.hit.guard{--c:#7fd0ff}.hit.armor{--c:#b9dcff}.hit.head{--c:#ff9d3c}.hit.head b{font-size:28px}.hit.lucky{--c:var(--amber)}.hit.lucky b{font-size:31px}.hit.ko{--c:#ff5a3c}.hit.ko b{font-size:28px}.hit.ko i,.hit.ko .arm{opacity:0;transition:opacity .2s .15s}
+/* The arc that points at whoever hit the player: longer and brighter the more it hurt */
+#dirs i{--w:26deg;-webkit-mask:conic-gradient(from calc(var(--w)*-1),#000 0 calc(var(--w)*2),transparent calc(var(--w)*2));mask:conic-gradient(from calc(var(--w)*-1),#000 0 calc(var(--w)*2),transparent calc(var(--w)*2))}#dirs i.arm{filter:hue-rotate(200deg) brightness(1.3)}
+/* Skills the player is in the middle of */
+#aura{position:absolute;inset:0;pointer-events:none;opacity:0;transition:opacity .18s}.guarding #aura{opacity:1;box-shadow:inset 0 0 70px 8px rgba(127,208,255,.55),inset 0 0 0 3px rgba(127,208,255,.6)}.dashing #aura{opacity:1;background:radial-gradient(ellipse at center,transparent 52%,rgba(255,255,255,.34))}.healing #aura{opacity:1;box-shadow:inset 0 0 70px 4px rgba(111,224,138,.4)}
+.spray #aura{transition:none}
+#gunbox{pointer-events:auto}

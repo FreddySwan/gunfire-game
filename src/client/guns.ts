@@ -4,7 +4,7 @@ import { ITEMS, type Paint } from '../sim/items.ts';
 import { Build } from './build.ts';
 import { glow, vinyl } from './look.ts';
 import { paintMaterial } from './paint.ts';
-import { reloadAt, swingAt, type P3, type Reload } from './anim.ts';
+import { BLOWS, reloadAt, swingAt, type P3, type Reload } from './anim.ts';
 import { DEFS, INK, PAINT, type Def, type Shell } from './arsenal.ts';
 
 const GOLD: Paint = { p: 'solid', c: ['#ffc928', '#fff2b0', '#ffc928'] };
@@ -58,13 +58,16 @@ export class Gun {
   }
   /** Far away the small parts are left out. */
   set far(on: boolean) { if (on === this.away) return; this.away = on; this.body.geometry = on ? this.m.far : this.m.body; if (this.bolt) this.bolt.visible = !on; this.pips.visible = !on && this.lit > 0 && !this.def.melee; }
-  private shots = 0;
+  private shots = 0; private dry = true;
   fire() { this.shots++; this.cycle = 0; this.thrown = false; }
   /** How far into a blow a melee weapon is, 0 for the others. */
   get swing() { return this.def.melee ? swingAt(this.cycle) : 0; }
+  /** Which of its blows a melee weapon is in the middle of. */
+  get blow() { const l = this.def.light ? BLOWS.light : BLOWS.heavy; return l[Math.max(0, this.shots - 1) % l.length]; }
   /** Moves the parts. `reload` runs from 0 to 1. Returns where the left hand goes and how the weapon tilts. */
   update(dt: number, share: number, reload: number): Reload {
-    const d = this.def, r = reloadAt(reload, d);
+    if (reload > 0 && this.was <= 0) this.dry = share <= 0;
+    const d = this.def, r = reloadAt(reload, d, this.dry || !!d.loose);
     this.cycle += dt;
     // A bolt snaps back with the shot. A pump or a long bolt is worked by hand a moment later.
     const c = d.manual ? (this.cycle - 0.16) / 0.42 : this.cycle / 0.09, k = c > 0 && c < 1 ? Math.sin(Math.PI * Math.sqrt(c)) : 0;

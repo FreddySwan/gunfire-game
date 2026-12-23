@@ -46,7 +46,9 @@ export const UK: Record<string, string> = {
   'Blasts people off their feet': 'Збиває з ніг ударною хвилею',
   // Classes, weapons and grenades
   "One for each class": "Для кожного класу своя",
-  "Classes:": "Класи:", "choose one before a round. Each has an advantage and a weapon that nobody else gets. It is always on your first card.": "обери один перед раундом. Кожен має перевагу і зброю, якої немає в інших. Вона завжди на першій картці.",
+  "Classes:": "Класи:", "choose one before a round. Each has an advantage, a skill and two weapons that nobody else gets. The big one is always on your first card.": "обери один перед раундом. Кожен має перевагу, уміння і дві зброї, яких немає в інших. Основна завжди на першій картці.",
+  "Skills:": "Уміння:", "Assault dashes, Medic heals everybody nearby, Engineer sets up a sentry gun, Sniper reveals enemies, Heavy raises a shield. After use a skill needs time to recharge.": "штурмовик робить ривок, медик лікує всіх поруч, інженер ставить турель, снайпер показує ворогів, важкий піднімає щит. Після використання вміння відновлюється.",
+  "Hits:": "Влучання:", "a white number is a hit, orange a head shot, light blue is armor or a shield. The bar next to it is what the enemy has left.": "біла цифра означає влучання, оранжева влучання в голову, блакитна броню або щит. Смужка поруч показує, скільки здоров'я лишилось у ворога.",
   "Cover:": "Укриття:", "wooden crates let bullets through and fall apart after enough hits. Red barrels explode. Sandbags, tanks and walls hold.": "дерев'яні ящики прострілюються й розвалюються після кількох влучань. Червоні бочки вибухають. Мішки з піском, цистерни та стіни витримують усе.",
   "Stinger": "Стінгер",
   "Light machine pistol": "Легкий автоматичний пістолет",
@@ -183,7 +185,7 @@ export const UK: Record<string, string> = {
   "Levels:": "Рівні:",
   "every match gives experience and coins, and often a case or a skin. Skins only change looks.": "кожен матч дає досвід і монети, а часто ще й кейс або скін. Скіни змінюють лише вигляд.",
   "left thumb moves, right thumb looks. Push the stick a little to walk, all the way to run. Drag the fire button to aim while shooting.": "лівий палець рухає, правий обертає камеру. Трохи відхили джойстик, щоб іти, і до краю, щоб бігти. Тягни кнопку вогню, щоб цілитися під час стрільби.",
-  "WASD, mouse, Shift walk, Space jump, C slide, R reload, E plant or disarm, hold G to throw, 1 to 3 or X to switch weapon, Q or 4 to 7 to choose a grenade, V camera, Tab scores.": "WASD, миша, Shift: повільна хода, пробіл: стрибок, C: підкат, R: перезаряджання, E: поставити або вимкнути, утримуй G: кидок, 1–3 або X: зміна зброї, Q або 4–7: вибір гранати, V: камера, Tab: рахунок.",
+  "WASD, mouse, Shift walk, Space jump, C slide, R reload, E plant or disarm, F skill, hold G to throw, 1 to 3 or X to switch weapon, Q or 4 to 7 to choose a grenade, V camera, T look at the weapon, Tab scores.": "WASD, миша, Shift: повільна хода, пробіл: стрибок, C: підкат, R: перезаряджання, E: поставити або вимкнути, F: уміння, утримуй G: кидок, 1–3 або X: зміна зброї, Q або 4–7: вибір гранати, V: камера, T: роздивитися зброю, Tab: рахунок.",
   "Suit": "Костюм",
   "Work clothes": "Робочий одяг",
   "Recoil": "Віддача, °",
@@ -409,7 +411,7 @@ export const UK: Record<string, string> = {
   "It is all an exercise. Whoever is knocked out drops out of the round and is back in the next one.": "Усе це навчання. Хто вибув, пропускає решту раунду й повертається в наступному.",
   "The rules": "Правила",
   "Ammo": "Набої",
-  "runs out. Green boxes on the map refill it, and come back after 18 seconds. Once your main weapon is empty the pistol comes out, then the shovel, which never runs out. Hit people from behind with it.": "закінчуються. Зелені коробки на мапі їх поповнюють і з'являються знову через 18 секунд. Коли основна зброя порожня, сам дістається пістолет, а потім саперна лопатка, яка не закінчується ніколи. Нею найкраще бити ззаду.",
+  "runs out. Green boxes on the map refill it, and come back after 18 seconds. Once your main weapon is empty the second one comes out, then the melee weapon, which never runs out. Hit people from behind with it.": "закінчуються. Зелені коробки на мапі їх поповнюють і з'являються знову через 18 секунд. Коли основна зброя порожня, сама дістається друга, а потім холодна, яка не закінчується ніколи. Нею найкраще бити ззаду.",
   // Profile, menu and match screen
   "Your profile": "Твій профіль",
   "Game mode": "Режим гри",

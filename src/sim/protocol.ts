@@ -34,7 +34,7 @@ export const FLAG = { alive: 1, ground: 2, using: 4, reloading: 8, gold: 16, car
 
 export interface Snap {
   n: number; t: number; ph: Phase; pt: number; r: number; sc: [number, number]; tw: number; win: number; why: string;
-  /** Grenades: id, x, y, z, kind. Patches: id, kind (0 smoke, 1 fire, 2 healing), x, y, z, radius, seconds left. */
+  /** Grenades: id, x, y, z, kind. Patches: id, kind (0 smoke, 1 fire, 2 healing), x, y, z, radius, seconds left, owner. */
   f: FighterRow[]; j: number[][]; z: number[][]; c: number[][]; bx: number[]; rv: number[];
   /** Props that are gone, as in GameMap.broken. */
   bk: string;

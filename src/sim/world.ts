@@ -456,7 +456,7 @@ export class World {
     const guard = this.guarded(to); let d = Math.max(1, Math.round(dmg * (lucky ? 2 : 1) * (guard ? GUARD : 1)));
     const soak = Math.min(to.armor, Math.round(d * 0.7));
     to.armor -= soak; d -= soak; to.hp -= d; to.hurtT = 0;
-    this.emit('hit', { by: by?.id ?? -1, to: to.id, d: d + soak, a: soak, g: guard, l: lucky, h: head, x: +x.toFixed(1), y: +y.toFixed(1), z: +z.toFixed(1) });
+    this.emit('hit', { by: by?.id ?? -1, to: to.id, w, d: d + soak, a: soak, g: guard, l: lucky, h: head, x: +x.toFixed(1), y: +y.toFixed(1), z: +z.toFixed(1) });
     if (by && by !== to) { to.brain.onHurt(by); if (by.squad !== to.squad) to.hitBy.set(by.id, this.t); }
     if (to.hp > 0) return;
     if (perkIs(to, 'wobble') && !to.wobbled) {
@@ -566,7 +566,7 @@ export class World {
     if (f.cls === MEDIC) this.zones.push({ id: this.nextId++, kind: 'care', by: f.id, x: +f.x.toFixed(1), y: this.map.floorAt(f.x, f.z), z: +f.z.toFixed(1), r: ZONES.care.r, t: s.time });
     if (f.cls === ENGINEER) {
       // In front of the feet, or right there when something is in the way.
-      const [dx, , dz] = dirOf(f.yaw, 0), wall = this.map.raycast(f.x, f.y + 0.4, f.z, dx, 0, dz, 1.6), d = wall ? Math.max(0, wall.t - 0.5) : 1.1, x = f.x + dx * d, z = f.z + dz * d, ok = Math.abs(this.map.heightAt(x, z) - f.y) < 0.6;
+      const [dx, , dz] = dirOf(f.yaw, 0), wall = this.map.raycast(f.x, f.y + 0.4, f.z, dx, 0, dz, 2.4), d = wall ? Math.max(0, wall.t - 0.5) : 1.8, x = f.x + dx * d, z = f.z + dz * d, ok = Math.abs(this.map.heightAt(x, z) - f.y) < 0.6;
       this.sentries = this.sentries.filter((q) => q.by !== f.id); const at = ok ? { x, z } : { x: f.x, z: f.z };
       this.sentries.push({ id: this.nextId++, by: f.id, ...at, y: Math.max(0, this.map.heightAt(at.x, at.z)), yaw: f.yaw, hp: SENTRY.hp, t: s.time, fireT: 0.7 });
     }

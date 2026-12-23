@@ -1,6 +1,6 @@
 // Everything drawn with HTML on top of the 3D view.
 import { classIcon, classRow } from './classes.ts';
-import { CLASSES, DRAW_TIME, LOOT_TEXT, NADES, OFFERS, PERKS, RAIDER, TWISTS, WEAPONS, type Card } from '../sim/config.ts';
+import { ENGINEER, SKILLS, BY_NADE, BY_SENTRY, CLASSES, DRAW_TIME, LOOT_TEXT, NADES, OFFERS, PERKS, RAIDER, TWISTS, WEAPONS, type Card } from '../sim/config.ts';
 import { CELL, MAPS, type GameMap } from '../sim/map.ts';
 import { t } from './i18n.ts';
 import type { Thumbs } from './view.ts';
@@ -38,6 +38,9 @@ export function drawMap(g2: HTMLCanvasElement, m: GameMap, letters = true) {
   for (const q of m.sites) g.fillText(q.name, ((q.x0 + q.x1) / 2 / CELL) * s, ((q.z0 + q.z1) / 2 / CELL) * s + 9);
 }
 const HEAD = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.5"/><circle cx="12" cy="12" r="1.5"/><path d="M12 1.5v5M12 17.5v5M1.5 12h5M17.5 12h5"/></svg>';
+
+/** Name of a weapon, a grenade or the sentry gun, by the number in a knockout. */
+const causeName = (w: number) => (w === BY_SENTRY ? SKILLS[ENGINEER].name : w >= BY_NADE ? NADES[w - BY_NADE]?.name : WEAPONS[w]?.name) ?? '';
 
 export class Hud {
   names: string[] = []; you = 0; people: Person[] = []; faces: string[] = []; thumbs!: Thumbs;
@@ -128,16 +131,18 @@ export class Hud {
 
   private hits: { x: number; z: number; t: number; e: HTMLElement }[] = [];
   /** Remembers where a hit came from. An arc around the crosshair points there for a moment. */
-  from(x: number, z: number) { let h = this.hits.find((q) => Math.hypot(q.x - x, q.z - z) < 2); if (!h) { h = { x, z, t: 0, e: el('i') }; this.hits.push(h); $('dirs').append(h.e); } Object.assign(h, { x, z, t: 1.3 }); }
+  from(x: number, z: number, d = 20, soaked = false) { let h = this.hits.find((q) => Math.hypot(q.x - x, q.z - z) < 2); if (!h) { h = { x, z, t: 0, e: el('i') }; this.hits.push(h); $('dirs').append(h.e); } h.e.className = soaked ? 'arm' : ''; h.e.style.setProperty('--w', `${Math.min(38, 12 + d * 0.45).toFixed(0)}deg`); Object.assign(h, { x, z, t: 0.9 + Math.min(0.9, d / 50) }); }
   private turnHits(_: Snap, yaw: number, pos: { x: number; z: number }, dt: number) {
     for (const h of this.hits) { h.t -= dt; const a = yaw - Math.atan2(-(h.x - pos.x), -(h.z - pos.z)); h.e.style.transform = `rotate(${a.toFixed(3)}rad)`; h.e.style.opacity = String(Math.max(0, Math.min(1, h.t * 1.6))); if (h.t <= 0) h.e.remove(); }
     this.hits = this.hits.filter((h) => h.t > 0);
   }
 
   private byT = 0;
+  /** Picture of a weapon, a grenade or the sentry gun, by the number in a knockout. */
+  private cause(w: number) { return w === BY_SENTRY ? this.thumbs.sentry() : w >= BY_NADE ? this.thumbs.nade(w - BY_NADE) : this.thumbs.gun(w); }
   /** Who knocked the player out, with what, and how much health they had left. -1 hides it. */
   outBy(i: number, w = 0, hp = 0) {
-    const box = $('koby'); clearTimeout(this.byT); box.hidden = i < 0; if (i < 0) return; const right = el('div', 'with'); right.append(picture(this.thumbs.gun(w)), el('small', '', `${t(WEAPONS[w].name)} · ${t('{n} health left', { n: hp })}`));
+    const box = $('koby'); clearTimeout(this.byT); box.hidden = i < 0; if (i < 0) return; const right = el('div', 'with'); right.append(picture(this.cause(w)), el('small', '', `${t(causeName(w))} · ${t('{n} health left', { n: hp })}`));
     const mid = this.who(i); mid.prepend(el('small', 'kob', t('Knocked out by'))); box.replaceChildren(this.badge(i, true), mid, right); this.byT = window.setTimeout(() => { box.hidden = true; }, 4500);
   }
   private seen = -1;
@@ -188,16 +193,11 @@ export class Hud {
   /** Delay to the server in milliseconds, 0 to hide it. */
   ping(ms: number) { this.lag = ms && this.lag ? this.lag + (ms - this.lag) * 0.4 : ms; const n = Math.round(this.lag); set('ping', n ? t('{n} ms', { n }) : ''); $('ping').className = n > 150 ? 'bad' : n > 80 ? 'mid' : ''; }
 
-  hurt() { this.hurtV = Math.min(1, this.hurtV + 0.6); }
-  /** Ticks around the crosshair that confirm a hit: '' plain, 'h' head, 'l' lucky, 'k' knockout. */
-  mark(kind: '' | 'h' | 'l' | 'k' = '') { const m = $('mark'); if (kind === '' && m.classList.contains('k') && m.getAnimations({ subtree: true }).length) return; m.className = ''; void m.offsetWidth; m.className = `go ${kind}`; }
+  hurt(d = 20) { this.hurtV = Math.min(1, this.hurtV + 0.25 + d / 60); }
   banner(big: string, small = '', secs = 2.5) { const b = $('banner'); b.textContent = big; if (small) b.append(el('small', '', small)); this.bannerT = secs; }
-  pop(x: number, y: number, d: number, lucky: boolean, head: boolean) {
-    const p = el('div', `pop${lucky ? ' l' : head ? ' h' : ''}`, lucky ? t('Critical! {d}', { d }) : String(d)); p.style.left = `${x + (Math.random() - 0.5) * 26}px`; p.style.top = `${y}px`; $('pops').append(p); setTimeout(() => p.remove(), 820);
-  }
   feed(by: number, to: number, w: number, roles: number[], lucky: boolean, head: boolean) {
     const d = el('div', by === this.you ? 'mine' : to === this.you ? 'lost' : ''), who = (i: number) => { const e = el('span', roles[i < 4 ? 0 : 1] === RAIDER ? 'r' : 'w', this.names[i]); e.prepend(this.badge(i)); return e; };
-    if (by >= 0 && by !== to) d.append(who(by)); if (WEAPONS[w] && by !== to) { const g = picture(this.thumbs.gun(w), 'with'); g.alt = t(WEAPONS[w].name); d.append(g); }
+    if (by >= 0 && by !== to) d.append(who(by)); if (causeName(w) && by !== to) { const g = picture(this.cause(w), 'with'); g.alt = t(causeName(w)); d.append(g); }
     if (head) { const h = el('span', 'head'); h.innerHTML = HEAD; d.append(h); } if (lucky) d.append(el('span', 'luck', t('critical')));
     d.append(who(to)); if (by < 0 || by === to) d.append(` ${t('caught an explosion')}`); $('feed').append(d); while ($('feed').children.length > 4) $('feed').firstChild!.remove(); setTimeout(() => d.remove(), 5500);
   }
