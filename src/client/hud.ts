@@ -15,6 +15,8 @@ const width = (id: string, v: number) => { const k = `${id}%`, q = String(v); if
 const cone = (r: number) => +((r * 2 * 180) / Math.PI).toFixed(1);
 export const el = (tag: string, cls = '', text = '') => { const e = document.createElement(tag); if (cls) e.className = cls; e.textContent = text; return e; };
 export const roleName = (r: number) => t(r === RAIDER ? 'Raiders' : 'Wardens');
+/** The weapon a tap on the switch button takes out: the next one that can be used. */
+export const nextSlot = (me: Snap['me']) => [1, 2].map((k) => (me.slot + k) % 3).find((k) => me.slots[k][1] < 0 || me.slots[k][1] + me.slots[k][2] > 0) ?? me.slot;
 const gunName = (w: number, gold: boolean) => (gold ? t('Golden {w}', { w: t(WEAPONS[w].name) }) : t(WEAPONS[w].name));
 
 /** Length of the reload ring, radius 18 in its own units. */
@@ -57,8 +59,9 @@ export class Hud {
     set('perk', alive && s.ph !== 'draw' ? `${me[8] & FLAG.slow ? `${t('Soaked!')} ` : ''}${t(PERKS[s.me.perk].name)} · ${t('{p}% luck', { p: Math.round(s.me.luck * 100) })}` : '');
     set('pts', String(s.me.pts));
     set('gname', gunName(me[9], (me[8] & FLAG.gold) !== 0)); $('gun').classList.toggle('gold', (me[8] & FLAG.gold) !== 0);
-    set('ammo', String(s.me.ammo)); const none = s.me.ammo + s.me.spare <= 0; set('spare', none ? t('No ammo') : `/ ${s.me.spare}`);
-    $('gun').classList.toggle('low', s.me.ammo <= s.me.mag * 0.25); $('gun').classList.toggle('out', none || s.me.spare <= 0); this.nades(s.me.nades); const bl = (s.ph === 'draw' ? 0 : Math.min(1, s.me.blind / 0.8)).toFixed(2); if (last.get('blind') !== bl) { last.set('blind', bl); $('blind').style.opacity = bl; }
+    const melee = s.me.slots[s.me.slot][1] < 0, next = s.me.slots[nextSlot(s.me)][0], none = s.me.slots[0][1] + s.me.slots[0][2] <= 0; set('ammo', melee ? '∞' : String(s.me.ammo)); set('spare', melee ? '' : `/ ${s.me.spare}`);
+    if (last.get('swap') !== String(next)) { last.set('swap', String(next)); $<HTMLImageElement>('swappic').src = this.thumbs.gun(next); }
+    $('gun').classList.toggle('low', !melee && s.me.ammo <= s.me.mag * 0.25); $('gun').classList.toggle('out', !melee && s.me.spare <= 0); this.nades(s.me.nades); const bl = (s.ph === 'draw' ? 0 : Math.min(1, s.me.blind / 0.8)).toFixed(2); if (last.get('blind') !== bl) { last.set('blind', bl); $('blind').style.opacity = bl; }
     const raider = s.roles[squad] === RAIDER;
     $('b-use').classList.toggle('show', s.me.can !== '' || s.me.use > 0); set('b-use', t(raider ? 'Plant' : 'Unplug'));
     $('prog').style.display = s.me.use > 0 ? 'block' : 'none'; ($('prog').firstElementChild as HTMLElement).style.width = `${s.me.use * 100}%`; $('prog').lastElementChild!.textContent = t(raider ? 'Planting' : 'Unplugging');
@@ -188,14 +191,14 @@ export class Hud {
   arsenal() {
     const list: (Node | string)[] = [], top = (f: (w: (typeof WEAPONS)[0]) => number) => Math.max(...WEAPONS.map(f));
     const dmg = (w: (typeof WEAPONS)[0]) => w.dmg * w.pellets, bars: [string, (w: (typeof WEAPONS)[0]) => number][] = [['Damage', dmg], ['Shots per second', (w) => w.rate * (w.ramp ? 2 : 1)], ['Range', (w) => w.range], ['Magazine', (w) => w.mag], ['Recoil', (w) => +((w.kick * 180) / Math.PI).toFixed(1)], ['Spread, still', (w) => cone(w.spread)], ['Spread, running', (w) => cone(w.spread * w.run)]];
-    for (const [side, title] of [[undefined, 'Both sides'], [0, 'Raiders only'], [1, 'Wardens only'], [2, 'For match points']] as [number | undefined, string][]) {
+    for (const [side, title] of [[undefined, 'Both sides'], [0, 'Raiders only'], [1, 'Wardens only'], [2, 'For match points'], [3, 'Everybody carries']] as [number | undefined, string][]) {
       list.push(el('h3', '', t(title)));
       WEAPONS.forEach((w, i) => {
-        if ((w.price ? 2 : w.side) !== side) return;
+        if ((w.carried ? 3 : w.price ? 2 : w.side) !== side) return;
         const row = el('div', `gunrow${side === 0 ? ' r' : ''}`), img = document.createElement('img'), text = el('div'); img.src = this.thumbs.gun(i); img.alt = '';
         text.append(el('b', '', t(w.name)), ...(w.price ? [el('b', 'pts', String(w.price))] : []), el('p', '', t(w.about)));
-        for (const [name, f] of bars) { const s = el('div', 'stat'), bar = el('i'), fill = el('u'); fill.style.width = `${Math.max(3, (f(w) / top(f)) * 100)}%`; bar.append(fill); s.append(el('span', '', t(name)), bar, el('span', '', String(f(w)))); text.append(s); }
-        const sp = el('div', 'stat'); sp.append(el('span', '', t('Spare ammo')), el('span'), el('span', '', String(w.mag * w.spare))); text.append(sp);
+        for (const [name, f] of w.kind === 'melee' ? bars.slice(0, 3) : bars) { const s = el('div', 'stat'), bar = el('i'), fill = el('u'); fill.style.width = `${Math.max(3, (f(w) / top(f)) * 100)}%`; bar.append(fill); s.append(el('span', '', t(name)), bar, el('span', '', String(f(w)))); text.append(s); }
+        const sp = el('div', 'stat'); sp.append(el('span', '', t('Spare ammo')), el('span'), el('span', '', w.kind === 'melee' ? '∞' : String(w.mag * w.spare))); text.append(sp);
         row.append(img, text); list.push(row);
       });
     }

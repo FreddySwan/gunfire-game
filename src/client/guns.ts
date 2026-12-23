@@ -5,7 +5,7 @@ import { ITEMS, type Paint } from '../sim/items.ts';
 import { Build, type V3 } from './build.ts';
 import { glow, vinyl } from './look.ts';
 import { paintMaterial } from './paint.ts';
-import { reloadAt, type Handling, type P3, type Reload } from './anim.ts';
+import { reloadAt, swingAt, type Handling, type P3, type Reload } from './anim.ts';
 
 const INK = '#22242e', STEEL = '#59606e', DARK = '#33363f', BRASS = '#e0b040', WOOD = '#8a5a33', RED = '#e8553a', WHITE = '#ffffff';
 const H = Math.PI / 2, ACROSS: V3 = [0, 0, H], ALONG: V3 = [-H, 0, 0];
@@ -24,6 +24,8 @@ interface Def extends Handling {
   port?: P3; shell?: Shell;
   /** Bolt or pump worked by hand after each shot, or a handle that turns while firing. */
   manual?: boolean; turns?: boolean;
+  /** Swung instead of fired: no rounds and no lights. */
+  melee?: boolean;
 }
 
 const screw = (b: Build, x: number, y: number, z: number, r = 0.009) => { for (const s of [-1, 1]) b.tube(r, r, 0.006, '#b9c0c9', [s * x, y, z], { r: ACROSS }, 6); };
@@ -49,7 +51,36 @@ function box(b: Build, w: number, h: number, d: number, c: string, base: string,
 }
 const stackIn = (p: P3, tilt: number, top: number, step: number) => (b: Build, i: number) => { const y = top - i * step, z = (i % 2 ? 1 : -1) * 0.004; cart(b, i % 2 ? 0.014 : -0.014, p[1] + y * Math.cos(tilt), p[2] + 0.008 + y * Math.sin(tilt) + z, 1.25); };
 
+/** A point `d` metres up the handle of the wrench, `out` in front of it. The handle leans forward. */
+const LEAN = -0.6, shaft = (d: number, out = 0, x = 0): V3 => [x, -0.06 + d * Math.cos(LEAN) + out * Math.sin(LEAN), 0.03 + d * Math.sin(LEAN) - out * Math.cos(LEAN)];
+
 const DEFS: Record<string, Def> = {
+  corker: {
+    muzzle: -0.36, hold: [-0.02, -0.06, -0.02], grab: [0, -0.18, 0], exit: [0, -1, 0.15], handle: [0, 0.13, 0.05], pull: 0.06, pips: [0, 0.128, 0.0], port: [0.045, 0.08, -0.06], shell: 'brass', n: 6,
+    body: (b, m, t) => {
+      // Bottle neck for a barrel, with a cork ready to go
+      b.soft(0.07, 0.06, 0.22, WOOD, [0, 0.02, -0.07], {}, 0.024); for (const z of [-0.02, -0.1]) b.box(0.074, 0.008, 0.05, '#6d4526', [0, 0.012, z]); b.pipe(0.036, 0.036, 0.1, m, [0, 0.07, -0.2], 16); b.pipe(0.022, 0.036, 0.05, m, [0, 0.07, -0.272], 16); b.pipe(0.027, 0.027, 0.03, t, [0, 0.07, -0.305], 16); b.pipe(0.018, 0.02, 0.05, '#c99a62', [0, 0.07, -0.335], 12);
+      for (const z of [-0.165, -0.235]) b.ring(0.037, 0.005, BRASS, [0, 0.07, z]); b.box(0.046, 0.034, 0.05, '#fff6de', [-0.016, 0.07, -0.2]); screw(b, 0.036, 0.02, -0.14);
+      for (const s of [-1, 1]) { b.soft(0.016, 0.16, 0.03, WOOD, [s * 0.028, -0.08, 0.058], { r: [0.2, 0, 0] }, 0.007); b.soft(0.016, 0.16, 0.024, WOOD, [s * 0.028, -0.08, -0.016], { r: [0.2, 0, 0] }, 0.007); }
+      b.add(new THREE.TorusGeometry(0.038, 0.007, 6, 14, Math.PI), BRASS, [0, -0.025, -0.07], { r: [0, H, Math.PI] }); b.box(0.012, 0.036, 0.01, '#c8ced6', [0, -0.025, -0.062], { r: [0.3, 0, 0] });
+    },
+    bolt: (b, m, t) => { b.soft(0.066, 0.056, 0.16, t, [0, 0.082, -0.05], {}, 0.02); for (let k = 0; k < 4; k++) b.box(0.069, 0.034, 0.006, INK, [0, 0.084, 0.012 - k * 0.013]); b.tube(0.012, 0.012, 0.04, BRASS, [0, 0.088, 0.045], { r: ALONG }, 8); b.ball(0.016, RED, [0, 0.088, 0.07], {}, 8); irons(b, 0.108, -0.115, 0.01); },
+    clip: (b, m, t) => { b.box(0.012, 0.16, 0.05, STEEL, [0, -0.08, 0.02], { r: [0.2, 0, 0] }); b.soft(0.074, 0.024, 0.096, BRASS, [0, -0.17, 0.0], { r: [0.2, 0, 0] }, 0.01); },
+    round: (b, i) => { b.tube(0.013, 0.015, 0.034, i % 2 ? '#c99a62' : '#b98650', [i % 2 ? 0.012 : -0.012, -0.022 - i * 0.022, 0.034 - i * 0.0046], { r: ALONG }, 8); },
+  },
+  wrench: {
+    muzzle: -0.4, hold: shaft(-0.17), grab: [0, 0, 0], exit: [0, 0, 0], handle: [0, 0, 0], pull: 0, pips: [0, 0, 0], n: 0, melee: true,
+    body: (b, m, t) => {
+      const o = { r: [LEAN, 0, 0] as V3 };
+      b.soft(0.036, 0.5, 0.05, m, shaft(0.12), o, 0.014); for (const s of [-1, 1]) b.box(0.006, 0.34, 0.022, DARK, shaft(0.14, 0, s * 0.018), o);
+      b.soft(0.044, 0.2, 0.058, INK, shaft(-0.1), o, 0.016); for (let k = 0; k < 6; k++) b.box(0.047, 0.008, 0.061, DARK, shaft(-0.18 + k * 0.032), o); b.ring(0.026, 0.009, STEEL, shaft(-0.23), { r: [0, H, 0] });
+      // Fixed jaw on top, the screw, and the jaw that moves along it
+      b.soft(0.056, 0.1, 0.09, STEEL, shaft(0.4), o, 0.018); b.soft(0.06, 0.06, 0.2, '#c8ced6', shaft(0.47, 0.055), o, 0.016); b.soft(0.05, 0.05, 0.13, '#c8ced6', shaft(0.355, 0.085), o, 0.014); for (let k = 0; k < 4; k++) { b.box(0.054, 0.007, 0.012, STEEL, shaft(0.436, 0.05 + k * 0.026), o); b.box(0.048, 0.007, 0.012, STEEL, shaft(0.383, 0.05 + k * 0.026), o); }
+      b.tube(0.024, 0.024, 0.05, BRASS, shaft(0.33, 0.012), o, 12); for (let k = 0; k < 4; k++) b.tube(0.026, 0.026, 0.005, '#b98a2c', shaft(0.312 + k * 0.012, 0.012), o, 12); b.tube(0.02, 0.02, 0.066, t, shaft(0.42), { r: ACROSS }, 10); b.tube(0.01, 0.01, 0.07, INK, shaft(0.42), { r: ACROSS }, 6);
+      b.soft(0.04, 0.05, 0.054, t, shaft(0.25), o, 0.012);
+    },
+    clip: (b) => b.box(0.004, 0.004, 0.004, INK, shaft(0.1)), round: () => {},
+  },
   popper: {
     muzzle: -0.42, hold: [-0.02, -0.06, -0.02], grab: [0, -0.2, 0], exit: [0, -1, 0.15], handle: [0, 0.13, 0.03], pull: 0.07, pips: [0, 0.135, 0.02], port: [0.05, 0.09, -0.1], shell: 'brass', n: 7,
     body: (b, m, t) => {
@@ -245,7 +276,7 @@ const DEFS: Record<string, Def> = {
 const PAINT: Record<string, [string, string]> = {
   popper: ['#f4ead0', '#e8553a'], rattler: ['#5b4b9a', '#f6c945'], chugger: ['#2f7fb8', '#f4ead0'], knocker: ['#b8432f', '#39404f'],
   postcard: ['#3c8f63', '#e8553a'], lobber: ['#e98a2c', '#39404f'], honker: ['#f6c945', '#b8792a'], popcorn: ['#e8553a', '#ffffff'], woofer: ['#7b3fa0', '#ff7a59'], labeler: ['#1b8a84', '#f6c945'], hose: ['#58b6d8', '#f6c945'],
-  washer: ['#f6c945', '#2b3a6b'], organ: ['#8c2f39', '#f2c14e'], rocket: ['#2b3a6b', '#ff7a59'],
+  corker: ['#2f7a4a', '#e8553a'], wrench: ['#e8553a', '#f6c945'], washer: ['#f6c945', '#2b3a6b'], organ: ['#8c2f39', '#f2c14e'], rocket: ['#2b3a6b', '#ff7a59'],
 };
 const GOLD: Paint = { p: 'solid', c: ['#ffc928', '#fff2b0', '#ffc928'] };
 /** Skin number for the golden weapon a card or crate can give. It always shows, so others are warned. */
@@ -264,7 +295,7 @@ function model(id: string): Model {
   let q = models.get(id); if (q) return q;
   const d = DEFS[id], make = (f: (b: Build, m: string, t: string) => void, coarse = false) => { const b = new Build(); b.coarse = coarse; b.main = '#fffffe'; b.trims = ['#fffffd']; f(b, b.main, b.trims[0]); return b.geo(); }, [x, y, z] = d.pips;
   q = {
-    body: make((b, m, t) => { d.body(b, m, t); b.soft(0.04, 0.02, PIPS * 0.019 + 0.012, INK, [x, y - 0.008, z], {}, 0.006); }), far: make((b, m, t) => { d.body(b, m, t); d.bolt?.(b, m, t); }, true), clip: make(d.clip), bolt: d.bolt ? make(d.bolt) : null, rounds: steps(d.n, d.round),
+    body: make((b, m, t) => { d.body(b, m, t); if (!d.melee) b.soft(0.04, 0.02, PIPS * 0.019 + 0.012, INK, [x, y - 0.008, z], {}, 0.006); }), far: make((b, m, t) => { d.body(b, m, t); d.bolt?.(b, m, t); }, true), clip: make(d.clip), bolt: d.bolt ? make(d.bolt) : null, rounds: steps(d.n || 1, d.melee ? (b) => b.box(0.004, 0.004, 0.004, INK, shaft(0.1)) : d.round),
     pips: steps(PIPS, (b, i) => b.box(0.026, 0.008, 0.013, PIP[i], [x, y + 0.003, z + ((PIPS - 1) / 2 - i) * 0.019])),
   };
   models.set(id, q); return q;
@@ -293,11 +324,13 @@ export class Gun {
   fill(share: number) {
     const n = Math.min(this.def.n, Math.ceil(share * this.def.n - 1e-6)), l = Math.min(PIPS, Math.ceil(share * PIPS - 1e-6));
     if (n !== this.shown) { this.shown = n; this.rounds.geometry.setDrawRange(0, this.m.rounds.cut[n]); this.rounds.visible = n > 0; }
-    if (l !== this.lit) { this.lit = l; this.pips.geometry.setDrawRange(0, this.m.pips.cut[l]); this.pips.visible = l > 0 && !this.away; }
+    if (l !== this.lit) { this.lit = l; this.pips.geometry.setDrawRange(0, this.m.pips.cut[l]); this.pips.visible = l > 0 && !this.away && !this.def.melee; }
   }
   /** Far away the small parts are left out. */
-  set far(on: boolean) { if (on === this.away) return; this.away = on; this.body.geometry = on ? this.m.far : this.m.body; if (this.bolt) this.bolt.visible = !on; this.pips.visible = !on && this.lit > 0; }
+  set far(on: boolean) { if (on === this.away) return; this.away = on; this.body.geometry = on ? this.m.far : this.m.body; if (this.bolt) this.bolt.visible = !on; this.pips.visible = !on && this.lit > 0 && !this.def.melee; }
   fire() { this.cycle = 0; this.thrown = false; }
+  /** How far into a blow a melee weapon is, 0 for the others. */
+  get swing() { return this.def.melee ? swingAt(this.cycle) : 0; }
   /** Moves the parts. `reload` runs from 0 to 1. Returns where the left hand goes and how the weapon tilts. */
   update(dt: number, share: number, reload: number): Reload {
     const d = this.def, r = reloadAt(reload, d);

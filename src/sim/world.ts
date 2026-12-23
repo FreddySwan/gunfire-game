@@ -1,8 +1,8 @@
 // The authoritative match. No rendering, no networking, no timers of its own:
 // call step() at TICK and read the state back.
 import {
-  AMMO_RESPAWN, ASSIST_TIME, BODY_R, BONK, BOOM_TIME, BTN, CHAIN_TIME, CRATE_LOOT, DAZZLE, DRAW_TIME, EYE, GRAVITY, HEAD_R, HEAD_Y, LIVE_TIME, NADES, NADE_BITS, NADE_GRAVITY, OVER_TIME,
-  OFFERS, PERKS, PLANT_TIME, POINTS, RAIDER, REST, SLIDE, SQUAD_SIZE, SWAP_AFTER, TICK, TWISTS, UNPLUG_TIME, WARDEN, WEAPONS, WIN_ROUNDS, ZONES, lookSize,
+  AMMO_RESPAWN, ASSIST_TIME, BODY_R, BOOM_TIME, BTN, CHAIN_TIME, CRATE_LOOT, DAZZLE, DRAW_TIME, EYE, GRAVITY, HEAD_R, HEAD_Y, LIVE_TIME, MELEE, NADES, NADE_BITS, NADE_GRAVITY, OVER_TIME,
+  OFFERS, PERKS, PISTOL, PLANT_TIME, POINTS, RAIDER, REST, SLIDE, SLOT_BITS, SQUAD_SIZE, SWAP_AFTER, SWITCH_TIME, TICK, TWISTS, UNPLUG_TIME, WARDEN, WEAPONS, WIN_ROUNDS, ZONES, lookSize,
   type Card, type Look, type Role,
 } from './config.ts';
 import { MAPS, type GameMap } from './map.ts';
@@ -13,10 +13,15 @@ import { dress, randomGear, type Gear } from './items.ts';
 export type Phase = 'draw' | 'live' | 'over' | 'done';
 export type GameEvent = { e: string; [k: string]: unknown };
 
+/** A weapon somebody carries. The one in the hands is also spread over the fighter itself, which is the copy that counts. */
+export interface Pack { w: number; gold: boolean; ammo: number; spare: number }
+
 export interface Fighter extends Body {
   id: number; squad: 0 | 1; name: string; human: boolean; brain: Brain;
   yaw: number; pitch: number; hp: number; armor: number; alive: boolean;
   weapon: number; gold: boolean; perk: number; look: Look; gear: Gear; ammo: number; spare: number; heat: number; slowT: number; markT: number; reloadT: number; fireT: number;
+  /** Main weapon, pistol and melee weapon, and which one is in the hands. `forced` when the last one ran dry by itself. */
+  packs: Pack[]; slot: number; forced: boolean;
   /** Grenades left of each kind, in the order of NADES. */
   nades: number[]; blindT: number; hitBy: Map<number, number>; chain: number; chainT: number; assists: number;
   jarT: number; rushT: number; wobbled: boolean; using: number; badLuck: number;
@@ -90,13 +95,13 @@ export class World {
       this.fighters.push({
         id: i, squad: (i < SQUAD_SIZE ? 0 : 1), name: names[i], human: false, brain: new Brain(),
         x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, ground: true, jumps: 0, held: false, slide: 0, run: 0,
-        yaw: 0, pitch: 0, hp: 100, armor: 0, alive: true, weapon: 0, gold: false, perk: 0, look: [0, 0, 0, 0], gear: [], ammo: 0, spare: 0, heat: 0, slowT: 0, markT: 0, reloadT: 0, fireT: 0,
+        yaw: 0, pitch: 0, hp: 100, armor: 0, alive: true, weapon: 0, gold: false, perk: 0, look: [0, 0, 0, 0], gear: [], ammo: 0, spare: 0, heat: 0, slowT: 0, markT: 0, reloadT: 0, fireT: 0, packs: [], slot: 0, forced: false,
         nades: NADES.map(() => 1), blindT: 0, hitBy: new Map(), chain: 0, chainT: 0, assists: 0, jarT: 0, rushT: 0, wobbled: false, using: 0, badLuck: 0, cards: [], picked: -1, points: 0, buy: -1, kills: 0, deaths: 0, hurtT: 9,
         trail: [], queue: [], ack: 0, credit: 0,
       });
     }
     // Bots show off a few skins too, all from the lower ranks.
-    for (const f of this.fighters) { f.gear = randomGear(this.rand); f.look = dress(this.randomLook(), f.gear); }
+    for (const f of this.fighters) { this.arm(f, 0, false); f.gear = randomGear(this.rand); f.look = dress(this.randomLook(), f.gear); }
     this.startRound();
   }
   randomLook(): Look { return lookSize.map((n, i) => (i && this.rand() < 0.4 ? 0 : Math.floor(this.rand() * n))) as Look; }
@@ -172,9 +177,19 @@ export class World {
   private earn(f: Fighter, n: number) { f.points += n; this.emit('points', { i: f.id, n }); }
 
   arm(f: Fighter, w: number, gold: boolean) {
-    f.weapon = w; f.gold = gold; f.ammo = this.magOf(f); f.spare = f.ammo * WEAPONS[w].spare; f.reloadT = 0; f.fireT = 0.25; f.heat = 0;
+    f.packs = [w, PISTOL, MELEE].map((q, i) => { const p = { w: q, gold: !i && gold, ammo: 0, spare: 0 }; p.ammo = this.magOf(p); p.spare = p.ammo * WEAPONS[q].spare; return p; });
+    f.forced = false; this.hold(f, 0); f.fireT = 0.25;
   }
-  magOf(f: Fighter) { return Math.round(WEAPONS[f.weapon].mag * (f.gold ? 1.5 : 1)); }
+  private hold(f: Fighter, slot: number) { const p = f.packs[slot]; f.slot = slot; f.weapon = p.w; f.gold = p.gold; f.ammo = p.ammo; f.spare = p.spare; f.reloadT = 0; f.heat = 0; f.fireT = SWITCH_TIME; }
+  private stow(f: Fighter) { const p = f.packs[f.slot]; p.ammo = f.ammo; p.spare = f.spare; }
+  /** Takes out another weapon. An empty one stays where it is. */
+  swap(f: Fighter, slot: number) {
+    const p = f.packs[slot]; if (!p || slot === f.slot || p.ammo + p.spare <= 0) return false;
+    this.stow(f); f.forced = false; this.hold(f, slot); return true;
+  }
+  /** Rounds of everything carried, up to date. */
+  carried(f: Fighter) { this.stow(f); return f.packs; }
+  magOf(f: { weapon: number; gold: boolean } | Pack) { return Math.round(WEAPONS['w' in f ? f.w : f.weapon].mag * (f.gold ? 1.5 : 1)); }
 
   private endRound(squad: number, reason: string) {
     if (this.phase !== 'live') return;
@@ -256,15 +271,18 @@ export class World {
     moveBody(this.map, f, c, this.envOf(f), dt);
     if (this.phase !== 'live' && this.phase !== 'over') return;
 
+    const slot = (c.b >> SLOT_BITS) & 3; if (slot) this.swap(f, slot - 1);
+    // With nothing left the next best weapon comes out by itself.
+    if (f.ammo + f.spare <= 0 && f.fireT <= 0) { const n = this.carried(f).findIndex((p) => p.ammo + p.spare > 0); if (this.swap(f, n)) f.forced = true; }
     const w = WEAPONS[f.weapon], fire = (c.b & BTN.fire) !== 0 && f.using <= 0;
     if (f.reloadT > 0) {
       f.reloadT -= dt;
       if (f.reloadT <= 0) { const n = Math.min(this.magOf(f) - f.ammo, f.spare); f.reloadT = 0; f.ammo += n; f.spare -= n; }
     } else if (f.spare > 0 && (f.ammo <= 0 || ((c.b & BTN.reload) && f.ammo < this.magOf(f)))) {
       f.reloadT = w.reload; this.emit('reload', { i: f.id });
-    } else if (f.ammo <= 0) {
-      if (fire && f.fireT <= 0) { f.fireT = BONK.wait; this.bonk(f, c); }
-    } else if (fire && f.fireT <= 0) {
+    } else if (w.kind === 'melee') {
+      if (fire && f.fireT <= 0) { f.fireT = 1 / w.rate; this.swing(f, c, w.dmg, w.range); }
+    } else if (fire && f.fireT <= 0 && f.ammo > 0) {
       // Every weapon keeps firing at its own pace while the trigger is held.
       f.fireT = 1 / (w.rate * rampOf(w, f.heat)); f.ammo--;
       this.shoot(f, c);
@@ -287,12 +305,15 @@ export class World {
     this.emit('throw', { i: f.id });
   }
 
-  private bonk(f: Fighter, c: Cmd) {
-    this.emit('bonk', { i: f.id });
-    const [dx, dy, dz] = dirOf(c.ay, c.ap), hit = this.hitFighter(f, f.x, f.y + EYE - lowOf(f), f.z, dx, dy, dz, BONK.range, c.rt);
-    if (!hit || this.map.raycast(f.x, f.y + EYE - lowOf(f), f.z, dx, dy, dz, hit.t)) return;
-    hit.f.vx += dx * 7; hit.f.vz += dz * 7;
-    this.hurt(hit.f, f, BONK.dmg, false, hit.f.x, hit.f.y + 1.2, hit.f.z);
+  private swing(f: Fighter, c: Cmd, dmg: number, range: number) {
+    this.emit('bonk', { i: f.id }); const y = f.y + EYE - lowOf(f);
+    // A swing is wide: the middle counts first, then both sides of it.
+    for (const side of [0, -0.18, 0.18, -0.36, 0.36]) {
+      const [dx, dy, dz] = dirOf(c.ay + side, c.ap), hit = this.hitFighter(f, f.x, y, f.z, dx, dy, dz, range, c.rt);
+      if (!hit || this.map.raycast(f.x, y, f.z, dx, dy, dz, hit.t)) continue;
+      const back = Math.abs(angDiff(hit.f.yaw, c.ay)) < 0.9; hit.f.vx += dx * 5; hit.f.vz += dz * 5;
+      this.hurt(hit.f, f, dmg * (back ? 2 : 1), back, hit.f.x, hit.f.y + 1.2, hit.f.z); return;
+    }
   }
 
   private shoot(f: Fighter, c: Cmd) {
@@ -564,11 +585,18 @@ export class World {
     }
   }
 
-  /** Adds spare magazines up to one and a half times the starting amount. False when there is no room. */
+  /** Adds spare magazines to the main weapon and the pistol, up to one and a half times the starting amount. False when there is no room. */
   refill(f: Fighter, mags: number) {
-    const mag = this.magOf(f), max = mag * Math.max(2, WEAPONS[f.weapon].spare) * 1.5;
-    if (f.spare >= max) return false;
-    f.spare = Math.min(max, f.spare + mag * mags); return true;
+    let any = false;
+    for (const p of this.carried(f)) {
+      const mag = this.magOf(p), max = mag * Math.max(2, WEAPONS[p.w].spare) * 1.5;
+      if (p.w === MELEE || p.spare >= max) continue;
+      p.spare = Math.min(max, p.spare + mag * mags); any = true;
+    }
+    f.spare = f.packs[f.slot].spare;
+    // Whoever only had the spare weapon out because the main one was empty gets the main one back.
+    if (any && f.forced) this.swap(f, 0);
+    return any;
   }
 
   private open(f: Fighter, c: Crate) {
@@ -578,7 +606,7 @@ export class World {
     if (loot === 'heal') f.hp = Math.min(100, f.hp + 50);
     if (loot === 'armor') f.armor = Math.min(100, f.armor + 50);
     // The weapon picked before the round stays. It only gets better.
-    if (loot === 'golden') this.arm(f, f.weapon, true); else this.refill(f, 1);
+    if (loot === 'golden') this.arm(f, f.packs[0].w, true); else this.refill(f, 1);
     if (loot === 'reveal') this.reveal[f.squad] = 7;
     if (loot === 'rush') f.rushT = 9;
     if (loot === 'jars') f.nades = f.nades.map((n) => n + 1);

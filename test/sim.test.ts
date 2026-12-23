@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BTN, NADE_BITS, OFFERS, TICK, WEAPONS, WIN_ROUNDS } from '../src/sim/config.ts';
+import { BTN, NADE_BITS, SLOT_BITS, OFFERS, TICK, WEAPONS, WIN_ROUNDS } from '../src/sim/config.ts';
 import { MAPS, WALL } from '../src/sim/map.ts';
 import { moveBody, type Body } from '../src/sim/move.ts';
 import { World, veiled } from '../src/sim/world.ts';
@@ -51,12 +51,28 @@ describe('ammo and side weapons', () => {
   const id = (s: string) => WEAPONS.findIndex((g) => g.id === s);
   const cmd = (o = {}) => ({ seq: 0, mx: 0, mz: 0, yaw: 0, pitch: 0, ay: 0, ap: 0, b: 0, rt: 1e9, ...o });
   const duel = (w: World, gun: string, gap = 4) => { const a = w.fighters[0], b = w.fighters[4], c = w.fighters[5]; w.arm(a, id(gun), false); a.fireT = 0; Object.assign(a, { x: 32, z: 63 }); Object.assign(b, { x: 32, z: 63 - gap, armor: 0, hp: 100 }); Object.assign(c, { x: 32, z: 63 - gap - 1.5, armor: 0, hp: 100 }); for (const f of w.fighters) f.trail = []; return { a, b, c }; };
-  it('takes bullets from the reserve, then only shoves', () => {
+  it('takes bullets from the reserve, then takes out the pistol and at last the wrench', () => {
     const w = live(), { a, b } = duel(w, 'popper', 1.6); a.ammo = 0; a.spare = 5;
     for (let i = 0; i < 60; i++) w.apply(a, cmd({ ay: Math.PI }), TICK);
     expect([a.ammo, a.spare]).toEqual([5, 0]);
-    a.ammo = 0; const hp = b.hp; w.apply(a, cmd({ b: 1 }), TICK);
-    expect(b.hp).toBeLessThan(hp); expect(a.reloadT).toBe(0);
+    a.ammo = 0; w.apply(a, cmd(), TICK); expect([WEAPONS[a.weapon].id, a.slot, a.ammo, a.spare]).toEqual(['corker', 1, 10, 20]);
+    a.ammo = a.spare = 0; for (let i = 0; i < 14; i++) w.apply(a, cmd(), TICK); expect([WEAPONS[a.weapon].id, a.slot]).toEqual(['wrench', 2]);
+    b.yaw = Math.PI; b.hp = 100; for (let i = 0; i < 12; i++) w.apply(a, cmd({ b: BTN.fire }), TICK);
+    expect(b.hp).toBeGreaterThan(0); expect(b.hp).toBeLessThan(100);
+  });
+  it('hits twice as hard with the wrench from behind, and only up close', () => {
+    const hit = (yaw: number, gap: number) => { const w = live(), { a, b } = duel(w, 'popper', gap); w.rand = () => 0.99; w.swap(a, 2); a.fireT = 0; b.yaw = yaw; b.perk = 0; w.apply(a, cmd({ b: BTN.fire }), TICK); return b.hp; };
+    expect([hit(Math.PI, 1.6), hit(0, 1.6), hit(0, 3.5)]).toEqual([50, 0, 100]);
+  });
+  it('switches by hand, keeps every magazine, and gives the main weapon back at an ammo box', () => {
+    const w = live(), { a } = duel(w, 'chugger'); a.ammo = 7;
+    w.apply(a, cmd({ b: 2 << SLOT_BITS }), TICK); expect([a.slot, a.ammo]).toEqual([1, 10]);
+    w.apply(a, cmd({ b: BTN.fire }), TICK); expect(a.ammo).toBe(10);
+    w.apply(a, cmd({ b: 1 << SLOT_BITS }), TICK); expect([a.slot, a.ammo, a.spare]).toEqual([0, 7, 48]);
+    a.ammo = a.spare = 0; a.fireT = 0; w.apply(a, cmd(), TICK); expect(a.slot).toBe(1);
+    w.apply(a, cmd({ b: 1 << SLOT_BITS }), TICK); expect(a.slot).toBe(1);
+    w.refill(a, 1); expect([a.slot, a.spare]).toEqual([0, 24]);
+    w.swap(a, 2); w.refill(a, 1); expect(a.slot).toBe(2);
   });
   it('refills at an ammo box, which then takes a break', () => {
     const w = live(), a = w.fighters[0], [x, z] = w.map.ammoSpots[0]; w.arm(a, id('chugger'), false); a.spare = 0; Object.assign(a, { x, z }); w.step();
@@ -158,13 +174,13 @@ it('counts the card draw down evenly, even when everyone has picked', () => {
   expect(seen).toEqual([5, 4, 3, 2, 1]);
 });
 
-it('never swaps a weapon while a round is running', () => {
+it('never swaps the main weapon while a round is running', () => {
   let golden = 0;
   for (let n = 0; n < 3 || (!golden && n < 40); n++) {
     const w = new World(Array.from({ length: 8 }, (_, i) => `B${i}`), 1, Math.random, MAPS[n % 3]); let held: number[] = [];
     for (let i = 0; w.phase !== 'done' && i < 60_000; i++) {
-      w.step(); for (const e of w.events) { if (e.e === 'live') held = w.fighters.map((f) => f.weapon); if (e.e === 'crate' && e.loot === 'golden') { golden++; expect(w.fighters[e.i as number].gold).toBe(true); } } w.events = [];
-      if (w.phase === 'live') expect(w.fighters.map((f) => f.weapon)).toEqual(held);
+      w.step(); for (const e of w.events) { if (e.e === 'live') held = w.fighters.map((f) => f.packs[0].w); if (e.e === 'crate' && e.loot === 'golden') { golden++; expect(w.fighters[e.i as number].gold).toBe(true); } } w.events = [];
+      if (w.phase === 'live') expect(w.fighters.map((f) => f.packs[0].w)).toEqual(held);
     }
   }
   expect(golden).toBeGreaterThan(0);
@@ -182,6 +198,7 @@ it('sells stronger weapons for match points, for one round', () => {
 
 it('keeps firing every weapon while the trigger is held', () => {
   WEAPONS.forEach((q, i) => {
+    if (q.kind === 'melee') return;
     const w = new World(Array.from({ length: 8 }, (_, k) => `B${k}`), 1), f = w.fighters[0]; w.seatHuman(0, 'Me'); while (w.phase === 'draw') w.step();
     w.arm(f, i, false); f.hp = 1e6; const full = f.ammo, ticks = Math.ceil((0.3 + 2.4 / q.rate) * 30);
     for (let k = 0; k < ticks; k++) w.apply(f, { seq: k, mx: 0, mz: 0, yaw: 0, pitch: 0.6, ay: 0, ap: 0.6, b: BTN.fire, rt: 0 }, TICK);
