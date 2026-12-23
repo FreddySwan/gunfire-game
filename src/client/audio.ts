@@ -67,7 +67,7 @@ const SHOTS: ((o: AudioNode) => void)[] = [
   (o) => { tone(o, 'sine', 420, 980, 0.05, 0.9); hiss(o, 1500, 1.4, 0.05, 0.7); },
   (o) => { hiss(o, 520, 1.1, 0.2, 0.9); hiss(o, 1300, 1.6, 0.11, 0.5, 0.05); },
 ];
-export function shot(w: number, at: At) { const o = out(at ? 0.55 : 0.5, at); if (o) SHOTS[w]?.(o); }
+export function shot(w: number, at: At) { const o = out(at ? 0.55 : 0.5, at); if (o) (SHOTS[w] ?? SHOTS[2])(o); }
 
 export type Sfx = 'shell' | 'bolt' | 'hit' | 'head' | 'lucky' | 'hurt' | 'ko' | 'boom' | 'finale' | 'jump' | 'reload' | 'crate' | 'dud' | 'plant' | 'click' | 'win' | 'lose' | 'spin' | 'tick' | 'ammo' | 'bonk' | 'empty' | 'live' | 'step' | 'foot' | 'reel' | 'coin' | 'spring' | 'toss' | 'slide' | 'flour' | 'glitter' | 'burn';
 export function play(s: Sfx, at: At = null) {

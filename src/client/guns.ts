@@ -304,6 +304,9 @@ function model(id: string): Model {
 const own = (g: THREE.BufferGeometry) => { const q = new THREE.BufferGeometry(); for (const [k, a] of Object.entries(g.attributes)) q.setAttribute(k, a); q.boundingSphere = g.boundingSphere; return q; };
 
 /** One weapon in somebody's hands. */
+/** Weapons without a model of their own yet borrow the closest one. */
+const STAND_IN: Record<string, string> = { spearhead: 'chugger', lifeline: 'rattler', sapper: 'knocker', ghost: 'postcard', bastion: 'organ' };
+
 export class Gun {
   readonly mesh = new THREE.Group(); readonly muzzle: number; readonly def: Def;
   private clip = new THREE.Group(); private body: THREE.Mesh; private bolt: THREE.Mesh | null = null; private away = false; private rounds: THREE.Mesh; private pips: THREE.Mesh; private m: Model;
@@ -312,6 +315,7 @@ export class Gun {
   onShell: ((kind: Shell) => void) | null = null; onDrop: ((clip: THREE.Object3D) => void) | null = null;
 
   constructor(readonly id: string, skin = 0) {
+    if (!DEFS[id]) id = STAND_IN[id] ?? 'chugger';
     this.def = DEFS[id]; this.m = model(id); this.muzzle = this.def.muzzle;
     const [a, t] = PAINT[id], paint = paintMaterial((skin === GOLDEN ? GOLD : ITEMS[skin - 1]?.paint ?? { p: 'solid', c: [a, t, a] }) as Paint);
     this.rounds = new THREE.Mesh(own(this.m.rounds.geo), vinyl); this.pips = new THREE.Mesh(own(this.m.pips.geo), glow);

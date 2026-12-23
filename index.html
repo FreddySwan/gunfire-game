@@ -28,6 +28,7 @@
     <button id="arms"><svg viewBox="0 0 24 24"><path d="M2.5 8H21v4h-7l-1 3H9.5l-1.5 5H4l1.5-8h-3z"/></svg><span>Arsenal</span></button>
     <button id="how"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.3 9.3a2.8 2.8 0 1 1 4 2.6c-.9.5-1.3 1-1.3 2M12 17.2v.1"/></svg><span>How to play</span></button>
   </nav>
+  <button id="mcls" class="clsbtn"></button>
   <div id="play" class="panel">
     <span class="seg" id="mode" role="group" aria-label="Game mode"><button data-v="0">Bots</button><button data-v="1">With friends</button></span>
     <div id="solo">
@@ -104,13 +105,18 @@
   <div id="won" hidden></div>
   <div class="row" id="casebtns"></div>
 </div></section>
+<section id="cls" class="screen full" hidden><div class="panel wide">
+  <div class="head"><h2>Choose your class</h2><button id="clsx" class="big">Done</button></div>
+  <p class="note">Each class has a skill and a weapon that nobody else gets.</p><p class="note" id="clsnote" hidden>During a round, a new class counts from the next round.</p>
+  <div id="clsgrid"></div>
+</div></section>
 <div id="detail" hidden><div id="detailbox"></div></div>
 
 <section id="arsenal" class="screen" hidden><div class="panel wide"><div class="head"><h2>Arsenal</h2><button id="armsx" class="big">Back</button></div><p class="note">You find weapons on the cards before a round and in supply crates. Every one has limited ammo.</p><div id="guns"></div></div></section>
 
 <section id="lobby" class="screen" hidden>
   <div class="panel wide">
-    <div class="codebar"><div><small>Room code</small><b id="roomcode">-----</b></div><button id="invite">Copy invite link</button></div>
+    <div class="codebar"><div><small>Room code</small><b id="roomcode">-----</b></div><button id="lcls" class="clsbtn"></button><button id="invite">Copy invite link</button></div>
     <div class="squads"><div class="squad" id="sq0"></div><div class="squad" id="sq1"></div></div>
     <p class="note">Bots fill the empty spots. Squads swap sides after round 4.</p>
     <div class="opts"><span class="seg" id="level2" role="group" aria-label="Bot difficulty"><button data-v="0">Easy</button><button data-v="1">Normal</button><button data-v="2">Hard</button></span><select id="mapsel2" aria-label="Map"></select></div>
@@ -149,7 +155,7 @@
   <div id="corner"><button id="b-view">1st</button><button id="b-menu" aria-label="Menu"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button></div>
 </div>
 
-<section id="draw" hidden><div id="dtop"><div id="count" role="timer"><b></b></div><div><h2 id="drawh"></h2><p id="drawp"></p></div><div id="wheel"></div></div><div id="pick"><div id="cards"></div><div id="offers"><b id="have" class="pts"></b><div></div></div></div><p id="hint"></p></section>
+<section id="draw" hidden><div id="dtop"><div id="count" role="timer"><b></b></div><div><h2 id="drawh"></h2><p id="drawp"></p></div><div id="wheel"></div></div><div id="drawcls" role="group" aria-label="Class"></div><div id="pick"><div id="cards"></div><div id="offers"><b id="have" class="pts"></b><div></div></div></div><p id="hint"></p></section>
 
 <section id="board" class="screen" hidden><div class="panel wide"><h2 id="boardh"></h2><div class="squads"><table id="tb0"></table><table id="tb1"></table></div><div id="reward" hidden></div><div class="row" id="boardrow"><button id="quit">Main menu</button><button id="again" class="big">Play again</button></div></div></section>
 
@@ -159,6 +165,7 @@
   <label class="chk"><input id="mute" type="checkbox"> Mute sound</label>
   <label class="chk"><input id="auto" type="checkbox"> Auto-fire on touch when aiming at someone</label>
   <label class="chk"><input id="lite" type="checkbox"> Simple graphics for older phones</label>
+  <button id="pcls" class="clsbtn"></button>
   <div class="row"><button id="pquit">Leave game</button><button id="resume" class="big">Resume</button></div>
 </div></section>
 

@@ -206,7 +206,7 @@ it('keeps firing every weapon while the trigger is held', () => {
   });
 });
 
-it('puts the Boombox on open floor within the site, right next to whoever planted it', () => {
+it('puts the beacon on open floor within the site, right next to whoever planted it', () => {
   let seen = 0;
   for (let n = 0; n < 12; n++) {
     const w = new World(names, 1, rng(n + 40), MAPS[n % MAPS.length]); let was = '';

@@ -1,4 +1,5 @@
 // Everything drawn with HTML on top of the 3D view.
+import { classIcon, classRow } from './classes.ts';
 import { DRAW_TIME, LOOT_TEXT, NADES, OFFERS, PERKS, RAIDER, TWISTS, WEAPONS, type Card } from '../sim/config.ts';
 import { CELL, MAPS, type GameMap } from '../sim/map.ts';
 import { t } from './i18n.ts';
@@ -75,7 +76,7 @@ export class Hud {
     // A pale bar follows the real one, so a loss can be seen.
     this.lagHp = hp >= this.lagHp ? hp : Math.max(hp, this.lagHp - dt * 55); width('hplag', Math.round(this.lagHp));
     const perk = alive && s.ph !== 'draw' ? `${me[8] & FLAG.slow ? t('Soaked!') : ''}|${t(PERKS[s.me.perk].name)}|${t('{p}% crit', { p: Math.round(s.me.luck * 100) })}` : '';
-    if (last.get('perk') !== perk) { last.set('perk', perk); $('perk').replaceChildren(...perk.split('|').map((q, i) => el('span', i ? '' : 'wet', q)).filter((e) => e.textContent)); }
+    if (last.get('perk') !== perk) { last.set('perk', perk); $('perk').replaceChildren(...perk.split('|').map((q, i) => el('span', i ? '' : 'wet', q)).filter((e) => e.textContent)); $('perk').prepend(classIcon(s.me.cls)); }
     set('pts', String(s.me.pts));
     set('gname', gunName(me[9], (me[8] & FLAG.gold) !== 0)); this.weapon(s, me); $('gun').classList.toggle('gold', (me[8] & FLAG.gold) !== 0);
     const melee = s.me.slots[s.me.slot][1] < 0, next = s.me.slots[nextSlot(s.me)][0], none = s.me.slots[0][1] + s.me.slots[0][2] <= 0; set('ammo', melee ? '∞' : String(s.me.ammo)); set('spare', melee ? '' : `/ ${s.me.spare}`);
@@ -219,15 +220,16 @@ export class Hud {
 
   private draw(s: Snap, dt: number) {
     const on = s.ph === 'draw', box = $('draw'); box.hidden = !on; document.body.classList.toggle('drawing', on); if (!on) { this.drawKey = ''; return; }
-    const key = `${s.r}|${s.sc}|${JSON.stringify(s.me.cards)}`;
+    const key = `${s.r}|${s.sc}`, dealt = JSON.stringify(s.me.cards); classRow(s.me.cls);
     if (key !== this.drawKey) {
       this.drawKey = key; this.want = -1; this.wantBuy = -2; this.offers(); this.lastSec = -1; this.wheelT = s.pt > DRAW_TIME - 1 ? SPIN : 0; this.spin = 0;
       const role = s.roles[this.you < 4 ? 0 : 1];
       $('drawh').textContent = t(role === RAIDER ? 'Round {n}: you are a Raider' : 'Round {n}: you are a Warden', { n: s.r });
       $('drawp').textContent = `${t(this.level.name)}. ${t(role === RAIDER ? 'Plant the beacon at A or B.' : 'Protect A and B, or disarm the beacon.')}`;
-      $('cards').replaceChildren(...s.me.cards.map((c, i) => this.card(c, i)));
-      $('wheel').textContent = '';
+      $('wheel').textContent = ''; this.dealt = '';
     }
+    // A new class swaps the first card only.
+    if (dealt !== this.dealt) { this.dealt = dealt; $('cards').replaceChildren(...s.me.cards.map((c, i) => this.card(c, i))); }
     // Show a tap at once. The server's answer follows a moment later.
     if (this.want >= 0 && s.me.picked === this.want) this.want = -1;
     const pick = this.want >= 0 ? this.want : s.me.picked;
@@ -289,6 +291,7 @@ export class Hud {
     const b = $('offers').lastElementChild!.children[i - 3] as HTMLButtonElement | undefined; if (!b || b.disabled) return;
     play('click'); this.wantBuy = this.buying === i - 3 ? -1 : i - 3; this.onBuy(this.wantBuy);
   }
+  private dealt = '';
   private card(c: Card, i: number) {
     const b = el('button', `card${c.gold ? ' gold' : ''}`), img = document.createElement('img'); img.src = this.thumbs.gun(c.w, c.gold ? -1 : this.skinOf(c.w)); img.alt = ''; b.style.animationDelay = `${i * 0.09}s`;
     b.append(el('i', 'tick', `✓ ${t('Selected')}`), img, el('b', '', gunName(c.w, c.gold)), el('span', '', t(c.gold ? 'Hits harder, holds more' : WEAPONS[c.w].blurb)), el('hr'), el('b', '', t(PERKS[c.k].name)), el('span', '', t(PERKS[c.k].blurb)));
@@ -302,7 +305,7 @@ export class Hud {
     for (const q of [0, 1]) {
       const tb = $(`tb${q}`), cap = el('caption', s.roles[q] ? 'ward' : '', roleName(s.roles[q])), head = el('tr'); cap.append(el('span', '', String(s.sc[q]))); head.append(el('th', '', t('Player')), el('th', '', t('KO')), el('th', '', t('Help')), el('th', '', t('Out')));
       const rows = s.f.slice(q * 4, q * 4 + 4).sort((a, b) => score(b) - score(a)).map((f) => {
-        const r = el('tr', `${f[0] === this.you ? 'me' : ''}${final || f[8] & FLAG.alive ? '' : ' x'}`), name = el('td'), row = el('button', 'pl'); row.append(this.badge(f[0], true), el('span', '', this.names[f[0]])); if (final && f === top) row.append(el('em', 'mvp', '★'));
+        const r = el('tr', `${f[0] === this.you ? 'me' : ''}${final || f[8] & FLAG.alive ? '' : ' x'}`), name = el('td'), row = el('button', 'pl'); row.append(this.badge(f[0], true), el('span', '', this.names[f[0]]), classIcon(f[15])); if (final && f === top) row.append(el('em', 'mvp', '★'));
         row.onclick = () => this.onPerson(f[0]); name.append(row); r.append(name, el('td', '', String(f[10])), el('td', '', String(f[12] ?? 0)), el('td', '', String(f[11]))); return r;
       });
       tb.replaceChildren(cap, head, ...rows);
