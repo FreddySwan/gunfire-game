@@ -16,3 +16,5 @@
 @media(orientation:portrait){td .pl{gap:7px}td .pl .clsi{font-size:12px}}
 @media(max-width:780px){td .pl{gap:7px}td .pl .clsi{font-size:12px}}
 @media(max-height:430px){#lcls img{display:none}}
+/* On a low phone screen the chosen card must not grow past the edge. */
+@media(max-height:430px) and (orientation:landscape){.card{padding:12px 8px 6px}.card hr{margin:2px 0}.card img{max-width:92px}.card.pick{transform:none;box-shadow:0 0 0 4px var(--amber),0 0 26px 6px rgba(233,169,44,.55)}}
