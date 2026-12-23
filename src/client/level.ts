@@ -12,24 +12,76 @@ function canvasTex(size: number, draw: (g: CanvasRenderingContext2D, s: number) 
   if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
   return t;
 }
-const wallTex = () => canvasTex(256, (g, s) => {
-  g.fillStyle = '#fff'; g.fillRect(0, 0, s, s);
-  for (let y = 0; y < 8; y++) for (let x = -1; x < 4; x++) {
-    const v = 226 + Math.floor(rnd(y * 7 + x) * 29); g.fillStyle = `rgb(${v},${v},${v})`;
-    g.fillRect(x * 64 + (y % 2) * 32 + 2, y * 32 + 2, 60, 28);
-  }
-  g.fillStyle = 'rgba(0,0,0,.06)'; for (let i = 0; i < 60; i++) g.fillRect(rnd(i) * s, rnd(i + 99) * s, 6 + rnd(i + 5) * 22, 3);
+type Pen = CanvasRenderingContext2D;
+/** Bumps from a drawing: white stands out, black lies deep. */
+function bumps(size: number, draw: (g: Pen, s: number) => void, depth: number) {
+  const t = canvasTex(size, (g, s) => {
+    draw(g, s); const src = g.getImageData(0, 0, s, s).data, out = g.createImageData(s, s), at = (x: number, y: number) => src[(((y + s) % s) * s + ((x + s) % s)) * 4];
+    for (let y = 0; y < s; y++) for (let x = 0; x < s; x++) {
+      const dx = ((at(x - 1, y) - at(x + 1, y)) / 255) * depth, dy = ((at(x, y + 1) - at(x, y - 1)) / 255) * depth, l = Math.hypot(dx, dy, 1), k = (y * s + x) * 4;
+      out.data[k] = (dx / l) * 127 + 128; out.data[k + 1] = (dy / l) * 127 + 128; out.data[k + 2] = (1 / l) * 127 + 128; out.data[k + 3] = 255;
+    }
+    g.putImageData(out, 0, 0);
+  });
+  t.colorSpace = THREE.NoColorSpace; return t;
+}
+const grey = (v: number, a = 1) => `rgba(${v | 0},${v | 0},${v | 0},${a})`;
+/** One block of a wall: x, y, width, height and a random number. Four metres of wall repeat. */
+function blocks(kind: Theme['kind'], s: number, each: (x: number, y: number, w: number, h: number, r: number) => void) {
+  const u = s / 16;
+  if (kind === 'fair') { for (let x = 0; x < 16; x++) { const cut = 3 + Math.floor(rnd(x + 3) * 10); each(x * u, 0, u, cut * u, rnd(x)); each(x * u, cut * u, u, (16 - cut) * u, rnd(x + 40)); } return; }
+  if (kind === 'snow') { for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) each(x * u * 4, y * u * 4, u * 4, u * 4, rnd(y * 4 + x)); return; }
+  for (let y = 0; y < 16; y++) for (let x = -1; x < 8; x++) each((x * 2 + (y % 2)) * u, y * u, u * 2, u, rnd(y * 13 + ((x + 8) % 8)));
+}
+const wallTex = (kind: Theme['kind']) => canvasTex(512, (g, s) => {
+  g.fillStyle = grey(kind === 'works' ? 178 : 150); g.fillRect(0, 0, s, s);
+  blocks(kind, s, (x, y, w, h, r) => {
+    g.fillStyle = grey(222 + r * 30); g.fillRect(x + 2, y + 2, w - 4, h - 4); g.fillStyle = 'rgba(255,255,255,.35)'; g.fillRect(x + 2, y + 2, w - 4, 2); g.fillStyle = 'rgba(0,0,0,.14)'; g.fillRect(x + 2, y + h - 4, w - 4, 2);
+    if (kind === 'fair') { g.fillStyle = 'rgba(70,40,30,.10)'; for (let k = 0; k < 4; k++) g.fillRect(x + 5 + rnd(k + r * 90) * (w - 10), y + 4, 1.5, h - 8); }
+    if (kind === 'snow') { g.fillStyle = 'rgba(40,60,90,.35)'; for (const [q, v] of [[9, 9], [w - 9, 9], [9, h - 9], [w - 9, h - 9]]) { g.beginPath(); g.arc(x + q, y + v, 3, 0, 7); g.fill(); } }
+    if (kind === 'works' && r > 0.86) { g.fillStyle = 'rgba(90,50,40,.2)'; g.fillRect(x + 2, y + 2, w - 4, h - 4); }
+  });
+  // Stains, streaks below the edge and small chips
+  for (let k = 0; k < 26; k++) { const x = rnd(k) * s, y = rnd(k + 60) * s, r = 18 + rnd(k + 7) * 46, q = g.createRadialGradient(x, y, 0, x, y, r); q.addColorStop(0, k % 3 ? 'rgba(60,45,50,.10)' : 'rgba(255,255,255,.16)'); q.addColorStop(1, 'rgba(60,45,50,0)'); g.fillStyle = q; g.fillRect(x - r, y - r, r * 2, r * 2); }
+  for (let k = 0; k < 14; k++) { const x = rnd(k + 20) * s, l = 50 + rnd(k + 90) * 150, q = g.createLinearGradient(0, 0, 0, l); q.addColorStop(0, 'rgba(50,40,45,.16)'); q.addColorStop(1, 'rgba(50,40,45,0)'); g.fillStyle = q; g.fillRect(x, 0, 3 + rnd(k) * 9, l); }
+  g.fillStyle = 'rgba(40,30,34,.22)'; for (let k = 0; k < 50; k++) g.fillRect(rnd(k + 200) * s, rnd(k + 300) * s, 2 + rnd(k) * 6, 1 + rnd(k + 9) * 3);
 });
-const floorTex = (t: Theme) => canvasTex(256, (g, s) => {
+const wallBump = (kind: Theme['kind']) => bumps(512, (g, s) => {
+  g.fillStyle = grey(60); g.fillRect(0, 0, s, s); blocks(kind, s, (x, y, w, h, r) => { g.fillStyle = grey(150 + r * 60); g.beginPath(); g.roundRect(x + 2, y + 2, w - 4, h - 4, kind === 'works' ? 4 : 2); g.fill(); }); for (let k = 0; k < 900; k++) { g.fillStyle = grey(rnd(k + 5) * 255, 0.16); g.fillRect(rnd(k) * s, rnd(k + 0.5) * s, 2 + rnd(k + 2) * 4, 2 + rnd(k + 3) * 3); }
+}, 1.6);
+const floorTex = (t: Theme) => canvasTex(512, (g, s) => {
   g.fillStyle = t.grout; g.fillRect(0, 0, s, s);
-  const [h, sat, l] = t.tile;
+  const [h, sat, l] = t.tile, u = s / 4;
   for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) {
-    const v = rnd(y * 4 + x + 40); g.fillStyle = `hsl(${h + v * 6} ${sat + v * 10}% ${l + v * 9}%)`; g.beginPath();
-    if (t.planks) g.rect(x * 64 + 1, y * 64 + 1, 62, 62); else g.roundRect(x * 64 + 2, y * 64 + 2, 60, 60, 7);
-    g.fill();
+    const v = rnd(y * 4 + x + 40), a = x * u, b = y * u; g.fillStyle = `hsl(${h + v * 6} ${sat + v * 10}% ${l + v * 9}%)`; g.beginPath();
+    if (t.planks) g.rect(a + 2, b + 2, u - 4, u - 4); else g.roundRect(a + 4, b + 4, u - 8, u - 8, 14);
+    g.fill(); g.strokeStyle = 'rgba(255,255,255,.28)'; g.lineWidth = 3; g.beginPath(); g.moveTo(a + 14, b + 6); g.lineTo(a + u - 14, b + 6); g.moveTo(a + 6, b + 14); g.lineTo(a + 6, b + u - 14); g.stroke(); g.strokeStyle = 'rgba(40,25,45,.16)'; g.beginPath(); g.moveTo(a + 14, b + u - 6); g.lineTo(a + u - 14, b + u - 6); g.moveTo(a + u - 6, b + 14); g.lineTo(a + u - 6, b + u - 14); g.stroke();
+    if (t.planks) for (let n = 1; n < 4; n++) { g.fillStyle = 'rgba(40,20,50,.26)'; if ((x + y) % 2) g.fillRect(a + 2, b + (u * n) / 4, u - 4, 2.5); else g.fillRect(a + (u * n) / 4, b + 2, 2.5, u - 4); }
+    // A crack through some tiles
+    if (!t.planks && v > 0.66) { g.strokeStyle = 'rgba(50,35,45,.32)'; g.lineWidth = 1.8; g.beginPath(); let px = a + 10 + v * 30, py = b + 6; g.moveTo(px, py); for (let n = 0; n < 5; n++) { px += 6 + rnd(n + v * 99) * 18; py += 20; g.lineTo(px, py); } g.stroke(); }
   }
-  g.fillStyle = 'rgba(60,40,60,.09)'; for (let i = 0; i < 90; i++) { g.beginPath(); g.arc(rnd(i) * s, rnd(i + 50) * s, 1 + rnd(i + 9) * 3, 0, 7); g.fill(); }
+  for (let i = 0; i < 700; i++) { g.fillStyle = i % 2 ? 'rgba(50,30,55,.10)' : 'rgba(255,255,255,.14)'; g.beginPath(); g.arc(rnd(i) * s, rnd(i + 0.5) * s, 0.8 + rnd(i + 9) * 2.6, 0, 7); g.fill(); }
 });
+const floorBump = (t: Theme) => bumps(512, (g, s) => {
+  g.fillStyle = grey(70); g.fillRect(0, 0, s, s); const u = s / 4;
+  for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) { g.fillStyle = grey(165 + rnd(y * 4 + x) * 50); g.beginPath(); g.roundRect(x * u + 4, y * u + 4, u - 8, u - 8, t.planks ? 2 : 14); g.fill(); if (t.planks) for (let n = 1; n < 4; n++) { g.fillStyle = grey(80); if ((x + y) % 2) g.fillRect(x * u + 4, y * u + (u * n) / 4, u - 8, 3); else g.fillRect(x * u + (u * n) / 4, y * u + 4, 3, u - 8); } }
+  for (let k = 0; k < 1100; k++) { g.fillStyle = grey(rnd(k + 5) * 255, 0.14); g.fillRect(rnd(k) * s, rnd(k + 0.5) * s, 2 + rnd(k + 2) * 4, 2 + rnd(k + 3) * 4); }
+}, 1.1);
+
+/** Soft darkness where the floor meets walls, props and steps, plus large faint stains so the tiles do not look repeated. */
+function shade(map: GameMap) {
+  const n = 8, W = map.w * n, H = map.h * n, base = new Float32Array(W * H);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) base[y * W + x] = map.heights[Math.floor(y / n) * map.w + Math.floor(x / n)];
+  const dark = new Float32Array(W * H), R = 5;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const h = map.floor[Math.floor(y / n) * map.w + Math.floor(x / n)]; let a = 0, all = 0;
+    for (let j = -R; j <= R; j += 1) for (let i = -R; i <= R; i += 1) { const d = Math.hypot(i, j); if (d > R) continue; const w = 1 - d / (R + 1), X = x + i, Y = y + j, up = X < 0 || Y < 0 || X >= W || Y >= H ? WALL : base[Y * W + X]; all += w; a += w * Math.min(1, Math.max(0, up - h - 0.12) / 1.1); }
+    dark[y * W + x] = a / all;
+  }
+  const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d')!, img = g.createImageData(W, H);
+  for (let k = 0; k < W * H; k++) { const x = k % W, y = Math.floor(k / W), blot = 0.5 + 0.5 * Math.sin(x * 0.055 + 3 * Math.sin(y * 0.021)) * Math.sin(y * 0.047 + 2 * Math.sin(x * 0.034)); img.data[k * 4] = 34; img.data[k * 4 + 1] = 22; img.data[k * 4 + 2] = 48; img.data[k * 4 + 3] = Math.min(150, dark[k] * 235 + blot * 20); }
+  g.putImageData(img, 0, 0); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
 
 type V3 = [number, number, number];
 export interface Theme {
@@ -204,13 +256,14 @@ function chunks(scene: THREE.Group, g: THREE.BufferGeometry, mat: THREE.Material
 export function buildLevel(map: GameMap) {
   const scene = new THREE.Group(), theme = THEMES[map.id], { heights, props, w: W, h: H } = map, snow = theme.kind === 'snow', fair = theme.kind === 'fair';
   const pos: number[] = [], nor: number[] = [], uv: number[] = [], col: number[] = [];
-  const quad = (p: number[][], n: number[], w: number, h: number, c: THREE.Color, k0 = 1, k1 = 1) => {
+  /** `at` is where on the wall pattern the quad starts, so four metres pass before it repeats. */
+  const quad = (p: number[][], n: number[], w: number, h: number, c: THREE.Color, k0 = 1, k1 = 1, at: [number, number] = [0, 0]) => {
     const [a, b, d, e] = p;
     for (const [v, u, t, k] of [[a, 0, 0, k0], [b, w, 0, k0], [d, w, h, k1], [a, 0, 0, k0], [d, w, h, k1], [e, 0, h, k1]] as [number[], number, number, number][]) {
-      pos.push(...v); nor.push(...n); uv.push(u, t); col.push(c.r * k, c.g * k, c.b * k);
+      pos.push(...v); nor.push(...n); uv.push(at[0] + u / 2, at[1] + t / 2); col.push(c.r * k, c.g * k, c.b * k);
     }
   };
-  const solid = (i: number, j: number) => i < 0 || j < 0 || i >= W || j >= H || heights[j * W + i] === WALL;
+  const faces: Face[] = [], solid = (i: number, j: number) => i < 0 || j < 0 || i >= W || j >= H || heights[j * W + i] === WALL;
   for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
     if (!solid(i, j)) continue;
     const x0 = i * CELL, x1 = x0 + CELL, z0 = j * CELL, z1 = z0 + CELL;
@@ -222,10 +275,13 @@ export function buildLevel(map: GameMap) {
       if (solid(ni, nj)) continue;
       const base = new THREE.Color(theme.wall(ni, nj)), skirt = base.clone().multiplyScalar(0.55), trim = new THREE.Color(theme.trim);
       const band = (y0: number, y1: number, c: THREE.Color, k0: number, k1: number, out = 0) => {
-        const ox = n[0] * out, oz = n[2] * out;
-        quad([[a[0] + ox, y0, a[1] + oz], [b[0] + ox, y0, b[1] + oz], [b[0] + ox, y1, b[1] + oz], [a[0] + ox, y1, a[1] + oz]], n, 1, (y1 - y0) / 2, c, k0, k1);
+        // Whatever sticks out is also a bit longer, so it closes at the corners, and gets an underside.
+        const ox = n[0] * out, oz = n[2] * out, tx = (Math.sign(b[0] - a[0]) * out), tz = (Math.sign(b[1] - a[1]) * out), p = [a[0] + ox - tx, a[1] + oz - tz], q = [b[0] + ox + tx, b[1] + oz + tz];
+        if (out) quad([[a[0] - tx, y0, a[1] - tz], [b[0] + tx, y0, b[1] + tz], [q[0], y0, q[1]], [p[0], y0, p[1]]], [0, -1, 0], 1, 0.05, c, 0.7, 0.7);
+        quad([[p[0], y0, p[1]], [q[0], y0, q[1]], [q[0], y1, q[1]], [p[0], y1, p[1]]], n, 1, (y1 - y0) / 2, c, k0, k1, [((n[0] ? nj : ni) % 2) / 2, y0 / 4]);
       };
-      band(0, 0.5, skirt, 0.8, 1); band(0.5, 3.6, base, 0.86, 1.04); band(3.6, WALL + 0.12, trim, 1, 1, 0.07);
+      band(0, 0.5, skirt, 0.62, 1); band(0.5, 1.6, base, 0.78, 0.98); band(1.6, 3.6, base, 0.98, 1.05);
+      faces.push({ i: ni, j: nj, x: (a[0] + b[0]) / 2, z: (a[1] + b[1]) / 2, nx: n[0], nz: n[2] }); band(3.6, WALL + 0.12, trim, 1, 1, 0.07);
     }
     const roof = new THREE.Color(theme.roofs[Math.floor(rnd(j * W + i) * 3)]);
     quad([[x0, WALL, z1], [x1, WALL, z1], [x1, WALL, z0], [x0, WALL, z0]], [0, 1, 0], 1, 1, roof);
@@ -246,15 +302,16 @@ export function buildLevel(map: GameMap) {
   }
   const g = new THREE.BufferGeometry();
   for (const [k, a, n] of [['position', pos, 3], ['normal', nor, 3], ['uv', uv, 2], ['color', col, 3]] as [string, number[], number][]) g.setAttribute(k, new THREE.Float32BufferAttribute(a, n));
-  chunks(scene, g, new THREE.MeshLambertMaterial({ map: wallTex(), vertexColors: true }), W, H);
+  chunks(scene, g, new THREE.MeshLambertMaterial({ map: wallTex(theme.kind), normalMap: wallBump(theme.kind), vertexColors: true }), W, H);
 
-  const ft = floorTex(theme); ft.repeat.set(W / 2, H / 2);
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(W * CELL, H * CELL), new THREE.MeshLambertMaterial({ map: ft }));
+  const ft = floorTex(theme), fb = floorBump(theme); for (const q of [ft, fb]) q.repeat.set(W / 2, H / 2);
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(W * CELL, H * CELL), new THREE.MeshLambertMaterial({ map: ft, normalMap: fb }));
   floor.rotation.x = -Math.PI / 2; floor.position.set(W, 0, H); floor.receiveShadow = true;
   scene.add(floor);
+  const dim = new THREE.MeshBasicMaterial({ map: shade(map), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }), low = new THREE.Mesh(floor.geometry.clone(), dim); low.rotation.copy(floor.rotation); low.position.copy(floor.position); low.position.y = 0.004; scene.add(low);
   if (tp.length) {
     const tg = new THREE.BufferGeometry(); tg.setAttribute('position', new THREE.Float32BufferAttribute(tp, 3)); tg.setAttribute('uv', new THREE.Float32BufferAttribute(tuv, 2)); tg.computeVertexNormals();
-    const top = new THREE.Mesh(tg, floor.material); top.castShadow = top.receiveShadow = true; scene.add(top);
+    const top = new THREE.Mesh(tg, floor.material); top.castShadow = top.receiveShadow = true; scene.add(top); const over = new THREE.Mesh(tg.clone(), dim); over.position.y = 0.004; scene.add(over);
   }
 
   // --- Props ---
@@ -267,6 +324,9 @@ export function buildLevel(map: GameMap) {
         const y = 0.55 + n * 1.1, tint = n && !fair && !snow ? '#d79c5b' : wood;
         b.box(1.92, 1.04, 1.92, tint, [x, y, z]);
         for (const s of [-1, 1]) { b.box(2, 0.16, 2, edge, [x, y + s * 0.47, z]); for (const t of [-1, 1]) b.box(0.18, 1.08, 0.18, edge, [x + s * 0.91, y, z + t * 0.91]); }
+        // Gaps between the boards, nails and an iron corner
+        for (const s of [-1, 1]) { for (const q of [-0.13, 0.13]) { b.box(1.66, 0.018, 0.012, '#5b3a22', [x, y + q, z + s * 0.958]); b.box(0.012, 0.018, 1.66, '#5b3a22', [x + s * 0.958, y + q, z]); } for (const t of [-1, 1]) for (const v of [-1, 1]) { b.box(0.04, 0.04, 0.012, '#39404f', [x + t * 0.91, y + v * 0.47, z + s * 1.002]); b.box(0.012, 0.04, 0.04, '#39404f', [x + s * 1.002, y + v * 0.47, z + t * 0.91]); } }
+        for (let q = -1; q <= 1; q++) b.box(1.98, 0.008, 0.02, '#5b3a22', [x, y + 0.551, z + q * 0.5]);
         // Pickle, star or cherry on each side
         for (const s of [-1, 1]) for (const side of [0, 1]) {
           const q: V3 = side ? [x, y, z + s * 0.93] : [x + s * 0.93, y, z], thin = 0.25;
@@ -279,6 +339,7 @@ export function buildLevel(map: GameMap) {
       const body = fair ? '#e8553a' : snow ? '#f28aa5' : '#2f7fb8', band = snow ? '#ffffff' : '#f6c945';
       b.tube(0.78, 0.78, 0.36, body, [x, 0.2, z], {}, 18); b.tube(0.9, 0.78, 0.36, body, [x, 0.38, z], {}, 18); b.tube(0.78, 0.9, 0.4, body, [x, 0.76, z], {}, 18);
       b.tube(0.72, 0.72, 0.06, fair ? '#fff1d6' : snow ? '#ffffff' : '#8fd0e0', [x, 1.0, z], {}, 18); for (const y of [0.16, 0.9]) b.ring(0.82, 0.05, band, [x, y, z], { r: [Math.PI / 2, 0, 0] });
+      for (let n = 0; n < 12; n++) { const q = n * 0.5236; b.box(0.012, 0.62, 0.012, '#22242e', [x + Math.cos(q) * 0.872, 0.53, z + Math.sin(q) * 0.872]); } b.tube(0.09, 0.09, 0.03, '#39404f', [x + 0.4, 1.045, z], {}, 10); b.box(0.44, 0.02, 0.05, '#39404f', [x - 0.2, 1.04, z + 0.1]);
     } else if (p.prop === 'counter') {
       b.box(2, 0.86, 1.7, '#f4ead0', [x, 0.43, z]); b.box(2.02, 0.14, 1.9, '#1b8a84', [x, 0.96, z]);
       for (let n = 0; n < 3; n++) { b.tube(0.16, 0.16, 0.3, '#a9d86e', [x - 0.6 + n * 0.6, 1.17, z + (n % 2) * 0.2], {}, 10); b.tube(0.15, 0.15, 0.07, '#e8553a', [x - 0.6 + n * 0.6, 1.35, z + (n % 2) * 0.2], {}, 10); }
@@ -310,6 +371,7 @@ export function buildLevel(map: GameMap) {
     ice.rotation.x = -Math.PI / 2; ice.position.set((i + w / 2) * CELL, 0.015, (j + h / 2) * CELL); ice.receiveShadow = true; scene.add(ice);
     for (let n = 0; n < 14; n++) b.box(0.6 + rnd(n) * 1.6, 0.012, 0.04, '#ffffff', [(i + 0.5 + rnd(n + 2) * (w - 1)) * CELL, 0.025, (j + 0.5 + rnd(n + 5) * (h - 1)) * CELL], { r: [0, rnd(n + 9) * 3, 0] });
   }
+  decorate(b, theme, map, faces);
   theme.scenery(b, (i, j) => heights[j * W + i] === WALL, map);
   chunks(scene, b.geo(), new THREE.MeshLambertMaterial({ vertexColors: true }), W, H);
   if (!glass.empty) scene.add(new THREE.Mesh(glass.geo(), new THREE.MeshPhongMaterial({ vertexColors: true, transparent: true, opacity: 0.38, shininess: 90, depthWrite: false })));
@@ -363,5 +425,58 @@ function carousel(b: Build, x: number, z: number) {
     const a = (k / 8) * Math.PI * 2, px = x + Math.sin(a) * 2.9, pz = z + Math.cos(a) * 2.9, y = 1.15 + (k % 2) * 0.35, c = ['#1b8a84', '#f6c945', '#e58fb0', '#2f7fb8'][k % 4], q = a + Math.PI / 2;
     b.tube(0.05, 0.05, 2.5, '#f6c945', [px, 1.55, pz], {}, 8);
     if (k % 2) { b.ball(0.45, c, [px, y, pz], { s: [0.6, 0.8, 1.35], r: [0, q, 0] }); b.add(new THREE.ConeGeometry(0.4, 0.5, 4), c, [px - Math.sin(q) * 0.75, y, pz - Math.cos(q) * 0.75], { r: [Math.PI / 2, 0, -q], s: [1, 1, 0.4] }); } else { b.ball(0.42, c, [px, y + 0.1, pz], { s: [0.6, 1, 1], r: [0, q, 0] }); b.soft(0.4, 0.25, 1.4, '#f3d9a4', [px, y - 0.3, pz], { r: [0, q, 0] }, 0.1); }
+  }
+}
+
+interface Face { i: number; j: number; x: number; z: number; nx: number; nz: number }
+/** Windows, doors, pipes, lamps and small things on walls and along their foot. They only stick out by a hand's width, so nobody bumps into them. */
+function decorate(b: Build, theme: Theme, map: GameMap, faces: Face[]) {
+  const { kind } = theme, INK = '#2b2f3a', STEEL = '#7b8794', CREAM = '#fff6de', bright = kind === 'snow' ? ['#e8553a', '#2f7fb8', '#7b3fa0', '#1b8a84'] : ['#1b8a84', '#e8553a', '#2f7fb8', '#c94f8a', '#7b3fa0'];
+  faces.forEach(({ i, j, x, z, nx, nz }, n) => {
+    const base = map.floor[j * map.w + i], k = rnd(i * 17.3 + j * 5.1 + nx * 3 + nz * 7), q = rnd(n + 0.7), ry = Math.atan2(nx, nz), c = bright[Math.floor(q * bright.length)], blocked = map.heights[j * map.w + i] > base;
+    // u runs along the wall, y is height, o is how far out.
+    const P = (u: number, y: number, o: number): V3 => [x + nz * u + nx * o, y, z - nx * u + nz * o], box = (w: number, h: number, d: number, col: string, u: number, y: number, o: number, tilt = 0) => b.box(w, h, d, col, P(u, y, o), { r: [0, ry, tilt] });
+    if (k < 0.15) {
+      // Window with shutters
+      const y = 2.35, lit = q > 0.72; box(1.12, 1.22, 0.07, theme.trim, 0, y, 0.03); box(0.9, 1, 0.03, lit ? '#ffe6a0' : '#35506b', 0, y, 0.065); if (!lit) { box(0.09, 1.05, 0.005, '#6f93ad', -0.12, y, 0.083, -0.5); box(0.04, 0.95, 0.005, '#6f93ad', 0.06, y, 0.083, -0.5); }
+      box(0.05, 1, 0.04, theme.trim, 0, y, 0.08); box(0.9, 0.05, 0.04, theme.trim, 0, y + 0.1, 0.08); box(1.28, 0.09, 0.2, theme.trim, 0, y - 0.64, 0.09);
+      for (const s of [-1, 1]) { box(0.34, 1.12, 0.05, c, s * 0.76, y, 0.04); for (let m = 0; m < 6; m++) box(0.26, 0.05, 0.02, INK, s * 0.76, y - 0.42 + m * 0.165, 0.07); }
+      if (kind === 'snow') b.ball(0.5, '#ffffff', P(0, y - 0.57, 0.11), { s: [1.2, 0.18, 0.24], r: [0, ry, 0] }, 9);
+      else if (q < 0.5) { box(0.96, 0.17, 0.17, '#a85a3a', 0, y - 0.52, 0.12); for (let m = 0; m < 9; m++) { b.ball(0.075, m % 2 ? '#4f8a2c' : '#6fae3a', P(-0.42 + m * 0.105, y - 0.4 + rnd(m + n) * 0.05, 0.13), {}, 6); if (m % 2) b.ball(0.05, ['#ff86b3', '#ffd34d', '#ffffff', '#e8553a'][(m + n) % 4], P(-0.42 + m * 0.105, y - 0.31 + rnd(m + n) * 0.06, 0.15), {}, 6); } }
+    } else if (k < 0.2 && !blocked) {
+      // Door
+      box(1.24, 2.36, 0.07, theme.trim, 0, base + 1.18, 0.03); box(1.02, 2.2, 0.05, c, 0, base + 1.12, 0.05); for (const s of [-1, 1]) for (const [y, h] of [[0.6, 0.7], [1.6, 0.85]]) box(0.36, h, 0.02, INK, s * 0.24, base + y, 0.073); for (const s of [-1, 1]) for (const [y, h] of [[0.6, 0.64], [1.6, 0.79]]) box(0.31, h, 0.02, c, s * 0.24, base + y, 0.078);
+      b.ball(0.045, '#f6c945', P(0.42, base + 1.08, 0.12), {}, 8); box(1.3, 0.06, 0.24, STEEL, 0, base + 2.44, 0.13); box(1.1, 0.02, 0.17, '#7a6a5a', 0, base + 0.012, 0.12);
+    } else if (k < 0.29) {
+      // Pipes with brackets and a valve
+      for (const [u, r] of [[0.7, 0.07], [0.5, 0.045]]) { b.tube(r, r, WALL - base, kind === 'snow' ? '#8fa8c4' : '#a8683f', P(u, (WALL + base) / 2, 0.1), {}, 8); for (const y of [0.7, 2.1, 3.4]) b.tube(r + 0.02, r + 0.02, 0.07, STEEL, P(u, y + base * (1 - y / WALL), 0.1), {}, 8); } box(0.44, 0.05, 0.05, STEEL, 0.6, 2.75, 0.05); b.ring(0.12, 0.022, '#e8553a', P(0.7, base + 1.35, 0.2), { r: [0, ry, 0] }); box(0.22, 0.025, 0.02, '#e8553a', 0.7, base + 1.35, 0.2);
+    } else if (k < 0.39) {
+      // Lamp
+      box(0.14, 0.24, 0.05, INK, 0, 3.0, 0.03); b.tube(0.02, 0.02, 0.3, INK, P(0, 3.08, 0.17), { r: [Math.PI / 2, 0, -ry] }, 6); b.add(new THREE.ConeGeometry(0.2, 0.17, 12, 1, true), c, P(0, 3.0, 0.3)); b.add(new THREE.ConeGeometry(0.19, 0.16, 12, 1, true).scale(-1, 1, 1), CREAM, P(0, 2.995, 0.3)); b.ball(0.075, '#fff3b0', P(0, 2.94, 0.3), {}, 8);
+    } else if (k < 0.5) {
+      // Poster, or a chalk board
+      const y = Math.max(base, 0) + 1.65, t = (q - 0.5) * 0.12; box(0.86, 1.16, 0.012, INK, 0.012, y - 0.012, 0.008, t); box(0.84, 1.14, 0.014, CREAM, 0, y, 0.012, t); box(0.74, 0.62, 0.006, c, 0, y + 0.16, 0.022, t); for (let m = 0; m < 3; m++) box(0.6 - m * 0.14, 0.055, 0.006, m ? STEEL : INK, 0, y - 0.27 - m * 0.095, 0.022, t);
+      const o = { s: [1, 1, 0.12] as V3, r: [0, ry, 0] as V3 }; if (q < 0.4) { b.ball(0.2, '#f6c945', P(0, y + 0.16, 0.025), o, 12); b.ball(0.11, CREAM, P(0, y + 0.16, 0.04), o, 10); } else if (q < 0.7) b.ball(0.15, '#78b545', P(0, y + 0.16, 0.025), { s: [0.75, 1.6, 0.14], r: [0, ry, 0.5] }, 12); else for (let m = -1; m <= 1; m++) box(0.12, 0.5, 0.006, '#f6c945', m * 0.22, y + 0.16, 0.03, 0.3);
+    } else if (k < 0.57) {
+      // Vent, or an air conditioner above head height
+      if (q < 0.5) { box(0.84, 0.56, 0.06, STEEL, 0, 3.05, 0.03); for (let m = 0; m < 5; m++) b.box(0.74, 0.03, 0.07, INK, P(0, 2.86 + m * 0.095, 0.06), { r: [0.5, ry, 0] }); }
+      else { b.soft(0.94, 0.6, 0.3, '#e6e9ec', P(0, 3.05, 0.17), { r: [0, ry, 0] }, 0.05); b.ring(0.22, 0.02, STEEL, P(-0.14, 3.05, 0.325), { r: [0, ry, 0] }); b.tube(0.2, 0.2, 0.01, INK, P(-0.14, 3.05, 0.322), { r: [Math.PI / 2, 0, -ry] }, 14); for (let m = 0; m < 3; m++) box(0.36, 0.05, 0.01, STEEL, -0.14, 3.05, 0.33, m * 1.047); for (const s of [-1, 1]) box(0.05, 0.3, 0.26, INK, s * 0.34, 2.68, 0.14); }
+    } else if (k < 0.64) {
+      // Fuse box with a cable up the wall
+      box(0.42, 0.56, 0.12, '#8f9aa5', -0.3, base + 1.55, 0.06); box(0.36, 0.5, 0.02, '#a9b4be', -0.3, base + 1.55, 0.125); box(0.16, 0.14, 0.01, '#f6c945', -0.3, base + 1.62, 0.137); box(0.03, 0.09, 0.012, INK, -0.3, base + 1.62, 0.142, -0.4); b.tube(0.018, 0.018, WALL - base - 1.8, INK, P(-0.38, (WALL + base + 1.8) / 2, 0.03), {}, 6); b.tube(0.018, 0.018, WALL - base - 1.8, INK, P(-0.24, (WALL + base + 1.8) / 2, 0.03), {}, 6);
+    }
+    // Along the foot of the wall: grass, gravel, snow drifts, bits of paper
+    if (blocked || base > 0) return;
+    if (kind === 'snow') { if (q < 0.55) b.ball(0.34, '#ffffff', P((k - 0.5) * 1.2, 0, 0.06), { s: [1.7 + k, 0.42 + q * 0.4, 0.8], r: [0, ry, 0] }, 9); }
+    else if (q < 0.4) for (let m = 0; m < 6; m++) b.add(new THREE.ConeGeometry(0.025, 0.16 + rnd(n + m) * 0.16, 4), m % 2 ? '#5f9c34' : '#7fb548', P((k - 0.5) * 1.4 + (rnd(n * 3 + m) - 0.5) * 0.34, 0.1, 0.05 + rnd(n + m * 5) * 0.1), { r: [(rnd(m + n) - 0.5) * 0.7, m, (rnd(m * 2 + n) - 0.5) * 0.7] });
+    else if (q < 0.7) for (let m = 0; m < 4; m++) b.ball(0.035 + rnd(n + m) * 0.05, m % 2 ? '#a79a88' : '#8b8078', P((rnd(n * 7 + m) - 0.5) * 1.8, 0.02, 0.08 + rnd(n + m * 3) * 0.22), { s: [1.2, 0.7, 1] }, 5);
+  });
+  // Flat things on the ground: drains, hatches, papers
+  for (let c = 0; c < map.w * map.h; c++) {
+    if (!map.open(c) || map.floor[c] || map.ground[c]) continue; const k = rnd(c * 3.7), x = ((c % map.w) + 0.5) * CELL, z = (Math.floor(c / map.w) + 0.5) * CELL;
+    if (map.siteAt(x, z) >= 0) continue;
+    if (k < 0.022) { b.tube(0.52, 0.52, 0.012, '#4a5160', [x, 0.006, z], {}, 18); b.ring(0.5, 0.025, '#6b7482', [x, 0.006, z], { r: [Math.PI / 2, 0, 0] }); for (let m = -2; m <= 2; m++) b.box(0.7 - Math.abs(m) * 0.12, 0.02, 0.05, '#6b7482', [x, 0.008, z + m * 0.16]); }
+    else if (k < 0.04) { b.box(0.9, 0.012, 0.5, '#4a5160', [x, 0.006, z]); for (let m = 0; m < 8; m++) b.box(0.05, 0.022, 0.46, '#8a93a0', [x - 0.38 + m * 0.109, 0.008, z]); }
+    else if (k < 0.075) b.box(0.24, 0.008, 0.32, k < 0.06 ? '#fff6de' : '#f6c945', [x + (k - 0.05) * 20, 0.008, z + (k - 0.06) * 30], { r: [0, k * 90, 0] });
   }
 }

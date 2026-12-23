@@ -26,7 +26,7 @@ export type ServerMsg =
   | { t: 'pong'; n: number }
   | { t: 'error'; m: string };
 
-/** id, x, y, z, yaw, pitch, hp, armor, flags, weapon, kills, deaths, assists */
+/** id, x, y, z, yaw, pitch, hp, armor, flags, weapon, kills, deaths, assists, magazine in tenths, percent planted or unplugged */
 export type FighterRow = number[];
 export const FLAG = { alive: 1, ground: 2, using: 4, reloading: 8, gold: 16, carrier: 32, rush: 64, slow: 128, marked: 256, slide: 512, sprint: 1024, blind: 2048 } as const;
 

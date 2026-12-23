@@ -1,64 +1,199 @@
-// Pooled effects: confetti, tracers, flashes and rings.
+// Pooled effects: confetti, flying bullets, marks on walls, empty cases, dust, flashes and rings.
 import * as THREE from 'three';
+import { CELL, MAPS, type GameMap, type Prop } from '../sim/map.ts';
+import type { Shell } from './guns.ts';
 
 const COLORS = ['#e8553a', '#f6c945', '#1b8a84', '#7b3fa0', '#ffffff', '#6fae3a', '#2f7fb8'].map((c) => new THREE.Color(c));
-const MAX = 420, TR = 60;
+const MAX = 420, TR = 90, MARKS = 150, CASES = 70, PUFFS = 90, AXIS = new THREE.Vector3(0, 0, 1);
+
+type Mark = 'hole' | 'wet' | 'label';
+/** How a weapon's shots look: width, colour, speed in metres per second, streak length, and what they leave behind. */
+interface Look { w: number; c: string; v: number; len: number; mark: Mark; size: number; dust: string }
+const SHOT: Look = { w: 1, c: '#ffe9a0', v: 150, len: 3.4, mark: 'hole', size: 0.13, dust: '#d8cdb8' };
+/** By weapon number. */
+export const SHOTS: Look[] = [
+  SHOT, { ...SHOT, w: 0.85, len: 2.6, size: 0.1 }, { ...SHOT, len: 4 }, { ...SHOT, w: 0.7, v: 120, len: 1.8, size: 0.085 }, { ...SHOT, w: 1.9, v: 240, len: 9, c: '#fff6d8', size: 0.24 },
+  SHOT, SHOT, { ...SHOT, w: 1.1, c: '#fff0b0', v: 110, len: 1.6, size: 0.11, dust: '#fff0b8' }, { ...SHOT, w: 4, c: '#c98cff', v: 130, len: 5, size: 0.42 }, { ...SHOT, c: '#ffffff', v: 110, len: 1.2, mark: 'label', size: 0.17, dust: '#ffffff' },
+  { ...SHOT, w: 1.7, c: '#8fe3ff', v: 46, len: 1.7, mark: 'wet', size: 0.3, dust: '#bdeeff' }, { ...SHOT, w: 1.5, c: '#a8ecff', v: 130, len: 4.5, mark: 'wet', size: 0.2, dust: '#d3f5ff' }, { ...SHOT, w: 1.4, c: '#ffc65c', len: 4, size: 0.15 }, SHOT,
+];
+/** Props that are round, or smaller than the square they block. */
+const ROUND: Partial<Record<Prop, number>> = { barrel: 0.86, vat: 0.97 };
+
+const canvas = (s: number, draw: (g: CanvasRenderingContext2D) => void) => { const c = document.createElement('canvas'); c.width = c.height = s; draw(c.getContext('2d')!); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; };
+const holeTex = () => canvas(128, (g) => {
+  // Chipped plaster around a dark hole with cracks
+  g.translate(64, 64); g.fillStyle = 'rgba(255,248,232,.85)'; g.beginPath(); for (let k = 0; k < 18; k++) { const a = (k / 18) * 6.283, r = 27 + ((k * 7) % 5) * 3.4; g[k ? 'lineTo' : 'moveTo'](Math.cos(a) * r, Math.sin(a) * r); } g.fill();
+  g.fillStyle = 'rgba(96,84,78,.75)'; g.beginPath(); for (let k = 0; k < 16; k++) { const a = (k / 16) * 6.283, r = 20 + ((k * 5) % 4) * 2.6; g[k ? 'lineTo' : 'moveTo'](Math.cos(a) * r, Math.sin(a) * r); } g.fill();
+  g.strokeStyle = 'rgba(40,32,34,.7)'; g.lineWidth = 2.4; for (let k = 0; k < 7; k++) { const a = k * 0.9 + (k % 3) * 0.2, l = 36 + ((k * 11) % 4) * 6; g.beginPath(); g.moveTo(Math.cos(a) * 12, Math.sin(a) * 12); g.lineTo(Math.cos(a + 0.15) * l * 0.6, Math.sin(a + 0.15) * l * 0.6); g.lineTo(Math.cos(a) * l, Math.sin(a) * l); g.stroke(); }
+  const r = g.createRadialGradient(0, 0, 3, 0, 0, 17); r.addColorStop(0, '#0c090c'); r.addColorStop(0.75, '#1d171a'); r.addColorStop(1, 'rgba(40,30,30,.0)'); g.fillStyle = r; g.beginPath(); g.arc(0, 0, 17, 0, 7); g.fill();
+});
+const wetTex = () => canvas(128, (g) => {
+  g.fillStyle = 'rgba(24,70,104,.5)'; g.beginPath(); g.arc(64, 60, 30, 0, 7); g.fill(); for (let k = 0; k < 11; k++) { const a = k * 1.9, r = 26 + (k % 4) * 8; g.beginPath(); g.arc(64 + Math.cos(a) * r, 60 + Math.sin(a) * r, 5 + (k % 3) * 3, 0, 7); g.fill(); } for (const [x, l] of [[52, 34], [66, 50], [79, 28]]) g.fillRect(x, 74, 6, l);
+  g.fillStyle = 'rgba(214,246,255,.55)'; g.beginPath(); g.ellipse(54, 48, 9, 5, -0.6, 0, 7); g.fill();
+});
+const labelTex = () => canvas(128, (g) => {
+  g.fillStyle = 'rgba(40,30,40,.35)'; g.fillRect(12, 36, 108, 64); g.fillStyle = '#ffffff'; g.fillRect(8, 32, 108, 62); g.fillStyle = '#e8553a'; g.fillRect(8, 32, 108, 18); g.fillStyle = '#22242e'; for (let k = 0; k < 16; k++) g.fillRect(18 + k * 5.6, 60, k % 3 ? 2 : 4, 24);
+});
+const starTex = () => canvas(128, (g) => {
+  g.translate(64, 64); const r = g.createRadialGradient(0, 0, 2, 0, 0, 62); r.addColorStop(0, 'rgba(255,255,240,1)'); r.addColorStop(0.22, 'rgba(255,226,130,.95)'); r.addColorStop(0.55, 'rgba(255,140,40,.4)'); r.addColorStop(1, 'rgba(255,90,20,0)'); g.fillStyle = r;
+  g.beginPath(); for (let k = 0; k < 14; k++) { const a = (k / 14) * 6.283, q = k % 2 ? 20 : 46 + ((k * 5) % 4) * 5; g[k ? 'lineTo' : 'moveTo'](Math.cos(a) * q, Math.sin(a) * q); } g.fill();
+});
+
+interface Bullet { on: boolean; at: number; far: number; a: THREE.Vector3; d: THREE.Vector3; q: THREE.Quaternion; look: Look; }
+interface Loose { o: THREE.Object3D; x: number; y: number; z: number; vx: number; vy: number; vz: number; spin: number; life: number; low: number; flat: boolean }
 
 export class Fx {
-  private bits: THREE.InstancedMesh; private p = Array.from({ length: MAX }, () => ({ x: 0, y: -9, z: 0, vx: 0, vy: 0, vz: 0, r: 0, s: 0, life: 0, fl: 0 })); private n = 0; private busy = 0; private lit = 0;
-  private lines: THREE.InstancedMesh; private tr = Array.from({ length: TR }, () => ({ life: 0, max: 1, m: new THREE.Matrix4(), len: 0, a: new THREE.Vector3(), q: new THREE.Quaternion(), w: 1 })); private tn = 0;
-  private rings: { m: THREE.Mesh; t: number; r: number }[] = []; private flashes: { m: THREE.Mesh; t: number }[] = [];
-  private o = new THREE.Object3D();
+  map: GameMap = MAPS[0];
+  private bits: THREE.InstancedMesh; private p = Array.from({ length: MAX }, () => ({ x: 0, y: -9, z: 0, vx: 0, vy: 0, vz: 0, r: 0, s: 0, life: 0 })); private n = 0; private busy = 0;
+  private lines: THREE.InstancedMesh; private halo: THREE.InstancedMesh; private tr: Bullet[] = Array.from({ length: TR }, () => ({ on: false, at: 0, far: 0, a: new THREE.Vector3(), d: new THREE.Vector3(), q: new THREE.Quaternion(), look: SHOT })); private tn = 0;
+  private marks: Record<Mark, { m: THREE.InstancedMesh; n: number }>;
+  private cases: THREE.InstancedMesh; private c = Array.from({ length: CASES }, () => ({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, rx: 0, ry: 0, spin: 0, life: 0, s: 1, l: 1, low: 0, hit: 0 })); private cn = 0; private ringing = 0;
+  private puffs: THREE.InstancedMesh; private s = Array.from({ length: PUFFS }, () => ({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, r: 0, t: 1, life: 1 })); private sn = 0; private hazy = 0;
+  private rings: { m: THREE.Mesh; t: number; r: number }[] = []; private flashes: { m: THREE.Sprite; t: number; s: number }[] = [];
+  private loose: Loose[] = [];
+  private o = new THREE.Object3D(); private none = new THREE.Matrix4().makeScale(0, 0, 0); private col = new THREE.Color();
+  /** Called when an empty case first touches the floor. */
+  onClink: ((x: number, z: number) => void) | null = null;
 
-  constructor(scene: THREE.Scene) {
-    this.bits = new THREE.InstancedMesh(new THREE.BoxGeometry(0.11, 0.02, 0.16), new THREE.MeshBasicMaterial(), MAX);
-    this.lines = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.018, 0.018, 1, 5).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#fff3b8', transparent: true, opacity: 0.85 }), TR);
-    for (const m of [this.bits, this.lines]) { m.frustumCulled = false; scene.add(m); }
-    for (let i = 0; i < MAX; i++) this.bits.setColorAt(i, COLORS[i % COLORS.length]);
+  constructor(private scene: THREE.Scene) {
+    const pool = (g: THREE.BufferGeometry, m: THREE.Material, n: number) => { const q = new THREE.InstancedMesh(g, m, n); q.frustumCulled = false; q.visible = false; for (let i = 0; i < n; i++) q.setMatrixAt(i, this.none); scene.add(q); return q; };
+    this.bits = pool(new THREE.BoxGeometry(0.11, 0.02, 0.16), new THREE.MeshBasicMaterial(), MAX); for (let i = 0; i < MAX; i++) this.bits.setColorAt(i, COLORS[i % COLORS.length]);
+    // A bullet is a bright core with a thin tail, inside a wider glow. The head is at z 0 and the tail at -1.
+    const streak = (r: number) => new THREE.CylinderGeometry(r, r * 0.12, 1, 6, 1).rotateX(Math.PI / 2).translate(0, 0, -0.5);
+    this.lines = pool(streak(0.02), new THREE.MeshBasicMaterial({ color: '#fffdf0' }), TR);
+    this.halo = pool(streak(0.05), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }), TR); for (let i = 0; i < TR; i++) this.halo.setColorAt(i, COLORS[1]);
+    const mark = (t: THREE.Texture) => { const m = pool(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }), MARKS); m.renderOrder = 1; return { m, n: 0 }; };
+    this.marks = { hole: mark(holeTex()), wet: mark(wetTex()), label: mark(labelTex()) };
+    this.cases = pool(new THREE.CylinderGeometry(0.018, 0.018, 0.085, 7).rotateX(Math.PI / 2), new THREE.MeshPhongMaterial({ shininess: 90, specular: '#fff2c0' }), CASES); for (let i = 0; i < CASES; i++) this.cases.setColorAt(i, COLORS[1]);
+    this.puffs = pool(new THREE.IcosahedronGeometry(1, 1), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.42, depthWrite: false }), PUFFS); for (let i = 0; i < PUFFS; i++) this.puffs.setColorAt(i, COLORS[4]);
     for (let i = 0; i < 6; i++) { const m = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 12), new THREE.MeshBasicMaterial({ color: '#ffd873', transparent: true, depthWrite: false })); m.visible = false; scene.add(m); this.rings.push({ m, t: 9, r: 1 }); }
-    for (let i = 0; i < 8; i++) { const m = new THREE.Mesh(new THREE.OctahedronGeometry(0.16, 0), new THREE.MeshBasicMaterial({ color: '#fff0a0' })); m.visible = false; scene.add(m); this.flashes.push({ m, t: 9 }); }
+    const star = starTex(); for (let i = 0; i < 8; i++) { const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: star, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })); m.visible = false; scene.add(m); this.flashes.push({ m, t: 9, s: 1 }); }
   }
 
   confetti(x: number, y: number, z: number, n: number, v = 4) {
     this.busy = 2.6;
     for (let i = 0; i < n; i++) {
       const q = this.p[this.n++ % MAX], a = Math.random() * 6.28, u = Math.random() * v;
-      Object.assign(q, { x, y, z, vx: Math.cos(a) * u, vy: 1 + Math.random() * v, vz: Math.sin(a) * u, r: Math.random() * 6, s: 0.6 + Math.random(), life: 1.2 + Math.random() * 1.2, fl: y - 3 });
+      Object.assign(q, { x, y, z, vx: Math.cos(a) * u, vy: 1 + Math.random() * v, vz: Math.sin(a) * u, r: Math.random() * 6, s: 0.6 + Math.random(), life: 1.2 + Math.random() * 1.2 });
     }
   }
-  tracer(a: THREE.Vector3, b: THREE.Vector3, w = 1) {
-    const t = this.tr[this.tn++ % TR], d = b.clone().sub(a);
-    t.len = d.length(); if (t.len < 0.4) return;
-    t.q.setFromUnitVectors(new THREE.Vector3(0, 0, 1), d.normalize()); t.a.copy(a).add(b).multiplyScalar(0.5); t.life = t.max = 0.09; t.w = w; this.lit = 0.2;
+
+  /** Sends a bullet from a to b. It leaves a mark if there is a wall, a prop or the floor. */
+  bullet(a: THREE.Vector3, b: THREE.Vector3, weapon: number) {
+    const t = this.tr[this.tn++ % TR]; t.d.copy(b).sub(a); t.far = t.d.length(); if (t.far < 0.05) return;
+    t.d.normalize(); t.q.setFromUnitVectors(AXIS, t.d); t.a.copy(a); t.look = SHOTS[weapon] ?? SHOT; t.at = 0; t.on = true;
+    this.halo.setColorAt((this.tn - 1) % TR, this.col.set(t.look.c)); this.halo.instanceColor!.needsUpdate = true;
   }
-  flash(p: THREE.Vector3) { const f = this.flashes.find((q) => q.t > 0.05) ?? this.flashes[0]; f.t = 0; f.m.position.copy(p); f.m.rotation.set(Math.random() * 3, Math.random() * 3, 0); f.m.visible = true; }
+  /** Leaves a mark where a shot met a wall, a prop or the floor. */
+  private strike(t: Bullet) {
+    const e = this.o.position.copy(t.a).addScaledVector(t.d, t.far), h = this.map.raycast(e.x - t.d.x * 0.4, e.y - t.d.y * 0.4, e.z - t.d.z * 0.4, t.d.x, t.d.y, t.d.z, 0.75); if (!h) return;
+    let x = e.x + t.d.x * (h.t - 0.4), y = e.y + t.d.y * (h.t - 0.4), z = e.z + t.d.z * (h.t - 0.4), nx = h.nx, nz = h.nz;
+    const i = Math.floor((x - nx * 0.05) / CELL), j = Math.floor((z - nz * 0.05) / CELL), prop = this.map.props.find((q) => q.x === i && q.y === j && y > q.base + 0.01), r = prop && ROUND[prop.prop];
+    if (r && !h.ny) {
+      // Barrels and vats are round: carry on to the curved side.
+      const cx = (i + 0.5) * CELL, cz = (j + 0.5) * CELL, dx = t.d.x, dz = t.d.z, A = dx * dx + dz * dz, B = (x - cx) * dx + (z - cz) * dz, C = (x - cx) ** 2 + (z - cz) ** 2 - r * r, D = B * B - A * C; if (D < 0 || A < 1e-6) return;
+      const s = (-B - Math.sqrt(D)) / A; x += dx * s; y += t.d.y * s; z += dz * s; nx = (x - cx) / r; nz = (z - cz) / r;
+    } else if (r && h.ny && Math.hypot(x - (i + 0.5) * CELL, z - (j + 0.5) * CELL) > r) return;
+    const k = this.marks[t.look.mark], o = this.o, 
+      // Marks far away are drawn larger, so whoever fired can still see where the shots land.
+      size = t.look.size * 1.4 * (0.85 + Math.random() * 0.35) * Math.min(3, 1 + Math.max(0, t.far - 5) / 11);
+    o.position.set(x + nx * 0.012, y + h.ny * 0.012, z + nz * 0.012); o.quaternion.setFromUnitVectors(AXIS, new THREE.Vector3(nx, h.ny, nz)); if (t.look.mark === 'hole' || h.ny) o.rotateZ(Math.random() * 6.28); else if (t.look.mark === 'label') o.rotateZ((Math.random() - 0.5) * 0.9);
+    o.scale.set(size, size, 1); o.updateMatrix(); k.m.setMatrixAt(k.n++ % MARKS, o.matrix); k.m.visible = true; k.m.instanceMatrix.needsUpdate = true; k.m.count = Math.min(MARKS, k.n);
+    for (let n = 0; n < 2; n++) this.puff(x + nx * 0.06, y + h.ny * 0.06, z + nz * 0.06, nx * 1.1 + (Math.random() - 0.5), h.ny * 1.2 + Math.random() * 0.7, nz * 1.1 + (Math.random() - 0.5), 0.05 + size * 0.45, 0.42, t.look.dust);
+  }
+  puff(x: number, y: number, z: number, vx: number, vy: number, vz: number, r: number, life: number, c: string) { const i = this.sn++ % PUFFS; Object.assign(this.s[i], { x, y, z, vx, vy, vz, r, life, t: 0 }); this.puffs.setColorAt(i, this.col.set(c)); this.puffs.instanceColor!.needsUpdate = true; this.hazy = Math.max(this.hazy, life + 0.1); }
+
+  /** Throws an empty case out of a weapon. `right` points out of its side. */
+  shell(kind: Shell, p: THREE.Vector3, right: THREE.Vector3) {
+    const i = this.cn++ % CASES, c = this.c[i], v = 1.7 + Math.random() * 0.9, size = { brass: [1, 1], long: [1.35, 1.7], red: [1.7, 1.25], corn: [2.1, 0.55], paper: [1.8, 0.35] }[kind];
+    Object.assign(c, { x: p.x, y: p.y, z: p.z, vx: right.x * v + (Math.random() - 0.5) * 0.5, vy: 1.7 + Math.random() * 1.1, vz: right.z * v + (Math.random() - 0.5) * 0.5, rx: Math.random() * 6, ry: Math.random() * 6, spin: 14 + Math.random() * 16, life: 6, s: size[0], l: size[1], low: this.ground(p.x, p.y, p.z), hit: kind === 'brass' || kind === 'long' ? 0 : 1 });
+    this.cases.setColorAt(i, this.col.set({ brass: '#e9b83f', long: '#e9b83f', red: '#d6453a', corn: '#fff0b8', paper: '#ffffff' }[kind])); this.cases.instanceColor!.needsUpdate = true; this.ringing = 6.2;
+  }
+  private ground(x: number, y: number, z: number) { const h = this.map.heightAt(x, z); return h <= y + 0.1 ? h : this.map.floorAt(x, z); }
+  /** Lets a dropped magazine or weapon fall and lie on the floor for a while. The object keeps its place in the world. */
+  drop(o: THREE.Object3D, vx: number, vy: number, vz: number, life: number, low = 0.05) {
+    this.scene.add(o); if (this.loose.length > 14) this.clearLoose(this.loose.shift()!);
+    this.loose.push({ o, x: o.position.x, y: o.position.y, z: o.position.z, vx, vy, vz, spin: 3 + Math.random() * 4, life, low, flat: false });
+  }
+  private clearLoose(l: Loose) { l.o.removeFromParent(); }
+
+  /** Forgets marks and litter, for a new round or map. */
+  clean() {
+    for (const k of Object.values(this.marks)) { k.n = 0; k.m.visible = false; }
+    for (const c of this.c) c.life = 0; for (const t of this.tr) t.on = false; for (const l of this.loose) this.clearLoose(l); this.loose = [];
+  }
+  flash(p: THREE.Vector3, s = 1) { const f = this.flashes.find((q) => q.t > 0.06) ?? this.flashes[0]; f.t = 0; f.s = (0.42 + Math.random() * 0.2) * s; f.m.position.copy(p); f.m.material.rotation = Math.random() * 6.28; f.m.visible = true; this.puff(p.x, p.y, p.z, (Math.random() - 0.5) * 0.3, 0.5, (Math.random() - 0.5) * 0.3, 0.07 * s, 0.35, '#e8e4de'); }
   boom(x: number, y: number, z: number, r: number) {
     const q = this.rings.find((o) => o.t > 0.4) ?? this.rings[0]; q.t = 0; q.r = r; q.m.position.set(x, y, z); q.m.visible = true;
     this.confetti(x, y + 0.3, z, Math.min(160, Math.round(r * 16)), 4 + r);
+    for (let n = 0; n < 12; n++) { const a = n * 0.524; this.puff(x, y + 0.2, z, Math.cos(a) * r * 1.3, 0.8 + Math.random() * 1.6, Math.sin(a) * r * 1.3, 0.35 + Math.random() * 0.35, 1, n % 3 ? '#8a7f78' : '#d9b98a'); }
   }
-
   /** Bright sparkle that spreads out, for a glitter ball. */
   sparkle(x: number, y: number, z: number) { const q = this.rings.find((o) => o.t > 0.4) ?? this.rings[0]; q.t = 0; q.r = 2.4; q.m.position.set(x, y, z); q.m.visible = true; this.confetti(x, y, z, 120, 8); }
 
   update(dt: number) {
     const o = this.o;
     // Nothing in the air: skip the work and the upload to the graphics chip.
-    this.busy -= dt; this.lit -= dt; this.bits.visible = this.busy > 0; this.lines.visible = this.lit > 0;
-    if (this.bits.visible) for (let i = 0; i < MAX; i++) {
-      const q = this.p[i];
-      if (q.life > 0) {
-        q.life -= dt; q.vy = Math.max(-2.2, q.vy - 9 * dt); q.vx *= 1 - 1.6 * dt; q.vz *= 1 - 1.6 * dt;
-        q.x += q.vx * dt; q.y = Math.max(0.03, q.y + q.vy * dt); q.z += q.vz * dt; q.r += dt * 7;
+    this.busy -= dt; this.bits.visible = this.busy > 0;
+    if (this.bits.visible) {
+      for (let i = 0; i < MAX; i++) {
+        const q = this.p[i];
+        if (q.life > 0) {
+          q.life -= dt; q.vy = Math.max(-2.2, q.vy - 9 * dt); q.vx *= 1 - 1.6 * dt; q.vz *= 1 - 1.6 * dt;
+          q.x += q.vx * dt; q.y = Math.max(0.03, q.y + q.vy * dt); q.z += q.vz * dt; q.r += dt * 7;
+        }
+        o.position.set(q.x, q.y, q.z); o.rotation.set(q.r, q.r * 0.7, 0); o.scale.setScalar(q.life > 0 ? q.s * Math.min(1, q.life * 2) : 0); o.updateMatrix(); this.bits.setMatrixAt(i, o.matrix);
       }
-      o.position.set(q.x, q.y, q.z); o.rotation.set(q.r, q.r * 0.7, 0); o.scale.setScalar(q.life > 0 ? q.s * Math.min(1, q.life * 2) : 0); o.updateMatrix(); this.bits.setMatrixAt(i, o.matrix);
+      this.bits.instanceMatrix.needsUpdate = true;
     }
-    if (this.bits.visible) this.bits.instanceMatrix.needsUpdate = true;
-    if (this.lines.visible) for (let i = 0; i < TR; i++) {
-      const t = this.tr[i]; t.life -= dt; const k = Math.max(0, t.life / t.max);
-      o.position.copy(t.a); o.quaternion.copy(t.q); o.scale.set(k * t.w, k * t.w, t.life > 0 ? t.len : 0); o.updateMatrix(); this.lines.setMatrixAt(i, o.matrix);
+    this.fly(dt); this.fall(dt);
+    this.hazy -= dt; this.puffs.visible = this.hazy > 0;
+    if (this.puffs.visible) {
+      this.s.forEach((q, i) => {
+        if (q.t >= q.life) { this.puffs.setMatrixAt(i, this.none); return; }
+        q.t += dt; const k = Math.min(1, q.t / q.life), slow = Math.exp(-dt * 4); q.vx *= slow; q.vz *= slow; q.vy *= slow; q.x += q.vx * dt; q.y += q.vy * dt; q.z += q.vz * dt;
+        o.position.set(q.x, q.y, q.z); o.rotation.set(i, i * 2, 0); o.scale.setScalar(q.r * (0.5 + 1.1 * Math.sqrt(k)) * (1 - k * k * k)); o.updateMatrix(); this.puffs.setMatrixAt(i, o.matrix);
+      }); this.puffs.instanceMatrix.needsUpdate = true;
     }
-    if (this.lines.visible) this.lines.instanceMatrix.needsUpdate = true;
     for (const q of this.rings) { if (q.t > 0.4) { q.m.visible = false; continue; } q.t += dt; const k = q.t / 0.4; q.m.scale.setScalar(q.r * (0.25 + 0.75 * Math.sqrt(k))); (q.m.material as THREE.MeshBasicMaterial).opacity = 0.65 * Math.max(0, 1 - k); }
-    for (const f of this.flashes) { f.t += dt; if (f.t > 0.05) f.m.visible = false; }
+    for (const f of this.flashes) { f.t += dt; if (f.t > 0.06) f.m.visible = false; else f.m.scale.setScalar(f.s * (1 + f.t * 9)); }
+  }
+
+  private fly(dt: number) {
+    let any = false; const o = this.o;
+    this.tr.forEach((t, i) => {
+      if (!t.on) { this.lines.setMatrixAt(i, this.none); this.halo.setMatrixAt(i, this.none); return; }
+      any = true; const before = t.at; t.at += t.look.v * dt;
+      if (before < t.far && t.at >= t.far) this.strike(t);
+      const head = Math.min(t.at, t.far), tail = Math.max(0, t.at - t.look.len); if (tail >= t.far) t.on = false;
+      const len = Math.max(0, head - tail), w = t.look.w;
+      o.position.copy(t.a).addScaledVector(t.d, head); o.quaternion.copy(t.q); o.scale.set(w, w, t.on ? len : 0); o.updateMatrix(); this.lines.setMatrixAt(i, o.matrix); this.halo.setMatrixAt(i, o.matrix);
+    });
+    this.lines.visible = this.halo.visible = any; if (any) this.lines.instanceMatrix.needsUpdate = this.halo.instanceMatrix.needsUpdate = true;
+  }
+  private fall(dt: number) {
+    const o = this.o; this.ringing -= dt; this.cases.visible = this.ringing > 0;
+    if (this.cases.visible) {
+      this.c.forEach((c, i) => {
+        if (c.life <= 0) { this.cases.setMatrixAt(i, this.none); return; }
+        c.life -= dt;
+        if (c.spin > 0) {
+          c.vy -= 12 * dt; c.x += c.vx * dt; c.y += c.vy * dt; c.z += c.vz * dt; c.rx += c.spin * dt; c.ry += c.spin * 0.4 * dt;
+          const low = c.low + 0.014 * c.s;
+          if (c.y < low) { c.y = low; c.rx = 0; if (!c.hit++) this.onClink?.(c.x, c.z); if (c.vy < -1.1) { c.vy *= -0.36; c.vx *= 0.5; c.vz *= 0.5; c.spin *= 0.6; } else c.spin = 0; }
+        }
+        o.position.set(c.x, c.y, c.z); o.rotation.set(c.rx, c.ry, 0, 'YXZ'); const k = Math.min(1, c.life * 2); o.scale.set(c.s * k, c.s * k, c.l * k); o.updateMatrix(); this.cases.setMatrixAt(i, o.matrix);
+      }); o.rotation.order = 'XYZ'; this.cases.instanceMatrix.needsUpdate = true;
+    }
+    this.loose = this.loose.filter((l) => {
+      l.life -= dt; if (l.life <= 0) { this.clearLoose(l); return false; }
+      if (!l.flat) {
+        l.vy -= 13 * dt; l.x += l.vx * dt; l.y += l.vy * dt; l.z += l.vz * dt; l.o.rotation.z += l.spin * dt; const low = this.ground(l.x, l.y, l.z) + l.low;
+        if (l.y < low) { l.y = low; if (l.vy < -1.6) { l.vy *= -0.28; l.vx *= 0.45; l.vz *= 0.45; l.spin *= -0.5; } else { l.flat = true; l.o.rotation.set(0, l.o.rotation.y, Math.PI / 2); } }
+        l.o.position.set(l.x, l.y, l.z);
+      }
+      if (l.life < 0.3) l.o.scale.setScalar(Math.max(0.01, (l.life / 0.3) * (l.o.userData.size ?? 1)));
+      return true;
+    });
   }
 }

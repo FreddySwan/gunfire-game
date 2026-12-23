@@ -1,23 +1,20 @@
 // Animated fighters, cameras and everything that is drawn from a snapshot.
 import * as THREE from 'three';
 import { MAPS, type GameMap } from '../sim/map.ts';
-import { EYE, LOOK, NADE_GRAVITY, RAIDER, TICK, WEAPONS, type Look, type Role } from '../sim/config.ts';
+import { EYE, NADE_GRAVITY, RAIDER, TICK, WEAPONS, type Look, type Role } from '../sim/config.ts';
 import { Fx } from './fx.ts';
 import { buildLevel } from './level.ts';
 import { Rig, ease } from './rig.ts';
 import { fly } from '../sim/world.ts';
 import { CASES, ITEMS, type Gear, type Item } from '../sim/items.ts';
 import { paintTime } from './paint.ts';
-import { GOLDEN, ammoGeo, boomboxGeo, caseGeo, crateGeo, makeFighter, makeGun, makeMag, nadeGeo, vinyl, type FighterParts } from './models.ts';
+import { PLANT_SIDE, clamp, plantAt, ramp, unplugAt, type P3 } from './anim.ts';
+import { UNDER, makeArms, makeFighter, place, type Arm } from './body.ts';
+import { Gun } from './guns.ts';
+import { vinyl } from './look.ts';
+import { ammoGeo, boomboxGeo, caseGeo, crateGeo, nadeGeo } from './models.ts';
 
-export interface Pose { x: number; y: number; z: number; yaw: number; pitch: number; alive: boolean; ground: boolean; using: boolean; gold: boolean; carrier: boolean; weapon: number; reloading?: boolean; slide?: boolean; sprint?: boolean; blind?: boolean }
-
-/** Reload pose at `k` from 0 to 1: tilt the weapon, fetch ammo, push it in, settle. */
-export function reloadPose(k: number) {
-  const up = (a: number, b: number) => { const q = Math.max(0, Math.min(1, (k - a) / (b - a))); return q * q * (3 - 2 * q); };
-  if (k <= 0 || k >= 1) return { tilt: 0, reach: 0, mag: false, tap: 0 };
-  return { tilt: up(0, 0.16) * (1 - up(0.84, 1)), reach: up(0.12, 0.34) * (1 - up(0.46, 0.72)), mag: k > 0.34 && k < 0.76, tap: Math.max(0, 1 - Math.abs(k - 0.76) / 0.07) };
-}
+export { FighterView, type Pose } from './fighter.ts';
 
 const PUFF = new THREE.IcosahedronGeometry(1, 2), POOL = new THREE.CircleGeometry(1, 28).rotateX(-Math.PI / 2), FLAME = new THREE.ConeGeometry(0.3, 1, 6, 1, true).translate(0, 0.5, 0);
 // Clouds are solid from both sides: nobody sees through them, not even from inside.
@@ -31,83 +28,24 @@ const blobTex = () => {
   g.fillStyle = r; g.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c);
 };
 
-export class FighterView {
-  parts: FighterParts; readonly group = new THREE.Group(); muzzle = new THREE.Object3D();
-  private walk = 0; private speed = 0; private lx = 0; private lz = 0; private fall = 0; private kick = 0; private reload = 0; private slid = 0; private rush = 0; private daze = 0; private gunKey = ''; private shadow: THREE.Mesh;
-  tag: THREE.Sprite | null = null;
-
-  constructor(readonly role: Role, look: Look, blob: THREE.Material, readonly gear: Gear = []) {
-    this.parts = makeFighter(role, look, gear); this.group.add(this.parts.root);
-    this.shadow = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 1.3).rotateX(-Math.PI / 2), blob); this.shadow.position.y = 0.03; this.group.add(this.shadow);
-  }
-  setTag(name: string, color: string) {
-    const c = document.createElement('canvas'); c.width = 256; c.height = 56; const g = c.getContext('2d')!;
-    g.font = '700 32px Rubik, sans-serif'; g.textAlign = 'center'; g.lineWidth = 7; g.strokeStyle = 'rgba(0,0,0,.6)'; g.strokeText(name, 128, 38); g.fillStyle = color; g.fillText(name, 128, 38);
-    this.tag = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), depthTest: false, fog: false, sizeAttenuation: false }));
-    this.tag.scale.set(0.22, 0.048, 1); this.tag.position.y = 2.25; this.tag.renderOrder = 5; this.group.add(this.tag);
-  }
-  recoil() { this.kick = 1; }
-  /** Frees what belongs to this figure alone. The models are shared and stay. */
-  dispose() { this.group.removeFromParent(); this.shadow.geometry.dispose(); const m = this.tag?.material; m?.map?.dispose(); m?.dispose(); }
-  get pace() { return this.speed; }
-
-  update(p: Pose, dt: number, bigHead: boolean, moon: boolean) {
-    const q = this.parts;
-    this.group.position.set(p.x, p.y, p.z);
-    const v = dt > 0 ? Math.hypot(p.x - this.lx, p.z - this.lz) / dt : 0;
-    this.speed += (Math.min(v, 9) - this.speed) * Math.min(1, dt * 10); this.lx = p.x; this.lz = p.z;
-    this.walk += this.speed * dt * 2.5;
-    const k = Math.min(1, this.speed / 4), s = Math.sin(this.walk), bob = Math.abs(Math.cos(this.walk)) * 0.06 * k;
-    q.root.rotation.y = p.yaw;
-    this.fall += ((p.alive ? 0 : 1) - this.fall) * Math.min(1, dt * 9);
-    q.root.rotation.x = this.fall * 1.5; q.root.position.y = bob + this.fall * 0.2;
-    const crouch = p.using ? 0.22 : 0;
-    if (p.ground) { q.legL.rotation.x = s * 0.85 * k; q.legR.rotation.x = -s * 0.85 * k; } else { q.legL.rotation.x = 0.7; q.legR.rotation.x = -0.35 - (moon ? Math.sin(this.walk) * 0.2 : 0); }
-    q.torso.rotation.z = s * 0.05 * k; q.torso.rotation.y = s * 0.09 * k; q.torso.rotation.x = -crouch;
-    q.head.scale.setScalar(bigHead ? 2 : 1); q.head.rotation.x = p.pitch * 0.6 - crouch; q.head.rotation.z = -s * 0.05 * k;
-    this.kick = Math.max(0, this.kick - dt * 8);
-    q.aim.rotation.x = (p.using ? -0.7 : p.pitch) + this.kick * 0.12;
-    this.reload = p.reloading ? this.reload + dt / WEAPONS[p.weapon].reload : 0;
-    const r = reloadPose(this.reload);
-    q.gun.rotation.set(r.tilt * 0.35, 0, r.tilt * 0.55); q.gun.position.y = -0.03 - r.tilt * 0.05 + r.tap * 0.05; q.armL.rotation.set(-r.reach * 0.95, -r.reach * 0.35, 0); q.mag.visible = r.mag;
-    q.head.rotation.x -= r.tilt * 0.22;
-    // Swing the weapon out to the right and up, where the third-person camera can see it past the body.
-    q.aim.rotation.y = -r.tilt * 0.95; q.aim.rotation.x += r.tilt * 0.3; q.torso.rotation.y -= r.tilt * 0.5; q.head.rotation.y = -r.tilt * 0.55; q.aim.position.z = this.kick * 0.07;
-    // Slide: sit back with the legs forward. Sprint: lean in with the weapon lowered. Dazzled: arm over the eyes.
-    const to = (v: number, on: boolean | undefined, rate: number) => v + ((on && p.alive ? 1 : 0) - v) * ease(rate, dt);
-    this.slid = to(this.slid, p.slide, 16); this.rush = to(this.rush, p.sprint, 9); this.daze = to(this.daze, p.blind, 10);
-    if (this.slid > 0.01) { const d = this.slid; q.root.position.y -= 0.5 * d; q.root.rotation.x += 0.42 * d; q.legL.rotation.x += (1.25 - q.legL.rotation.x) * d; q.legR.rotation.x += (0.75 - q.legR.rotation.x) * d; q.aim.rotation.x -= 0.4 * d; q.head.rotation.x -= 0.4 * d; }
-    if (this.rush > 0.01) { q.torso.rotation.x -= 0.2 * this.rush; q.aim.rotation.x -= 0.55 * this.rush; q.aim.rotation.y += 0.45 * this.rush; }
-    if (this.daze > 0.01) { q.head.rotation.x -= 0.35 * this.daze; q.head.rotation.y += Math.sin(this.walk + p.x) * 0.2 * this.daze; q.armL.rotation.x += 1.5 * this.daze; }
-    q.pack.visible = p.carrier; this.shadow.visible = p.alive && p.ground;
-    if (this.tag) this.tag.visible = p.alive;
-    const key = `${p.weapon}${p.gold}`;
-    if (key !== this.gunKey) {
-      this.gunKey = key; q.gun.clear(); q.mag.clear(); q.mag.add(makeMag(WEAPONS[p.weapon].id)); const g = makeGun(WEAPONS[p.weapon].id, p.gold ? GOLDEN : this.gear[3 + p.weapon]); g.mesh.scale.setScalar(1.15); q.gun.add(g.mesh);
-      this.muzzle.position.set(0, 0.07, g.muzzle * 1.15); q.gun.add(this.muzzle);
-    }
-  }
-  muzzleAt() { return this.muzzle.getWorldPosition(new THREE.Vector3()); }
-}
-
 export class Stage {
   renderer: THREE.WebGLRenderer; scene = new THREE.Scene(); cam = new THREE.PerspectiveCamera(70, 1, 0.08, 500); fx: Fx;
-  hands = new THREE.Scene(); handCam = new THREE.PerspectiveCamera(58, 1, 0.02, 10); private handRoot = new THREE.Group(); private handKey = ''; private handKick = 0; private handMuzzle = -0.5; private sway = 0; private handL = new THREE.Group(); private handMag = new THREE.Group(); private boxes: THREE.Mesh[] = [];
+  hands = new THREE.Scene(); handCam = new THREE.PerspectiveCamera(58, 1, 0.02, 10); private handRoot = new THREE.Group(); private handKey = ''; private handKick = 0; private handGun: Gun | null = null; private arms: { L: Arm; R: Arm } | null = null; private handBox: THREE.Mesh; private sway = 0; private aimed = 0; private handWork = 0; private handWorkT = 0; private boxes: THREE.Mesh[] = [];
   blob: THREE.Material; bomb: THREE.Mesh; private crates = new Map<number, THREE.Group>(); private jars = new Map<number, THREE.Mesh>(); private fog = new THREE.Fog('#cfe9dc', 60, 230); private beam: THREE.Mesh;
   /** Share of a full sprint or slide, which widens the view a little. */
   rush = 0;
   private ratio = 1; private slow = 0; private frames = 0; shake = 0; private time = 0; rig = new Rig(); map: GameMap = MAPS[0]; private level: THREE.Group | null = null; private clear = '#cfe9dc';
 
   constructor(canvas: HTMLCanvasElement, private lite = false) {
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: !lite, powerPreference: 'high-performance' });
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: !lite, stencil: true, powerPreference: 'high-performance' });
     this.renderer.shadowMap.enabled = !lite; this.renderer.shadowMap.type = THREE.PCFShadowMap; this.renderer.shadowMap.autoUpdate = false; this.renderer.autoClear = false;
     this.scene.fog = this.fog;
     this.setMap(MAPS[0]);
     this.blob = new THREE.MeshBasicMaterial({ map: blobTex(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 });
-    this.fx = new Fx(this.scene);
+    this.fx = new Fx(this.scene); this.fx.map = this.map;
     this.bomb = new THREE.Mesh(boomboxGeo(), vinyl); this.bomb.visible = false; this.scene.add(this.bomb);
     this.beam = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 9, 8, 1, true).translate(0, 4.5, 0), new THREE.MeshBasicMaterial({ color: '#f6c945', transparent: true, opacity: 0.4, depthWrite: false })); this.beam.visible = false; this.scene.add(this.beam);
-    this.hands.add(new THREE.HemisphereLight('#eaf6ff', '#d9a86a', 1.9)); const l = new THREE.DirectionalLight('#ffe9c2', 2.4); l.position.set(2, 4, 3); this.hands.add(l, this.handRoot);
+    this.hands.add(new THREE.HemisphereLight('#eaf6ff', '#d9a86a', 1.9)); const l = new THREE.DirectionalLight('#ffe9c2', 2.4); l.position.set(2, 4, 3); this.handBox = new THREE.Mesh(boomboxGeo(), vinyl); this.handBox.visible = false; this.hands.add(l, this.handRoot, this.handBox);
     this.resize(); addEventListener('resize', () => this.resize());
   }
   setMap(m: GameMap) {
@@ -116,11 +54,11 @@ export class Stage {
       this.scene.remove(this.level);
       this.level.traverse((o) => {
         const q = o as THREE.Mesh; q.geometry?.dispose();
-        if (q.material) { const mat = q.material as THREE.MeshLambertMaterial; mat.map?.dispose(); mat.dispose(); }
+        if (q.material) { const mat = q.material as THREE.MeshLambertMaterial; mat.map?.dispose(); mat.normalMap?.dispose(); mat.dispose(); }
         if ((o as THREE.DirectionalLight).isDirectionalLight) (o as THREE.DirectionalLight).dispose();
       });
     }
-    const { group, fog } = buildLevel(m); this.map = m; this.level = group;
+    const { group, fog } = buildLevel(m); this.map = m; this.level = group; if (this.fx) { this.fx.map = m; this.fx.clean(); }
     this.boxes = m.ammoSpots.map(([x, z], i) => { const b = new THREE.Mesh(ammoGeo(), vinyl); b.position.set(x, m.floorAt(x, z), z); b.rotation.y = i * 1.3; group.add(b); return b; }); this.clear = fog; this.scene.add(group);
     this.renderer.shadowMap.needsUpdate = true; this.setFog(false);
   }
@@ -169,25 +107,36 @@ export class Stage {
     this.cam.lookAt(land ? 30.1 : 31.3, land ? 1.3 : 0.35, 52);
   }
 
-  handsUpdate(role: Role, look: Look, weapon: number, skin: number, dt: number, moving: number, reload: number, yawV: number) {
-    const key = `${role},${weapon},${skin},${look[3]}`;
+  /** The weapon and both arms as their owner sees them. `work` is the share of planting or unplugging that is done, or -1. */
+  handsUpdate(role: Role, look: Look, gear: Gear, weapon: number, skin: number, dt: number, moving: number, reload: number, yawV: number, ammo: number, zoom: number, work: number) {
+    const key = `${role},${weapon},${skin},${look[3]},${gear[2]}`;
     if (key !== this.handKey) {
-      this.handKey = key; this.handRoot.clear();
-      const g = makeGun(WEAPONS[weapon].id, skin); this.handMuzzle = g.muzzle; this.handRoot.add(g.mesh);
-      this.handL.clear(); this.handMag.clear(); this.handMag.add(makeMag(WEAPONS[weapon].id)); this.handMag.position.set(-0.03, 0.08, -0.27); this.handL.add(this.handMag); this.handRoot.add(this.handL);
-      const c = role === RAIDER ? ['#4b2e55', '#e8553a'] : ['#f6c945', '#1b8a84']; if (look[3]) c[0] = LOOK.accent[look[3]];
-      const mat = (h: string) => new THREE.MeshPhongMaterial({ color: h, shininess: 38, specular: '#333' });
-      const mitt = new THREE.SphereGeometry(0.075, 14, 10), arm = new THREE.CapsuleGeometry(0.062, 0.4, 4, 10);
-      for (const [x, y, z, rx, rz] of [[0.02, -0.08, 0.05, 1.25, 0.25], [-0.06, -0.05, -0.27, 1.05, -0.65]]) { const m = new THREE.Mesh(mitt, mat(c[0])); m.position.set(x, y, z); const a = new THREE.Mesh(arm, mat(c[1])); a.position.set(x + (rz > 0 ? 0.07 : -0.16), y - 0.12, z + 0.25); a.rotation.set(rx, 0, rz); (rz > 0 ? this.handRoot : this.handL).add(m, a); }
+      this.handKey = key; this.handRoot.clear(); this.handGun?.dispose(); for (const a of this.arms ? [this.arms.L, this.arms.R] : []) this.hands.remove(a.upper, a.fore, a.hand);
+      const g = this.handGun = new Gun(WEAPONS[weapon].id, skin); this.handRoot.add(g.mesh); this.arms = makeArms(role, look, gear); for (const a of [this.arms.L, this.arms.R]) this.hands.add(a.upper, a.fore, a.hand);
+      g.onShell = (kind) => this.fx.shell(kind, this.handWorld(g.port), new THREE.Vector3(1, 0.1, 0).applyQuaternion(this.cam.quaternion));
+      g.onDrop = (clip) => { const m = new THREE.Matrix4().multiplyMatrices(this.cam.matrixWorld, g.mesh.matrixWorld); clip.applyMatrix4(m); clip.userData.size = 1; const s = this.cam.rotation.y; this.fx.drop(clip, -Math.cos(s) * 0.9, -2.2, Math.sin(s) * 0.9, 5); };
     }
-    this.sway += dt * 9 * moving; this.handKick = Math.max(0, this.handKick - dt * 8);
-    const r = reloadPose(reload), narrow = this.cam.aspect < 1;
-    this.handRoot.position.set((narrow ? 0.14 : 0.27) + Math.cos(this.sway) * 0.008 * moving - yawV * 0.02, -0.26 - r.tilt * 0.07 + r.tap * 0.035 + Math.abs(Math.sin(this.sway)) * 0.012 * moving - this.rush * 0.06, -0.6 + this.handKick * 0.08);
-    this.handRoot.rotation.set(this.handKick * 0.12 - r.tilt * 0.1, 0.05 + r.tilt * 0.3 + this.rush * 0.35, r.tilt * 0.5);
-    this.handL.position.set(-r.reach * 0.1, -r.reach * 0.42, r.reach * 0.12); this.handMag.visible = r.mag;
+    const g = this.handGun!, arms = this.arms!, narrow = this.cam.aspect < 1, r = g.update(dt, ammo, reload);
+    this.sway += dt * 9 * moving; this.handKick = Math.max(0, this.handKick - dt * 8); this.breath += dt;
+    this.aimed += ((zoom > 1 && reload <= 0 ? 1 : 0) - this.aimed) * ease(13, dt);
+    // Reload and work bring the hands to the middle of the view. Aiming lines the sights up just below the crosshair.
+    const a = this.aimed, busy = r.tilt, on = work >= 0; this.handWork += ((on ? 1 : 0) - this.handWork) * ease(9, dt); this.handWorkT = on ? this.handWorkT + dt : 0;
+    const w = this.handWork, sway = moving * (1 - a * 0.8), tall = g.def.exit[1] > 0 ? 1 : 0, base: P3 = [(narrow ? 0.14 : 0.25) * (1 - a), -0.25 + 0.03 * a - tall * (0.045 + 0.15 * busy), -0.56 + 0.06 * a];
+    this.handRoot.position.set(base[0] + Math.cos(this.sway) * 0.011 * sway - clamp(yawV * 0.02, -0.05, 0.05) - busy * (narrow ? 0.05 : 0.12), base[1] + busy * 0.035 + r.tap * 0.03 + Math.abs(Math.sin(this.sway)) * 0.014 * sway - this.rush * 0.06 - w * 0.7 + Math.sin(this.breath * 1.9) * 0.003, base[2] + this.handKick * (0.075 - 0.03 * a) - busy * 0.04);
+    this.handRoot.rotation.set(this.handKick * 0.13 * (1 - a * 0.6) + busy * (0.28 - 0.2 * tall) - r.tap * 0.08, 0.05 * (1 - a) + busy * 0.42 + this.rush * 0.4, busy * -0.42 - clamp(yawV * 0.03, -0.08, 0.08)); this.handRoot.updateMatrix();
+    const M = this.handRoot.matrix, turn = new THREE.Quaternion().setFromRotationMatrix(M), grip = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.22, 0, 0)), press = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.95, 0, 0));
+    const kind = role === RAIDER, floor = -0.42 - 0.75 * (1 - ramp(w, 0.2, 1)), job = w > 0.02 ? (kind ? plantAt(Math.max(0.38, work), this.handWorkT, floor) : unplugAt(clamp(work), this.handWorkT, [0, floor, -0.62])) : null, from = kind ? 0.8 * (1 - ramp(work, 0.04, 0.34)) : 0, set = (p: P3): THREE.Vector3 => new THREE.Vector3(p[0] - (kind ? PLANT_SIDE : 0), p[1] - from, p[2] - 0.15);
+    this.handBox.visible = !!job && w > 0.05; if (job) { this.handBox.position.copy(set(job.box)); this.handBox.rotation.set(0.22, kind ? job.spin : Math.PI, 0); this.handBox.scale.setScalar(0.9); }
+    const right = new THREE.Vector3(0, -0.062, 0.03).applyMatrix4(M), qr = turn.clone().multiply(grip), left = new THREE.Vector3(...r.hand).applyMatrix4(M), ql = turn.clone().multiply(g.def.hold[2] < -0.1 ? UNDER.clone().slerp(grip, r.grip) : grip);
+    if (job) { right.lerp(set(job.right), w); left.lerp(set(job.left), w); qr.slerp(press, w); ql.slerp(press, w); }
+    place(arms.R, 1, [0.36 - a * 0.16, -0.5, -0.12], right, qr, [0.8, -1, 0.3]); place(arms.L, -1, [-0.12 * (1 - a) - 0.12 * w, -0.52, -0.3 + 0.1 * w], left, ql, [-0.8, -1, 0.1]);
   }
+  private breath = 0;
   handsKick() { this.handKick = 1; }
-  handMuzzleWorld() { const v = new THREE.Vector3(0, 0.06, this.handMuzzle).applyMatrix4(this.handRoot.matrixWorld); return v.multiplyScalar(1).applyQuaternion(this.cam.quaternion).add(this.cam.position); }
+  handsFire() { this.handKick = 1; this.handGun?.fire(); }
+  /** A point on the first-person weapon, in the world. */
+  private handWorld(p: P3) { return new THREE.Vector3(...p).applyMatrix4(this.handRoot.matrixWorld).applyQuaternion(this.cam.quaternion).add(this.cam.position); }
+  handMuzzleWorld() { return this.handWorld([0, 0.06, this.handGun?.muzzle ?? -0.5]); }
 
   items(boxes: number[], crates: number[][], jars: number[][], bomb: { s: string; x: number; y: number; z: number; t: number }, dt: number) {
     this.time += dt;
@@ -201,7 +150,7 @@ export class Stage {
     }
     for (const [id, x, y, z, kind] of jars) { let m = this.jars.get(id); if (!m) { m = new THREE.Mesh(nadeGeo(kind ?? 0), vinyl); this.jars.set(id, m); this.scene.add(m); m.position.set(x, y, z); } m.position.lerp(new THREE.Vector3(x, y, z), ease(30, dt)); m.rotation.x += dt * 9; m.rotation.z += dt * 5; }
     const on = bomb.s === 'dropped' || bomb.s === 'planted'; this.beam.visible = on; this.bomb.visible = on || bomb.s === 'menu';
-    if (this.bomb.visible) { this.bomb.position.set(bomb.x, bomb.y, bomb.z); const p = bomb.s === 'planted' ? 1 + Math.max(0, Math.sin(this.time * (9 + (28 - bomb.t) * 0.5))) * 0.13 : 1; this.bomb.scale.set(1.2 / Math.sqrt(p), 1.2 * p, 1.2 / Math.sqrt(p)); this.beam.position.copy(this.bomb.position); }
+    if (bomb.s === 'menu') this.bomb.rotation.y = Math.PI + 0.35; if (this.bomb.visible) { this.bomb.position.set(bomb.x, bomb.y, bomb.z); const p = bomb.s === 'planted' ? 1 + Math.max(0, Math.sin(this.time * (9 + (28 - bomb.t) * 0.5))) * 0.13 : 1; this.bomb.scale.set(1.2 / Math.sqrt(p), 1.2 * p, 1.2 / Math.sqrt(p)); this.beam.position.copy(this.bomb.position); }
   }
 
   private zones = new Map<number, THREE.Group>();
@@ -259,10 +208,10 @@ export class Thumbs {
     const o = make(); this.scene.add(o); o.updateMatrixWorld(true); frame(new THREE.Box3().setFromObject(o)); this.r.render(this.scene, this.cam); this.scene.remove(o);
     url = this.cv.toDataURL('image/png'); this.done.set(key, url); return url;
   }
-  /** `skin` as in makeGun. */
+  /** `skin` as in Gun. */
   gun(weapon: number, skin = 0) {
-    return this.shoot(`g${weapon},${skin}`, () => makeGun(WEAPONS[weapon].id, skin).mesh, (b) => {
-      const m = b.getCenter(new THREE.Vector3()), z = b.getSize(new THREE.Vector3()), d = Math.max(z.z * 1.25, z.y * 2.8) + 0.25;
+    return this.shoot(`g${weapon},${skin}`, () => new Gun(WEAPONS[weapon].id, skin).mesh, (b) => {
+      const m = b.getCenter(new THREE.Vector3()), z = b.getSize(new THREE.Vector3()), d = Math.max(z.z * 1.28, z.y * 2.6) + 0.12;
       this.cam.position.set(m.x + d * 0.98, m.y + d * 0.25, m.z - d * 0.3); this.cam.lookAt(m);
     });
   }
