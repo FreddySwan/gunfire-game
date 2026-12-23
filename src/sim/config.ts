@@ -2,14 +2,14 @@
 import type { Prop } from './map.ts';
 
 export const TICK = 1 / 30;
-export const SQUAD_SIZE = 4;
-export const WIN_ROUNDS = 5;
-export const SWAP_AFTER = 4;
+export const SQUAD_SIZE = 6;
+export const WIN_ROUNDS = 7;
+export const SWAP_AFTER = 6;
 
 export const DRAW_TIME = 5;
-export const LIVE_TIME = 100;
+export const LIVE_TIME = 180;
 export const OVER_TIME = 5;
-export const BOOM_TIME = 28;
+export const BOOM_TIME = 40;
 export const PLANT_TIME = 3;
 export const DISARM_TIME = 5;
 

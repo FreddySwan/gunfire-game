@@ -5,6 +5,8 @@ import { settings } from './input.ts';
 
 /** Simple graphics. Materials are made once, so a change needs a fresh page. */
 export const LITE = settings.lite;
+/** Phones and tablets. Glow, smooth edges and wide shadows cost them a lot, and their pixels are tiny. */
+export const TOUCH = matchMedia('(pointer: coarse)').matches;
 /** Where the sun stands, for light, shadows, sky and haze. */
 export const SUN = new THREE.Vector3(34, 52, 22).normalize();
 

@@ -1,5 +1,5 @@
 // Bot decisions. Each bot produces the same command a human client sends.
-import { ASSAULT, BTN, ENGINEER, EYE, HEAVY, MEDIC, NADES, NADE_BITS, NADE_GRAVITY, OFFERS, RAIDER, SENTRY, SNIPER, WEAPONS } from './config.ts';
+import { ASSAULT, BTN, ENGINEER, EYE, HEAVY, LIVE_TIME, MEDIC, NADES, NADE_BITS, NADE_GRAVITY, OFFERS, RAIDER, SENTRY, SNIPER, WEAPONS } from './config.ts';
 import type { Cmd } from './move.ts';
 import { angDiff, lowOf, veiled, type Fighter, type World } from './world.ts';
 
@@ -135,7 +135,7 @@ export class Brain {
   private wants(w: World, f: Fighter, foe: Fighter | null, moving: boolean) {
     if (f.cls === ASSAULT) return foe ? f.hurtT < 1 || w.rand() < 0.25 : false;
     if (f.cls === MEDIC) return w.mates(f).some((o) => o.alive && o.hp < 60 && Math.hypot(o.x - f.x, o.z - f.z) < 3.5);
-    if (f.cls === ENGINEER) return foe ? this.seenT > 0.3 && w.rand() < 0.5 : !moving && w.phaseT < 88 && w.rand() < 0.4;
+    if (f.cls === ENGINEER) return foe ? this.seenT > 0.3 && w.rand() < 0.5 : !moving && w.phaseT < LIVE_TIME - 14 && w.rand() < 0.4;
     if (f.cls === SNIPER) return !foe && w.foes(f).some((o) => Math.hypot(o.x - f.x, o.z - f.z) < 26);
     return f.cls === HEAVY && !!foe && f.hurtT < 1;
   }
@@ -198,21 +198,21 @@ export class Brain {
       if (mates[0] === f) return w.map.cellAt(b.x, b.z);
     }
     // Detour for a crate that is close by, unless carrying.
-    if (b.by !== f.id) for (const c of w.crates) if (c.y < 3 && (c.id + f.id) % 2 === 0 && w.pathLength(f, c.x, c.z) < 6) return w.map.cellAt(c.x, c.z);
+    if (b.by !== f.id) for (const c of w.crates) if (c.y < 3 && (c.id + f.id) % 2 === 0 && w.pathLength(f, c.x, c.z) < 9) return w.map.cellAt(c.x, c.z);
 
     // Nearly out: fetch an ammo box unless carrying the beacon.
     if (b.by !== f.id && (f.slot > 0 || f.ammo + f.spare < w.magOf(f))) {
-      let best = -1, bd = 22;
+      let best = -1, bd = 40;
       w.map.ammoSpots.forEach(([x, z], i) => { const d = w.boxes[i] > 0 ? 99 : w.pathLength(f, x, z); if (d < bd) { bd = d; best = i; } });
       if (best >= 0) return w.map.cellAt(...w.map.ammoSpots[best]);
     }
 
     if (raider) {
       const via = planOf(w).via[f.id % 2];
-      if (!this.viaDone && via >= 0 && w.phaseT > 50 && w.map.distanceField(via)[here] > 3) return via;
+      if (!this.viaDone && via >= 0 && w.phaseT > LIVE_TIME * 0.45 && w.map.distanceField(via)[here] > 3) return via;
       this.viaDone = true;
       // One Raider without the beacon wanders through mid to split the defence.
-      const cells = this.post === 2 && b.by !== f.id && w.phaseT > 55 ? w.map.midCells : w.map.siteCells[planOf(w).site];
+      const cells = this.post === 2 && b.by !== f.id && w.phaseT > LIVE_TIME * 0.5 ? w.map.midCells : w.map.siteCells[planOf(w).site];
       return this.hold(w, here, () => w.pick(cells));
     }
     // Wardens rotate when a team-mate runs into the carrier's group.

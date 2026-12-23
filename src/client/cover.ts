@@ -27,11 +27,11 @@ export class Cover {
 
   constructor(map: GameMap, ground: Ground) {
     const mat = finish({ rough: 0.72, metal: 0.4 }), sorts = new Map<string, number[]>(), shade = (n: number) => Math.floor(rnd(map.props[n].x * 31 + map.props[n].y) * SHADES);
-    map.props.forEach((p, n) => { if (TOUGH[p.prop]) { const k = `${p.prop},${shade(n)}`; sorts.set(k, [...(sorts.get(k) ?? []), n]); } });
+    map.props.forEach((p, n) => { if (TOUGH[p.prop]) { const k = `${p.prop},${shade(n)},${Math.floor(p.x / 24)},${Math.floor(p.y / 24)}`; sorts.set(k, [...(sorts.get(k) ?? []), n]); } });
     for (const list of sorts.values()) {
       const kind = map.props[list[0]].prop as Standing, up = new THREE.InstancedMesh(propGeo(kind, ground, shade(list[0])), mat, list.length), down = new THREE.InstancedMesh(scraps(kind, ground), mat, list.length); up.castShadow = up.receiveShadow = down.receiveShadow = true;
       list.forEach((n, i) => { const p = map.props[n], m = new THREE.Matrix4().makeTranslation((p.x + 0.5) * CELL, p.base, (p.y + 0.5) * CELL); up.setMatrixAt(i, m); down.setMatrixAt(i, this.none); this.at.set(n, { up, down, i, m }); });
-      down.frustumCulled = false; this.group.add(up, down);
+      up.computeBoundingSphere(); down.boundingSphere = up.boundingSphere!.clone(); this.group.add(up, down);
     }
   }
   /** Shows what stands and what is broken. True when something changed. */

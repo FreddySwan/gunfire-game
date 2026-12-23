@@ -270,7 +270,7 @@ export class World {
   private goLive() {
     for (const f of this.fighters) { if (f.picked < 0) this.chooseCard(f, Math.floor(this.rand() * 3)); f.points -= OFFERS[f.buy]?.price ?? 0; }
     this.phase = 'live'; this.phaseT = LIVE_TIME;
-    for (let n = 0; n < 4; n++) this.dropCrate();
+    for (let n = 0; n < 6; n++) this.dropCrate();
     this.emit('live');
   }
 

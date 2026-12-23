@@ -1,6 +1,6 @@
 # Gunfire
 
-A 4v4 team shooter for phone browsers. Raiders carry a strike beacon into a military base and plant it, Wardens stop them. Five classes, each with a weapon of its own. Play with friends through a room link, or solo against bots.
+A 6v6 team shooter for phone browsers. Raiders carry a strike beacon into a military base and plant it, Wardens stop them. Five classes, each with a weapon of its own. Play with friends through a room link, or solo against bots.
 
 Characters, weapons, maps and all sound are original and generated in code, so there are no asset files to download.
 
@@ -82,13 +82,13 @@ There are no audio files. The tunes are written as notes in `src/client/score.ts
 - Draw: three cards, each a weapon plus a perk. The first always holds the weapon of your class, the others are random. Keep one.
 - Points: a knockout, a plant and a disarm give 100 each, a won round 50 and a lost one 75. Before a round they buy gold for the picked weapon (200) or a Phantom (300), Warhammer (500) or Bulldog (700), for that round only. Everybody starts a match at zero. Prices and income are `OFFERS` and `POINTS` in `src/sim/config.ts`.
 - Twist: from round 2, one random rule for everyone, such as low gravity or bouncing bullets.
-- Live, 100 seconds: Raiders hold Plant for 3 s at A or B, then guard the beacon for 28 s. Wardens hold Disarm for 5 s.
-- First squad to 5 rounds wins. Sides swap after round 4.
+- Live, 3 minutes: Raiders hold Plant for 3 s at A or B, then guard the beacon for 40 s. Wardens hold Disarm for 5 s.
+- First squad to 7 rounds wins. Sides swap after round 6.
 - Any hit can be critical and do double damage. Squads that are behind, and players who were knocked out in lost rounds, get better odds.
 
 ## Maps and languages
 
-There are six maps. The three large ones have long lanes, connectors, raised floors with stairs and several ways to each site: Old Harbour, Night Bazaar and Glacier Station. Three small ones are there for quick games: Fuel Depot, Proving Ground (bounce pads) and Summit Post (slippery pond). Random picks a large one. A map is one entry in `src/sim/map.ts` plus a look in `src/client/level.ts`, and can have any size.
+There are six maps, each about 140 to 190 metres across, with long lanes, side alleys and several ways to each site: Fuel Depot, Proving Ground (launch pads), Summit Post (slippery pond), Old Harbour, Night Bazaar and Glacier Station. A map is a compact plan in `src/sim/map.ts` plus a look in `src/client/level.ts`. `grow()` in `src/sim/layout.ts` turns the plan into the full size: it moves everything apart, then adds cover, ammo boxes and places to start. The same plan always gives the same map, so server and client agree. The number at the end of a plan sets the size.
 
 ## Moving and grenades
 

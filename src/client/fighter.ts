@@ -73,6 +73,8 @@ export class FighterView {
   get pace() { return this.speed; }
   /** Whoever is far away is drawn with fewer details. */
   set far(on: boolean) { const q = this.parts, [body, head] = on ? q.far : q.near; q.skin.geometry = body; q.head.geometry = head; if (this.gun) this.gun.far = on; }
+  /** Behind a wall only the name shows. */
+  set hidden(on: boolean) { this.parts.root.visible = !on; }
   /** Simple graphics leave out the cast shadow. */
   set simple(on: boolean) { this.flat.visible = !on; }
 

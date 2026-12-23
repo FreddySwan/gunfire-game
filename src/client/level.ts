@@ -5,7 +5,7 @@ import { Build } from './build.ts';
 import { TOUGH } from '../sim/config.ts';
 import { Cover } from './cover.ts';
 import { AMBER, BONE, DARK_OLIVE, GUN, INK, KHAKI, OLIVE, STEEL } from './palette.ts';
-import { LITE, SUN, finish } from './look.ts';
+import { LITE, SUN, TOUCH, finish } from './look.ts';
 import { SHADES, drawProp } from './props.ts';
 
 const rnd = (i: number) => { const s = Math.sin(i * 127.1 + 11.7) * 43758.5; return s - Math.floor(s); };
@@ -76,10 +76,13 @@ const floorBump = () => bumps(512, (g, s) => {
 
 /** Soft darkness where the floor meets walls, props and steps, plus large faint stains so the tiles do not look repeated. */
 function shade(map: GameMap) {
-  const n = 8, W = map.w * n, H = map.h * n, base = new Float32Array(W * H);
+  // Cells whose neighbours are all as high as their own floor have nothing around that could darken them.
+  const plain = (c: number) => { const f = map.floor[c], w = map.w; for (const d of [0, -1, 1, -w, w, -w - 1, -w + 1, w - 1, w + 1]) if ((map.heights[c + d] ?? WALL) > f + 0.12) return false; return true; }, bare = Array.from({ length: map.w * map.h }, (_, c) => map.heights[c] === WALL || plain(c));
+  const n = 6, W = map.w * n, H = map.h * n, base = new Float32Array(W * H);
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) base[y * W + x] = map.heights[Math.floor(y / n) * map.w + Math.floor(x / n)];
-  const dark = new Float32Array(W * H), R = 5;
+  const dark = new Float32Array(W * H), R = 4;
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    if (bare[Math.floor(y / n) * map.w + Math.floor(x / n)]) continue;
     const h = map.floor[Math.floor(y / n) * map.w + Math.floor(x / n)]; let a = 0, all = 0;
     for (let j = -R; j <= R; j += 1) for (let i = -R; i <= R; i += 1) { const d = Math.hypot(i, j); if (d > R) continue; const w = 1 - d / (R + 1), X = x + i, Y = y + j, up = X < 0 || Y < 0 || X >= W || Y >= H ? WALL : base[Y * W + X]; all += w; a += w * Math.min(1, Math.max(0, up - h - 0.12) / 1.1); }
     dark[y * W + x] = a / all;
@@ -108,10 +111,14 @@ function awning(b: Build, x: number, z: number, len: number, along: 'x' | 'z', o
     if (along === 'x') b.box(0.5, 0.07, 1.3, cc, [x + o, 2.95, z + out * 0.6], { r: [out * 0.35, 0, 0] }); else b.box(1.3, 0.07, 0.5, cc, [x + out * 0.6, 2.95, z + o], { r: [0, 0, -out * 0.35] });
   }
 }
+/** Scenery is placed on the plan of a map, in metres. This gives the same edge of a wall on the full-size map. */
+const edge = (map: GameMap) => (v: number) => Math.round((v / CELL) * map.k) * CELL;
 const at = (i: number, j: number): [number, number] => [(i + 0.5) * CELL, (j + 0.5) * CELL];
 
 /** Building tops picked at random but always the same: x, z and a number from 0 to 1. */
 function tops(map: GameMap, share: number, salt: number) {
+  // Larger maps have more roof, but about as many things in view.
+  share /= map.k ** 1.3;
   const out: V3[] = [];
   for (let j = 1; j < map.h - 1; j++) for (let i = 1; i < map.w - 1; i++) {
     if (map.heights[j * map.w + i] !== WALL || rnd(i * 13 + j * 7 + salt) > share) continue;
@@ -120,8 +127,8 @@ function tops(map: GameMap, share: number, salt: number) {
   return out;
 }
 const pine = (b: Build, x: number, y: number, z: number, k: number) => { b.tube(0.16 * k, 0.2 * k, 0.8 * k, '#5f4a36', [x, y + 0.4 * k, z], {}, 7); for (let n = 0; n < 3; n++) { b.add(new THREE.ConeGeometry((1.25 - n * 0.3) * k, 1.4 * k, 9), '#3d5c48', [x, y + (1.3 + n * 0.85) * k, z]); b.add(new THREE.ConeGeometry((0.72 - n * 0.18) * k, 0.8 * k, 9), '#ffffff', [x, y + (1.64 + n * 0.85) * k, z]); } };
-function mountains(b: Build, W: number, H: number, rock: string) {
-  for (let n = 0; n < 11; n++) { const a = (n / 11) * 6.28 + 0.3, r = 125 + rnd(n) * 40, h = 38 + rnd(n + 4) * 34, x = W + Math.cos(a) * r, z = H + Math.sin(a) * r; b.add(new THREE.ConeGeometry(h * 0.9, h, 7), rock, [x, h / 2 - 3, z], { r: [0, n, 0] }); b.add(new THREE.ConeGeometry(h * 0.42, h * 0.46, 7), '#ffffff', [x, h * 0.775 - 3 + 0.4, z], { r: [0, n, 0] }); }
+function mountains(b: Build, W: number, H: number, G: number, rock: string) {
+  for (let n = 0; n < 11; n++) { const a = (n / 11) * 6.28 + 0.3, r = (125 + rnd(n) * 40) * G, h = (38 + rnd(n + 4) * 34) * G, x = W + Math.cos(a) * r, z = H + Math.sin(a) * r; b.add(new THREE.ConeGeometry(h * 0.9, h, 7), rock, [x, h / 2 - 3, z], { r: [0, n, 0] }); b.add(new THREE.ConeGeometry(h * 0.42, h * 0.46, 7), '#ffffff', [x, h * 0.775 - 3 + 0.4, z], { r: [0, n, 0] }); }
 }
 /** Lamps on a string between two walls. */
 function bulbs(b: Build, x0: number, z0: number, x1: number, z1: number, colors: string[]) {
@@ -179,14 +186,15 @@ export const THEMES: Record<string, Theme> = {
     trim: '#7d7c72', roofs: ['#565c52', '#61675a', '#4d534a'], grout: '#6b695f', tile: [48, 7, 56],
     sky: [[0.98, 0.76, 0.54], [0.66, 0.7, 0.7], [0.32, 0.43, 0.52]], hemi: ['#e4e8ea', '#a58f68', 1.75], sun: ['#ffd9a6', 2.6], fog: '#cfc0a4', around: '#3a5f69', clouds: '#e8dcc8', wet: 0.36, cover: 0.55,
     scenery: (b, solid, map) => {
+      const e = edge(map), G = map.k;
       roofs(b, map, 0.05, 3, [OLIVE, '#7b8070']);
       // Loading cranes along the quay
-      for (const z of [30, 62, 88]) { const x = 90, c = '#b98a34'; for (const s of [-1, 1]) for (const t of [-1, 1]) b.box(0.5, 16, 0.5, c, [x + s * 2, 7, z + t * 2]); b.box(5, 0.7, 5, GUN, [x, 15, z]); b.box(24, 0.8, 1, c, [x - 6, 17.5, z]); b.box(2.4, 2, 2.4, STEEL, [x, 16.4, z]); b.box(0.08, 6, 0.08, INK, [x - 15, 14.2, z]); container(b, x - 15, 9, z, '#7a3f2c', Math.PI / 2); }
-      for (const [x, z, c, k] of [[100, 40, '#59633f', 0], [100, 43, '#7a3f2c', 0], [100, 41.5, '#3f5a63', 2.5], [101, 72, '#3f5a63', 0], [101, 75, '#59633f', 0]] as [number, number, string, number][]) container(b, x, k - 1.2, z, c);
+      for (const z of [30, 62, 88].map(e)) { const x = e(90), c = '#b98a34'; for (const s of [-1, 1]) for (const t of [-1, 1]) b.box(0.5, 16, 0.5, c, [x + s * 2, 7, z + t * 2]); b.box(5, 0.7, 5, GUN, [x, 15, z]); b.box(24, 0.8, 1, c, [x - 6, 17.5, z]); b.box(2.4, 2, 2.4, STEEL, [x, 16.4, z]); b.box(0.08, 6, 0.08, INK, [x - 15, 14.2, z]); container(b, x - 15, 9, z, '#7a3f2c', Math.PI / 2); }
+      for (const [x, z, c, k] of [[100, 40, '#59633f', 0], [100, 43, '#7a3f2c', 0], [100, 41.5, '#3f5a63', 2.5], [101, 72, '#3f5a63', 0], [101, 75, '#59633f', 0]] as [number, number, string, number][]) container(b, x + 100 * (G - 1), k - 1.2, z + (z < 60 ? 41 : 73) * (G - 1), c);
       // Patrol ships: hull, deck house, gun and mast
-      for (const [x, z, k] of [[-24, 62, 1], [122, 50, 1.2], [40, 126, 0.9], [28, -30, 1.1]]) { const c = '#6c7a80'; b.soft(6 * k, 3 * k, 26 * k, c, [x, 0, z], {}, 1.2); b.box(5.2 * k, 0.5, 20 * k, '#4d595e', [x, 1.6 * k, z]); b.box(3.6 * k, 3 * k, 7 * k, '#87949a', [x, 3.1 * k, z + 2 * k]); b.box(3.7 * k, 0.6 * k, 3 * k, '#22303a', [x, 4 * k, z - 0.4 * k]); b.tube(0.9 * k, 1.1 * k, 0.9 * k, c, [x, 2.2 * k, z - 7 * k], {}, 12); b.tube(0.12, 0.12, 4 * k, GUN, [x, 2.5 * k, z - 9 * k], { r: [Math.PI / 2 - 0.1, 0, 0] }, 8); mast(b, x, 4.5 * k, z + 3 * k, 6 * k); }
-      smoke(b, 150, -20, 62); smoke(b, -90, 130, 50, '#5a5650');
-      awning(b, 42, 6, 8, 'x', 1, ...NET); awning(b, 36, 60, 8, 'z', 1, ...NET); awning(b, 84, 48, 8, 'z', -1, ...SANDNET);
+      for (const [x, z, k] of [[-24, e(62), 1.2], [e(86) + 40, e(50), 1.4], [e(40), e(100) + 26, 1.1], [e(28), -30, 1.3]]) { const c = '#6c7a80'; b.soft(6 * k, 3 * k, 26 * k, c, [x, 0, z], {}, 1.2); b.box(5.2 * k, 0.5, 20 * k, '#4d595e', [x, 1.6 * k, z]); b.box(3.6 * k, 3 * k, 7 * k, '#87949a', [x, 3.1 * k, z + 2 * k]); b.box(3.7 * k, 0.6 * k, 3 * k, '#22303a', [x, 4 * k, z - 0.4 * k]); b.tube(0.9 * k, 1.1 * k, 0.9 * k, c, [x, 2.2 * k, z - 7 * k], {}, 12); b.tube(0.12, 0.12, 4 * k, GUN, [x, 2.5 * k, z - 9 * k], { r: [Math.PI / 2 - 0.1, 0, 0] }, 8); mast(b, x, 4.5 * k, z + 3 * k, 6 * k); }
+      smoke(b, e(150), -40, 80); smoke(b, -110, e(130), 66, '#5a5650');
+      awning(b, e(42), e(6), 8, 'x', 1, ...NET); awning(b, e(36), e(60), 8, 'z', 1, ...NET); awning(b, e(84), e(48), 8, 'z', -1, ...SANDNET);
     },
   },
   bazaar: {
@@ -195,15 +203,16 @@ export const THEMES: Record<string, Theme> = {
     trim: '#8b7a5c', roofs: ['#5a5148', '#665c50', '#4e4640'], grout: '#6f6350', tile: [36, 18, 52],
     sky: [[0.78, 0.46, 0.32], [0.28, 0.27, 0.42], [0.06, 0.08, 0.18]], hemi: ['#cfd3f0', '#c99868', 1.95], sun: ['#ffd2a0', 1.9], fog: '#7c6a68', around: '#4a4038', clouds: '#8f6a60', wet: 0.12, cover: 0.42,
     scenery: (b, solid, map) => {
+      const e = edge(map), G = map.k;
       roofs(b, map, 0.05, 11, ['#8a7a55', '#a98f63']);
       const lamp = ['#ffd98f'];
-      for (const z of [35, 41, 50, 55]) bulbs(b, 36, z, 56, z, lamp); for (const x of [18, 24, 30, 62, 68]) bulbs(b, x, 40, x, 49, lamp);
-      for (const x of [52, 60, 68]) bulbs(b, x, 60, x, 82, lamp); for (const x of [54, 62, 70]) bulbs(b, x, 4, x, 26, lamp); for (const z of [14, 24, 32]) bulbs(b, 8, z, 14, z, lamp); for (const z of [60, 68]) bulbs(b, 6, z, 12, z, lamp); for (const x of [16, 24]) bulbs(b, x, 64, x, 72, lamp);
-      b.ball(9, '#fff3cf', [150, 95, -120], {}, 20);
+      for (const z of [35, 41, 50, 55].map(e)) bulbs(b, e(36), z, e(56), z, lamp); for (const x of [18, 24, 30, 62, 68].map(e)) bulbs(b, x, e(40), x, e(49), lamp);
+      for (const x of [52, 60, 68].map(e)) bulbs(b, x, e(60), x, e(82), lamp); for (const x of [54, 62, 70].map(e)) bulbs(b, x, e(4), x, e(26), lamp); for (const z of [14, 24, 32].map(e)) bulbs(b, e(8), z, e(14), z, lamp); for (const z of [60, 68].map(e)) bulbs(b, e(6), z, e(12), z, lamp); for (const x of [16, 24].map(e)) bulbs(b, x, e(64), x, e(72), lamp);
+      b.ball(15, '#fff3cf', [270, 160, -200], {}, 20);
       // The town beyond the walls: flat roofs, some lit windows
-      for (let n = 0; n < 34; n++) { const a = (n / 34) * 6.28, r = 74 + rnd(n) * 30, x = map.w + Math.cos(a) * r, z = map.h + Math.sin(a) * r, h = 6 + rnd(n + 3) * 11; b.box(9 + rnd(n + 1) * 6, h, 9 + rnd(n + 2) * 5, ['#8a7258', '#7d6a58', '#96805f'][n % 3], [x, h / 2 - 1.5, z], { r: [0, a, 0] }); if (n % 3 === 0) b.ball(0.5, '#ffd98f', [x - Math.cos(a) * 8, h * 0.6, z - Math.sin(a) * 8], {}, 6); }
-      smoke(b, 160, 90, 66, '#3f3b3c'); smoke(b, -60, -50, 54, '#46403f');
-      awning(b, 20, 40, 6, 'x', 1, ...SANDNET); awning(b, 70, 66, 8, 'x', 1, ...NET); awning(b, 50, 16, 6, 'z', 1, ...SANDNET); awning(b, 70, 40, 6, 'z', 1, ...NET); awning(b, 14, 10, 8, 'x', 1, ...SANDNET); awning(b, 14, 64, 8, 'x', 1, ...NET);
+      for (let n = 0; n < 46; n++) { const a = (n / 46) * 6.28, r = (74 + rnd(n) * 26) * G, x = map.w + Math.cos(a) * r, z = map.h + Math.sin(a) * r, h = 8 + rnd(n + 3) * 14; b.box(11 + rnd(n + 1) * 7, h, 11 + rnd(n + 2) * 5, ['#8a7258', '#7d6a58', '#96805f'][n % 3], [x, h / 2 - 1.5, z], { r: [0, a, 0] }); if (n % 3 === 0) b.ball(0.5, '#ffd98f', [x - Math.cos(a) * 8, h * 0.6, z - Math.sin(a) * 8], {}, 6); }
+      smoke(b, e(160), e(90), 84, '#3f3b3c'); smoke(b, -90, -80, 70, '#46403f');
+      awning(b, e(20), e(40), 6, 'x', 1, ...SANDNET); awning(b, e(70), e(66), 8, 'x', 1, ...NET); awning(b, e(50), e(16), 6, 'z', 1, ...SANDNET); awning(b, e(70), e(40), 6, 'z', 1, ...NET); awning(b, e(14), e(10), 8, 'x', 1, ...SANDNET); awning(b, e(14), e(64), 8, 'x', 1, ...NET);
     },
   },
   glacier: {
@@ -212,11 +221,12 @@ export const THEMES: Record<string, Theme> = {
     trim: '#e8eef0', roofs: ['#eef3f6', '#e2eaef', '#f7fafb'], grout: '#8fa0aa', tile: [205, 13, 74],
     sky: [[0.8, 0.86, 0.88], [0.5, 0.64, 0.74], [0.22, 0.34, 0.5]], hemi: ['#e8f1f8', '#97a5b4', 1.75], sun: ['#ffeccc', 2.1], fog: '#c3d0d8', around: '#d3dee4', clouds: '#eef4f7', wet: 0, cover: 0.62,
     scenery: (b, solid, map) => {
+      const e = edge(map), G = map.k;
       for (const [x, z, k] of tops(map, 0.1, 5)) {
         if (k < 0.5) pine(b, x, WALL, z, 0.8 + k); else if (k < 0.64) radar(b, x, WALL, z, 1, k * 30); else if (k < 0.8) mast(b, x, WALL, z, 5 + k * 4); else if (k < 0.92) tower(b, x, WALL, z, 2.4, '#7d8a86'); else { b.ball(1.5, '#e9eef0', [x, 4.5, z], {}, 14); b.tube(1.45, 1.5, 0.5, STEEL, [x, 4.2, z], {}, 16); }
       }
-      mountains(b, map.w, map.h, '#6a7d8c');
-      awning(b, 14, 11, 8, 'x', 1, ...ICENET); awning(b, 76, 65, 8, 'x', 1, ...ICENET);
+      mountains(b, map.w, map.h, G, '#6a7d8c');
+      awning(b, e(14), e(11), 8, 'x', 1, ...ICENET); awning(b, e(76), e(65), 8, 'x', 1, ...ICENET);
     },
   },
   brine: {
@@ -225,11 +235,12 @@ export const THEMES: Record<string, Theme> = {
     trim: '#77756a', roofs: ['#5d5a50', '#69655a', '#524f47'], grout: '#69665c', tile: [52, 8, 54],
     sky: [[0.98, 0.7, 0.42], [0.72, 0.62, 0.54], [0.34, 0.38, 0.44]], hemi: ['#e8e4dc', '#b38c5c', 1.75], sun: ['#ffcf94', 2.6], fog: '#c9ab84', around: '#75674e', clouds: '#d9c3a2', wet: 0.33, cover: 0.5,
     scenery: (b, solid, map) => {
+      const e = edge(map), G = map.k;
       roofs(b, map, 0.055, 9, [OLIVE, '#8d5a38']);
       // Storage tanks and a flare stack beyond the walls
-      for (const [x, z, r] of [[-16, 10, 8], [-18, 34, 9], [80, 18, 9], [82, 44, 8], [20, -18, 8], [44, -20, 9], [30, 92, 9]]) { b.tube(r, r, 9, '#b5b0a0', [x, 3, z], {}, 28); b.tube(r * 0.2, r, 1.4, '#a09b8c', [x, 8.2, z], {}, 28); b.tube(r + 0.03, r + 0.03, 0.9, '#a63a28', [x, 5.6, z], {}, 28); for (let k = 0; k < 9; k++) { const a = k * 0.3; b.box(0.9, 0.12, 0.7, GUN, [x + Math.sin(a) * (r + 0.4), k - 0.8, z + Math.cos(a) * (r + 0.4)], { r: [0, a, 0] }); } }
-      for (const [x, z] of [[-10, 62], [78, 70]]) { mast(b, x, -1, z, 22); b.add(new THREE.ConeGeometry(0.8, 3.2, 8), '#ff9a3c', [x, 23.4, z]); b.add(new THREE.ConeGeometry(0.45, 2, 8), '#ffe08a', [x, 23, z]); smoke(b, x, z, 60, '#54504a'); }
-      awning(b, 28, 50, 7, 'x', -1, ...NET); awning(b, 10, 50, 5, 'x', 1, ...NET); awning(b, 50, 50, 4, 'x', 1, ...SANDNET); awning(b, 4, 18, 6, 'z', 1, ...NET); awning(b, 58, 18, 6, 'z', -1, ...SANDNET);
+      for (const [x, z, r] of [[-16, e(10), 10], [-18, e(34), 11], [e(64) + 16, e(18), 11], [e(64) + 18, e(44), 10], [e(20), -18, 10], [e(44), -20, 11], [e(30), e(72) + 20, 11]]) { b.tube(r, r, 9, '#b5b0a0', [x, 3, z], {}, 28); b.tube(r * 0.2, r, 1.4, '#a09b8c', [x, 8.2, z], {}, 28); b.tube(r + 0.03, r + 0.03, 0.9, '#a63a28', [x, 5.6, z], {}, 28); for (let k = 0; k < 9; k++) { const a = k * 0.3; b.box(0.9, 0.12, 0.7, GUN, [x + Math.sin(a) * (r + 0.4), k - 0.8, z + Math.cos(a) * (r + 0.4)], { r: [0, a, 0] }); } }
+      for (const [x, z] of [[-10, e(62)], [e(64) + 14, e(70)]]) { mast(b, x, -1, z, 22); b.add(new THREE.ConeGeometry(0.8, 3.2, 8), '#ff9a3c', [x, 23.4, z]); b.add(new THREE.ConeGeometry(0.45, 2, 8), '#ffe08a', [x, 23, z]); smoke(b, x, z, 60, '#54504a'); }
+      awning(b, e(28), e(50), 7, 'x', -1, ...NET); awning(b, e(10), e(50), 5, 'x', 1, ...NET); awning(b, e(50), e(50), 4, 'x', 1, ...SANDNET); awning(b, e(4), e(18), 6, 'z', 1, ...NET); awning(b, e(58), e(18), 6, 'z', -1, ...SANDNET);
     },
   },
   fair: {
@@ -238,12 +249,13 @@ export const THEMES: Record<string, Theme> = {
     trim: '#7c7563', roofs: ['#6a6350', '#746c58', '#5f5948'], grout: '#8a7b5e', tile: [40, 24, 60],
     sky: [[0.96, 0.86, 0.68], [0.66, 0.76, 0.8], [0.28, 0.5, 0.7]], hemi: ['#f0f0e6', '#c9a468', 1.8], sun: ['#fff0cf', 2.7], fog: '#dccba4', around: '#c2a672', clouds: '#fbf2e0', wet: 0, cover: 0.4,
     scenery: (b, solid, map) => {
+      const e = edge(map), G = map.k;
       roofs(b, map, 0.05, 21, ['#8a7a55', '#a98f63']);
       // Camp in the desert, dunes and flat-topped hills
-      for (let n = 0; n < 14; n++) { const a = (n / 14) * 6.28, r = 62 + rnd(n) * 14; tent(b, map.w + Math.cos(a) * r, -1.4, map.h + Math.sin(a) * r, n % 3 ? '#8a7f58' : '#6f7550', a); }
-      for (let n = 0; n < 9; n++) { const a = (n / 9) * 6.28 + 0.5, r = 135 + rnd(n) * 40, h = 20 + rnd(n + 4) * 22; b.tube(h * 0.75, h * 1.25, h, '#b0855a', [map.w + Math.cos(a) * r, h / 2 - 3, map.h + Math.sin(a) * r], { r: [0, n, 0] }, 7); b.tube(h * 0.76, h * 0.8, h * 0.16, '#8f6844', [map.w + Math.cos(a) * r, h * 0.8 - 3, map.h + Math.sin(a) * r], { r: [0, n, 0] }, 7); }
-      for (const [x, z] of [[-8, -8], [72, -8], [-8, 80], [72, 80]]) tower(b, x, -1, z, 9, '#8a7a55');
-      awning(b, 30, 24, 6, 'x', 1, ...SANDNET); awning(b, 14, 6, 6, 'x', 1, ...SANDNET); awning(b, 50, 66, 6, 'x', -1, ...NET);
+      for (let n = 0; n < 14; n++) { const a = (n / 14) * 6.28, r = (62 + rnd(n) * 14) * G; tent(b, map.w + Math.cos(a) * r, -1.4, map.h + Math.sin(a) * r, n % 3 ? '#8a7f58' : '#6f7550', a); }
+      for (let n = 0; n < 9; n++) { const a = (n / 9) * 6.28 + 0.5, r = (135 + rnd(n) * 40) * G, h = (20 + rnd(n + 4) * 22) * 1.6; b.tube(h * 0.75, h * 1.25, h, '#b0855a', [map.w + Math.cos(a) * r, h / 2 - 3, map.h + Math.sin(a) * r], { r: [0, n, 0] }, 7); b.tube(h * 0.76, h * 0.8, h * 0.16, '#8f6844', [map.w + Math.cos(a) * r, h * 0.8 - 3, map.h + Math.sin(a) * r], { r: [0, n, 0] }, 7); }
+      for (const [x, z] of [[-8, -8], [e(64) + 8, -8], [-8, e(72) + 8], [e(64) + 8, e(72) + 8]]) tower(b, x, -1, z, 9, '#8a7a55');
+      awning(b, e(30), e(24), 6, 'x', 1, ...SANDNET); awning(b, e(14), e(6), 6, 'x', 1, ...SANDNET); awning(b, e(50), e(66), 6, 'x', -1, ...NET);
     },
   },
   peak: {
@@ -252,33 +264,34 @@ export const THEMES: Record<string, Theme> = {
     trim: '#eef3f5', roofs: ['#f4f8fa', '#e8eff3', '#ffffff'], grout: '#a3b3bd', tile: [205, 16, 82],
     sky: [[0.92, 0.9, 0.86], [0.56, 0.74, 0.86], [0.18, 0.42, 0.68]], hemi: ['#eef6fc', '#a3b3c2', 1.7], sun: ['#fff4dc', 2.2], fog: '#d6e2e9', around: '#e2ebf0', clouds: '#ffffff', wet: 0, cover: 0.45,
     scenery: (b, solid, map) => {
+      const e = edge(map), G = map.k;
       const { w: W, h: H } = map;
-      for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { const k = rnd(i * 13 + j * 7); if (!solid(i, j) || k < 0.87) continue; const [x, z] = at(i, j); if (k < 0.965) pine(b, x, WALL, z, 0.8 + rnd(i + j * 3) * 0.7); else if (k < 0.98) mast(b, x, WALL, z, 6); else radar(b, x, WALL, z, 1, i); }
-      mountains(b, W, H, '#7b8c98');
+      for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { const k = rnd(i * 13 + j * 7); if (!solid(i, j) || k < 0.92) continue; const [x, z] = at(i, j); if (k < 0.98) pine(b, x, WALL, z, 0.8 + rnd(i + j * 3) * 0.7); else if (k < 0.99) mast(b, x, WALL, z, 6); else radar(b, x, WALL, z, 1, i); }
+      mountains(b, W, H, G, '#7b8c98');
       // Supply cable car
-      for (const [x, z] of [[-6, 10], [70, 62]]) b.box(0.7, 18, 0.7, GUN, [x, 9, z]);
-      const L = Math.hypot(76, 52), ang = -Math.atan2(52, 76); b.box(L, 0.07, 0.07, GUN, [32, 17.5, 36], { r: [0, ang, 0] });
-      for (const [t, c] of [[0.22, OLIVE], [0.48, '#a63a28'], [0.77, OLIVE]] as [number, string][]) { const x = -6 + 76 * t, z = 10 + 52 * t; b.box(0.1, 1.6, 0.1, GUN, [x, 16.7, z]); b.soft(2.6, 1.9, 1.8, c, [x, 15, z], { r: [0, ang, 0] }, 0.2); b.box(2.64, 0.5, 1.84, '#22303a', [x, 15.35, z], { r: [0, ang, 0] }); }
-      awning(b, 32, 6, 8, 'x', 1, ...ICENET); awning(b, 30, 50, 5, 'x', 1, ...ICENET);
+      for (const [x, z] of [[-6 * G, 10 * G], [70 * G, 62 * G]]) b.box(0.7, 18, 0.7, GUN, [x, 9, z]);
+      const L = Math.hypot(76, 52), ang = -Math.atan2(52, 76); b.box(L * G, 0.07, 0.07, GUN, [32 * G, 17.5, 36 * G], { r: [0, ang, 0] });
+      for (const [t, c] of [[0.22, OLIVE], [0.48, '#a63a28'], [0.77, OLIVE]] as [number, string][]) { const x = (-6 + 76 * t) * G, z = (10 + 52 * t) * G; b.box(0.1, 1.6, 0.1, GUN, [x, 16.7, z]); b.soft(2.6, 1.9, 1.8, c, [x, 15, z], { r: [0, ang, 0] }, 0.2); b.box(2.64, 0.5, 1.84, '#22303a', [x, 15.35, z], { r: [0, ang, 0] }); }
+      awning(b, e(32), e(6), 8, 'x', 1, ...ICENET); awning(b, e(30), e(50), 5, 'x', 1, ...ICENET);
     },
   },
 };
 
-/** Splits scenery into squares, so whatever is behind the camera is not drawn at all. */
+/** Splits scenery into squares, so whatever is behind the camera is not drawn at all. What lies outside the walls gets squares of its own. */
 function chunks(scene: THREE.Group, g: THREE.BufferGeometry, mat: THREE.Material, W: number, H: number) {
-  const N = W > 40 ? 6 : 4, p = g.attributes.position.array, cells = Array.from({ length: N * N }, () => [] as number[]), part = (v: number, size: number) => Math.max(0, Math.min(N - 1, Math.floor((v / (size * CELL)) * N)));
-  for (let t = 0; t < p.length; t += 9) cells[part((p[t + 2] + p[t + 5] + p[t + 8]) / 3, H) * N + part((p[t] + p[t + 3] + p[t + 6]) / 3, W)].push(t / 3);
+  const NX = Math.round(W / 13), NZ = Math.round(H / 13), N = NX + 2, p = g.attributes.position.array, cells = Array.from({ length: N * (NZ + 2) }, () => [] as number[]), part = (v: number, size: number, n: number) => Math.max(0, Math.min(n + 1, Math.floor((v / (size * CELL)) * n) + 1)), out: THREE.Mesh[] = [];
+  for (let t = 0; t < p.length; t += 9) cells[part((p[t + 2] + p[t + 5] + p[t + 8]) / 3, H, NZ) * N + part((p[t] + p[t + 3] + p[t + 6]) / 3, W, NX)].push(t / 3);
   for (const list of cells) {
     if (!list.length) continue;
     const q = new THREE.BufferGeometry();
     for (const [name, a] of Object.entries(g.attributes)) {
-      const n = a.itemSize, out = new Float32Array(list.length * 3 * n), src = a.array;
-      list.forEach((v, i) => { for (let k = 0; k < 3 * n; k++) out[i * 3 * n + k] = src[v * n + k]; });
-      q.setAttribute(name, new THREE.BufferAttribute(out, n));
+      const n = a.itemSize, part = new Float32Array(list.length * 3 * n), src = a.array;
+      list.forEach((v, i) => { for (let k = 0; k < 3 * n; k++) part[i * 3 * n + k] = src[v * n + k]; });
+      q.setAttribute(name, new THREE.BufferAttribute(part, n));
     }
-    const m = new THREE.Mesh(q, mat); m.castShadow = m.receiveShadow = true; m.matrixAutoUpdate = false; scene.add(m);
+    const m = new THREE.Mesh(q, mat); m.castShadow = m.receiveShadow = true; m.matrixAutoUpdate = false; q.computeBoundingSphere(); scene.add(m); out.push(m);
   }
-  g.dispose();
+  g.dispose(); return out;
 }
 
 /** Walls and floors. Pale parts are dry and rough, dark joints a little smoother. `wet` puts puddles in low spots that mirror the sky. */
@@ -368,7 +381,7 @@ export function buildLevel(map: GameMap) {
     ];
     for (const [ni, nj, a, b, n] of sides) {
       if (solid(ni, nj)) continue;
-      const base = new THREE.Color(theme.wall(ni, nj)), skirt = base.clone().multiplyScalar(0.55), trim = new THREE.Color(theme.trim);
+      const base = new THREE.Color(theme.wall(ni / map.k, nj / map.k)), skirt = base.clone().multiplyScalar(0.55), trim = new THREE.Color(theme.trim);
       const band = (y0: number, y1: number, c: THREE.Color, k0: number, k1: number, out = 0) => {
         // Whatever sticks out is also a bit longer, so it closes at the corners, and gets an underside.
         const ox = n[0] * out, oz = n[2] * out, tx = (Math.sign(b[0] - a[0]) * out), tz = (Math.sign(b[1] - a[1]) * out), p = [a[0] + ox - tx, a[1] + oz - tz], q = [b[0] + ox + tx, b[1] + oz + tz];
@@ -387,7 +400,7 @@ export function buildLevel(map: GameMap) {
     const y = map.floor[j * W + i]; if (!y || solid(i, j)) continue;
     const x0 = i * CELL, x1 = x0 + CELL, z0 = j * CELL, z1 = z0 + CELL;
     for (const [x, z] of [[x0, z1], [x1, z1], [x1, z0], [x0, z1], [x1, z0], [x0, z0]]) { tp.push(x, y, z); tuv.push(x / (W * CELL), 1 - z / (H * CELL)); }
-    const face = new THREE.Color(theme.wall(i, j)).multiplyScalar(0.72), lip = new THREE.Color(theme.trim);
+    const face = new THREE.Color(theme.wall(i / map.k, j / map.k)).multiplyScalar(0.72), lip = new THREE.Color(theme.trim);
     for (const [di, dj, a, b, n] of [[-1, 0, [x0, z0], [x0, z1], [-1, 0, 0]], [1, 0, [x1, z1], [x1, z0], [1, 0, 0]], [0, -1, [x1, z0], [x0, z0], [0, 0, -1]], [0, 1, [x0, z1], [x1, z1], [0, 0, 1]]] as [number, number, number[], number[], number[]][]) {
       const low = solid(i + di, j + dj) ? y : map.floor[(j + dj) * W + i + di]; if (low >= y - 0.01) continue;
       const edge = Math.max(low, y - 0.14);
@@ -425,9 +438,9 @@ export function buildLevel(map: GameMap) {
     ice.rotation.x = -Math.PI / 2; ice.position.set((i + w / 2) * CELL, 0.015, (j + h / 2) * CELL); ice.receiveShadow = true; scene.add(ice);
     for (let n = 0; n < 14; n++) b.box(0.6 + rnd(n) * 1.6, 0.012, 0.04, '#ffffff', [(i + 0.5 + rnd(n + 2) * (w - 1)) * CELL, 0.025, (j + 0.5 + rnd(n + 5) * (h - 1)) * CELL], { r: [0, rnd(n + 9) * 3, 0] });
   }
-  decorate(b, theme, map, faces);
+  const small = new Build(); decorate(small, theme, map, faces);
   theme.scenery(b, (i, j) => heights[j * W + i] === WALL, map);
-  chunks(scene, b.geo(), finish({ rough: 0.74, metal: 0.42 }), W, H);
+  const paint = finish({ rough: 0.74, metal: 0.42 }); chunks(scene, b.geo(), paint, W, H); const details = chunks(scene, small.geo(), paint, W, H);
 
   // Site letters painted on the floor
   map.sites.forEach((s) => {
@@ -445,17 +458,17 @@ export function buildLevel(map: GameMap) {
   // --- Light, sea and sky ---
   scene.add(new THREE.HemisphereLight(theme.hemi[0], theme.hemi[1], theme.hemi[2] * (LITE ? 1.15 : 0.5)));
   const sun = new THREE.DirectionalLight(theme.sun[0], theme.sun[1] * (LITE ? 1.25 : 1.75));
-  sun.position.set(W + 34, 52, H + 22); sun.target.position.set(W, 0, H); sun.castShadow = true;
-  const span = Math.max(46, Math.hypot(W, H) * 0.97), res = span > 50 ? 3072 : 2048; sun.shadow.mapSize.set(res, res);
+  // The shadows cover the surroundings of the player and move along, see Stage.shadowsAt.
+  sun.castShadow = true; const span = TOUCH ? 50 : 66, res = TOUCH ? 2048 : 3072; sun.shadow.mapSize.set(res, res);
   Object.assign(sun.shadow.camera, { left: -span, right: span, top: span, bottom: -span, near: 5 - (span - 46), far: 130 + (span - 46) });
   sun.shadow.bias = -0.0008; sun.shadow.normalBias = 0.05;
   scene.add(sun, sun.target);
 
-  const sea = new THREE.Mesh(new THREE.CircleGeometry(260, 40), new THREE.MeshBasicMaterial({ color: theme.around }));
+  const sea = new THREE.Mesh(new THREE.CircleGeometry(620, 48), new THREE.MeshBasicMaterial({ color: theme.around }));
   sea.rotation.x = -Math.PI / 2; sea.position.set(W, -1.5, H); scene.add(sea);
-  const sky = new THREE.Mesh(new THREE.SphereGeometry(250, 32, 20), skyMaterial(theme)); sky.position.set(W, 0, H); sky.renderOrder = -1; scene.add(sky);
+  const sky = new THREE.Mesh(new THREE.SphereGeometry(600, 32, 20), skyMaterial(theme)); sky.renderOrder = -1; scene.add(sky);
   for (const [x, z, h, c] of plumes) scene.add(plume(x, z, h, c, theme)); plumes = [];
-  return { group: scene, fog: theme.fog, cover, theme };
+  return { group: scene, fog: theme.fog, cover, theme, sun, sky, details };
 }
 
 /** Round radar bunker in the middle of two maps. */

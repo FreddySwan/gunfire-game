@@ -1,6 +1,6 @@
 // What the skills of the classes look like in the world: sentry guns, healing zones, shields and the recon pulse.
 import * as THREE from 'three';
-import { SCAN_RANGE, SENTRY, SKILLS, ENGINEER, MEDIC } from '../sim/config.ts';
+import { SQUAD_SIZE, SCAN_RANGE, SENTRY, SKILLS, ENGINEER, MEDIC } from '../sim/config.ts';
 import { FLAG, type FighterRow, type Snap } from '../sim/protocol.ts';
 import { angDiff } from '../sim/world.ts';
 import { ramp } from './anim.ts';
@@ -39,7 +39,7 @@ void main(){ float f = pow(1. - abs(dot(normalize(vN), normalize(vE))), 2.2), a 
   gl_FragColor = vec4(c + f * .35, (f * .75 + h * (.1 + .5 * w) + .035) * k); }`;
 
 export class Gadgets {
-  private posts = new Map<number, Post>(); private zones = new Map<number, THREE.Group>(); private shells: (THREE.Mesh | null)[] = Array(8).fill(null); private strong = Array(8).fill(0); private pulses: Pulse[] = [];
+  private posts = new Map<number, Post>(); private zones = new Map<number, THREE.Group>(); private shells: (THREE.Mesh | null)[] = Array(SQUAD_SIZE * 2).fill(null); private strong = Array(SQUAD_SIZE * 2).fill(0); private pulses: Pulse[] = [];
   private geo = { legs: legs(), head: head(), guns: guns(), own: lamp(OWN), foe: lamp(FOE) }; private t = 0;
   private shape = new THREE.SphereGeometry(1, 28, 20).scale(0.72, 1.08, 0.72);
   private disc = new THREE.CircleGeometry(1, 40).rotateX(-H); private edge = new THREE.RingGeometry(0.93, 1, 48).rotateX(-H); private cross: THREE.BufferGeometry;
@@ -70,7 +70,7 @@ export class Gadgets {
     this.t += dt; const seen = new Set(s.tu.map((q) => q[0]));
     for (const [id, p] of this.posts) if (!seen.has(id)) { this.scene.remove(p.g); this.posts.delete(id); }
     for (const [id, by, x, y, z, yaw, hp] of s.tu) {
-      let p = this.posts.get(id); const own = (by < 4 ? 0 : 1) === squad;
+      let p = this.posts.get(id); const own = (by < SQUAD_SIZE ? 0 : 1) === squad;
       if (!p) { const g = new THREE.Group(), h = new THREE.Group(), gun = new THREE.Mesh(this.geo.guns, vinyl); h.position.y = SENTRY.eye - 0.05; h.add(new THREE.Mesh(this.geo.head, vinyl), gun, new THREE.Mesh(own ? this.geo.own : this.geo.foe, glow)); g.add(new THREE.Mesh(this.geo.legs, vinyl), h); g.traverse((o) => { o.castShadow = true; }); g.position.set(x, y, z); this.scene.add(g); p = { g, head: h, guns: gun, yaw, age: 0, kick: 0, hp, smoke: 0 }; this.posts.set(id, p); }
       // Unfolds from the ground: the legs first, then the head.
       p.age += dt; p.kick *= Math.exp(-dt * 16); p.yaw += angDiff(yaw, p.yaw) * (1 - Math.exp(-dt * 14)); p.hp = hp; const up = ramp(p.age, 0, 0.28), out = ramp(p.age, 0.22, 0.6);
@@ -81,7 +81,7 @@ export class Gadgets {
     rows.forEach((r, i) => {
       const on = (r[8] & FLAG.guard) !== 0 && (r[8] & FLAG.alive) !== 0; this.strong[i] += ((on ? 1 : 0) - this.strong[i]) * (1 - Math.exp(-dt * (on ? 12 : 7))); const k = this.strong[i];
       if (k < 0.02 || i === hidden) { if (this.shells[i]) this.shells[i]!.visible = false; return; }
-      const m = this.shield(i), u = (m.material as THREE.ShaderMaterial).uniforms; m.visible = true; m.position.set(r[1], r[2] + 0.98, r[3]); m.scale.setScalar(0.8 + 0.2 * k); u.t.value = this.t; u.k.value = k * (i === own ? 0.4 : 1); u.c.value.set((i < 4 ? 0 : 1) === squad ? BLUE : '#ff9a5c');
+      const m = this.shield(i), u = (m.material as THREE.ShaderMaterial).uniforms; m.visible = true; m.position.set(r[1], r[2] + 0.98, r[3]); m.scale.setScalar(0.8 + 0.2 * k); u.t.value = this.t; u.k.value = k * (i === own ? 0.4 : 1); u.c.value.set((i < SQUAD_SIZE ? 0 : 1) === squad ? BLUE : '#ff9a5c');
     });
     for (const p of this.pulses) { if (p.t > 1) { p.g.visible = false; continue; } p.t += dt / 0.95; const k = Math.min(1, p.t), r = SCAN_RANGE * (1 - (1 - k) ** 2); p.g.scale.set(Math.max(0.1, r), 2.6 * (1 - k * 0.5), Math.max(0.1, r)); p.ring.opacity = 0.85 * (1 - k); p.wall.opacity = 0.2 * (1 - k); }
   }
@@ -92,7 +92,7 @@ export class Gadgets {
     for (const [id, g] of this.zones) if (!list.some((z) => z[0] === id)) { this.scene.remove(g); this.zones.delete(id); }
     for (const [id, , x, y, z, r, left, by] of list) {
       let g = this.zones.get(id);
-      if (!g) { const m = this.mats[(by < 4 ? 0 : 1) === squad ? 0 : 1]; g = new THREE.Group(); g.position.set(x, y + 0.03, z); g.add(new THREE.Mesh(this.disc, m.disc), new THREE.Mesh(this.edge, m.edge), new THREE.Mesh(this.edge, m.edge), new THREE.Mesh(this.kit, vinyl)); for (let n = 0; n < 9; n++) g.add(new THREE.Mesh(this.cross, m.cross)); this.zones.set(id, g); this.scene.add(g); }
+      if (!g) { const m = this.mats[(by < SQUAD_SIZE ? 0 : 1) === squad ? 0 : 1]; g = new THREE.Group(); g.position.set(x, y + 0.03, z); g.add(new THREE.Mesh(this.disc, m.disc), new THREE.Mesh(this.edge, m.edge), new THREE.Mesh(this.edge, m.edge), new THREE.Mesh(this.kit, vinyl)); for (let n = 0; n < 9; n++) g.add(new THREE.Mesh(this.cross, m.cross)); this.zones.set(id, g); this.scene.add(g); }
       const age = SKILLS[MEDIC].time - left, k = ramp(age, 0, 0.35) * ramp(left, 0, 0.4), beat = (this.t * 0.7) % 1;
       g.children[0].scale.setScalar(r * k); g.children[1].scale.setScalar(r * k); g.children[2].scale.setScalar(Math.max(0.01, r * k * beat)); g.children[2].position.y = 0.004; g.children[3].scale.setScalar(k * 1.1);
       for (let n = 0; n < 9; n++) { const c = g.children[4 + n], q = (this.t * 0.45 + n * 0.37) % 1, a = n * 2.4, d = r * (0.25 + 0.65 * ((n * 0.37) % 1)); c.position.set(Math.cos(a) * d, 0.2 + q * 1.9, Math.sin(a) * d); c.rotation.y = this.t * 1.4 + n; c.scale.setScalar(Math.max(0.01, k * Math.sin(q * Math.PI) * 0.85)); }
