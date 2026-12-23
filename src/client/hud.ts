@@ -26,7 +26,7 @@ export function toast(s: string) { const box = $('toast'); box.textContent = s; 
 
 export class Hud {
   names: string[] = []; you = 0; levels: number[] = []; thumbs!: Thumbs;
-  /** Skin somebody wears on a weapon, as makeGun takes it. */
+  /** Skin somebody wears on a weapon, as Gun takes it. */
   skinOf: (w: number) => number = () => 0;
   private drawKey = ''; private wheelT = 0; private mapT = 1; private spin = 0; private bannerT = 0; private grid: HTMLCanvasElement; private hurtV = 0; private level: GameMap = MAPS[0]; private want = -1; private lastSec = -1;
   onCard = (_: number) => {}; onBuy = (_: number) => {};

@@ -188,3 +188,16 @@ it('keeps firing every weapon while the trigger is held', () => {
     expect(full - f.ammo, q.id).toBeGreaterThanOrEqual(2);
   });
 });
+
+it('puts the Boombox on open floor within the site, right next to whoever planted it', () => {
+  let seen = 0;
+  for (let n = 0; n < 12; n++) {
+    const w = new World(names, 1, rng(n + 40), MAPS[n % MAPS.length]); let was = '';
+    for (let k = 0; k < 30 * 200 && w.phase !== 'done'; k++) {
+      w.step(); const b = w.bomb;
+      if (b.state === 'planted' && was !== 'planted') { seen++; const f = w.fighters[b.by]; expect(w.map.open(w.map.cellAt(b.x, b.z))).toBe(true); expect(w.map.siteAt(b.x, b.z)).toBe(b.site); expect(Math.hypot(b.x - f.x, b.z - f.z)).toBeLessThan(0.8); }
+      was = b.state;
+    }
+  }
+  expect(seen).toBeGreaterThan(0);
+});
