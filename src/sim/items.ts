@@ -1,7 +1,8 @@
 // Skins, cases, levels and coins. Pure rules over a plain profile object, so the
 // server, the offline build and the tests all run the same code. Coins are only
 // earned by playing; nothing here can be bought with money.
-import { LOOK, WEAPONS, type Look } from './config.ts';
+import { CLASSES, LOOK, WEAPONS, type Look } from './config.ts';
+import { MASTERY_COINS, XP, advance, classXp, masteryOf, missionsOf, newDaily, type Daily, type Step } from './progress.ts';
 import { ICONS, cleanBadge, type Badge, type Person } from './people.ts';
 
 export const RANKS = [
@@ -19,7 +20,9 @@ export type Pattern = (typeof PATTERNS)[number];
 export interface Paint { p: Pattern; c: [main: string, trim: string, extra: string]; size?: number }
 
 export type Kind = 'gun' | 'hat' | 'face' | 'suit';
-export interface Item { id: string; kind: Kind; name: string; rank: number; case: number; gun: number; paint?: Paint; model?: number }
+export interface Item { id: string; kind: Kind; name: string; rank: number; case: number; gun: number; paint?: Paint; model?: number;
+  /** Comes with this mastery level of a class and from nowhere else: no case, shop or drop has it, and it cannot be sold. */
+  earn?: { cls: number; level: number } }
 
 export const CASES = [
   { name: 'Supply Case', colors: ['#59633f', '#e9a92c'] },
@@ -66,7 +69,18 @@ suit(0, 'Polka dots', 'Digital camo', 1, 'checks', '#2c3224', '#2c3224', 0.7); s
 suit(1, 'Ringmaster', 'Tiger stripe', 1, 'stripes', '#2b2f33', '#2b2f33', 1.1); suit(1, 'Harlequin', 'Urban grid', 2, 'checks', '#2b2f33', '#6f777b', 1.6); suit(1, 'Stardust', 'Night sky', 3, 'galaxy', '#ffe066', '#161a33');
 suit(2, 'Knitted jumper', 'Cold front', 0, 'zigzag', '#e6eef2', '#5c7080'); suit(2, 'Winter camo', 'Winter camo', 1, 'camo', '#eaf4fb', '#dfe8ec', 1.4); suit(2, 'Aurora', 'Aurora', 3, 'fade', '#9dffcf', '#1b1f4a');
 
+/** Paint for the weapon of a class, earned with that class. */
+const master = (cls: number, rows: [level: number, name: string, rank: number, p: Pattern, main: string, trim: string, extra: string, size?: number][]) =>
+  rows.forEach(([level, name, rank, p, a, b, x, size]) => list.push({ id: idOf('master', name), kind: 'gun', name, rank, case: -1, gun: CLASSES[cls].w, paint: { p, c: [a, b, x], size }, earn: { cls, level } }));
+master(0, [[3, 'Vanguard', 1, 'camo', '#8a7a4f', '#2b2f33', '#5f5a38'], [6, 'Breakthrough', 2, 'zigzag', '#2b2f33', '#c8743a', '#c8743a'], [10, 'Spearhead Gold', 4, 'fade', '#1b1e1f', '#e9a92c', '#a8641c']]);
+master(1, [[3, 'Field Dressing', 1, 'stripes', '#e6e1d0', '#59633f', '#cfc8b0', 1.6], [6, 'Triage', 2, 'checks', '#e6e1d0', '#a63a28', '#d8d2bd', 1.5], [10, 'Guardian Angel', 4, 'galaxy', '#e8f2f2', '#3fa58a', '#bfe8dc']]);
+master(2, [[3, 'Workshop', 1, 'solid', '#e0a22a', '#2b2f33', '#e0a22a'], [6, 'High Voltage', 2, 'stripes', '#1b1e1f', '#e9a92c', '#e9a92c', 1.2], [10, 'Forge', 4, 'lava', '#231a16', '#c8743a', '#ff8a2a']]);
+master(3, [[3, 'Tall Grass', 1, 'camo', '#6b7040', '#3a3826', '#93905a', 0.8], [6, 'Night Shift', 2, 'camo', '#1d2530', '#0f1418', '#33404f'], [10, 'Unseen', 4, 'galaxy', '#0b0f16', '#5fe0ff', '#1f5f80']]);
+master(4, [[3, 'Bulkhead', 1, 'solid', '#5c666b', '#23282b', '#5c666b'], [6, 'Siege', 2, 'camo', '#7a3a28', '#2b2f33', '#4a2a22'], [10, 'Unbreakable', 4, 'lava', '#14171a', '#e6e1d0', '#e9a92c']]);
+
 export const ITEMS: readonly Item[] = list;
+/** Everything that cases, the shop and drops may give. */
+const FREE = () => ITEMS.filter((q) => !q.earn);
 const index = new Map(ITEMS.map((q, i) => [q.id, i]));
 export const itemAt = (id: string) => ITEMS[index.get(id) ?? -1] as Item | undefined;
 
@@ -87,11 +101,13 @@ export function randomGear(rand: () => number): Gear {
 export interface Profile { xp: number; coins: number; cases: number[]; items: Record<string, number>; gear: (string | null)[]; played: number; won: number;
   badge: Badge;
   /** Totals since the profile page exists. `best` is the most knockouts in one match, `row` counts wins in a row. */
-  ko: number; out: number; goals: number; rounds: number; best: number; row: number; bestRow: number; recent: Played[] }
+  ko: number; out: number; goals: number; rounds: number; best: number; row: number; bestRow: number; recent: Played[];
+  /** Class experience in the order of CLASSES, and how far today's missions are. */
+  mastery: number[]; daily: Daily }
 /** One finished match: won, knockouts, times knocked out, beacons planted or disarmed, day. */
 export type Played = [won: 0 | 1, ko: number, out: number, goals: number, day: number];
 export const RECENT = 8;
-export const newProfile = (): Profile => ({ xp: 0, coins: 200, cases: [1, 0, 0], items: {}, gear: Array(SLOTS).fill(null), played: 0, won: 0, badge: [0, 0], ko: 0, out: 0, goals: 0, rounds: 0, best: 0, row: 0, bestRow: 0, recent: [] });
+export const newProfile = (): Profile => ({ xp: 0, coins: 200, cases: [1, 0, 0], items: {}, gear: Array(SLOTS).fill(null), played: 0, won: 0, badge: [0, 0], ko: 0, out: 0, goals: 0, rounds: 0, best: 0, row: 0, bestRow: 0, recent: [], mastery: CLASSES.map(() => 0), daily: newDaily(0) });
 /** The part of a profile that other players see. */
 export const personOf = (p: Profile): Person => ({ badge: p.badge, level: levelOf(p.xp), played: p.played, won: p.won, ko: p.ko, out: p.out, best: p.best });
 
@@ -103,6 +119,7 @@ export function readProfile(v: unknown): Profile {
   for (const k of ['ko', 'out', 'goals', 'rounds', 'best', 'row', 'bestRow'] as const) p[k] = n(o[k], 0);
   p.badge = cleanBadge(o.badge, levelOf(p.xp));
   if (Array.isArray(o.recent)) p.recent = o.recent.filter((m) => Array.isArray(m) && m.length === 5).slice(0, RECENT).map((m) => [m[0] ? 1 : 0, n(m[1], 0), n(m[2], 0), n(m[3], 0), n(m[4], 0)]);
+  p.mastery = CLASSES.map((_, i) => n(o.mastery?.[i], 0)); if (o.daily && Array.isArray(o.daily.have)) p.daily = { day: n(o.daily.day, 0), have: [0, 1, 2].map((i) => n(o.daily!.have[i], 0)) };
   for (const [id, c] of Object.entries(o.items ?? {})) if (itemAt(id) && n(c, 0)) p.items[id] = n(c, 0);
   p.gear = p.gear.map((_, s) => { const id = o.gear?.[s], q = id && p.items[id] ? itemAt(id) : undefined; return q && slotOf(q) === s ? q.id : null; });
   return p;
@@ -119,6 +136,8 @@ const roll = (rand: () => number, max = RANKS.length) => {
   return 0;
 };
 const any = <T>(a: readonly T[], rand: () => number) => a[Math.min(a.length - 1, Math.floor(rand() * a.length))];
+/** The kind of case that a level brings. */
+export const caseOf = (level: number) => level % CASES.length;
 export const caseItems = (c: number) => ITEMS.filter((q) => q.case === c);
 export function drawFrom(c: number, rand: () => number) { const rank = roll(rand); return any(caseItems(c).filter((q) => q.rank === rank), rand); }
 
@@ -126,21 +145,32 @@ export function drawFrom(c: number, rand: () => number) { const rank = roll(rand
 
 export interface Tally { ko: number; goals: number; rounds: number; won: boolean;
   /** Times knocked out. Browsers with an older copy of the game leave it out. */
-  out?: number }
-export interface Reward { xp: number; coins: number; from: number; level: number; item?: string; case?: number; bonus: number[] }
+  out?: number;
+  /** Per class: rounds, knockouts and beacons as that class. */
+  cls?: number[][] }
+export interface Reward { xp: number; coins: number; from: number; level: number; item?: string; case?: number; bonus: number[];
+  /** Today's missions after this match, new mastery levels as class and level, and skins that came with levels. */
+  missions: Step[]; mastery: [cls: number, level: number][]; earned: string[] }
+/** Levels that bring a skin of at least this rank. */
+export const MILESTONE = { every: 5, rank: 2 } as const;
 
 export function reward(p: Profile, m: Tally, rand: () => number): Reward {
-  const xp = 20 * m.rounds + 15 * m.ko + 40 * m.goals + (m.won ? 100 : 0);
+  let xp = XP.round * m.rounds + XP.ko * m.ko + XP.goal * m.goals + (m.won ? XP.win : 0);
   let coins = 8 * m.rounds + 6 * m.ko + 15 * m.goals + (m.won ? 60 : 20);
-  const from = p.xp, was = levelOf(from), out: Reward = { xp, coins: 0, from, level: 0, bonus: [] };
+  if (p.daily.day !== today()) p.daily = newDaily(today());
+  const missions = advance(p.daily, m); missionsOf(p.daily.day).forEach((q, i) => { if (missions[i].done) { xp += q.xp; coins += q.coins; } });
+  const from = p.xp, was = levelOf(from), out: Reward = { xp, coins: 0, from, level: 0, bonus: [], missions, mastery: [], earned: [] };
+  p.mastery.forEach((had, c) => { p.mastery[c] = had + classXp(m.cls?.[c]); for (let l = masteryOf(had) + 1; l <= masteryOf(p.mastery[c]); l++) { out.mastery.push([c, l]); coins += MASTERY_COINS; } });
+  // Looks at everything reached, so a skin added later still arrives for those who are already past its level.
+  for (const q of ITEMS) if (q.earn && !p.items[q.id] && masteryOf(p.mastery[q.earn.cls]) >= q.earn.level) { add(p, q.id); out.earned.push(q.id); }
   p.xp += xp; p.played++; if (m.won) p.won++;
   const down = m.out ?? 0; p.ko += m.ko; p.out += down; p.goals += m.goals; p.rounds += m.rounds; p.best = Math.max(p.best, m.ko); p.row = m.won ? p.row + 1 : 0; p.bestRow = Math.max(p.bestRow, p.row);
   p.recent = [[m.won ? 1 : 0, m.ko, down, m.goals, today()] as Played, ...p.recent].slice(0, RECENT);
   out.level = levelOf(p.xp);
   // Every new level brings a case and some coins.
-  for (let l = was; l < out.level; l++) { const c = Math.floor(rand() * CASES.length); p.cases[c]++; out.bonus.push(c); coins += 100; }
+  for (let l = was; l < out.level; l++) { const c = caseOf(l + 1); p.cases[c]++; out.bonus.push(c); coins += 100; if ((l + 1) % MILESTONE.every === 0) { const rank = MILESTONE.rank + (rand() < 0.25 ? 1 : 0), q = any(FREE().filter((i) => i.rank === rank), rand); add(p, q.id); out.earned.push(q.id); } }
   const luck = rand();
-  if (luck < 0.45) { out.case = Math.floor(rand() * CASES.length); p.cases[out.case]++; } else if (luck < 0.8) { const rank = roll(rand); out.item = any(ITEMS.filter((q) => q.rank === rank), rand).id; add(p, out.item); }
+  if (luck < 0.45) { out.case = Math.floor(rand() * CASES.length); p.cases[out.case]++; } else if (luck < 0.8) { const rank = roll(rand); out.item = any(FREE().filter((q) => q.rank === rank), rand).id; add(p, out.item); }
   p.coins += coins; out.coins = coins; return out;
 }
 const add = (p: Profile, id: string) => { p.items[id] = (p.items[id] ?? 0) + 1; };
@@ -153,7 +183,7 @@ export function shopOf(day: number): Item[] {
   let s = (day * 2654435761) >>> 0;
   const rand = () => { s = (s + 0x6d2b79f5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
   const out: Item[] = [], slots = [0, 0, 1, 2, 3, rand() < 0.25 ? 4 : 2];
-  for (const rank of slots) out.push(any(ITEMS.filter((q) => q.rank === rank && !out.includes(q)), rand));
+  for (const rank of slots) out.push(any(FREE().filter((q) => q.rank === rank && !out.includes(q)), rand));
   return out;
 }
 export const sellPrice = (q: Item) => Math.floor(RANKS[q.rank].price / 4);
@@ -181,6 +211,7 @@ export function act(p: Profile, m: Action, rand: () => number, day: number): { e
   const slot = slotOf(q);
   if (m.a === 'wear') p.gear[slot] = q.id;
   else if (m.a === 'off') { if (p.gear[slot] === q.id) p.gear[slot] = null; } else if (m.a === 'sell') {
+    if (q.earn) return { error: 'You earned this one. It cannot be sold.' };
     p.coins += sellPrice(q);
     if (--p.items[q.id] < 1) { delete p.items[q.id]; if (p.gear[slot] === q.id) p.gear[slot] = null; }
   } else return { error: 'That does not exist.' };

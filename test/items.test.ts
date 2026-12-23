@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 import { CASES, CASE_PRICE, ITEMS, RANKS, act, caseItems, drawFrom, gearOf, itemAt, levelOf, newProfile, readProfile, reward, sellPrice, shopOf, slotOf, xpFor } from '../src/sim/items.ts';
+import { MASTERY_MAX, masteryOf, missionsOf, noClasses } from '../src/sim/progress.ts';
 
 const seeded = (s: number) => () => { s = (s + 0x6d2b79f5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 
@@ -28,7 +29,7 @@ it('sells only what is in the shop today', () => {
 });
 it('rewards matches and gives a case per level', () => {
   const p = newProfile(), rand = seeded(3); let cases = 1, items = 0;
-  for (let i = 0; i < 60; i++) { const r = reward(p, { ko: 6, goals: 1, rounds: 8, won: i % 2 === 0 }, rand); cases += r.bonus.length + (r.case === undefined ? 0 : 1); items += r.item ? 1 : 0; }
+  for (let i = 0; i < 60; i++) { const r = reward(p, { ko: 6, goals: 1, rounds: 8, won: i % 2 === 0 }, rand); cases += r.bonus.length + (r.case === undefined ? 0 : 1); items += (r.item ? 1 : 0) + r.earned.length; }
   expect(p.cases.reduce((a, b) => a + b)).toBe(cases); expect(Object.values(p.items).reduce((a, b) => a + b, 0)).toBe(items);
   expect(items).toBeGreaterThan(8); expect(levelOf(p.xp)).toBeGreaterThan(8); expect(levelOf(xpFor(7))).toBe(7); expect(levelOf(xpFor(7) - 1)).toBe(6);
 });
@@ -36,4 +37,14 @@ it('survives damaged or old stored profiles', () => {
   expect(readProfile({})).toEqual(newProfile());
   const p = readProfile({ xp: 5, coins: -3, cases: [1], items: { gone: 2, 'hat-crown': 1 }, gear: ['hat-crown', 'hat-crown', 'gone'] });
   expect(p).toMatchObject({ xp: 5, coins: 0, cases: [1, 0, 0], items: { 'hat-crown': 1 } }); expect(p.gear.slice(0, 3)).toEqual(['hat-crown', null, null]);
+});
+it('pays out missions once, and class skins with mastery only', () => {
+  const p = newProfile(), rand = seeded(8), cls = (n: number) => noClasses().map((q, i) => (i === n ? [8, 6, 1] : q)); let done = 0;
+  for (let i = 0; i < 40; i++) { const r = reward(p, { ko: 6, goals: 1, rounds: 8, won: true, cls: cls(2) }, rand); done += r.missions.filter((s) => s.done).length; }
+  expect(done).toBeLessThanOrEqual(3); expect(masteryOf(p.mastery[2])).toBe(MASTERY_MAX); expect(p.mastery[0]).toBe(0);
+  for (const q of ITEMS) if (q.earn) expect(!!p.items[q.id], q.id).toBe(q.earn.cls === 2);
+  const own = ITEMS.find((q) => q.earn?.cls === 2)!; expect(act(p, { a: 'sell', id: own.id }, rand, 1).error).toBeTruthy(); expect(p.items[own.id]).toBe(1);
+  for (let d = 0; d < 300; d++) { expect(shopOf(d).some((q) => q.earn)).toBe(false); expect(missionsOf(d)).toHaveLength(3); }
+  expect(new Set(Array.from({ length: 60 }, (_, d) => JSON.stringify(missionsOf(d)))).size).toBeGreaterThan(20);
+  expect(readProfile(JSON.parse(JSON.stringify(p)))).toEqual(p);
 });
