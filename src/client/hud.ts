@@ -1,4 +1,5 @@
 // Everything drawn with HTML on top of the 3D view.
+import { classIcon, classRow } from './classes.ts';
 import { CLASSES, DRAW_TIME, LOOT_TEXT, NADES, OFFERS, PERKS, RAIDER, TWISTS, WEAPONS, type Card } from '../sim/config.ts';
 import { CELL, MAPS, type GameMap } from '../sim/map.ts';
 import { t } from './i18n.ts';
@@ -32,8 +33,8 @@ export function toast(s: string) { const box = $('toast'); box.textContent = s; 
 /** A map from above, big enough to follow a player around on. */
 export function drawMap(g2: HTMLCanvasElement, m: GameMap, letters = true) {
   const g = g2.getContext('2d')!, s = 5.5, W = m.w, H = m.h; g2.width = W * s * 2; g2.height = H * s * 2; g.setTransform(2, 0, 0, 2, 0, 0);
-  for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { const c = j * W + i, h = m.heights[c]; if (h === 4) continue; g.fillStyle = !m.open(c) ? '#7f9a8a' : m.floor[c] ? (m.floor[c] > 1 ? '#fff3cf' : '#d2bb8a') : m.ground[c] === 1 ? '#9bdcf2' : m.ground[c] === 2 ? '#ef7a60' : '#e9d9b0'; g.fillRect(i * s, j * s, s + 0.5, s + 0.5); }
-  if (!letters) return; g.font = "400 26px 'Lilita One'"; g.textAlign = 'center'; g.fillStyle = '#0f4c55';
+  for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { const c = j * W + i, h = m.heights[c]; if (h === 4) continue; g.fillStyle = !m.open(c) ? '#7b8068' : m.floor[c] ? (m.floor[c] > 1 ? '#ded6bb' : '#a89a74') : m.ground[c] === 1 ? '#9bdcf2' : m.ground[c] === 2 ? '#e9a92c' : '#c3b892'; g.fillRect(i * s, j * s, s + 0.5, s + 0.5); }
+  if (!letters) return; g.font = "400 24px 'Russo One'"; g.textAlign = 'center'; g.fillStyle = '#1b1e1f';
   for (const q of m.sites) g.fillText(q.name, ((q.x0 + q.x1) / 2 / CELL) * s, ((q.z0 + q.z1) / 2 / CELL) * s + 9);
 }
 const HEAD = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.5"/><circle cx="12" cy="12" r="1.5"/><path d="M12 1.5v5M12 17.5v5M1.5 12h5M17.5 12h5"/></svg>';
@@ -43,7 +44,7 @@ export class Hud {
   /** Skin somebody wears on a weapon, as Gun takes it. */
   skinOf: (w: number) => number = () => 0;
   private drawKey = ''; private wheelT = 0; private mapT = 1; private spin = 0; private bannerT = 0; private grid: HTMLCanvasElement; private hurtV = 0; private level: GameMap = MAPS[0]; private want = -1; private lastSec = -1;
-  onCard = (_: number) => {}; onClass = (_: number) => {}; onBuy = (_: number) => {};
+  onCard = (_: number) => {}; onBuy = (_: number) => {};
   private wantBuy = -2;
 
   constructor() { this.grid = document.createElement('canvas'); this.setMap(MAPS[0]); }
@@ -74,22 +75,22 @@ export class Hud {
     const hp = Math.max(0, me[6]); set('hpn', String(hp)); width('hp', hp); width('ar', Math.min(100, me[7])); set('arn', String(me[7])); $('arbox').hidden = me[7] <= 0; $('life').classList.toggle('low', hp < 35);
     // A pale bar follows the real one, so a loss can be seen.
     this.lagHp = hp >= this.lagHp ? hp : Math.max(hp, this.lagHp - dt * 55); width('hplag', Math.round(this.lagHp));
-    const perk = alive && s.ph !== 'draw' ? `${me[8] & FLAG.slow ? t('Soaked!') : ''}|${t(PERKS[s.me.perk].name)}|${t('{p}% luck', { p: Math.round(s.me.luck * 100) })}` : '';
-    if (last.get('perk') !== perk) { last.set('perk', perk); $('perk').replaceChildren(...perk.split('|').map((q, i) => el('span', i ? '' : 'wet', q)).filter((e) => e.textContent)); }
+    const perk = alive && s.ph !== 'draw' ? `${me[8] & FLAG.slow ? t('Soaked!') : ''}|${t(PERKS[s.me.perk].name)}|${t('{p}% crit', { p: Math.round(s.me.luck * 100) })}` : '';
+    if (last.get('perk') !== perk) { last.set('perk', perk); $('perk').replaceChildren(...perk.split('|').map((q, i) => el('span', i ? '' : 'wet', q)).filter((e) => e.textContent)); $('perk').prepend(classIcon(s.me.cls)); }
     set('pts', String(s.me.pts));
     set('gname', gunName(me[9], (me[8] & FLAG.gold) !== 0)); this.weapon(s, me); $('gun').classList.toggle('gold', (me[8] & FLAG.gold) !== 0);
     const melee = s.me.slots[s.me.slot][1] < 0, next = s.me.slots[nextSlot(s.me)][0], none = s.me.slots[0][1] + s.me.slots[0][2] <= 0; set('ammo', melee ? '∞' : String(s.me.ammo)); set('spare', melee ? '' : `/ ${s.me.spare}`);
     if (last.get('swap') !== String(next)) { last.set('swap', String(next)); $<HTMLImageElement>('swappic').src = this.thumbs.gun(next); }
     $('gun').classList.toggle('low', !melee && s.me.ammo <= s.me.mag * 0.25); $('gun').classList.toggle('out', !melee && s.me.spare <= 0); this.nades(s.me.nades); const bl = (s.ph === 'draw' ? 0 : Math.min(1, s.me.blind / 0.8)).toFixed(2); if (last.get('blind') !== bl) { last.set('blind', bl); $('blind').style.opacity = bl; }
     const raider = s.roles[squad] === RAIDER;
-    $('b-use').classList.toggle('show', s.me.can !== '' || s.me.use > 0); set('b-use', t(raider ? 'Plant' : 'Unplug'));
-    $('prog').style.display = s.me.use > 0 ? 'block' : 'none'; ($('prog').firstElementChild as HTMLElement).style.width = `${s.me.use * 100}%`; $('prog').lastElementChild!.textContent = t(raider ? 'Planting' : 'Unplugging');
+    $('b-use').classList.toggle('show', s.me.can !== '' || s.me.use > 0); set('b-use', t(raider ? 'Plant' : 'Disarm'));
+    $('prog').style.display = s.me.use > 0 ? 'block' : 'none'; ($('prog').firstElementChild as HTMLElement).style.width = `${s.me.use * 100}%`; $('prog').lastElementChild!.textContent = t(raider ? 'Planting' : 'Disarming');
 
     let goal = ''; const carry = s.ph === 'live' && alive && raider && s.b.s === 'held' && s.b.by === mine, key = document.body.classList.contains('touch') ? '' : ' (E)';
     if (s.ph === 'live' && alive) {
       const site = this.level.sites[s.b.site]?.name ?? '';
-      if (raider) goal = s.b.s === 'planted' ? t('Guard the Boombox at {s}', { s: site }) : s.b.by === mine ? s.me.can ? t('Hold Plant for {n} seconds', { n: PERKS[s.me.perk].id === 'hands' ? 1.5 : 3 }) + key : t('You have the Boombox. Take it to A or B') : s.b.s === 'dropped' ? t('Pick up the Boombox') : t('{n} has the Boombox. Help them reach A or B', { n: this.names[s.b.by] ?? '' });
-      else goal = s.b.s === 'planted' ? (s.me.can ? t('Hold Unplug') + key : t('Unplug the Boombox at {s}', { s: site })) : t('Defend sites A and B');
+      if (raider) goal = s.b.s === 'planted' ? t('Guard the beacon at {s}', { s: site }) : s.b.by === mine ? s.me.can ? t('Hold Plant for {n} seconds', { n: PERKS[s.me.perk].id === 'hands' ? 1.5 : 3 }) + key : t('You have the beacon. Take it to A or B') : s.b.s === 'dropped' ? t('Pick up the beacon') : t('{n} has the beacon. Help them reach A or B', { n: this.names[s.b.by] ?? '' });
+      else goal = s.b.s === 'planted' ? (s.me.can ? t('Hold Disarm') + key : t('Disarm the beacon at {s}', { s: site })) : t('Defend sites A and B');
     }
     if (alive && s.ph === 'live' && none && s.me.can === '' && !carry) goal = t('No ammo! Find a green box');
     const box = $('goal'), line = box.lastElementChild!; if (line.textContent !== goal) line.textContent = goal;
@@ -168,7 +169,7 @@ export class Hud {
     const raider = s.roles[mine < 4 ? 0 : 1] === RAIDER, carry = s.b.by === mine && s.b.s === 'held', want: [string, string, string, number, number, number][] = [];
     if (s.ph === 'live') {
       if (s.b.s !== 'planted') this.level.sites.forEach((q) => want.push([q.name, carry && alive ? 'hot' : '', '', (q.x0 + q.x1) / 2, 2.6, (q.z0 + q.z1) / 2]));
-      // Raiders always know where the Boombox is. Wardens only see it once it is planted.
+      // Raiders always know where the beacon is. Wardens only see it once it is planted.
       if (s.b.s === 'planted' || (raider && s.b.s === 'dropped')) want.push(['box', 'bomb', '', s.b.x, 1.7, s.b.z]);
       for (const f of s.f) if (f[8] & FLAG.marked && f[8] & FLAG.alive && (f[0] < 4) !== (mine < 4)) want.push([`!${f[0]}`, 'mark', '', f[1], f[2] + 2.2, f[3]]);
       if (raider && s.b.s === 'held' && !carry) want.push(['box', 'bomb', this.names[s.b.by], s.b.x, s.b.y + 2.75, s.b.z]);
@@ -192,13 +193,13 @@ export class Hud {
   mark(kind: '' | 'h' | 'l' | 'k' = '') { const m = $('mark'); if (kind === '' && m.classList.contains('k') && m.getAnimations({ subtree: true }).length) return; m.className = ''; void m.offsetWidth; m.className = `go ${kind}`; }
   banner(big: string, small = '', secs = 2.5) { const b = $('banner'); b.textContent = big; if (small) b.append(el('small', '', small)); this.bannerT = secs; }
   pop(x: number, y: number, d: number, lucky: boolean, head: boolean) {
-    const p = el('div', `pop${lucky ? ' l' : head ? ' h' : ''}`, lucky ? t('Lucky! {d}', { d }) : String(d)); p.style.left = `${x + (Math.random() - 0.5) * 26}px`; p.style.top = `${y}px`; $('pops').append(p); setTimeout(() => p.remove(), 820);
+    const p = el('div', `pop${lucky ? ' l' : head ? ' h' : ''}`, lucky ? t('Critical! {d}', { d }) : String(d)); p.style.left = `${x + (Math.random() - 0.5) * 26}px`; p.style.top = `${y}px`; $('pops').append(p); setTimeout(() => p.remove(), 820);
   }
   feed(by: number, to: number, w: number, roles: number[], lucky: boolean, head: boolean) {
     const d = el('div', by === this.you ? 'mine' : to === this.you ? 'lost' : ''), who = (i: number) => { const e = el('span', roles[i < 4 ? 0 : 1] === RAIDER ? 'r' : 'w', this.names[i]); e.prepend(this.badge(i)); return e; };
     if (by >= 0 && by !== to) d.append(who(by)); if (WEAPONS[w] && by !== to) { const g = picture(this.thumbs.gun(w), 'with'); g.alt = t(WEAPONS[w].name); d.append(g); }
-    if (head) { const h = el('span', 'head'); h.innerHTML = HEAD; d.append(h); } if (lucky) d.append(el('span', 'luck', t('lucky')));
-    d.append(who(to)); if (by < 0 || by === to) d.append(` ${t('went boom')}`); $('feed').append(d); while ($('feed').children.length > 4) $('feed').firstChild!.remove(); setTimeout(() => d.remove(), 5500);
+    if (head) { const h = el('span', 'head'); h.innerHTML = HEAD; d.append(h); } if (lucky) d.append(el('span', 'luck', t('critical')));
+    d.append(who(to)); if (by < 0 || by === to) d.append(` ${t('caught an explosion')}`); $('feed').append(d); while ($('feed').children.length > 4) $('feed').firstChild!.remove(); setTimeout(() => d.remove(), 5500);
   }
   loot(id: string) { toast(t(LOOT_TEXT[id] ?? id)); }
 
@@ -208,27 +209,27 @@ export class Hud {
     const fit = (p: number, view: number, all: number) => (all <= view ? (all - view) / 2 : Math.max(0, Math.min(all - view, p * k - view / 2))), full = 5.5, ox = fit(pos.x, 176, this.level.w * full), oz = fit(pos.z, 198, this.level.h * full);
     g.translate(-ox, -oz); g.globalAlpha = 0.85; g.drawImage(this.grid, 0, 0, this.level.w * full, this.level.h * full); g.globalAlpha = 1;
     for (const z of s.z) { g.fillStyle = z[1] ? 'rgba(232,60,30,.75)' : 'rgba(255,255,255,.85)'; g.beginPath(); g.arc(z[2] * k, z[4] * k, z[5] * k, 0, 7); g.fill(); }
-    const dot = (x: number, z: number, c: string, r = 5) => { g.fillStyle = c; g.strokeStyle = '#16232b'; g.lineWidth = 1.5; g.beginPath(); g.arc(x * k, z * k, r, 0, 7); g.fill(); g.stroke(); };
+    const dot = (x: number, z: number, c: string, r = 5) => { g.fillStyle = c; g.strokeStyle = '#1b1e1f'; g.lineWidth = 1.5; g.beginPath(); g.arc(x * k, z * k, r, 0, 7); g.fill(); g.stroke(); };
     this.level.ammoSpots.forEach(([x, z], i) => { if (s.bx[i]) { g.fillStyle = '#2f8a3a'; g.fillRect(x * k - 4, z * k - 3, 8, 6); } });
-    for (const c of s.c) { g.fillStyle = '#7b3fa0'; g.fillRect(c[1] * k - 4, c[2] * k - 4, 8, 8); }
-    if (s.b.s === 'held' && s.roles[squad] === RAIDER) dot(s.b.x, s.b.z, '#f6c945', 9);
+    for (const c of s.c) { g.fillStyle = '#59633f'; g.fillRect(c[1] * k - 4, c[2] * k - 4, 8, 8); }
+    if (s.b.s === 'held' && s.roles[squad] === RAIDER) dot(s.b.x, s.b.z, '#e9a92c', 9);
     for (const f of s.f) if (f[0] !== mine && f[8] & FLAG.alive) { const own = (f[0] < 4 ? 0 : 1) === squad; if (own || s.rv[squad] > 0 || f[8] & FLAG.marked) dot(f[1], f[3], own ? '#4fd17a' : '#ff3b1f'); }
-    if (s.b.s === 'dropped' && s.roles[squad] === RAIDER || s.b.s === 'planted') dot(s.b.x, s.b.z, '#f6c945', 7);
-    g.save(); g.translate(pos.x * k, pos.z * k); g.rotate(-yaw); g.fillStyle = '#fff'; g.strokeStyle = '#16232b'; g.lineWidth = 2; g.beginPath(); g.moveTo(0, -10); g.lineTo(7, 7); g.lineTo(-7, 7); g.closePath(); g.fill(); g.stroke(); g.restore();
+    if (s.b.s === 'dropped' && s.roles[squad] === RAIDER || s.b.s === 'planted') dot(s.b.x, s.b.z, '#e9a92c', 7);
+    g.save(); g.translate(pos.x * k, pos.z * k); g.rotate(-yaw); g.fillStyle = '#fff'; g.strokeStyle = '#1b1e1f'; g.lineWidth = 2; g.beginPath(); g.moveTo(0, -10); g.lineTo(7, 7); g.lineTo(-7, 7); g.closePath(); g.fill(); g.stroke(); g.restore();
   }
 
   private draw(s: Snap, dt: number) {
     const on = s.ph === 'draw', box = $('draw'); box.hidden = !on; document.body.classList.toggle('drawing', on); if (!on) { this.drawKey = ''; return; }
-    const key = `${s.r}|${s.sc}|${JSON.stringify(s.me.cards)}`;
+    const key = `${s.r}|${s.sc}`, dealt = JSON.stringify(s.me.cards); classRow(s.me.cls);
     if (key !== this.drawKey) {
       this.drawKey = key; this.want = -1; this.wantBuy = -2; this.offers(); this.lastSec = -1; this.wheelT = s.pt > DRAW_TIME - 1 ? SPIN : 0; this.spin = 0;
       const role = s.roles[this.you < 4 ? 0 : 1];
       $('drawh').textContent = t(role === RAIDER ? 'Round {n}: you are a Raider' : 'Round {n}: you are a Warden', { n: s.r });
-      $('drawp').textContent = `${t(this.level.name)}. ${t(role === RAIDER ? 'Plant the Boombox at A or B.' : 'Protect A and B, or unplug the Boombox.')}`;
-      $('cards').replaceChildren(...s.me.cards.map((c, i) => this.card(c, i)));
-      $('wheel').textContent = '';
+      $('drawp').textContent = `${t(this.level.name)}. ${t(role === RAIDER ? 'Plant the beacon at A or B.' : 'Protect A and B, or disarm the beacon.')}`;
+      $('wheel').textContent = ''; this.dealt = '';
     }
-    if (this.classOn !== s.me.cls || !$('classes').childElementCount) { this.classOn = s.me.cls; this.classRow(); }
+    // A new class swaps the first card only.
+    if (dealt !== this.dealt) { this.dealt = dealt; $('cards').replaceChildren(...s.me.cards.map((c, i) => this.card(c, i))); }
     // Show a tap at once. The server's answer follows a moment later.
     if (this.want >= 0 && s.me.picked === this.want) this.want = -1;
     const pick = this.want >= 0 ? this.want : s.me.picked;
@@ -250,13 +251,6 @@ export class Hud {
       this.wheelT -= dt; if ((this.spin -= dt) <= 0) { this.spin = 0.05 + (SPIN - this.wheelT) * 0.06; w.textContent = t(TWISTS[Math.floor(Math.random() * TWISTS.length)].name); play('spin'); }
       if (this.wheelT <= 0) { w.textContent = ''; play('crate'); }
     } else if (!w.firstElementChild) w.replaceChildren(t(TWISTS[s.tw].name), el('small', '', t(TWISTS[s.tw].blurb)));
-  }
-  private classOn = -1;
-  private classRow() {
-    $('classes').replaceChildren(...CLASSES.map((c, i) => {
-      const b = el('button', i === this.classOn ? 'pick' : ''), img = document.createElement('img'); img.src = this.thumbs.gun(c.w); img.alt = ''; b.setAttribute('aria-pressed', String(i === this.classOn)); b.title = `${t(c.blurb)}. ${t(WEAPONS[c.w].name)}: ${t(WEAPONS[c.w].blurb)}`;
-      b.append(img, el('b', '', t(c.name)), el('span', '', t(c.blurb))); b.onclick = () => { play('click'); this.onClass(i); }; return b;
-    }));
   }
   /** Ring around the crosshair that fills while reloading. */
   ring(k: number, left: number) { const on = k > 0 && k < 1; $('ring').classList.toggle('on', on); if (on) { $('ringv').setAttribute('stroke-dasharray', `${(k * RING).toFixed(1)} ${RING}`); set('ringt', left.toFixed(1)); } }
@@ -297,6 +291,7 @@ export class Hud {
     const b = $('offers').lastElementChild!.children[i - 3] as HTMLButtonElement | undefined; if (!b || b.disabled) return;
     play('click'); this.wantBuy = this.buying === i - 3 ? -1 : i - 3; this.onBuy(this.wantBuy);
   }
+  private dealt = '';
   private card(c: Card, i: number) {
     const b = el('button', `card${c.gold ? ' gold' : ''}`), img = document.createElement('img'); img.src = this.thumbs.gun(c.w, c.gold ? -1 : this.skinOf(c.w)); img.alt = ''; b.style.animationDelay = `${i * 0.09}s`;
     b.append(el('i', 'tick', `✓ ${t('Selected')}`), img, el('b', '', gunName(c.w, c.gold)), el('span', '', t(c.gold ? 'Hits harder, holds more' : WEAPONS[c.w].blurb)), el('hr'), el('b', '', t(PERKS[c.k].name)), el('span', '', t(PERKS[c.k].blurb)));
@@ -310,7 +305,7 @@ export class Hud {
     for (const q of [0, 1]) {
       const tb = $(`tb${q}`), cap = el('caption', s.roles[q] ? 'ward' : '', roleName(s.roles[q])), head = el('tr'); cap.append(el('span', '', String(s.sc[q]))); head.append(el('th', '', t('Player')), el('th', '', t('KO')), el('th', '', t('Help')), el('th', '', t('Out')));
       const rows = s.f.slice(q * 4, q * 4 + 4).sort((a, b) => score(b) - score(a)).map((f) => {
-        const r = el('tr', `${f[0] === this.you ? 'me' : ''}${final || f[8] & FLAG.alive ? '' : ' x'}`), name = el('td'), row = el('button', 'pl'); row.append(this.badge(f[0], true), el('span', '', this.names[f[0]])); if (final && f === top) row.append(el('em', 'mvp', '★'));
+        const r = el('tr', `${f[0] === this.you ? 'me' : ''}${final || f[8] & FLAG.alive ? '' : ' x'}`), name = el('td'), row = el('button', 'pl'); row.append(this.badge(f[0], true), el('span', '', this.names[f[0]]), classIcon(f[15])); if (final && f === top) row.append(el('em', 'mvp', '★'));
         row.onclick = () => this.onPerson(f[0]); name.append(row); r.append(name, el('td', '', String(f[10])), el('td', '', String(f[12] ?? 0)), el('td', '', String(f[11]))); return r;
       });
       tb.replaceChildren(cap, head, ...rows);

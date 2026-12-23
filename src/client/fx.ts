@@ -4,7 +4,7 @@ import { CELL, MAPS, type GameMap, type Prop } from '../sim/map.ts';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Shell } from './arsenal.ts';
 
-const COLORS = ['#e8553a', '#f6c945', '#1b8a84', '#7b3fa0', '#ffffff', '#6fae3a', '#2f7fb8'].map((c) => new THREE.Color(c));
+const COLORS = ['#c8743a', '#e9a92c', '#8f7f58', '#59633f', '#e6e1d0', '#6f777b', '#3f6f94'].map((c) => new THREE.Color(c));
 const MAX = 420, TR = 90, MARKS = 150, CASES = 280, PUFFS = 90, AXIS = new THREE.Vector3(0, 0, 1);
 /** Seconds that empty cases and dropped magazines stay on the floor. */
 export const LITTER = 45;

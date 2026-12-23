@@ -212,7 +212,7 @@ export class GameMap {
 
 export const MAPS: GameMap[] = [
   new GameMap({
-    id: 'brine', name: 'Brine Works', blurb: 'Seaside pickle factory, three lanes', size: [32, 36],
+    id: 'brine', name: 'Fuel Depot', blurb: 'Tank farm at sunset, three lanes', size: [32, 36],
     open: [[12, 1, 8, 4], [8, 3, 4, 3], [20, 3, 4, 3], [2, 5, 9, 8], [21, 5, 9, 8], [14, 5, 4, 4], [12, 9, 8, 8], [11, 9, 1, 3], [20, 9, 1, 3],
       [3, 13, 4, 12], [25, 13, 4, 12], [14, 17, 4, 8], [2, 25, 28, 3], [11, 28, 10, 6], [7, 19, 7, 2], [18, 15, 7, 2], [7, 14, 3, 3], [22, 19, 3, 3]],
     props: {
@@ -229,7 +229,7 @@ export const MAPS: GameMap[] = [
     middle: [12, 9, 8, 8],
   }),
   new GameMap({
-    id: 'fair', name: 'Wobbly Fair', blurb: 'Funfair at dusk, open middle, bounce pads', size: [32, 36],
+    id: 'fair', name: 'Proving Ground', blurb: 'Desert test site, open middle, launch pads', size: [32, 36],
     open: [[2, 28, 8, 6], [22, 2, 8, 6], [2, 3, 10, 9], [20, 24, 10, 9], [9, 12, 14, 12], [3, 12, 4, 16], [25, 8, 4, 16], [12, 4, 10, 4], [10, 28, 10, 4],
       [7, 16, 2, 3], [23, 17, 2, 3], [15, 8, 3, 4], [14, 24, 3, 4]],
     props: {
@@ -248,7 +248,7 @@ export const MAPS: GameMap[] = [
     pads: [[11, 15], [20, 20], [5, 23], [26, 12]],
   }),
   new GameMap({
-    id: 'peak', name: 'Snowcone Peak', blurb: 'Mountain ice cream plant, slippery pond', size: [32, 36],
+    id: 'peak', name: 'Summit Post', blurb: 'Mountain outpost, frozen pond', size: [32, 36],
     open: [[1, 14, 5, 8], [26, 14, 5, 8], [12, 3, 9, 8], [11, 25, 10, 8], [2, 5, 3, 9], [5, 5, 7, 3], [27, 6, 3, 8], [21, 6, 6, 3],
       [2, 22, 3, 9], [5, 28, 6, 3], [27, 22, 3, 8], [21, 27, 6, 3], [6, 16, 20, 4], [12, 14, 8, 8], [13, 11, 2, 3], [18, 11, 2, 3], [12, 22, 2, 3], [17, 22, 3, 3],
       [7, 8, 3, 8], [23, 20, 3, 7]],
@@ -301,7 +301,7 @@ export const MAPS: GameMap[] = [
     middle: [18, 17, 6, 16], pads: [[27, 26], [36, 18]],
   }),
   new GameMap({
-    id: 'bazaar', name: 'Night Bazaar', blurb: 'Lantern streets, a balcony and a busy middle', size: [50, 44],
+    id: 'bazaar', name: 'Night Bazaar', blurb: 'Town under curfew, a balcony and a busy middle', size: [50, 44],
     open: [
       [1, 18, 7, 9],
       // North: back streets to B

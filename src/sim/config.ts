@@ -11,7 +11,7 @@ export const LIVE_TIME = 100;
 export const OVER_TIME = 5;
 export const BOOM_TIME = 28;
 export const PLANT_TIME = 3;
-export const UNPLUG_TIME = 5;
+export const DISARM_TIME = 5;
 
 export const BODY_R = 0.45;
 export const EYE = 1.5;
@@ -24,15 +24,15 @@ export const JUMP_V = 6.9;
 /** Appearance choices. Jackets keep the side's colour so nobody is mistaken for the other side. */
 export const LOOK = {
   skin: ['#f2c09a', '#e6aa7c', '#c98a5e', '#a8704a', '#8b5a3c', '#5f3d2c'],
-  hat: ['Classic', 'Party hat', 'Bucket', 'Fried egg', 'Flowerpot', 'Propeller cap', 'Pickle', 'No hat'],
-  face: ['Classic', 'Round glasses', 'Eyepatch', 'Red nose', 'Big moustache', 'Sleepy mask', 'Plain face'],
-  accent: ['', '#f6c945', '#7b3fa0', '#2f7fb8', '#6fae3a', '#f28aa5', '#f4ead0', '#2b2b3a'],
+  hat: ['Classic', 'Beret', 'Combat helmet', 'Boonie hat', 'Cap and headset', 'Field cap', 'Bandana', 'No headgear'],
+  face: ['Classic', 'Tactical glasses', 'Eyepatch', 'Face paint', 'Moustache', 'Balaclava', 'Plain face'],
+  accent: ['', '#e9a92c', '#6a4f7d', '#3f6f94', '#59633f', '#a63a28', '#e6e1d0', '#2b2f33'],
 } as const;
 export type Look = [skin: number, hat: number, face: number, accent: number];
 export const lookSize = [LOOK.skin.length, LOOK.hat.length, LOOK.face.length, LOOK.accent.length];
 export const cleanLook = (v: unknown): Look => lookSize.map((n, i) => { const q = Array.isArray(v) ? Number(v[i]) : 0; return Number.isInteger(q) && q >= 0 && q < n ? q : 0; }) as Look;
 
-/** Role 0 plants the Boombox, role 1 unplugs it. */
+/** Role 0 plants the beacon, role 1 disarms it. */
 export type Role = 0 | 1;
 export const RAIDER = 0;
 export const WARDEN = 1;
@@ -125,7 +125,7 @@ export const AURA = { range: 6, rate: 5 };
 /** Seconds that a class needs to load a weapon. */
 export const loadTime = (w: number, cls: number) => WEAPONS[w].reload * (cls === ASSAULT ? 0.75 : 1);
 /** Seconds that planting or switching off takes somebody. */
-export const workTime = (role: Role, perk: number, cls: number) => (role === RAIDER ? PLANT_TIME : UNPLUG_TIME) / (PERKS[perk]?.id === 'hands' ? 2 : 1) * (cls === ENGINEER ? 0.65 : 1);
+export const workTime = (role: Role, perk: number, cls: number) => (role === RAIDER ? PLANT_TIME : DISARM_TIME) / (PERKS[perk]?.id === 'hands' ? 2 : 1) * (cls === ENGINEER ? 0.65 : 1);
 /** What a prop withstands. Wood lets bullets through with `left` of their force. Barrels go off. */
 export const TOUGH: Partial<Record<Prop, { hp: number; left: number; boom?: boolean }>> = { crate: { hp: 170, left: 0.55 }, tall: { hp: 260, left: 0.45 }, barrel: { hp: 45, left: 0, boom: true } };
 export const BARREL = { r: 4.2, dmg: 75 };
@@ -160,34 +160,34 @@ export const DAZZLE = { range: 24, time: 2.4 };
 
 export interface Perk { id: string; name: string; blurb: string }
 export const PERKS: Perk[] = [
-  { id: 'springy', name: 'Springy Socks', blurb: 'Jump again in mid-air' },
-  { id: 'clover', name: 'Pocket Clover', blurb: '+15% lucky hits' },
-  { id: 'padded', name: 'Extra Padding', blurb: 'Start with 45 armor' },
-  { id: 'hands', name: 'Fast Fingers', blurb: 'Plant and unplug twice as fast' },
-  { id: 'wobble', name: 'Wobble Toy', blurb: '50% chance to survive a knockout' },
-  { id: 'snack', name: 'Victory Snack', blurb: 'Knockouts heal 40' },
-  { id: 'slippers', name: 'Fast Slippers', blurb: 'Move 15% faster' },
-  { id: 'party', name: 'Party Popper', blurb: 'You explode when knocked out' },
+  { id: 'springy', name: 'Jump Pack', blurb: 'Jump again in mid-air' },
+  { id: 'clover', name: 'Hollow Points', blurb: '+15% critical hits' },
+  { id: 'padded', name: 'Extra Plates', blurb: 'Start with 45 armor' },
+  { id: 'hands', name: 'Field Toolkit', blurb: 'Plant and disarm twice as fast' },
+  { id: 'wobble', name: 'Second Wind', blurb: '50% chance to survive a knockout' },
+  { id: 'snack', name: 'Field Rations', blurb: 'Knockouts heal 40' },
+  { id: 'slippers', name: 'Light Boots', blurb: 'Move 15% faster' },
+  { id: 'party', name: 'Last Charge', blurb: 'You explode when knocked out' },
 ];
 
 export interface Twist { id: string; name: string; blurb: string }
 export const TWISTS: Twist[] = [
-  { id: 'plain', name: 'Plain Day', blurb: 'Nothing weird. Suspicious.' },
-  { id: 'moon', name: 'Moon Shoes', blurb: 'Gravity is on a break' },
-  { id: 'noggin', name: 'Big Noggins', blurb: 'Heads are twice the size' },
-  { id: 'bouncy', name: 'Bouncy Bullets', blurb: 'Shots ricochet off walls' },
-  { id: 'luck', name: 'Lucky Hour', blurb: 'Lucky hits happen three times as often' },
-  { id: 'sugar', name: 'Sugar Rush', blurb: 'Everybody runs faster' },
-  { id: 'crates', name: 'Crate Rain', blurb: 'Mystery crates keep falling' },
-  { id: 'brine', name: 'Brine Fog', blurb: 'You can barely see' },
+  { id: 'plain', name: 'Standard Orders', blurb: 'No surprises. Suspicious.' },
+  { id: 'moon', name: 'Low Gravity', blurb: 'Jumps go higher and last longer' },
+  { id: 'noggin', name: 'Easy Targets', blurb: 'Heads are twice the size' },
+  { id: 'bouncy', name: 'Ricochet', blurb: 'Shots ricochet off walls' },
+  { id: 'luck', name: 'Sharp Eye', blurb: 'Critical hits happen three times as often' },
+  { id: 'sugar', name: 'Forced March', blurb: 'Everybody runs faster' },
+  { id: 'crates', name: 'Supply Drop', blurb: 'Supply crates keep falling' },
+  { id: 'brine', name: 'Smokescreen', blurb: 'You can barely see' },
 ];
 
 export const CRATE_LOOT = ['heal', 'armor', 'golden', 'reveal', 'rush', 'jars', 'spring', 'dud'] as const;
 export const AMMO_RESPAWN = 18;
 export const LOOT_TEXT: Record<string, string> = {
-  heal: 'Snack! +50 health', armor: 'Bubble wrap! +50 armor', golden: 'Your weapon turned golden!',
-  reveal: 'Your team can see everyone', rush: 'Turbo shoes!', jars: 'Grenades! +1 of each kind',
-  spring: 'It was a spring!', dud: 'Empty. Just confetti.',
+  heal: 'Field kit! +50 health', armor: 'Armor plates! +50 armor', golden: 'Your weapon turned golden!',
+  reveal: 'Your team can see everyone', rush: 'Adrenaline!', jars: 'Grenades! +1 of each kind',
+  spring: 'Booby trap!', dud: 'The crate was empty.',
 };
 
 export interface Card { w: number; k: number; gold: boolean }

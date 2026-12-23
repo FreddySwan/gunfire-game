@@ -160,7 +160,7 @@ export class Room {
       if (p.seat < 0 || !w.fighters[p.seat].human) continue;
       if (e.e === 'ko' && e.by === p.seat && e.to !== p.seat) p.tally.ko++;
       if (e.e === 'ko' && e.to === p.seat) p.tally.out = (p.tally.out ?? 0) + 1;
-      if ((e.e === 'plant' || e.e === 'unplug') && e.i === p.seat) p.tally.goals++;
+      if ((e.e === 'plant' || e.e === 'disarm') && e.i === p.seat) p.tally.goals++;
       if (e.e === 'over') p.tally.rounds++;
     }
   }
@@ -194,7 +194,7 @@ export class Room {
     };
   }
 
-  /** Seconds that planting or unplugging takes somebody. */
+  /** Seconds that planting or disarming takes somebody. */
   private needOf(w: World, f: Fighter) { return workTime(w.roleOf(f.squad), f.perk, f.cls); }
 
   private self(w: World, f: Fighter): Snap['me'] {

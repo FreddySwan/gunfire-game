@@ -37,7 +37,7 @@ interface Jar { id: number; by: number; kind: number; x: number; y: number; z: n
 export interface Crate { id: number; x: number; z: number; y: number }
 /** What a flour bag or a bottle of hot sauce leaves behind. */
 export interface Zone { id: number; kind: 'flour' | 'sauce'; by: number; x: number; y: number; z: number; r: number; t: number }
-export interface Boombox { state: 'none' | 'held' | 'dropped' | 'planted' | 'done'; x: number; y: number; z: number; by: number; t: number; site: number; prog: number }
+export interface Beacon { state: 'none' | 'held' | 'dropped' | 'planted' | 'done'; x: number; y: number; z: number; by: number; t: number; site: number; prog: number }
 
 const PI2 = Math.PI * 2;
 /** Longest delay that shots are corrected for: the trip to the server plus the client's playback delay. */
@@ -84,7 +84,7 @@ export class World {
   jars: Jar[] = []; zones: Zone[] = []; crates: Crate[] = [];
   /** Ammo boxes: seconds until each one is back. 0 means it is there. */
   boxes: number[] = [];
-  bomb: Boombox = { state: 'none', x: 0, y: 0, z: 0, by: -1, t: 0, site: -1, prog: 0 };
+  bomb: Beacon = { state: 'none', x: 0, y: 0, z: 0, by: -1, t: 0, site: -1, prog: 0 };
   reveal = [0, 0];
   events: GameEvent[] = [];
   difficulty: number; rand: () => number; readonly map: GameMap;
@@ -137,7 +137,7 @@ export class World {
       f.cls = f.nextCls; f.hitBy.clear(); f.cards = this.drawCards(f);
       f.brain.newRound(this, f);
     }
-    // A human raider carries the Boombox when there is one.
+    // A human raider carries the beacon when there is one.
     const raiders = this.fighters.filter((f) => this.roleOf(f.squad) === RAIDER);
     const humans = raiders.filter((f) => f.human);
     const c = this.pick(humans.length && this.rand() < 0.6 ? humans : raiders);
@@ -544,13 +544,13 @@ export class World {
     }
   }
 
-  // --- Boombox ------------------------------------------------------------
+  // --- Beacon ------------------------------------------------------------
 
-  canUse(f: Fighter): 'plant' | 'unplug' | null {
+  canUse(f: Fighter): 'plant' | 'disarm' | null {
     if (this.phase !== 'live' || !f.alive || !f.ground) return null;
     const b = this.bomb, role = this.roleOf(f.squad);
     if (role === RAIDER && b.state === 'held' && b.by === f.id && this.map.siteAt(f.x, f.z) >= 0) return 'plant';
-    if (role === WARDEN && b.state === 'planted' && Math.hypot(b.x - f.x, b.z - f.z) < 1.9) return 'unplug';
+    if (role === WARDEN && b.state === 'planted' && Math.hypot(b.x - f.x, b.z - f.z) < 1.9) return 'disarm';
     return null;
   }
 
@@ -558,7 +558,7 @@ export class World {
     const what = on ? this.canUse(f) : null;
     if (!what) { f.using = 0; return; }
     // Only one Warden can work on the plug at a time.
-    if (what === 'unplug' && this.fighters.some((o) => o !== f && o.alive && o.squad === f.squad && o.using > f.using)) { f.using = 0; return; }
+    if (what === 'disarm' && this.fighters.some((o) => o !== f && o.alive && o.squad === f.squad && o.using > f.using)) { f.using = 0; return; }
     if (f.using === 0) this.emit('use', { i: f.id, what });
     f.using += dt;
     const need = workTime(this.roleOf(f.squad), f.perk, f.cls);
@@ -571,12 +571,12 @@ export class World {
       for (const o of this.fighters) o.brain.replan();
     } else {
       this.bomb.state = 'done';
-      this.emit('unplug', { i: f.id }); this.earn(f, POINTS.goal);
-      this.endRound(f.squad, 'Boombox unplugged');
+      this.emit('disarm', { i: f.id }); this.earn(f, POINTS.goal);
+      this.endRound(f.squad, 'Beacon disarmed');
     }
   }
 
-  /** The Boombox goes on the floor in front of whoever plants it, or at their feet when something is in the way. */
+  /** The beacon goes on the floor in front of whoever plants it, or at their feet when something is in the way. */
   private bombSpot(f: Fighter): [number, number] {
     const s = Math.sin(f.yaw), k = Math.cos(f.yaw), x = f.x - s * 0.55 + k * 0.26, z = f.z - k * 0.55 - s * 0.26, c = this.map.cellAt(x, z);
     return this.map.open(c) && this.map.floor[c] === this.map.floorAt(f.x, f.z) && this.map.siteAt(x, z) === this.map.siteAt(f.x, f.z) ? [x, z] : [f.x, f.z];
@@ -594,7 +594,7 @@ export class World {
       if (b.t <= 0) {
         b.state = 'done';
         this.emit('finale', { x: +b.x.toFixed(1), y: +b.y.toFixed(1), z: +b.z.toFixed(1) });
-        this.endRound(this.squadOf(RAIDER), 'The Boombox dropped the beat');
+        this.endRound(this.squadOf(RAIDER), 'The beacon called in the strike');
         for (const f of this.fighters) if (f.alive && Math.hypot(f.x - b.x, f.z - b.z) < 13) { f.alive = false; f.hp = 0; this.emit('ko', { by: -1, to: f.id, w: -1, l: false, h: false }); }
       }
     }

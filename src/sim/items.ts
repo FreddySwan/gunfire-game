@@ -22,47 +22,49 @@ export type Kind = 'gun' | 'hat' | 'face' | 'suit';
 export interface Item { id: string; kind: Kind; name: string; rank: number; case: number; gun: number; paint?: Paint; model?: number }
 
 export const CASES = [
-  { name: 'Brine Case', colors: ['#2f7a4a', '#a9d86e'] },
-  { name: 'Fair Case', colors: ['#7b3fa0', '#f6c945'] },
-  { name: 'Frost Case', colors: ['#2f7fb8', '#e8f6ff'] },
+  { name: 'Supply Case', colors: ['#59633f', '#e9a92c'] },
+  { name: 'Desert Case', colors: ['#a88b5c', '#2b2f33'] },
+  { name: 'Arctic Case', colors: ['#7f949c', '#f2f6f8'] },
 ] as const;
 export const CASE_PRICE = 200;
 
 const list: Item[] = [];
+/** Saved profiles know an item by its first name, which never changes. The second one is shown. */
+const idOf = (kind: string, first: string) => `${kind}-${first.toLowerCase().replace(/[^a-z]+/g, '-')}`;
 const gunAt = (id: string) => WEAPONS.findIndex((w) => w.id === id);
-const guns = (c: number, rows: [gun: string, name: string, rank: number, p: Pattern, main: string, trim: string, extra: string, size?: number][]) =>
-  rows.forEach(([g, name, rank, p, a, b, x, size]) => list.push({ id: `${g}-${name.toLowerCase().replace(/[^a-z]+/g, '-')}`, kind: 'gun', name, rank, case: c, gun: gunAt(g), paint: { p, c: [a, b, x], size } }));
-const wear = (kind: 'hat' | 'face', c: number, name: string, rank: number, model: number) => list.push({ id: `${kind}-${name.toLowerCase().replace(/[^a-z]+/g, '-')}`, kind, name, rank, case: c, gun: -1, model });
-const suit = (c: number, name: string, rank: number, p: Pattern, extra: string, trim: string, size?: number) => list.push({ id: `suit-${name.toLowerCase().replace(/[^a-z]+/g, '-')}`, kind: 'suit', name, rank, case: c, gun: -1, paint: { p, c: ['', trim, extra], size } });
+const guns = (c: number, rows: [gun: string, first: string, name: string, rank: number, p: Pattern, main: string, trim: string, extra: string, size?: number][]) =>
+  rows.forEach(([g, first, name, rank, p, a, b, x, size]) => list.push({ id: idOf(g, first), kind: 'gun', name, rank, case: c, gun: gunAt(g), paint: { p, c: [a, b, x], size } }));
+const wear = (kind: 'hat' | 'face', c: number, first: string, name: string, rank: number, model: number) => list.push({ id: idOf(kind, first), kind, name, rank, case: c, gun: -1, model });
+const suit = (c: number, first: string, name: string, rank: number, p: Pattern, extra: string, trim: string, size?: number) => list.push({ id: idOf('suit', first), kind: 'suit', name, rank, case: c, gun: -1, paint: { p, c: ['', trim, extra], size } });
 
 /** The first numbers belong to the free choices in LOOK. */
 export const HAT0 = LOOK.hat.length, FACE0 = LOOK.face.length;
 
 guns(0, [
-  ['popper', 'Dill', 0, 'dots', '#6fae3a', '#f4ead0', '#3f7a24'], ['rattler', 'Rust Bucket', 0, 'camo', '#a65a36', '#39404f', '#d88d52'], ['chugger', 'Bottle Green', 0, 'solid', '#2f7a4a', '#d9c98c', '#2f7a4a'],
-  ['knocker', 'Crate Wood', 0, 'stripes', '#b87a3f', '#4a2f1c', '#8c5a2e'], ['hose', 'Garden', 1, 'camo', '#4f8a2c', '#e8553a', '#a9d86e'], ['lobber', 'Jam Label', 1, 'checks', '#f4ead0', '#b8432f', '#e8553a'],
-  ['labeler', 'Barcode', 1, 'stripes', '#ffffff', '#22242e', '#22242e', 0.6], ['postcard', 'Seaside', 2, 'zigzag', '#1b8a84', '#f4ead0', '#8fe0d8'], ['chugger', 'Hazard', 2, 'stripes', '#f6c945', '#22242e', '#22242e'],
-  ['popcorn', 'Salted Caramel', 3, 'fade', '#5a2f18', '#fff0b8', '#f2a63b'], ['woofer', 'Deep Sea', 3, 'galaxy', '#0b2a4a', '#58e0d0', '#58e0d0'], ['rattler', 'Molten Brine', 4, 'lava', '#1d1a22', '#ff8a2a', '#c8ff3a'],
+  ['popper', 'Dill', 'Field Green', 0, 'camo', '#59633f', '#2b2f33', '#7b8257'], ['rattler', 'Rust Bucket', 'Rusted', 0, 'camo', '#8a4f30', '#2f2b28', '#b87a4a'], ['chugger', 'Bottle Green', 'Olive Drab', 0, 'solid', '#59633f', '#2b2f33', '#59633f'],
+  ['knocker', 'Crate Wood', 'Walnut', 0, 'stripes', '#7a5232', '#2f2620', '#5f3d24'], ['hose', 'Garden', 'Jungle', 1, 'camo', '#3f5a2c', '#2b2f33', '#7b8f45'], ['lobber', 'Jam Label', 'Danger Close', 1, 'checks', '#e6e1d0', '#2b2f33', '#a63a28'],
+  ['labeler', 'Barcode', 'Night Watch', 1, 'stripes', '#3a3f44', '#1b1e1f', '#1b1e1f', 0.6], ['postcard', 'Seaside', 'Coast Guard', 2, 'zigzag', '#3f6f94', '#e6e1d0', '#8fb3cc'], ['chugger', 'Hazard', 'Hazard', 2, 'stripes', '#e9a92c', '#1b1e1f', '#1b1e1f'],
+  ['popcorn', 'Salted Caramel', 'Brass Rain', 3, 'fade', '#3a2a18', '#e6e1d0', '#d9a13b'], ['woofer', 'Deep Sea', 'Deep Sea', 3, 'galaxy', '#0b2a4a', '#58e0d0', '#58e0d0'], ['rattler', 'Molten Brine', 'Molten Core', 4, 'lava', '#1d1a1a', '#ff8a2a', '#ff6a1f'],
 ]);
 guns(1, [
-  ['rattler', 'Bubblegum', 0, 'dots', '#f28aa5', '#ffffff', '#ffffff'], ['honker', 'Clown Car', 0, 'checks', '#e8553a', '#f6c945', '#ffffff'], ['popper', 'Ticket Stub', 0, 'solid', '#f0a03c', '#7b3fa0', '#f0a03c'],
-  ['popcorn', 'Blue Cinema', 1, 'solid', '#2f7fb8', '#ffffff', '#2f7fb8'], ['woofer', 'Dance Floor', 1, 'checks', '#7b3fa0', '#f6c945', '#f28aa5', 1.4], ['knocker', 'Big Top', 1, 'stripes', '#ffffff', '#e8553a', '#e8553a', 1.6],
-  ['lobber', 'Candy Swirl', 2, 'zigzag', '#ff7fae', '#ffffff', '#7fe3ff'], ['chugger', 'Carousel', 2, 'fade', '#7b3fa0', '#f6c945', '#f28aa5'], ['hose', 'Water Pistol', 2, 'fade', '#19c3e6', '#ff5fa2', '#b6ff5a'],
-  ['postcard', 'Night Ride', 3, 'galaxy', '#2a1147', '#ffd257', '#ff7fd0'], ['honker', 'Golden Parade', 3, 'zigzag', '#ffc928', '#7b1f3a', '#fff2b0'], ['popper', 'Fireworks', 4, 'galaxy', '#140b2e', '#ff4f8b', '#ffe066'],
+  ['rattler', 'Bubblegum', 'Sandstorm', 0, 'camo', '#c2a675', '#5a4a30', '#8f7446'], ['honker', 'Clown Car', 'Checkpoint', 0, 'checks', '#a63a28', '#2b2f33', '#e6e1d0'], ['popper', 'Ticket Stub', 'Dune', 0, 'solid', '#c2a675', '#3a2f20', '#c2a675'],
+  ['popcorn', 'Blue Cinema', 'Blue Steel', 1, 'solid', '#3f5a76', '#c0c8cc', '#3f5a76'], ['woofer', 'Dance Floor', 'Sand Grid', 1, 'checks', '#a88b5c', '#2b2f33', '#c8b07c', 1.4], ['knocker', 'Big Top', 'Signal Flag', 1, 'stripes', '#e6e1d0', '#2b2f33', '#a63a28', 1.6],
+  ['lobber', 'Candy Swirl', 'Mirage', 2, 'zigzag', '#c8743a', '#e6e1d0', '#e9c98a'], ['chugger', 'Carousel', 'Sunset Patrol', 2, 'fade', '#3a2440', '#e9a92c', '#c8553a'], ['hose', 'Water Pistol', 'Oasis', 2, 'fade', '#1f7f86', '#e6e1d0', '#8fd08a'],
+  ['postcard', 'Night Ride', 'Desert Night', 3, 'galaxy', '#161a33', '#e9c25a', '#8f9fe0'], ['honker', 'Golden Parade', 'Golden Parade', 3, 'zigzag', '#e8b83c', '#5a1f24', '#fff2b0'], ['popper', 'Fireworks', 'Tracer Fire', 4, 'galaxy', '#12100e', '#ff6a2a', '#ffd25a'],
 ]);
 guns(2, [
-  ['chugger', 'Snowdrift', 0, 'camo', '#eaf4fb', '#7f9cc0', '#b8d3e8'], ['postcard', 'Pine', 0, 'camo', '#2f5a44', '#e8f6ff', '#5c8f6d'], ['labeler', 'Frostbite', 0, 'solid', '#8fd0ee', '#ffffff', '#8fd0ee'],
-  ['knocker', 'Ski Lodge', 1, 'checks', '#c23b3b', '#5a3420', '#f4ead0'], ['rattler', 'Mint Chip', 1, 'dots', '#9be0c4', '#5a3420', '#5a3420', 0.7], ['popper', 'Icicle', 1, 'fade', '#ffffff', '#2f7fb8', '#7fd0ee'],
-  ['hose', 'Glacier', 2, 'zigzag', '#2f7fb8', '#ffffff', '#bfe8ff'], ['honker', 'Raspberry', 2, 'fade', '#e2336b', '#ffffff', '#ff9ec1'], ['lobber', 'Avalanche', 3, 'galaxy', '#3b5f8a', '#ffffff', '#ffffff'],
-  ['labeler', 'Northern Lights', 3, 'fade', '#1b1f4a', '#9dffcf', '#3affb0'], ['popcorn', 'Volcano Sundae', 4, 'lava', '#3a1420', '#ffd257', '#ff5a1f'], ['woofer', 'Black Ice', 4, 'lava', '#0a0f1c', '#7fe9ff', '#43c8ff'],
+  ['chugger', 'Snowdrift', 'Snowdrift', 0, 'camo', '#eaf4fb', '#7f9cc0', '#b8d3e8'], ['postcard', 'Pine', 'Pine', 0, 'camo', '#2f5a44', '#e8f6ff', '#5c8f6d'], ['labeler', 'Frostbite', 'Frostbite', 0, 'solid', '#8fb8c8', '#e8f0f4', '#8fb8c8'],
+  ['knocker', 'Ski Lodge', 'Winter Plaid', 1, 'checks', '#8f2f2f', '#2f2620', '#e6e1d0'], ['rattler', 'Mint Chip', 'Icebreaker', 1, 'camo', '#9fc4cc', '#2b3a42', '#5d8894', 0.7], ['popper', 'Icicle', 'Icicle', 1, 'fade', '#ffffff', '#2f6f98', '#7fc0de'],
+  ['hose', 'Glacier', 'Glacier', 2, 'zigzag', '#2f6f98', '#ffffff', '#bfe0ee'], ['honker', 'Raspberry', 'Red Alert', 2, 'fade', '#7f1c1c', '#e6e1d0', '#e0503a'], ['lobber', 'Avalanche', 'Avalanche', 3, 'galaxy', '#3b5f8a', '#ffffff', '#ffffff'],
+  ['labeler', 'Northern Lights', 'Northern Lights', 3, 'fade', '#1b1f4a', '#9dffcf', '#3affb0'], ['popcorn', 'Volcano Sundae', 'Eruption', 4, 'lava', '#2a1614', '#ffd257', '#ff5a1f'], ['woofer', 'Black Ice', 'Black Ice', 4, 'lava', '#0a0f1c', '#7fe9ff', '#43c8ff'],
 ]);
-wear('hat', 0, 'Traffic cone', 0, HAT0); wear('hat', 0, 'Saucepan', 1, HAT0 + 1); wear('hat', 0, 'Octopus', 3, HAT0 + 2);
-wear('hat', 1, 'Doughnut', 1, HAT0 + 3); wear('hat', 1, 'Top hat', 2, HAT0 + 4); wear('hat', 1, 'Crown', 4, HAT0 + 5);
-wear('hat', 2, 'Headphones', 1, HAT0 + 6); wear('hat', 2, 'Horned helmet', 2, HAT0 + 7); wear('hat', 2, 'Halo', 4, HAT0 + 8);
-wear('face', 0, 'Diving mask', 2, FACE0); wear('face', 1, 'Star glasses', 2, FACE0 + 1); wear('face', 2, 'Robot visor', 3, FACE0 + 2);
-suit(0, 'Polka dots', 1, 'dots', '#fff6de', '#fff6de'); suit(0, 'Factory camo', 2, 'camo', '#3b3a2c', '#3b3a2c', 1.4); suit(0, 'Lava lamp', 4, 'lava', '#ffd257', '#22242e');
-suit(1, 'Ringmaster', 1, 'stripes', '#fff1d6', '#22242e', 1.3); suit(1, 'Harlequin', 2, 'checks', '#22242e', '#f6c945', 1.6); suit(1, 'Stardust', 3, 'galaxy', '#ffe066', '#2a1147');
-suit(2, 'Knitted jumper', 0, 'zigzag', '#ffffff', '#5c7fa0'); suit(2, 'Winter camo', 1, 'camo', '#eaf4fb', '#eaf4fb', 1.4); suit(2, 'Aurora', 3, 'fade', '#9dffcf', '#1b1f4a');
+wear('hat', 0, 'Traffic cone', 'Ghillie hood', 0, HAT0); wear('hat', 0, 'Saucepan', 'Steel helmet', 1, HAT0 + 1); wear('hat', 0, 'Octopus', 'Night vision', 3, HAT0 + 2);
+wear('hat', 1, 'Doughnut', 'Headset', 1, HAT0 + 3); wear('hat', 1, 'Top hat', 'Officer cap', 2, HAT0 + 4); wear('hat', 1, 'Crown', 'Golden helmet', 4, HAT0 + 5);
+wear('hat', 2, 'Headphones', 'Ear defenders', 1, HAT0 + 6); wear('hat', 2, 'Horned helmet', 'Pilot helmet', 2, HAT0 + 7); wear('hat', 2, 'Halo', 'Phantom helmet', 4, HAT0 + 8);
+wear('face', 0, 'Diving mask', 'Gas mask', 2, FACE0); wear('face', 1, 'Star glasses', 'Golden glasses', 2, FACE0 + 1); wear('face', 2, 'Robot visor', 'Assault mask', 3, FACE0 + 2);
+suit(0, 'Polka dots', 'Digital camo', 1, 'checks', '#2c3224', '#2c3224', 0.7); suit(0, 'Factory camo', 'Woodland camo', 2, 'camo', '#363d29', '#363d29', 1.4); suit(0, 'Lava lamp', 'Ember', 4, 'lava', '#ffb257', '#22242e');
+suit(1, 'Ringmaster', 'Tiger stripe', 1, 'stripes', '#2b2f33', '#2b2f33', 1.1); suit(1, 'Harlequin', 'Urban grid', 2, 'checks', '#2b2f33', '#6f777b', 1.6); suit(1, 'Stardust', 'Night sky', 3, 'galaxy', '#ffe066', '#161a33');
+suit(2, 'Knitted jumper', 'Cold front', 0, 'zigzag', '#e6eef2', '#5c7080'); suit(2, 'Winter camo', 'Winter camo', 1, 'camo', '#eaf4fb', '#dfe8ec', 1.4); suit(2, 'Aurora', 'Aurora', 3, 'fade', '#9dffcf', '#1b1f4a');
 
 export const ITEMS: readonly Item[] = list;
 const index = new Map(ITEMS.map((q, i) => [q.id, i]));
@@ -86,7 +88,7 @@ export interface Profile { xp: number; coins: number; cases: number[]; items: Re
   badge: Badge;
   /** Totals since the profile page exists. `best` is the most knockouts in one match, `row` counts wins in a row. */
   ko: number; out: number; goals: number; rounds: number; best: number; row: number; bestRow: number; recent: Played[] }
-/** One finished match: won, knockouts, times knocked out, Boombox goals, day. */
+/** One finished match: won, knockouts, times knocked out, beacons planted or disarmed, day. */
 export type Played = [won: 0 | 1, ko: number, out: number, goals: number, day: number];
 export const RECENT = 8;
 export const newProfile = (): Profile => ({ xp: 0, coins: 200, cases: [1, 0, 0], items: {}, gear: Array(SLOTS).fill(null), played: 0, won: 0, badge: [0, 0], ko: 0, out: 0, goals: 0, rounds: 0, best: 0, row: 0, bestRow: 0, recent: [] });

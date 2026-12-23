@@ -5,10 +5,10 @@ import { dress, randomGear, type Gear } from './items.ts';
 
 /** Pictures for a badge and the level that unlocks each. The first shows the player's own figure. */
 export const ICONS = [
-  { id: 'me', level: 1 }, { id: 'star', level: 1 }, { id: 'bolt', level: 1 }, { id: 'pickle', level: 1 }, { id: 'boombox', level: 2 }, { id: 'cat', level: 3 }, { id: 'flame', level: 4 }, { id: 'moon', level: 5 },
-  { id: 'ghost', level: 6 }, { id: 'mushroom', level: 8 }, { id: 'robot', level: 10 }, { id: 'fish', level: 12 }, { id: 'crown', level: 15 }, { id: 'gem', level: 20 }, { id: 'rocket', level: 25 }, { id: 'trophy', level: 30 },
+  { id: 'me', level: 1 }, { id: 'star', level: 1 }, { id: 'bolt', level: 1 }, { id: 'bullet', level: 1 }, { id: 'beacon', level: 2 }, { id: 'wolf', level: 3 }, { id: 'flame', level: 4 }, { id: 'moon', level: 5 },
+  { id: 'skull', level: 6 }, { id: 'grenade', level: 8 }, { id: 'robot', level: 10 }, { id: 'shield', level: 12 }, { id: 'crown', level: 15 }, { id: 'gem', level: 20 }, { id: 'rocket', level: 25 }, { id: 'trophy', level: 30 },
 ] as const;
-export const COLORS = ['#1b8a84', '#e8553a', '#f6c945', '#7b3fa0', '#2f7fb8', '#6fae3a', '#f28aa5', '#33363f'] as const;
+export const COLORS = ['#3f6f94', '#c8743a', '#e9a92c', '#6a4f7d', '#59633f', '#7f949c', '#a63a28', '#2b2f33'] as const;
 /** Picture and background colour of a badge. */
 export type Badge = [icon: number, color: number];
 export const cleanBadge = (v: unknown, level = 1): Badge => {
@@ -18,7 +18,7 @@ export const cleanBadge = (v: unknown, level = 1): Badge => {
 
 /** Titles that come with levels. They also set the frame around a badge. */
 export const TITLES = [
-  { name: 'Newcomer', level: 1 }, { name: 'Regular', level: 5 }, { name: 'Skilled', level: 10 }, { name: 'Veteran', level: 20 }, { name: 'Star', level: 35 }, { name: 'Legend', level: 50 },
+  { name: 'Recruit', level: 1 }, { name: 'Private', level: 5 }, { name: 'Sergeant', level: 10 }, { name: 'Lieutenant', level: 20 }, { name: 'Captain', level: 35 }, { name: 'General', level: 50 },
 ] as const;
 export const titleOf = (level: number) => { let n = 0; while (n + 1 < TITLES.length && level >= TITLES[n + 1].level) n++; return n; };
 
