@@ -506,7 +506,8 @@ export class World {
     if (f.using < need) return;
     f.using = 0;
     if (what === 'plant') {
-      this.bomb = { state: 'planted', x: f.x, y: f.y, z: f.z, by: f.id, t: BOOM_TIME, site: this.map.siteAt(f.x, f.z), prog: 0 };
+      const [x, z] = this.bombSpot(f);
+      this.bomb = { state: 'planted', x, y: f.y, z, by: f.id, t: BOOM_TIME, site: this.map.siteAt(f.x, f.z), prog: 0 };
       this.emit('plant', { i: f.id, site: this.bomb.site }); this.earn(f, POINTS.goal);
       for (const o of this.fighters) o.brain.replan();
     } else {
@@ -514,6 +515,12 @@ export class World {
       this.emit('unplug', { i: f.id }); this.earn(f, POINTS.goal);
       this.endRound(f.squad, 'Boombox unplugged');
     }
+  }
+
+  /** The Boombox goes on the floor in front of whoever plants it, or at their feet when something is in the way. */
+  private bombSpot(f: Fighter): [number, number] {
+    const x = f.x - Math.sin(f.yaw) * 0.6, z = f.z - Math.cos(f.yaw) * 0.6, c = this.map.cellAt(x, z);
+    return this.map.open(c) && this.map.floor[c] === this.map.floorAt(f.x, f.z) && this.map.siteAt(x, z) === this.map.siteAt(f.x, f.z) ? [x, z] : [f.x, f.z];
   }
 
   private stepBomb(dt: number) {

@@ -14,6 +14,8 @@ export class Build {
   lift = 0;
 
   get empty() { return !this.parts.length; }
+  /** Vertices so far. */
+  get count() { return this.parts.reduce((n, g) => n + g.attributes.position.count, 0); }
 
   add(g: THREE.BufferGeometry, color: string | number, p: V3, o: Opt = {}) {
     const q = g.index ? g.toNonIndexed() : g.clone();
@@ -28,11 +30,11 @@ export class Build {
     return this;
   }
   box(w: number, h: number, d: number, c: string | number, p: V3, o?: Opt) { return this.add(new THREE.BoxGeometry(w, h, d), c, p, o); }
-  soft(w: number, h: number, d: number, c: string | number, p: V3, o?: Opt, r = 0.06) { return this.add(new RoundedBoxGeometry(w, h, d, 2, Math.min(r, w / 2.01, h / 2.01, d / 2.01)), c, p, o); }
+  soft(w: number, h: number, d: number, c: string | number, p: V3, o?: Opt, r = 0.06) { return this.add(new RoundedBoxGeometry(w, h, d, Math.min(w, h, d) < 0.06 ? 1 : 2, Math.min(r, w / 2.01, h / 2.01, d / 2.01)), c, p, o); }
   ball(r: number, c: string | number, p: V3, o?: Opt, seg = 14) { return this.add(new THREE.SphereGeometry(r, seg, Math.ceil(seg * 0.7)), c, p, o); }
   tube(r0: number, r1: number, h: number, c: string | number, p: V3, o?: Opt, seg = 14) { return this.add(new THREE.CylinderGeometry(r0, r1, h, seg), c, p, o); }
   /** Cylinder lying along Z, for barrels and scopes. */
   pipe(r0: number, r1: number, len: number, c: string | number, p: V3, seg = 12) { return this.add(new THREE.CylinderGeometry(r0, r1, len, seg), c, p, { r: [-Math.PI / 2, 0, 0] }); }
-  ring(r: number, t: number, c: string | number, p: V3, o?: Opt) { return this.add(new THREE.TorusGeometry(r, t, 8, 18), c, p, o); }
+  ring(r: number, t: number, c: string | number, p: V3, o?: Opt) { return this.add(new THREE.TorusGeometry(r, t, t < 0.02 ? 5 : 8, 18), c, p, o); }
   geo() { const g = mergeGeometries(this.parts); g.computeBoundingSphere(); return g; }
 }

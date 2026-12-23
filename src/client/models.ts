@@ -1,23 +1,17 @@
 // Every model in the game, built from primitives. +Y up, facing -Z, metres.
 import * as THREE from 'three';
 import { LOOK, RAIDER, type Look, type Role } from '../sim/config.ts';
-import { FACE0, HAT0, ITEMS, type Gear, type Paint } from '../sim/items.ts';
+import { FACE0, HAT0 } from '../sim/items.ts';
 import { Build, type V3 } from './build.ts';
-import { paintMaterial } from './paint.ts';
-
-export const vinyl = new THREE.MeshPhongMaterial({ vertexColors: true, shininess: 38, specular: 0x333333 });
-export const glow = new THREE.MeshBasicMaterial({ vertexColors: true });
 
 const INK = '#22242e';
 const cache = new Map<string, THREE.BufferGeometry>();
-const memo = (k: string, f: () => THREE.BufferGeometry) => { let g = cache.get(k); if (!g) cache.set(k, (g = f())); return g; };
-
-export interface FighterParts { root: THREE.Group; torso: THREE.Mesh; head: THREE.Mesh; aim: THREE.Group; armL: THREE.Mesh; mag: THREE.Group; legL: THREE.Mesh; legR: THREE.Mesh; gun: THREE.Group; pack: THREE.Mesh }
+export const memo = (k: string, f: () => THREE.BufferGeometry) => { let g = cache.get(k); if (!g) cache.set(k, (g = f())); return g; };
 
 const HAIR = ['#4a2c1a', '#d9d4c8', '#1f1a1c', '#b5552a'];
 
 /** Head from its parts: skin, face item and hat. "Classic" is what the side normally wears. */
-function head(role: Role, [skinN, hat, face]: Look) {
+export function headGeo(role: Role, [skinN, hat, face]: Look) {
   const b = new Build(), raider = role === RAIDER, skin = LOOK.skin[skinN], hood = '#e8553a', hair = HAIR[(skinN + hat) % 4];
   b.soft(0.51, 0.49, 0.47, skin, [0, 0.245, 0], {}, 0.16);
   for (const s of [-1, 1]) if (!raider || hat) b.ball(0.07, skin, [s * 0.265, 0.24, 0]);
@@ -56,7 +50,7 @@ function head(role: Role, [skinN, hat, face]: Look) {
     b.soft(0.44, 0.34, 0.12, skin, [0, 0.25, -0.2], {}, 0.06);
   } else if (hat === 0) {
     b.tube(0.44, 0.47, 0.045, '#17736f', [0, 0.45, 0.02], {}, 20); b.tube(0.24, 0.3, 0.22, '#1b8a84', [0, 0.56, 0.02], {}, 18); b.tube(0.302, 0.302, 0.06, '#f4ead0', [0, 0.49, 0.02], {}, 18);
-    b.ball(0.24, '#1b8a84', [0, 0.66, 0.02], { s: [1, 0.35, 1] }); b.ball(0.055, '#f6c945', [0, 0.53, -0.28], {}, 8);
+    b.ball(0.24, '#1b8a84', [0, 0.66, 0.02], { s: [1, 0.35, 1] }); b.ball(0.055, '#f6c945', [0, 0.53, -0.28], {}, 8); b.soft(0.53, 0.24, 0.32, hair, [0, 0.36, 0.1], {}, 0.07);
   } else if (hat !== 3) b.soft(0.53, 0.14, 0.5, hair, [0, 0.45, 0.02], {}, 0.06);
   if (hat === 1) { b.add(new THREE.ConeGeometry(0.2, 0.46, 16), '#7b3fa0', [0, 0.73, 0]); for (let k = 0; k < 7; k++) { const h = 0.56 + (k % 3) * 0.1, r = 0.2 * (1 - (h - 0.5) / 0.46); b.ball(0.028, '#f6c945', [Math.sin(k * 2.2) * r, h, Math.cos(k * 2.2) * r], {}, 6); } b.ball(0.06, '#e8553a', [0, 0.97, 0]); }
   if (hat === 2) { b.tube(0.23, 0.3, 0.36, '#9fb4c0', [0, 0.65, 0], {}, 18); b.ring(0.3, 0.022, '#7b909c', [0, 0.48, 0], { r: [Math.PI / 2, 0, 0] }); b.ring(0.25, 0.014, '#5d707b', [0, 0.52, -0.02], { r: [0.5, 0, 0] }); }
@@ -77,83 +71,6 @@ function head(role: Role, [skinN, hat, face]: Look) {
   return b.geo();
 }
 
-const CLOTH = ['#e8553a', '#1b8a84'];
-const TROUSERS = ['#4b2e55', '#14304a'];
-/** Marks jacket and trousers so a suit can paint them. */
-const wearable = (role: Role, accent: string) => { const b = new Build(); b.main = CLOTH[role]; b.trims = [accent || TROUSERS[role]]; return b; };
-function torso(role: Role, accent: string) {
-  const b = wearable(role, accent);
-  if (role === RAIDER) {
-    b.soft(0.56, 0.62, 0.4, '#e8553a', [0, 0.31, 0], {}, 0.12);
-    b.soft(0.4, 0.17, 0.06, '#c63f2a', [0, 0.18, -0.19], {}, 0.03);
-    b.box(0.58, 0.075, 0.42, accent || TROUSERS[0], [0, 0.02, 0]); b.box(0.1, 0.09, 0.03, '#f6c945', [0, 0.02, -0.215]);
-    b.box(0.03, 0.18, 0.02, '#fbe8c8', [-0.07, 0.48, -0.2]); b.box(0.03, 0.13, 0.02, '#fbe8c8', [0.07, 0.5, -0.2]);
-  } else {
-    b.soft(0.6, 0.62, 0.42, '#1b8a84', [0, 0.31, 0], {}, 0.12);
-    // Factory apron and badge
-    b.soft(0.42, 0.5, 0.05, '#f4ead0', [0, 0.23, -0.2], {}, 0.02);
-    b.soft(0.24, 0.13, 0.03, '#dccfa8', [0, 0.12, -0.235], {}, 0.01);
-    b.add(new THREE.CylinderGeometry(0.06, 0.06, 0.03, 6), '#f6c945', [-0.12, 0.4, -0.235], { r: [Math.PI / 2, 0, 0] });
-    b.box(0.62, 0.07, 0.44, accent || TROUSERS[1], [0, 0.02, 0]);
-  }
-  return b.geo();
-}
-
-function leg(role: Role, accent: string) {
-  const b = wearable(role, accent), r = role === RAIDER;
-  b.soft(0.23, 0.36, 0.25, accent || TROUSERS[role], [0, -0.17, 0], {}, 0.07);
-  if (r) { b.soft(0.25, 0.17, 0.36, '#fbe8c8', [0, -0.44, -0.04], {}, 0.06); b.box(0.255, 0.05, 0.37, INK, [0, -0.51, -0.04]); } else { b.soft(0.25, 0.28, 0.26, '#f6c945', [0, -0.38, 0], {}, 0.06); b.soft(0.25, 0.14, 0.38, '#f6c945', [0, -0.47, -0.06], {}, 0.06); }
-  return b.geo();
-}
-
-/** One arm, pivoting at its shoulder. Both reach the weapon in front of the chest. */
-function arm(role: Role, left: boolean, accent: string) {
-  const b = wearable(role, accent), cloth = CLOTH[role], glove = accent || (role === RAIDER ? '#4b2e55' : '#f6c945');
-  const limb = (a: THREE.Vector3, z: THREE.Vector3, r: number) => {
-    const d = z.clone().sub(a), e = new THREE.Euler().setFromQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.clone().normalize())), m = a.clone().add(z).multiplyScalar(0.5);
-    b.add(new THREE.CapsuleGeometry(r, d.length(), 4, 10), cloth, [m.x, m.y, m.z], { r: [e.x, e.y, e.z] });
-  };
-  const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
-  if (left) { limb(V(0, 0, 0), V(0.05, -0.17, -0.28), 0.085); limb(V(0.05, -0.17, -0.28), V(0.36, -0.12, -0.62), 0.075); b.ball(0.095, glove, [0.4, -0.13, -0.68]); } else { limb(V(0, 0, 0), V(0.03, -0.2, -0.16), 0.085); limb(V(0.03, -0.2, -0.16), V(-0.16, -0.13, -0.34), 0.075); b.ball(0.095, glove, [-0.19, -0.12, -0.38]); }
-  return b.geo();
-}
-
-export function makeFighter(role: Role, look: Look, gear: Gear = []): FighterParts {
-  const root = new THREE.Group(), accent = LOOK.accent[look[3]], key = `${role}${accent}`;
-  const suit = ITEMS[(gear[2] || 0) - 1]?.paint, body = suit ? paintMaterial(suit, CLOTH[role]) : vinyl;
-  const mesh = (g: THREE.BufferGeometry, m: THREE.Material = body) => new THREE.Mesh(g, m);
-  const t = mesh(memo(`t${key}`, () => torso(role, accent))); t.position.y = 0.55;
-  const h = mesh(memo(`h${role}${look.slice(0, 3)}`, () => head(role, look)), vinyl); h.position.y = 1.2;
-  const lg = memo(`l${key}`, () => leg(role, accent));
-  const legL = mesh(lg), legR = mesh(lg); legL.position.set(-0.15, 0.55, 0); legR.position.set(0.15, 0.55, 0);
-  const aim = new THREE.Group(); aim.position.y = 1.08;
-  const armR = mesh(memo(`r${key}`, () => arm(role, false, accent))), armL = mesh(memo(`a${key}`, () => arm(role, true, accent)));
-  armR.position.x = 0.33; armL.position.x = -0.33;
-  const gun = new THREE.Group(); gun.position.set(0.11, -0.03, -0.42);
-  const mag = new THREE.Group(); mag.visible = false; mag.position.set(0.4, -0.05, -0.68); armL.add(mag);
-  aim.add(armR, armL, gun);
-  const pack = new THREE.Mesh(boomboxGeo(), vinyl); pack.position.set(0, 0.88, 0.36); pack.scale.setScalar(0.85); pack.visible = false;
-  root.add(t, h, legL, legR, aim, pack);
-  return { root, torso: t, head: h, aim, armL, mag, legL, legR, gun, pack };
-}
-
-/** What the left hand brings to the weapon while reloading. */
-export function makeMag(id: string) {
-  return new THREE.Mesh(memo(`m${id}`, () => {
-    const b = new Build();
-    if (id === 'lobber') { b.tube(0.07, 0.07, 0.14, '#a9d86e', [0, 0, 0]); b.tube(0.072, 0.072, 0.03, '#e8553a', [0, 0.085, 0]); }
-    else if (id === 'knocker') for (const s of [-1, 0, 1]) { b.tube(0.026, 0.026, 0.1, '#d6453a', [s * 0.06, 0.01, 0], {}, 8); b.tube(0.028, 0.028, 0.03, '#f6c945', [s * 0.06, -0.05, 0], {}, 8); }
-    else if (id === 'popcorn') { b.box(0.12, 0.14, 0.12, '#e8553a', [0, 0, 0]); b.box(0.04, 0.142, 0.122, '#ffffff', [0, 0, 0]); for (let k = 0; k < 6; k++) b.ball(0.035, '#fff0b8', [Math.sin(k) * 0.04, 0.09, Math.cos(k * 2) * 0.04], {}, 6); }
-    else if (id === 'labeler') b.ring(0.055, 0.035, '#ffffff', [0, 0, 0], { r: [0, Math.PI / 2, 0] });
-    else if (id === 'hose') { b.tube(0.06, 0.06, 0.2, '#7fd0ee', [0, 0, 0]); b.tube(0.03, 0.05, 0.05, '#f6c945', [0, 0.12, 0]); }
-    else if (id === 'rocket') { b.tube(0.06, 0.06, 0.16, '#ffffff', [0, 0, 0]); b.add(new THREE.ConeGeometry(0.075, 0.12, 12), '#e8553a', [0, 0.14, 0]); }
-    else if (id === 'organ') { b.tube(0.05, 0.05, 0.22, '#f4ead0', [0, 0, 0], { r: [0, 0, Math.PI / 2] }); for (const s of [-1, 1]) b.tube(0.06, 0.06, 0.02, '#b8792a', [s * 0.11, 0, 0], { r: [0, 0, Math.PI / 2] }); }
-    else if (id === 'honker') b.ball(0.09, '#d6453a', [0, 0, 0]);
-    else b.soft(0.07, 0.17, 0.1, '#39404f', [0, 0, 0], {}, 0.02).box(0.072, 0.03, 0.102, '#f6c945', [0, 0.05, 0]);
-    return b.geo();
-  }), vinyl);
-}
-
 export const ammoGeo = () => memo('ammo', () => {
   const b = new Build();
   b.soft(0.95, 0.42, 0.62, '#4c8a4f', [0, 0.23, 0], {}, 0.05); b.box(0.97, 0.07, 0.64, '#f4ead0', [0, 0.3, 0]); b.box(0.86, 0.05, 0.53, '#2b3a2d', [0, 0.44, 0]);
@@ -161,101 +78,6 @@ export const ammoGeo = () => memo('ammo', () => {
   for (const s of [-1, 1]) b.box(0.05, 0.06, 0.24, '#2b3a2d', [s * 0.5, 0.26, 0]);
   return b.geo();
 });
-
-// --- Weapons: grip at the origin, muzzle towards -Z -----------------------
-
-const gunBuild: Record<string, (b: Build, m: string, t: string) => number> = {
-  popper: (b, m, t) => {
-    b.soft(0.09, 0.12, 0.34, m, [0, 0.05, -0.1], {}, 0.03); b.pipe(0.05, 0.035, 0.12, t, [0, 0.06, -0.32]); b.ring(0.05, 0.015, INK, [0, 0.06, -0.38]);
-    b.soft(0.075, 0.18, 0.1, INK, [0, -0.07, 0.02], { r: [0.2, 0, 0] }, 0.03); b.ball(0.04, t, [0, 0.13, 0.03], {}, 8); return -0.42;
-  },
-  rattler: (b, m, t) => {
-    b.soft(0.12, 0.14, 0.42, m, [0, 0.05, -0.1], {}, 0.05); b.tube(0.13, 0.13, 0.09, t, [0, -0.06, -0.2], { r: [0, 0, Math.PI / 2] }, 18); b.tube(0.05, 0.05, 0.1, INK, [0, -0.06, -0.2], { r: [0, 0, Math.PI / 2] });
-    b.pipe(0.035, 0.035, 0.2, INK, [0, 0.07, -0.4]); b.pipe(0.055, 0.045, 0.06, t, [0, 0.07, -0.5]);
-    b.soft(0.075, 0.17, 0.1, INK, [0, -0.08, 0.05], { r: [0.2, 0, 0] }, 0.03); b.soft(0.05, 0.1, 0.16, m, [0, 0.03, 0.18], {}, 0.02); return -0.54;
-  },
-  chugger: (b, m, t) => {
-    b.soft(0.11, 0.15, 0.46, m, [0, 0.05, -0.12], {}, 0.04); b.pipe(0.075, 0.075, 0.26, t, [0, 0.06, -0.45]);
-    for (let i = 0; i < 3; i++) b.ring(0.078, 0.012, INK, [0, 0.06, -0.37 - i * 0.075]);
-    b.pipe(0.035, 0.035, 0.18, INK, [0, 0.06, -0.64]); b.pipe(0.06, 0.04, 0.05, m, [0, 0.06, -0.73]);
-    b.soft(0.08, 0.2, 0.12, t, [0, -0.11, -0.18], { r: [-0.25, 0, 0] }, 0.03); b.soft(0.075, 0.17, 0.09, INK, [0, -0.08, 0.05], { r: [0.2, 0, 0] }, 0.03);
-    b.soft(0.07, 0.15, 0.24, t, [0, 0.01, 0.22], {}, 0.03); b.tube(0.02, 0.035, 0.09, INK, [0, 0.16, -0.08]); return -0.77;
-  },
-  knocker: (b, m, t) => {
-    b.soft(0.15, 0.14, 0.3, m, [0, 0.04, -0.05], {}, 0.04); for (const s of [-1, 1]) b.pipe(0.05, 0.05, 0.46, t, [s * 0.052, 0.07, -0.4]);
-    b.soft(0.17, 0.09, 0.2, '#8a5a33', [0, 0, -0.38], {}, 0.03); b.soft(0.08, 0.14, 0.32, '#8a5a33', [0, -0.03, 0.22], { r: [0.2, 0, 0] }, 0.04);
-    b.ring(0.055, 0.016, '#f6c945', [0, 0.05, -0.215]); return -0.64;
-  },
-  postcard: (b, m, t) => {
-    b.soft(0.1, 0.13, 0.5, m, [0, 0.04, -0.12], {}, 0.04); b.pipe(0.032, 0.032, 0.62, INK, [0, 0.06, -0.66]); b.box(0.13, 0.1, 0.09, t, [0, 0.06, -0.98]);
-    b.pipe(0.055, 0.045, 0.28, t, [0, 0.19, -0.1]); b.pipe(0.065, 0.065, 0.04, INK, [0, 0.19, -0.25]); b.box(0.03, 0.06, 0.05, INK, [0, 0.13, -0.1]);
-    b.soft(0.07, 0.17, 0.3, t, [0, 0, 0.26], {}, 0.03); b.soft(0.07, 0.16, 0.09, INK, [0, -0.08, 0.06], { r: [0.2, 0, 0] }, 0.03);
-    b.box(0.012, 0.09, 0.13, '#ffffff', [0.056, 0.05, -0.12]); return -1.04;
-  },
-  lobber: (b, m, t) => {
-    b.pipe(0.13, 0.11, 0.62, m, [0, 0.08, -0.2], 16); b.ring(0.135, 0.025, t, [0, 0.08, -0.51]); b.ring(0.115, 0.02, t, [0, 0.08, 0.1]);
-    b.tube(0.1, 0.1, 0.17, '#a9d86e', [0, 0.27, -0.06]); b.tube(0.105, 0.105, 0.04, t, [0, 0.37, -0.06]); b.ball(0.05, '#4f8a2c', [0.02, 0.27, -0.06], { s: [0.7, 1.4, 0.7] });
-    b.soft(0.08, 0.17, 0.1, INK, [0, -0.1, 0.03], { r: [0.2, 0, 0] }, 0.03); return -0.56;
-  },
-  honker: (b, m, t) => {
-    b.pipe(0.24, 0.05, 0.36, m, [0, 0.07, -0.42], 20); b.ring(0.24, 0.022, t, [0, 0.07, -0.6]); b.pipe(0.05, 0.05, 0.3, t, [0, 0.07, -0.12]);
-    b.ball(0.12, '#d6453a', [0, 0.07, 0.12]); b.soft(0.07, 0.16, 0.09, INK, [0, -0.07, 0.0], { r: [0.2, 0, 0] }, 0.03); b.pipe(0.05, 0.05, 0.02, INK, [0, 0.07, -0.44]); return -0.64;
-  },
-  popcorn: (b, m, t) => {
-    b.box(0.19, 0.2, 0.26, t, [0, 0.16, -0.1]); for (const s of [-1, 0, 1]) b.box(0.03, 0.202, 0.262, m, [s * 0.065, 0.16, -0.1]);
-    for (let i = 0; i < 11; i++) b.ball(0.045, '#fff0b8', [Math.sin(i * 2.4) * 0.065, 0.28 + (i % 3) * 0.02, -0.1 + Math.cos(i * 2.4) * 0.09], {}, 7);
-    b.soft(0.12, 0.1, 0.4, m, [0, 0.02, -0.12], {}, 0.03); b.pipe(0.07, 0.045, 0.34, t, [0, 0.06, -0.4]); b.ring(0.07, 0.016, m, [0, 0.06, -0.57]);
-    b.soft(0.075, 0.17, 0.09, INK, [0, -0.09, 0.05], { r: [0.2, 0, 0] }, 0.03); b.tube(0.02, 0.02, 0.12, INK, [0.14, 0.12, 0], { r: [0, 0, 1.57] }); b.ball(0.035, m, [0.21, 0.12, 0], {}, 8); return -0.6;
-  },
-  woofer: (b, m, t) => {
-    b.soft(0.3, 0.3, 0.26, m, [0, 0.08, -0.36], {}, 0.04); b.pipe(0.13, 0.13, 0.04, INK, [0, 0.08, -0.5], 20); b.pipe(0.095, 0.095, 0.05, t, [0, 0.08, -0.51], 18); b.ball(0.045, '#f4ead0', [0, 0.08, -0.535], {}, 8);
-    for (const x of [-1, 1]) for (const y of [-1, 1]) b.ball(0.018, '#f6c945', [x * 0.12, 0.08 + y * 0.12, -0.49], {}, 6);
-    b.soft(0.1, 0.12, 0.34, INK, [0, 0.04, -0.08], {}, 0.03); b.soft(0.07, 0.14, 0.22, m, [0, 0, 0.18], {}, 0.03); b.soft(0.075, 0.17, 0.09, INK, [0, -0.09, 0.04], { r: [0.2, 0, 0] }, 0.03); b.box(0.04, 0.05, 0.2, t, [0, 0.26, -0.36]); return -0.56;
-  },
-  labeler: (b, m, t) => {
-    b.soft(0.1, 0.13, 0.34, m, [0, 0.05, -0.12], {}, 0.04); b.tube(0.12, 0.12, 0.08, '#ffffff', [0, 0.18, -0.06], { r: [0, 0, Math.PI / 2] }, 20); b.tube(0.05, 0.05, 0.09, t, [0, 0.18, -0.06], { r: [0, 0, Math.PI / 2] });
-    b.box(0.08, 0.05, 0.12, INK, [0, 0.05, -0.33]); b.box(0.075, 0.01, 0.1, '#ffffff', [0, 0.02, -0.42], { r: [0.35, 0, 0] }); b.box(0.05, 0.012, 0.03, '#e8553a', [0, 0.028, -0.42], { r: [0.35, 0, 0] });
-    b.soft(0.075, 0.18, 0.09, t, [0, -0.08, 0.04], { r: [0.2, 0, 0] }, 0.03); return -0.44;
-  },
-  hose: (b, m, t) => {
-    b.tube(0.1, 0.1, 0.3, m, [0, 0.12, 0.05], { r: [Math.PI / 2, 0, 0] }, 16); b.ball(0.1, m, [0, 0.12, 0.2]); b.ball(0.1, m, [0, 0.12, -0.1]); b.box(0.21, 0.04, 0.06, t, [0, 0.12, 0.05]);
-    b.pipe(0.04, 0.04, 0.4, INK, [0, 0.07, -0.3]); b.pipe(0.075, 0.045, 0.1, t, [0, 0.07, -0.54]); for (let i = 0; i < 3; i++) b.ring(0.05, 0.014, t, [0, 0.07, -0.24 - i * 0.08]);
-    b.soft(0.075, 0.17, 0.09, INK, [0, -0.06, 0.03], { r: [0.2, 0, 0] }, 0.03); b.tube(0.035, 0.035, 0.03, '#ffffff', [0, 0.235, 0.05]); return -0.6;
-  },
-  washer: (b, m, t) => {
-    b.soft(0.14, 0.2, 0.4, m, [0, 0.05, -0.02], {}, 0.05); b.tube(0.075, 0.075, 0.26, t, [0, 0.2, 0.02], { r: [Math.PI / 2, 0, 0] }, 16); b.box(0.16, 0.03, 0.3, INK, [0, 0.12, -0.02]);
-    b.tube(0.045, 0.045, 0.03, '#ffffff', [0.085, 0.07, -0.06], { r: [0, 0, Math.PI / 2] }, 14); b.box(0.02, 0.035, 0.008, '#e8553a', [0.1, 0.08, -0.06]);
-    b.pipe(0.03, 0.03, 0.56, INK, [0, 0.07, -0.5]); b.pipe(0.052, 0.052, 0.18, m, [0, 0.07, -0.42]); b.pipe(0.075, 0.035, 0.09, t, [0, 0.07, -0.82]); for (const s of [-1, 1]) b.box(0.03, 0.03, 0.08, t, [s * 0.05, 0.07, -0.76]);
-    b.soft(0.075, 0.17, 0.09, INK, [0, -0.1, 0.06], { r: [0.2, 0, 0] }, 0.03); b.soft(0.07, 0.13, 0.2, t, [0, 0.02, 0.28], {}, 0.03); return -0.87;
-  },
-  organ: (b, m, t) => {
-    b.soft(0.32, 0.26, 0.38, m, [0, 0.05, -0.1], {}, 0.04); b.box(0.33, 0.035, 0.39, t, [0, 0.12, -0.1]); b.box(0.33, 0.035, 0.39, t, [0, -0.03, -0.1]);
-    for (let i = 0; i < 5; i++) { const x = -0.112 + i * 0.056, h = 0.34 + (2 - Math.abs(i - 2)) * 0.08; b.pipe(0.026, 0.026, h, t, [x, 0.06, -0.26 - h / 2], 10); b.ring(0.028, 0.008, INK, [x, 0.06, -0.26 - h]); }
-    for (let i = 0; i < 3; i++) b.tube(0.022, 0.022, 0.12 + (i % 2) * 0.05, t, [-0.09 + i * 0.09, 0.24, -0.06], {}, 10);
-    b.tube(0.016, 0.016, 0.14, INK, [0.22, 0.05, 0], { r: [0, 0, Math.PI / 2] }); b.box(0.02, 0.15, 0.03, INK, [0.29, 0.11, 0]); b.ball(0.035, '#e8553a', [0.32, 0.18, 0], {}, 8);
-    b.soft(0.075, 0.17, 0.09, INK, [0, -0.13, 0.05], { r: [0.2, 0, 0] }, 0.03); return -0.78;
-  },
-  rocket: (b, m, t) => {
-    b.pipe(0.115, 0.115, 0.74, m, [0, 0.12, -0.18], 18); for (const z of [0.16, -0.12, -0.54]) b.ring(0.118, 0.022, t, [0, 0.12, z]);
-    b.tube(0.075, 0.075, 0.2, '#ffffff', [0, 0.12, -0.52], { r: [Math.PI / 2, 0, 0] }, 14); b.add(new THREE.ConeGeometry(0.09, 0.17, 14), '#e8553a', [0, 0.12, -0.69], { r: [-Math.PI / 2, 0, 0] });
-    for (let k = 0; k < 4; k++) { const a = (k * Math.PI) / 2 + 0.78; b.box(0.02, 0.13, 0.15, t, [Math.sin(a) * 0.15, 0.12 + Math.cos(a) * 0.15, 0.12], { r: [0, 0, -a] }); }
-    b.box(0.03, 0.09, 0.03, INK, [0.1, 0.27, -0.2]); b.ring(0.04, 0.01, INK, [0.1, 0.33, -0.2]); b.soft(0.075, 0.17, 0.09, INK, [0, -0.07, 0.0], { r: [0.2, 0, 0] }, 0.03); b.soft(0.06, 0.13, 0.07, INK, [0, -0.05, -0.3], {}, 0.02); return -0.8;
-  },
-};
-const PAINT: Record<string, [string, string]> = {
-  popper: ['#f4ead0', '#e8553a'], rattler: ['#5b4b9a', '#f6c945'], chugger: ['#2f7fb8', '#f4ead0'], knocker: ['#b8432f', '#39404f'],
-  postcard: ['#3c8f63', '#e8553a'], lobber: ['#e98a2c', '#39404f'], honker: ['#f6c945', '#b8792a'], popcorn: ['#e8553a', '#ffffff'], woofer: ['#7b3fa0', '#ff7a59'], labeler: ['#1b8a84', '#f6c945'], hose: ['#58b6d8', '#f6c945'],
-  washer: ['#f6c945', '#2b3a6b'], organ: ['#8c2f39', '#f2c14e'], rocket: ['#2b3a6b', '#ff7a59'],
-};
-const GOLD: Paint = { p: 'solid', c: ['#ffc928', '#fff2b0', '#ffc928'] };
-/** Skin number for the golden weapon a card or crate can give. It always shows, so others are warned. */
-export const GOLDEN = -1;
-/** `skin` is an item number + 1, 0 for the plain weapon, or GOLDEN. */
-export function makeGun(id: string, skin = 0): { mesh: THREE.Mesh; muzzle: number } {
-  const g = memo(`g${id}`, () => { const b = new Build(); b.main = '#fffffe'; b.trims = ['#fffffd']; const z = gunBuild[id](b, b.main, b.trims[0]); const geo = b.geo(); geo.userData.muzzle = z; return geo; });
-  const [m, t] = PAINT[id], paint = skin === GOLDEN ? GOLD : ITEMS[skin - 1]?.paint ?? { p: 'solid', c: [m, t, m] };
-  return { mesh: new THREE.Mesh(g, paintMaterial(paint as Paint)), muzzle: g.userData.muzzle };
-}
 
 /** Case for skins: a chunky box with a band and a lock. */
 export const caseGeo = (a: string, c: string) => memo(`case${a}`, () => {
@@ -267,14 +89,22 @@ export const caseGeo = (a: string, c: string) => memo(`case${a}`, () => {
 });
 
 export const boomboxGeo = () => memo('boombox', () => {
-  const b = new Build();
-  b.soft(0.74, 0.4, 0.22, '#7b3fa0', [0, 0.2, 0], {}, 0.05); b.box(0.64, 0.07, 0.02, '#f6c945', [0, 0.33, -0.115]);
+  const b = new Build(), up: V3 = [Math.PI / 2, 0, 0], P = '#7b3fa0', EDGE = '#5d2f7d';
+  b.soft(0.74, 0.4, 0.2, P, [0, 0.2, 0], {}, 0.045); for (const y of [0.012, 0.388]) b.soft(0.75, 0.024, 0.212, EDGE, [0, y, 0], {}, 0.01); for (const x of [-1, 1]) for (const y of [0.05, 0.35]) b.soft(0.07, 0.09, 0.225, INK, [x * 0.35, y, 0], {}, 0.018);
+  // Speakers with cones, rims and bolts
   for (const s of [-1, 1]) {
-    b.tube(0.125, 0.125, 0.04, INK, [s * 0.22, 0.16, -0.115], { r: [Math.PI / 2, 0, 0] }, 18); b.tube(0.085, 0.085, 0.05, '#ff7a59', [s * 0.22, 0.16, -0.12], { r: [Math.PI / 2, 0, 0] }, 16);
-    b.ball(0.035, '#f4ead0', [s * 0.22, 0.16, -0.145], {}, 8); b.box(0.04, 0.12, 0.04, INK, [s * 0.28, 0.45, 0]);
+    b.tube(0.128, 0.128, 0.03, INK, [s * 0.215, 0.165, -0.1], { r: up }, 22); b.ring(0.118, 0.011, '#d5d5d5', [s * 0.215, 0.165, -0.117]); b.tube(0.1, 0.055, 0.02, '#ff7a59', [s * 0.215, 0.165, -0.112], { r: up }, 20); b.ring(0.082, 0.006, '#c94f36', [s * 0.215, 0.165, -0.122]); b.ball(0.036, '#f4ead0', [s * 0.215, 0.165, -0.118], { s: [1, 1, 0.6] }, 10);
+    for (let k = 0; k < 4; k++) b.ball(0.008, '#8a8f99', [s * 0.215 + Math.cos(k * 1.571 + 0.785) * 0.12, 0.165 + Math.sin(k * 1.571 + 0.785) * 0.12, -0.118], {}, 5); b.box(0.035, 0.11, 0.035, INK, [s * 0.28, 0.45, 0]); b.ball(0.017, '#8a8f99', [s * 0.299, 0.42, 0], {}, 6);
   }
-  b.box(0.6, 0.045, 0.05, INK, [0, 0.51, 0]); b.box(0.14, 0.12, 0.03, '#bfeee2', [0, 0.15, -0.11]);
-  b.tube(0.01, 0.01, 0.42, '#d5d5d5', [0.3, 0.58, 0.06], { r: [0, 0, -0.5] }, 6); b.ball(0.022, '#e8553a', [0.4, 0.76, 0.06], {}, 6);
+  // Tape deck, tuning scale and knobs
+  b.soft(0.15, 0.13, 0.02, INK, [0, 0.135, -0.103], {}, 0.008); b.box(0.12, 0.075, 0.01, '#bfeee2', [0, 0.145, -0.112]); for (const s of [-1, 1]) { b.tube(0.015, 0.015, 0.008, '#ffffff', [s * 0.03, 0.145, -0.117], { r: up }, 10); b.box(0.012, 0.004, 0.01, INK, [s * 0.03, 0.145, -0.121]); }
+  b.box(0.46, 0.05, 0.012, '#f6c945', [-0.06, 0.335, -0.102]); for (let k = 0; k < 15; k++) b.box(0.004, k % 5 ? 0.014 : 0.026, 0.004, INK, [-0.26 + k * 0.028, 0.34, -0.109]); b.box(0.007, 0.044, 0.006, '#e8553a', [0.03, 0.335, -0.111]); for (let k = 0; k < 2; k++) { b.tube(0.021, 0.023, 0.03, '#d5d5d5', [0.22 + k * 0.065, 0.335, -0.112], { r: up }, 12); b.box(0.004, 0.017, 0.006, INK, [0.22 + k * 0.065, 0.342, -0.129]); }
+  // Row of keys on top, a red one for play
+  b.box(0.36, 0.012, 0.09, INK, [0, 0.402, -0.03]); for (let k = 0; k < 6; k++) b.soft(0.046, 0.026, 0.06, k === 3 ? '#e8553a' : '#f4ead0', [-0.14 + k * 0.056, 0.415, -0.03], {}, 0.008);
+  b.soft(0.6, 0.05, 0.055, INK, [0, 0.51, 0], {}, 0.02); for (let k = 0; k < 7; k++) b.box(0.012, 0.056, 0.06, '#39404f', [-0.09 + k * 0.03, 0.51, 0]);
+  b.tube(0.007, 0.01, 0.4, '#d5d5d5', [0.3, 0.57, 0.06], { r: [0, 0, -0.5] }, 6); b.ball(0.02, '#e8553a', [0.396, 0.746, 0.06], {}, 8);
+  // Back: battery hatch, vents, screws
+  b.soft(0.3, 0.14, 0.012, EDGE, [0, 0.12, 0.1], {}, 0.005); b.box(0.06, 0.014, 0.012, INK, [0, 0.182, 0.105]); for (let k = 0; k < 6; k++) b.box(0.2, 0.008, 0.008, INK, [-0.17, 0.25 + k * 0.018, 0.1]); b.box(0.14, 0.08, 0.006, '#f4ead0', [0.17, 0.29, 0.101]); for (let k = 0; k < 3; k++) b.box(0.1, 0.007, 0.004, '#8a8f99', [0.17, 0.31 - k * 0.02, 0.105]);
   return b.geo();
 });
 

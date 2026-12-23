@@ -175,7 +175,7 @@ export class Room {
       f: w.fighters.map((f) => [
         f.id, r2(f.x), r2(f.y), r2(f.z), r2(f.yaw), r2(f.pitch), Math.ceil(f.hp), f.armor,
         (f.alive ? FLAG.alive : 0) | (f.ground ? FLAG.ground : 0) | (f.using > 0 ? FLAG.using : 0) | (f.reloadT > 0 ? FLAG.reloading : 0) | (f.gold ? FLAG.gold : 0) | (b.state === 'held' && b.by === f.id ? FLAG.carrier : 0) | (f.rushT > 0 ? FLAG.rush : 0) | (f.slowT > 0 ? FLAG.slow : 0) | (f.markT > 0 ? FLAG.marked : 0) | (f.slide > 0 ? FLAG.slide : 0) | (sprintOf(f) > 0.5 ? FLAG.sprint : 0) | (f.blindT > 0.5 ? FLAG.blind : 0),
-        f.weapon, f.kills, f.deaths, f.assists,
+        f.weapon, f.kills, f.deaths, f.assists, Math.ceil((f.ammo / w.magOf(f)) * 10), Math.round((f.using / this.needOf(w, f)) * 100),
       ]),
       j: w.jars.map((j) => [j.id, r2(j.x), r2(j.y), r2(j.z), j.kind]),
       z: w.zones.map((z) => [z.id, z.kind === 'flour' ? 0 : 1, z.x, r2(z.y), z.z, z.r, r2(z.t)]),
@@ -186,9 +186,11 @@ export class Room {
     };
   }
 
+  /** Seconds that planting or unplugging takes somebody. */
+  private needOf(w: World, f: Fighter) { return (w.roleOf(f.squad) === RAIDER ? PLANT_TIME : UNPLUG_TIME) / (PERKS[f.perk].id === 'hands' ? 2 : 1); }
+
   private self(w: World, f: Fighter): Snap['me'] {
-    const e = w.envOf(f), can = w.canUse(f);
-    const need = (w.roleOf(f.squad) === RAIDER ? PLANT_TIME : UNPLUG_TIME) / (PERKS[f.perk].id === 'hands' ? 2 : 1);
+    const e = w.envOf(f), can = w.canUse(f), need = this.needOf(w, f);
     return {
       ack: f.ack, x: f.x, y: f.y, z: f.z, vx: f.vx, vy: f.vy, vz: f.vz, ground: f.ground, jumps: f.jumps, held: f.held, slide: f.slide, run: f.run,
       speed: e.speed, gravity: e.gravity, mj: e.jumps, frozen: e.frozen,
