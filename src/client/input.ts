@@ -20,6 +20,8 @@ const $ = (id: string) => document.getElementById(id)!;
 
 export class Input {
   mx = 0; mz = 0; lookX = 0; lookY = 0; touch = matchMedia('(pointer: coarse)').matches;
+  /** Called when the player wants to look at the weapon. */
+  onLook = () => {};
   down = { fire: false, jump: false, reload: false, use: false, jar: false, slide: false, skill: false };
   /** Chosen kind of grenade. Holding its button aims, letting go throws. */
   nade = 0; toss = false;
@@ -75,6 +77,7 @@ export class Input {
       for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(t, () => { if (k === 'jar' && this.down.jar && t === 'pointerup') this.toss = true; this.down[k] = false; b.classList.remove('on'); });
     }
     $('b-zoom').addEventListener('pointerdown', (e) => { e.stopPropagation(); this.zoom = !this.zoom; });
+    $('gunbox').addEventListener('pointerdown', (e) => { e.stopPropagation(); this.onLook(); });
     $('b-swap').addEventListener('pointerdown', (e) => { e.stopPropagation(); this.onSwap(); });
     $('b-view').addEventListener('pointerdown', (e) => { e.stopPropagation(); this.onView(); });
 
@@ -87,6 +90,7 @@ export class Input {
       if (e.code === 'KeyV') this.onView();
       if (/^Digit[1-7]$/.test(e.code)) this.onCard(+e.code[5] - 1);
       if (e.code === 'KeyX') this.onSwap();
+      if (e.code === 'KeyT') this.onLook();
       if (e.code === 'KeyQ') this.onNade(-1);
       this.fromKeys();
     });

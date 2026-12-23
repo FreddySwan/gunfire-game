@@ -36,6 +36,8 @@ export class Sway {
   /** Steps: sideways, up, and how strong they are. */
   stepX = 0; stepY = 0; lift = 0;
   readonly kick = new Kick();
+  /** Sideways part of the recoil, a little different with every shot. */
+  readonly twist = new Kick(19, 0.8);
   private yaw = NaN; private pitch = 0; private phase = 0; private a = new Soft(); private b = new Soft(); private pace = new Soft(); private air = new Soft();
 
   update(m: Motion, dt: number) {
@@ -46,6 +48,6 @@ export class Sway {
     const k = this.pace.to(m.ground ? m.pace : 0, 14, dt); this.phase += dt * 9 * k;
     // Squared rather than folded over, so the weapon does not bounce off its lowest point.
     this.stepX = Math.cos(this.phase) * k; this.stepY = Math.sin(this.phase) ** 2 * k;
-    this.lift = this.air.to(m.ground ? 0 : Math.max(-9, Math.min(7, m.up)), 13, dt); this.kick.update(dt);
+    this.lift = this.air.to(m.ground ? 0 : Math.max(-9, Math.min(7, m.up)), 13, dt); this.kick.update(dt); this.twist.update(dt);
   }
 }

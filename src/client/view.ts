@@ -9,7 +9,8 @@ import { Rig, ease } from './rig.ts';
 import { fly } from '../sim/world.ts';
 import { CASES, ITEMS, type Gear, type Item } from '../sim/items.ts';
 import { paintTime } from './paint.ts';
-import { PLANT_SIDE, clamp, plantAt, ramp, disarmAt, type P3 } from './anim.ts';
+import { LOOK_OVER, PLANT_SIDE, SHOW, THROW, clamp, lookOver, plantAt, ramp, disarmAt, showAt, tossAt, type P3 } from './anim.ts';
+import { castGeo, sentryModel } from './skills.ts';
 import { UNDER, makeArms, makeFighter, place, type Arm } from './body.ts';
 import { Gun } from './guns.ts';
 import { Sway, type Motion } from './sway.ts';
@@ -116,31 +117,56 @@ export class Stage {
   /** The weapon and both arms as their owner sees them. `work` is the share of planting or disarming that is done, or -1. */
   handsUpdate(role: Role, look: Look, gear: Gear, weapon: number, skin: number, dt: number, motion: Motion, reload: number, ammo: number, zoom: number, work: number) {
     const key = `${role},${weapon},${skin},${look[3]},${gear[2]}`;
-    if (key !== this.handKey) {
-      if (!this.handKey.startsWith(`${role},${weapon},`)) this.drawn = 0;
+    // Another weapon: the old one goes down first.
+    const other = !this.handKey.startsWith(`${role},${weapon},`), gone = other && this.handGun && this.handWeapon >= 0;
+    if (!other) this.lowered = Math.max(0, this.lowered - dt / 0.11);
+    if (gone && this.lowered < 1) { this.lowered = Math.min(1, this.lowered + dt / 0.11); reload = 0; ammo = this.handAmmo; if (zoom > 1) zoom = 1; }
+    else if (key !== this.handKey) {
+      if (other) this.drawn = 0; this.lowered = 0; this.looked = 9; this.handWeapon = weapon;
       this.handKey = key; this.handRoot.clear(); this.handGun?.dispose(); for (const a of this.arms ? [this.arms.L, this.arms.R] : []) this.hands.remove(a.upper, a.fore, a.hand);
       const g = this.handGun = new Gun(WEAPONS[weapon].id, skin); this.handRoot.add(g.mesh); this.arms = makeArms(role, look, gear); for (const a of [this.arms.L, this.arms.R]) this.hands.add(a.upper, a.fore, a.hand);
       g.onShell = (kind) => this.fx.shell(kind, this.handWorld(g.port), new THREE.Vector3(1, 0.1, 0).applyQuaternion(this.cam.quaternion));
       g.onDrop = (clip) => { const m = new THREE.Matrix4().multiplyMatrices(this.cam.matrixWorld, g.mesh.matrixWorld); clip.applyMatrix4(m); clip.userData.size = 1; const s = this.cam.rotation.y; this.fx.drop(clip, -Math.cos(s) * 0.9, -2.2, Math.sin(s) * 0.9, LITTER); };
     }
+    this.handAmmo = ammo;
     const g = this.handGun!, arms = this.arms!, narrow = this.cam.aspect < 1, r = g.update(dt, ammo, reload);
-    const v = this.sway; v.update(motion, dt); this.breath += dt; this.drawn = Math.min(1, this.drawn + dt / 0.32); const kick = v.kick.v, away = 1 - ramp(this.drawn, 0, 1), blow = g.swing;
+    const v = this.sway; v.update(motion, dt); this.breath += dt; this.drawn = Math.min(1, this.drawn + dt / 0.3); const kick = v.kick.v, twist = v.twist.v * this.side, away = Math.max(1 - ramp(this.drawn, 0, 1), this.lowered ** 2), blow = g.swing, way = g.blow, home: P3 = [-0.3, -0.5, -0.2];
+    // Turning the weapon over stops as soon as it is needed.
+    this.looked += dt; if (this.looked < LOOK_OVER - 0.3 && (reload > 0 || zoom > 1 || work >= 0 || this.free < 1 || this.rush > 0.6)) this.looked = LOOK_OVER - 0.3; const over = lookOver(this.looked);
+    this.free = Math.min(1, this.free + dt / (this.casting ? SHOW : THROW)); const act = this.free < 1 ? (this.casting ? showAt : tossAt)(this.free, home) : null, off = act?.on ?? 0, run = Math.min(1.3, this.rush);
     this.aimed += ((zoom > 1 && reload <= 0 ? 1 : 0) - this.aimed) * ease(13, dt);
     // Reload and work bring the hands to the middle of the view. Aiming lines the sights up just below the crosshair.
     const a = this.aimed, busy = r.tilt, on = work >= 0; this.handWork += ((on ? 1 : 0) - this.handWork) * ease(9, dt); this.handWorkT = on ? this.handWorkT + dt : 0;
     const w = this.handWork, calm = 1 - a * 0.8, tall = g.def.exit[1] > 0 ? 1 : 0, base: P3 = [(narrow ? 0.14 : 0.25) * (1 - a), -0.25 + 0.03 * a - tall * (0.045 + 0.15 * busy), -0.56 + 0.06 * a];
-    this.handRoot.position.set(base[0] + v.stepX * 0.011 * calm + v.turn * 0.045 * calm - blow * (narrow ? 0.05 : 0.12) - busy * (narrow ? 0.05 : 0.12), base[1] + busy * 0.035 + r.tap * 0.03 + v.stepY * 0.014 * calm - v.tilt * 0.03 * calm - v.lift * 0.0045 * calm - away * 0.34 + blow * 0.07 - this.rush * 0.06 - w * 0.7 + Math.sin(this.breath * 1.9) * 0.003, base[2] + kick * (0.07 - 0.03 * a) - busy * 0.04 - blow * 0.16);
-    this.handRoot.rotation.set(kick * 0.13 * (1 - a * 0.6) - v.tilt * 0.05 * calm - away * 0.7 - blow * 0.72 + busy * (0.28 - 0.2 * tall) - r.tap * 0.08, 0.05 * (1 - a) - v.turn * 0.06 * calm + busy * 0.42 + this.rush * 0.4, busy * -0.42 + v.turn * 0.07 * calm + blow * 0.5); this.handRoot.updateMatrix();
+    const hit = g.def.melee ? blow : 0, step = 0.011 * calm * (1 + 1.6 * run);
+    this.handRoot.position.set(base[0] + v.stepX * step + v.turn * 0.045 * calm - hit * way.side * (narrow ? 0.12 : 0.26) - busy * (narrow ? 0.05 : 0.12) + twist * 0.012 * calm + off * 0.05 - over.up * (narrow ? 0.02 : 0.13),
+      base[1] + busy * 0.035 + r.tap * 0.03 + v.stepY * 0.014 * calm * (1 + 0.7 * run) - v.tilt * 0.03 * calm - v.lift * 0.0045 * calm - away * 0.34 + hit * (0.13 - way.down * 0.06) - run * 0.05 - w * 0.7 - off * 0.05 + over.up * 0.07 + Math.sin(this.breath * 1.9) * 0.003 * (1 - a * 0.6),
+      base[2] + kick * (0.07 - 0.03 * a) - busy * 0.04 - hit * way.push + run * 0.03);
+    this.handRoot.rotation.set(kick * 0.13 * (1 - a * 0.6) - v.tilt * 0.05 * calm - away * 0.7 - hit * way.down * 0.72 + busy * (0.28 - 0.2 * tall) - r.tap * 0.08 - run * 0.1 + over.up * 0.12,
+      0.05 * (1 - a) - v.turn * 0.06 * calm + busy * 0.42 + run * 0.46 + twist * 0.05 * (1 - a * 0.7) + hit * way.side * 0.75 + over.yaw, busy * -0.42 + v.turn * 0.07 * calm + hit * way.roll - twist * 0.09 * (1 - a * 0.6) + run * 0.14 + v.stepX * 0.05 * run - off * 0.12 + over.roll); this.handRoot.updateMatrix();
     const M = this.handRoot.matrix, turn = new THREE.Quaternion().setFromRotationMatrix(M), grip = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.22, 0, 0)), press = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.95, 0, 0));
     const kind = role === RAIDER, floor = -0.42 - 0.75 * (1 - ramp(w, 0.2, 1)), job = w > 0.02 ? (kind ? plantAt(Math.max(0.38, work), this.handWorkT, floor) : disarmAt(clamp(work), this.handWorkT, [0, floor, -0.62])) : null, from = kind ? 0.8 * (1 - ramp(work, 0.04, 0.34)) : 0, set = (p: P3): THREE.Vector3 => new THREE.Vector3(p[0] - (kind ? PLANT_SIDE : 0), p[1] - from, p[2] - 0.15);
     this.handBox.visible = !!job && w > 0.05; if (job) { this.handBox.position.copy(set(job.box)); this.handBox.rotation.set(0.22, kind ? job.spin : Math.PI, 0); this.handBox.scale.setScalar(0.9); }
     const right = new THREE.Vector3(0, -0.062, 0.03).applyMatrix4(M), qr = turn.clone().multiply(grip), left = new THREE.Vector3(...r.hand).applyMatrix4(M), ql = turn.clone().multiply(g.def.hold[2] < -0.1 ? UNDER.clone().slerp(grip, r.grip) : grip);
+    // The left hand leaves a two-handed weapon to throw or to show something. Only then is it seen without one.
+    if (act) { left.lerp(new THREE.Vector3(...act.hand), off); ql.slerp(this.casting ? grip : press, off * 0.8); }
+    this.item.visible = !!act?.held; if (act?.held) { this.item.scale.setScalar(this.casting ? 1 : this.small); this.item.position.set(act.hand[0], act.hand[1] + 0.045, act.hand[2] - 0.02); this.item.rotation.set(this.casting ? -0.25 : this.free * 5, this.casting ? 0.3 : 0, 0); }
     if (job) { right.lerp(set(job.right), w); left.lerp(set(job.left), w); qr.slerp(press, w); ql.slerp(press, w); }
     place(arms.R, 1, [0.36 - a * 0.16, -0.5, -0.12], right, qr, [0.8, -1, 0.3]); place(arms.L, -1, [-0.12 * (1 - a) - 0.12 * w, -0.52, -0.3 + 0.1 * w], left, ql, [-0.8, -1, 0.1]);
   }
   private breath = 0; private cold = true;
-  handsKick() { this.sway.kick.shot(); }
-  handsFire(size: number) { if (!this.handGun?.def.melee) this.sway.kick.shot(size); this.handGun?.fire(); }
+  /** The weapon that is still being put away, its ammunition, and how far down it is. */
+  private handWeapon = -1; private handAmmo = 1; private lowered = 0; private side = 1; private looked = 9;
+  /** What the left hand throws or shows, and how far along that is. */
+  private item = new THREE.Mesh(undefined, vinyl); private free = 1; private casting = false; private small = 1;
+  private take(geo: THREE.BufferGeometry, show: boolean) { this.item.geometry = geo; this.casting = show; this.free = 0; if (!this.item.parent) this.hands.add(this.item); }
+  handsToss(kind: number) { this.take(nadeGeo(kind), false); this.small = 0.5; }
+  private props = new Map<number, THREE.BufferGeometry>();
+  /** The gesture that goes with the skill of a class. */
+  handsCast(cls: number) { if (cls < 1 || cls > 3) { this.sway.kick.shot(0.7); return; } let g = this.props.get(cls); if (!g) this.props.set(cls, (g = castGeo(cls))); this.take(g, cls === 3); this.small = 1; }
+  /** Turns the weapon over to look at it. */
+  handsLook() { if (this.looked > LOOK_OVER) this.looked = 0; }
+  handsFire(size: number) { this.looked = Math.max(this.looked, LOOK_OVER - 0.2); this.side = Math.random() * 2 - 1; if (!this.handGun?.def.melee) { this.sway.kick.shot(size); this.sway.twist.shot(size); } this.handGun?.fire(); }
   /** A point on the first-person weapon, in the world. */
   private handWorld(p: P3) { return new THREE.Vector3(...p).applyMatrix4(this.handRoot.matrixWorld).applyQuaternion(this.cam.quaternion).add(this.cam.position); }
   handMuzzleWorld() { return this.handWorld([0, 0.06, this.handGun?.muzzle ?? -0.5]); }
@@ -241,6 +267,7 @@ export class Thumbs {
   }
   box(c: number) { return this.shoot(`c${c}`, () => new THREE.Mesh(caseGeo(CASES[c].colors[0], CASES[c].colors[1]), vinyl), () => { this.cam.position.set(1.7, 1.55, -2.75); this.cam.lookAt(0, 0.42, 0); }); }
   nade(kind: number) { return this.shoot(`n${kind}`, () => new THREE.Mesh(nadeGeo(kind), vinyl), () => { this.cam.position.set(0.92, 0.4, -0.66); this.cam.lookAt(0, 0.03, 0); }); }
+  sentry() { return this.shoot('sentry', sentryModel, () => { this.cam.position.set(1.9, 1.3, -2.5); this.cam.lookAt(0, 0.44, -0.08); }); }
   /** Gives the graphics memory back before a match. Finished pictures stay. */
   rest() { this.r?.dispose(); this.r?.forceContextLoss(); this.r = null; this.cv = Object.assign(document.createElement('canvas'), { width: 280, height: 140 }); }
 }

@@ -133,7 +133,7 @@
   <div id="marks"></div>
   <div id="goal"><svg viewBox="0 0 24 24"><path d="M3 9h18v10H3zM7 9V5h10v4"/><circle cx="8" cy="14" r="2"/><circle cx="16" cy="14" r="2"/></svg><span></span></div>
   <div id="cross"><i></i><i></i><i></i><i></i></div><div id="ring"><svg viewBox="0 0 44 44"><circle cx="22" cy="22" r="18"/><circle id="ringv" cx="22" cy="22" r="18"/></svg><b id="ringt"></b></div><div id="mark"><i></i><i></i><i></i><i></i></div>
-  <div id="hurt"></div><div id="dirs"></div>
+  <div id="aura"></div><div id="hurt"></div><div id="dirs"></div>
   <div id="pops"></div>
   <div id="life"><div id="perk"></div><div id="hpbox"><svg viewBox="0 0 24 24"><path d="M12 20.5S3.5 15 3.5 9A4.5 4.5 0 0 1 12 7a4.5 4.5 0 0 1 8.5 2c0 6-8.5 11.5-8.5 11.5z"/></svg><b id="hpn">100</b><div class="bar"><i id="hplag"></i><i id="hp"></i></div></div><div id="arbox"><svg viewBox="0 0 24 24"><path d="M12 3l8 3v5c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6z"/></svg><b id="arn"></b><div class="bar"><i id="ar"></i></div></div></div>
   <div id="gun"><div id="slots"></div><div id="gunbox"><img id="gpic" alt=""><div><span id="gname"></span><div id="count2"><b id="ammo"></b><span id="spare"></span></div><div id="mag"><i></i></div></div></div></div>
@@ -182,7 +182,9 @@
     <li><b>Wardens</b> stop them, or hold Disarm next to the planted beacon for 5 seconds.</li>
     <li><b>Cards:</b> before every round, keep one of three random weapon and perk pairs.</li>
     <li><b>Points:</b> a knockout, planting and disarming give 100 each, and every round adds a little. Spend them before a round on a golden or much stronger weapon. It lasts for that round.</li>
-    <li><b>Classes:</b> choose one before a round. Each has an advantage and a weapon that nobody else gets. It is always on your first card.</li>
+    <li><b>Classes:</b> choose one before a round. Each has an advantage, a skill and two weapons that nobody else gets. The big one is always on your first card.</li>
+    <li><b>Skills:</b> Assault dashes, Medic heals everybody nearby, Engineer sets up a sentry gun, Sniper reveals enemies, Heavy raises a shield. After use a skill needs time to recharge.</li>
+    <li><b>Hits:</b> a white number is a hit, orange a head shot, light blue is armor or a shield. The bar next to it is what the enemy has left.</li>
     <li><b>Cover:</b> wooden crates let bullets through and fall apart after enough hits. Red barrels explode. Sandbags, tanks and walls hold.</li>
     <li><b>Grenades:</b> one of each kind every round. The frag grenade explodes, smoke hides everyone, the flashbang blinds whoever looks at it, and the incendiary sets the floor on fire. Hold the button to see where it lands, let go to throw.</li>
     <li><b>Moving:</b> run straight ahead without shooting and you start to sprint. Slide to duck under shots. Jump at a tall crate to climb it.</li>
@@ -190,12 +192,12 @@
     <li><b>Health</b> slowly returns up to 60 when nobody has hit you for 5 seconds.</li>
     <li><b>Supply crates</b> hold something good. Usually.</li>
     <li><b>Maps:</b> the large ones have long lanes, raised floors and several ways to each site. Launch pads throw you into the air, and ice is slippery.</li>
-    <li><b>Ammo</b> runs out. Green boxes on the map refill it, and come back after 18 seconds. Once your main weapon is empty the pistol comes out, then the shovel, which never runs out. Hit people from behind with it.</li>
+    <li><b>Ammo</b> runs out. Green boxes on the map refill it, and come back after 18 seconds. Once your main weapon is empty the second one comes out, then the melee weapon, which never runs out. Hit people from behind with it.</li>
     <li><b>Critical hits</b> do double damage. A squad that is behind gets more of them.</li>
     <li><b>Aim:</b> stand still or walk slowly for tight shots. Running and long bursts spread them, and every weapon kicks differently.</li>
     <li><b>Levels:</b> every match gives experience and coins, and often a case or a skin. Skins only change looks.</li>
     <li><b>Touch:</b> left thumb moves, right thumb looks. Push the stick a little to walk, all the way to run. Drag the fire button to aim while shooting.</li>
-    <li><b>Keyboard:</b> WASD, mouse, Shift walk, Space jump, C slide, R reload, E plant or disarm, hold G to throw, 1 to 3 or X to switch weapon, Q or 4 to 7 to choose a grenade, V camera, Tab scores.</li>
+    <li><b>Keyboard:</b> WASD, mouse, Shift walk, Space jump, C slide, R reload, E plant or disarm, F skill, hold G to throw, 1 to 3 or X to switch weapon, Q or 4 to 7 to choose a grenade, V camera, T look at the weapon, Tab scores.</li>
   </ul>
   <div class="row"><button id="helpx" class="big">Got it</button></div>
 </div></section>
