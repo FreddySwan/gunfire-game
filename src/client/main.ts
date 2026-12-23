@@ -11,6 +11,7 @@ import './classes.css';
 import './progress.css';
 import * as THREE from 'three';
 import logo from './logo.svg?raw';
+import { LITE } from './look.ts';
 import { loadTime, BTN, EYE, HEAD_R, NADES, NADE_BITS, SLOT_BITS, SWITCH_TIME, HEAD_Y, LOOK, RAIDER, TICK, WALK, WEAPONS, cleanLook, lookSize, ZONES, type Look, type Role } from '../sim/config.ts';
 import { dress, ITEMS, readProfile, type Gear, type Profile, type Reward, type Tally } from '../sim/items.ts';
 import { CELL, LARGE, MAPS, RANDOM_MAP, type GameMap } from '../sim/map.ts';
@@ -34,7 +35,7 @@ import { SEATED } from './anim.ts';
 import { FighterView, Stage, Thumbs, type Pose } from './view.ts';
 import { beginBots, doAct, endBots, myGear, owned, setWallet, wallet } from './wallet.ts';
 
-const stage = new Stage($<HTMLCanvasElement>('view'), settings.lite), hud = new Hud(), input = new Input($('view'));
+const stage = new Stage($<HTMLCanvasElement>('view')), hud = new Hud(), input = new Input($('view'));
 let link: Link | null = null, you = -1, humans: boolean[] = [], looks: Look[] = [], gears: Gear[] = [], pay: { r: Reward | null; p: Profile | null } | null = null, every = 2, playing = false, isHost = false;
 let snaps: { at: number; s: Snap }[] = [], snap: Snap | null = null, offset = -Infinity, late = 0.02, paying = false;
 let views: (FighterView | null)[] = Array(8).fill(null);
@@ -117,13 +118,13 @@ function onEvent(e: GameEvent, s: Snap) {
       break;
     }
     case 'hit': {
-      const x = n('x'), y = n('y'), z = n('z'); stage.fx.confetti(x, y, z, e.l ? 14 : 4, 2.4);
+      const x = n('x'), y = n('y'), z = n('z'); stage.fx.hit(x, y, z, !!e.l || !!e.h);
       if (n('by') === you && n('to') !== you) { hud.mark(e.l ? 'l' : e.h ? 'h' : ''); audio.play(e.l ? 'lucky' : e.h ? 'head' : 'hit'); const v = new THREE.Vector3(x, y + 0.5, z).project(stage.cam); if (v.z < 1) hud.pop(((v.x + 1) / 2) * innerWidth, ((1 - v.y) / 2) * innerHeight, n('d'), !!e.l, !!e.h); }
       if (n('to') === you) { hud.hurt(); const by = n('by'); if (by >= 0 && by !== you) hud.from(s.f[by][1], s.f[by][3]); audio.play('hurt'); stage.shake = Math.min(1, stage.shake + 0.35); }
       break;
     }
     case 'ko': {
-      const t = s.f[n('to')]; stage.fx.confetti(t[1], t[2] + 1, t[3], 40, 5); audio.play('ko', at(n('to'))); hud.feed(n('by'), n('to'), n('w'), s.roles, !!e.l, !!e.h);
+      const t = s.f[n('to')]; stage.fx.out(t[1], t[2] + 1, t[3]); audio.play('ko', at(n('to'))); hud.feed(n('by'), n('to'), n('w'), s.roles, !!e.l, !!e.h);
       if (n('to') === you) { hud.banner(tr('Knocked out'), '', 2.2); const by = n('by'); if (by >= 0 && by !== you) hud.outBy(by, Math.max(0, n('w')), Math.max(0, s.f[by][6])); input.clear(); }
       else if (n('by') === you) { hud.mark('k'); did('ko', s.me.cls); }
       if (n('by') === you && n('to') !== you) hud.banner(tr('Knockout!'), e.l ? tr('Critical hit') : hud.names[n('to')], 1.1);
@@ -305,10 +306,10 @@ function frame(ts = performance.now()) {
   const mine = you < 4;
   for (const r of rows) {
     const i = r[0]; let v = views[i];
-    if (!v) { v = views[i] = new FighterView(roleOf(i), looks[i], stage.blob, gears[i]); v.fx = stage.fx; v.simple = settings.lite; stage.scene.add(v.group); if ((i < 4) === mine && i !== you) v.setTag(hud.names[i], humans[i] ? '#ffe27a' : '#b9ffd0'); }
+    if (!v) { v = views[i] = new FighterView(roleOf(i), looks[i], stage.blob, gears[i]); v.fx = stage.fx; v.simple = LITE; stage.scene.add(v.group); if ((i < 4) === mine && i !== you) v.setTag(hud.names[i], humans[i] ? '#ffe27a' : '#b9ffd0'); }
     v.update(pose(r), dt, s.tw === 2 && s.ph !== 'draw', s.tw === 1);
     // Zooming in brings the details back.
-    v.far = Math.hypot(r[1] - stage.cam.position.x, r[3] - stage.cam.position.z) > (settings.lite ? 7 : 17) * zoom;
+    v.far = Math.hypot(r[1] - stage.cam.position.x, r[3] - stage.cam.position.z) > (LITE ? 7 : 17) * zoom;
     v.group.visible = !(i === you && alive && firstPerson());
     // Running can be heard. Walking slowly cannot.
     if (i !== you && r[8] & FLAG.alive && r[8] & FLAG.ground && s.ph === 'live') { const v2 = v.pace; if (v2 > 3.4 && (steps[i] += v2 * dt) > 2.4) { steps[i] = 0; audio.play('foot', at(i)); } }
@@ -379,7 +380,7 @@ function startPlay() {
   show(''); $('hud').hidden = false; $('feed').replaceChildren(); input.clear(); input.active = true; viewLabel();
 }
 function stopPlay() { playing = false; snap = null; input.active = false; input.clear(); dropViews(); $('hud').hidden = true; $('draw').hidden = true; document.exitPointerLock?.(); }
-function toMenu() { link?.close(); link = null; stopPlay(); hideLevelUp(); $('detail').hidden = true; drawMe(); show('menu'); try { history.replaceState(null, '', location.pathname); } catch { /* framed page */ } }
+function toMenu() { if (settings.lite !== LITE) return location.reload(); link?.close(); link = null; stopPlay(); hideLevelUp(); $('detail').hidden = true; drawMe(); show('menu'); try { history.replaceState(null, '', location.pathname); } catch { /* framed page */ } }
 const viewLabel = () => { $('b-view').textContent = tr(settings.first ? '3rd' : '1st'); $('b-view').setAttribute('aria-label', tr(settings.first ? 'Switch to third person' : 'Switch to first person')); };
 function seg(id: string, v: number, on: (v: number) => void, enabled = true) { for (const b of $(id).querySelectorAll('button')) { b.classList.toggle('on', +b.dataset.v! === v); b.setAttribute('aria-pressed', String(+b.dataset.v! === v)); b.disabled = !enabled; b.onclick = () => on(+b.dataset.v!); } }
 const pickLevel = (v: number) => { settings.level = v; saveSettings(); seg('level', v, pickLevel); };
@@ -464,7 +465,7 @@ hud.onPerson = (i) => { audio.play('click'); if (hud.people[i]) openCard(hud.peo
 const sens = $<HTMLInputElement>('sens'), auto = $<HTMLInputElement>('auto'), mute = $<HTMLInputElement>('mute'), musicV = $<HTMLInputElement>('musicv'), sfxV = $<HTMLInputElement>('sfxv');
 const sound = () => { audio.setVolume(settings.sfx, settings.mute); setMusic(settings.mute ? 0 : settings.music); };
 musicV.value = String(settings.music); sfxV.value = String(settings.sfx); musicV.oninput = () => { settings.music = +musicV.value; saveSettings(); audio.wake(); sound(); }; sfxV.oninput = () => { settings.sfx = +sfxV.value; saveSettings(); sound(); }; sfxV.onchange = () => { audio.wake(); audio.play('coin'); };
-sens.value = String(settings.sens); auto.checked = settings.auto; mute.checked = settings.mute; const lite = $<HTMLInputElement>('lite'); lite.checked = settings.lite; lite.onchange = () => { settings.lite = lite.checked; saveSettings(); stage.setLite(lite.checked); }; sound();
+sens.value = String(settings.sens); auto.checked = settings.auto; mute.checked = settings.mute; const lite = $<HTMLInputElement>('lite'); lite.checked = settings.lite; lite.onchange = () => { settings.lite = lite.checked; settings.fancy = true; saveSettings(); if (!playing) location.reload(); }; sound();
 sens.oninput = () => { settings.sens = +sens.value; saveSettings(); }; auto.onchange = () => { settings.auto = auto.checked; saveSettings(); }; mute.onchange = () => { settings.mute = mute.checked; saveSettings(); sound(); };
 hud.onCard = (i) => link?.send({ t: 'card', i }); hud.onBuy = (i) => link?.send({ t: 'buy', i }); input.onCard = (i) => { if (snap?.ph === 'draw') hud.choose(i); else if (i < 3) input.slot = i; else hud.pickNade(i - 3); }; input.onSwap = () => { if (snap) input.slot = nextSlot(snap.me); }; input.onNade = (i) => hud.pickNade(i); hud.onNade = (i) => { input.nade = i; }; hud.onSlot = (i) => { input.slot = i; };
 input.onView = () => { settings.first = !settings.first; saveSettings(); viewLabel(); };

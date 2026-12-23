@@ -3,9 +3,11 @@ import * as THREE from 'three';
 import { CELL, MAPS, type GameMap, type Prop } from '../sim/map.ts';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Shell } from './arsenal.ts';
+import { LITE, lamp } from './look.ts';
+import { Smoke } from './smoke.ts';
 
 const COLORS = ['#c8743a', '#e9a92c', '#8f7f58', '#59633f', '#e6e1d0', '#6f777b', '#3f6f94'].map((c) => new THREE.Color(c));
-const MAX = 420, TR = 90, MARKS = 150, CASES = 280, PUFFS = 90, AXIS = new THREE.Vector3(0, 0, 1);
+const MAX = 420, TR = 90, MARKS = 150, CASES = 280, SPARKS = 120, AXIS = new THREE.Vector3(0, 0, 1);
 /** Seconds that empty cases and dropped magazines stay on the floor. */
 export const LITTER = 45;
 
@@ -42,8 +44,12 @@ const tagTex = () => canvas(128, (g) => {
   g.fillStyle = 'rgba(255,214,150,.9)'; g.beginPath(); g.arc(0, 0, 17, 0, 7); g.fill(); g.fillStyle = '#1d1512'; g.beginPath(); g.arc(0, 0, 10, 0, 7); g.fill();
 });
 const starTex = () => canvas(128, (g) => {
-  g.translate(64, 64); const r = g.createRadialGradient(0, 0, 2, 0, 0, 62); r.addColorStop(0, 'rgba(255,255,240,1)'); r.addColorStop(0.22, 'rgba(255,226,130,.95)'); r.addColorStop(0.55, 'rgba(255,140,40,.4)'); r.addColorStop(1, 'rgba(255,90,20,0)'); g.fillStyle = r;
-  g.beginPath(); for (let k = 0; k < 14; k++) { const a = (k / 14) * 6.283, q = k % 2 ? 20 : 46 + ((k * 5) % 4) * 5; g[k ? 'lineTo' : 'moveTo'](Math.cos(a) * q, Math.sin(a) * q); } g.fill();
+  // Hot core with a few uneven tongues of flame
+  g.translate(64, 64); const ball = (r: number, c: string[]) => { const q = g.createRadialGradient(0, 0, 0, 0, 0, r); c.forEach((v, n) => q.addColorStop(n / (c.length - 1), v)); return q; };
+  g.fillStyle = ball(62, ['rgba(255,190,90,.55)', 'rgba(255,130,40,.16)', 'rgba(255,90,20,0)']); g.fillRect(-64, -64, 128, 128);
+  g.fillStyle = ball(58, ['rgba(255,240,200,1)', 'rgba(255,190,90,.8)', 'rgba(255,110,30,.25)', 'rgba(255,90,20,0)']); g.filter = 'blur(1.6px)';
+  for (let k = 0; k < 9; k++) { const a = k * 0.698 + ((k * 37) % 7) * 0.07, l = 26 + ((k * 23) % 9) * 4, w = 0.1 + ((k * 13) % 5) * 0.022; g.beginPath(); g.moveTo(Math.cos(a - w * 3) * 9, Math.sin(a - w * 3) * 9); g.quadraticCurveTo(Math.cos(a - w) * l * 0.6, Math.sin(a - w) * l * 0.6, Math.cos(a) * l, Math.sin(a) * l); g.quadraticCurveTo(Math.cos(a + w) * l * 0.6, Math.sin(a + w) * l * 0.6, Math.cos(a + w * 3) * 9, Math.sin(a + w * 3) * 9); g.fill(); }
+  g.fillStyle = ball(18, ['rgba(255,255,245,1)', 'rgba(255,236,180,.9)', 'rgba(255,200,110,0)']); g.beginPath(); g.arc(0, 0, 18, 0, 7); g.fill();
 });
 
 interface Bullet { on: boolean; at: number; far: number; a: THREE.Vector3; d: THREE.Vector3; q: THREE.Quaternion; look: Look; }
@@ -55,10 +61,12 @@ export class Fx {
   private lines: THREE.InstancedMesh; private halo: THREE.InstancedMesh; private tr: Bullet[] = Array.from({ length: TR }, () => ({ on: false, at: 0, far: 0, a: new THREE.Vector3(), d: new THREE.Vector3(), q: new THREE.Quaternion(), look: SHOT })); private tn = 0;
   private marks: Record<Mark, { m: THREE.InstancedMesh; n: number; at: THREE.Vector3[] }>;
   private cases: THREE.InstancedMesh; private c = Array.from({ length: CASES }, () => ({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, rx: 0, ry: 0, spin: 0, life: 0, s: 1, l: 1, low: 0, hit: 0 })); private cn = 0;
-  private puffs: THREE.InstancedMesh; private s = Array.from({ length: PUFFS }, () => ({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, r: 0, t: 1, life: 1 })); private sn = 0; private hazy = 0;
+  readonly smoke: Smoke; private sparks: THREE.InstancedMesh; private k = Array.from({ length: SPARKS }, () => ({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, t: 1, life: 1, w: 1, low: 0 })); private kn = 0; private lively = 0;
+  /** One light for all muzzle flashes and explosions. It stays in the scene, because adding a light would stall the picture. */
+  light: THREE.PointLight | null = null; private glare = 0; private glareFor = 0.05;
   private rings: { m: THREE.Mesh; t: number; r: number }[] = []; private flashes: { m: THREE.Sprite; t: number; s: number }[] = [];
   private loose: Loose[] = [];
-  private o = new THREE.Object3D(); private none = new THREE.Matrix4().makeScale(0, 0, 0); private col = new THREE.Color();
+  private o = new THREE.Object3D(); private dir = new THREE.Vector3(); private none = new THREE.Matrix4().makeScale(0, 0, 0); private col = new THREE.Color();
   /** Called when an empty case first touches the floor. */
   onClink: ((x: number, z: number) => void) | null = null;
 
@@ -67,24 +75,25 @@ export class Fx {
     this.bits = pool(new THREE.BoxGeometry(0.11, 0.02, 0.16), new THREE.MeshBasicMaterial(), MAX); for (let i = 0; i < MAX; i++) this.bits.setColorAt(i, COLORS[i % COLORS.length]);
     // A bullet is a bright core with a thin tail, inside a wider glow. The head is at z 0 and the tail at -1.
     const streak = (r: number) => new THREE.CylinderGeometry(r, r * 0.12, 1, 6, 1).rotateX(Math.PI / 2).translate(0, 0, -0.5);
-    this.lines = pool(streak(0.02), new THREE.MeshBasicMaterial({ color: '#fffdf0' }), TR);
-    this.halo = pool(streak(0.05), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }), TR); for (let i = 0; i < TR; i++) this.halo.setColorAt(i, COLORS[1]);
+    this.lines = pool(streak(0.02), lamp(new THREE.MeshBasicMaterial({ color: '#fff1c8' }), 5), TR);
+    this.halo = pool(streak(0.05), lamp(new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }), 2.2), TR); for (let i = 0; i < TR; i++) this.halo.setColorAt(i, COLORS[1]);
     const mark = (t: THREE.Texture) => { const m = pool(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }), MARKS); m.renderOrder = 1; return { m, n: 0, at: Array.from({ length: MARKS }, () => new THREE.Vector3(0, -99, 0)) }; };
     this.marks = { hole: mark(holeTex()), frost: mark(frostTex()), tag: mark(tagTex()) };
     // Tube, rim and the dark hole where the bullet was
     const tube = new THREE.CylinderGeometry(0.018, 0.018, 0.085, 7), rim = new THREE.CylinderGeometry(0.021, 0.021, 0.009, 7).translate(0, 0.041, 0), hole = new THREE.CircleGeometry(0.0145, 7).rotateX(Math.PI / 2).translate(0, -0.0432, 0), shell = [tube, rim, hole].map((g, n) => { const v = n === 2 ? 0.12 : n ? 0.85 : 1; return g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 3).fill(v), 3)); });
-    this.cases = pool(mergeGeometries(shell).rotateX(Math.PI / 2), new THREE.MeshPhongMaterial({ vertexColors: true, shininess: 90, specular: '#fff2c0' }), CASES); for (let i = 0; i < CASES; i++) this.cases.setColorAt(i, COLORS[1]);
-    this.puffs = pool(new THREE.IcosahedronGeometry(1, 1), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.42, depthWrite: false }), PUFFS); for (let i = 0; i < PUFFS; i++) this.puffs.setColorAt(i, COLORS[4]);
-    for (let i = 0; i < 6; i++) { const m = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 12), new THREE.MeshBasicMaterial({ color: '#ffb35c', transparent: true, depthWrite: false })); m.visible = false; scene.add(m); this.rings.push({ m, t: 9, r: 1 }); }
-    const star = starTex(); for (let i = 0; i < 8; i++) { const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: star, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })); m.visible = false; scene.add(m); this.flashes.push({ m, t: 9, s: 1 }); }
+    this.cases = pool(mergeGeometries(shell).rotateX(Math.PI / 2), LITE ? new THREE.MeshPhongMaterial({ vertexColors: true, shininess: 90, specular: '#fff2c0' }) : new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.3, metalness: 0.85 }), CASES); for (let i = 0; i < CASES; i++) this.cases.setColorAt(i, COLORS[1]);
+    this.sparks = pool(streak(0.012), lamp(new THREE.MeshBasicMaterial({ color: '#ffb04a' }), 5), SPARKS); this.smoke = new Smoke(scene);
+    if (!LITE) { this.light = new THREE.PointLight('#ffb25c', 0, 13, 1.7); scene.add(this.light); }
+    for (let i = 0; i < 6; i++) { const m = new THREE.Mesh(new THREE.SphereGeometry(1, 28, 16), new THREE.MeshBasicMaterial({ color: '#fff0d8', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })); m.visible = false; scene.add(m); this.rings.push({ m, t: 9, r: 1 }); }
+    const star = starTex(); for (let i = 0; i < 8; i++) { const m = new THREE.Sprite(lamp(new THREE.SpriteMaterial({ map: star, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }), 4)); m.visible = false; scene.add(m); this.flashes.push({ m, t: 9, s: 1 }); }
   }
 
   /** Pieces in the given colours. They are larger and heavier than confetti. */
-  bitsOf(x: number, y: number, z: number, n: number, v: number, colors: string[], size = 1.6) {
+  bitsOf(x: number, y: number, z: number, n: number, v: number, colors: string[], size = 1.6, wide = 0.4) {
     this.busy = 2.6;
     for (let i = 0; i < n; i++) {
       const k = this.n++ % MAX, a = Math.random() * 6.28, u = v * (0.3 + Math.random() * 0.7); this.bits.setColorAt(k, this.col.set(colors[i % colors.length]));
-      Object.assign(this.p[k], { x: x + Math.cos(a) * 0.4, y: y + (Math.random() - 0.5) * 0.8, z: z + Math.sin(a) * 0.4, vx: Math.cos(a) * u, vy: 1 + Math.random() * v, vz: Math.sin(a) * u, r: Math.random() * 6, s: size * (0.5 + Math.random()), life: 0.9 + Math.random() * 1.2 });
+      Object.assign(this.p[k], { x: x + Math.cos(a) * wide, y: y + (Math.random() - 0.5) * wide * 2, z: z + Math.sin(a) * wide, vx: Math.cos(a) * u, vy: 1 + Math.random() * v, vz: Math.sin(a) * u, r: Math.random() * 6, s: size * (0.5 + Math.random()), life: 0.9 + Math.random() * 1.2 });
     }
     this.bits.instanceColor!.needsUpdate = true;
   }
@@ -125,9 +134,24 @@ export class Fx {
       size = t.look.size * 1.4 * (0.85 + Math.random() * 0.35) * Math.min(3, 1 + Math.max(0, t.far - 5) / 11);
     o.position.set(x + nx * 0.012, y + h.ny * 0.012, z + nz * 0.012); o.quaternion.setFromUnitVectors(AXIS, new THREE.Vector3(nx, h.ny, nz)); if (t.look.mark === 'hole' || h.ny) o.rotateZ(Math.random() * 6.28); else o.rotateZ(Math.random() * 6.28);
     o.scale.set(size, size, 1); o.updateMatrix(); k.at[k.n % MARKS].copy(o.position); k.m.setMatrixAt(k.n++ % MARKS, o.matrix); k.m.visible = true; k.m.instanceMatrix.needsUpdate = true; k.m.count = Math.min(MARKS, k.n);
-    for (let n = 0; n < 2; n++) this.puff(x + nx * 0.06, y + h.ny * 0.06, z + nz * 0.06, nx * 1.1 + (Math.random() - 0.5), h.ny * 1.2 + Math.random() * 0.7, nz * 1.1 + (Math.random() - 0.5), 0.05 + size * 0.45, 0.42, t.look.dust);
+    const dust = t.look.dust, far = 1 + Math.min(1.2, t.far / 30); this.smoke.add(x + nx * 0.08, y + h.ny * 0.08, z + nz * 0.08, nx * 1.5, h.ny * 1.3 + 0.35, nz * 1.5, (0.07 + size * 0.42) * far, 0.75, dust, 0, 0.62, 1.2); this.smoke.add(x + nx * 0.05, y + h.ny * 0.05, z + nz * 0.05, nx * 3.4 + (Math.random() - 0.5), h.ny * 3 + 0.5, nz * 3.4 + (Math.random() - 0.5), (0.04 + size * 0.2) * far, 0.4, dust, 0, 0.8, 1.4);
+    if (t.look.mark === 'hole') this.spray(x, y, z, nx, h.ny, nz, 3, 4.5); this.bitsOf(x + nx * 0.08, y, z + nz * 0.08, 2, 1.6, [dust, '#8d8272'], 0.28, 0.03);
   }
-  puff(x: number, y: number, z: number, vx: number, vy: number, vz: number, r: number, life: number, c: string) { const i = this.sn++ % PUFFS; Object.assign(this.s[i], { x, y, z, vx, vy, vz, r, life, t: 0 }); this.puffs.setColorAt(i, this.col.set(c)); this.puffs.instanceColor!.needsUpdate = true; this.hazy = Math.max(this.hazy, life + 0.1); }
+  /** `heat`, `dense`, `grow` and `rise` as in Smoke. */
+  puff(x: number, y: number, z: number, vx: number, vy: number, vz: number, r: number, life: number, c: string, heat = 0, dense = 0.6, grow = 1, rise = 0) { this.smoke.add(x, y, z, vx, vy, vz, r, life, c, heat, dense, grow, rise); }
+  /** Sparks that fly off in a direction, bounce and go out. */
+  spray(x: number, y: number, z: number, nx: number, ny: number, nz: number, n: number, v: number) {
+    for (let i = 0; i < n; i++) { const u = v * (0.35 + Math.random()), life = 0.16 + Math.random() * 0.34; Object.assign(this.k[this.kn++ % SPARKS], { x, y, z, vx: (nx + (Math.random() - 0.5) * 1.5) * u, vy: (ny + (Math.random() - 0.3) * 1.4) * u, vz: (nz + (Math.random() - 0.5) * 1.5) * u, t: 0, life, w: 0.6 + Math.random() * 0.8, low: this.ground(x, y, z) + 0.01 }); }
+    this.lively = 0.6;
+  }
+  /** A shot that met somebody: scraps of cloth, dust and, on armour, sparks. */
+  hit(x: number, y: number, z: number, hard: boolean) {
+    this.smoke.add(x, y, z, 0, 0.5, 0, 0.13, 0.45, '#cbb79a', 0, 0.55, 1.3); this.bitsOf(x, y, z, hard ? 9 : 4, 2.2, ['#6b6048', '#8f7f58', '#463f33'], 0.4, 0.06); this.spray(x, y, z, 0, 0.4, 0, hard ? 9 : 3, 4);
+  }
+  /** Somebody is out. */
+  out(x: number, y: number, z: number) {
+    for (let n = 0; n < 7; n++) { const a = n * 0.9; this.smoke.add(x, y - 0.4, z, Math.cos(a) * 1.7, 0.6, Math.sin(a) * 1.7, 0.24, 0.9, '#bcae96', 0, 0.42, 1.2); } this.bitsOf(x, y, z, 16, 3, ['#6b6048', '#8f7f58', '#463f33', '#59633f'], 0.55, 0.2);
+  }
 
   /** Throws an empty case out of a weapon. `right` points out of its side. */
   shell(kind: Shell, p: THREE.Vector3, right: THREE.Vector3) {
@@ -146,18 +170,25 @@ export class Fx {
   /** Forgets marks and litter, for a new round or map. */
   clean() {
     for (const k of Object.values(this.marks)) { k.n = 0; k.m.visible = false; }
-    for (const c of this.c) c.life = 0; this.cn = 0; this.cases.visible = false; for (const t of this.tr) t.on = false; for (const l of this.loose) this.clearLoose(l); this.loose = [];
+    for (const c of this.c) c.life = 0; this.cn = 0; this.cases.visible = false; for (const t of this.tr) t.on = false; for (const l of this.loose) this.clearLoose(l); this.loose = []; this.smoke.clean();
   }
-  flash(p: THREE.Vector3, s = 1) { const f = this.flashes.find((q) => q.t > 0.06) ?? this.flashes[0]; f.t = 0; f.s = (0.42 + Math.random() * 0.2) * s; f.m.position.copy(p); f.m.material.rotation = Math.random() * 6.28; f.m.visible = true; this.puff(p.x, p.y, p.z, (Math.random() - 0.5) * 0.3, 0.5, (Math.random() - 0.5) * 0.3, 0.07 * s, 0.35, '#e8e4de'); }
+  flash(p: THREE.Vector3, s = 1) {
+    const f = this.flashes.find((q) => q.t > 0.06) ?? this.flashes[0]; f.t = 0; f.s = (0.42 + Math.random() * 0.2) * s; f.m.position.copy(p); f.m.material.rotation = Math.random() * 6.28; f.m.visible = true;
+    this.smoke.add(p.x, p.y, p.z, (Math.random() - 0.5) * 0.3, 0.45, (Math.random() - 0.5) * 0.3, 0.05 * s, 0.6, '#d9d5cd', 0, 0.26, 1.4); this.glint(p, 9 * s, 0.05);
+  }
+  /** Lights up the surroundings for a moment. */
+  glint(p: THREE.Vector3, power: number, time: number) { if (!this.light || power < this.light.intensity) return; this.light.position.copy(p); this.light.position.y += 0.15; this.light.intensity = this.glare = power; this.glareFor = time; this.light.distance = 6 + power * 0.25; }
   boom(x: number, y: number, z: number, r: number) {
-    const q = this.rings.find((o) => o.t > 0.4) ?? this.rings[0]; q.t = 0; q.r = r; q.m.position.set(x, y, z); q.m.visible = true;
-    this.bitsOf(x, y + 0.3, z, Math.min(110, Math.round(r * 14)), 4 + r, ['#ff8a2e', '#ffd34d', '#3a3431', '#5b534d', '#ffb45c'], 0.9);
-    this.flash(this.o.position.set(x, y + 0.4, z), r * 2.2);
-    for (let n = 0; n < 14; n++) { const a = n * 2.4, q = Math.sqrt(n / 14) * r * 0.5; this.puff(x + Math.cos(a) * q, y + 0.2 + (n % 4) * 0.25, z + Math.sin(a) * q, Math.cos(a) * 1.4, 1.6, Math.sin(a) * 1.4, r * (0.13 + (n % 3) * 0.05), 0.32 + (n % 4) * 0.06, ['#ff7a1f', '#ffb02e', '#ffe08a'][n % 3]); }
-    for (let n = 0; n < 12; n++) { const a = n * 0.524; this.puff(x, y + 0.2, z, Math.cos(a) * r * 1.3, 0.8 + Math.random() * 1.6, Math.sin(a) * r * 1.3, 0.35 + Math.random() * 0.35, 1, n % 3 ? '#8a7f78' : '#d9b98a'); }
+    const q = this.rings.find((o) => o.t > 0.4) ?? this.rings[0]; q.t = 0; q.r = r * 1.15; q.m.position.set(x, y, z); q.m.visible = true; const S = this.smoke, any = Math.random;
+    this.bitsOf(x, y + 0.3, z, Math.min(90, Math.round(r * 12)), 5 + r, ['#3a3431', '#5b534d', '#2a2523', '#7a6d5e'], 0.75); this.spray(x, y + 0.3, z, 0, 0.8, 0, Math.min(48, Math.round(r * 9)), 9 + r);
+    this.flash(this.o.position.set(x, y + 0.5, z), r * 1.5); this.glint(this.o.position, 30 + r * 16, 0.22);
+    // Fireball, then a column that rises, and a ring of dust along the floor
+    for (let n = 0; n < 16; n++) { const a = n * 2.4, d = Math.sqrt(n / 16) * r * 0.42; S.add(x + Math.cos(a) * d, y + 0.35 + (n % 4) * 0.28, z + Math.sin(a) * d, Math.cos(a) * r * 0.9, 1.2 + any() * 2.4, Math.sin(a) * r * 0.9, r * (0.15 + (n % 3) * 0.05), 0.5 + any() * 0.4, '#2b2522', 1, 0.95, 0.8, 1.5); }
+    for (let n = 0; n < 11; n++) { const a = n * 2.4; S.add(x + Math.cos(a) * r * 0.2, y + 0.5 + any() * 0.8, z + Math.sin(a) * r * 0.2, Math.cos(a) * 1.5, 2.2 + any() * 1.6, Math.sin(a) * 1.5, r * 0.19, 1.6 + any() * 1.1, n % 2 ? '#4a443f' : '#6a625a', 0.35, 0.62, 1.1, 0.9); }
+    for (let n = 0; n < 14; n++) { const a = n * 0.449 + any() * 0.2; S.add(x, y + 0.2, z, Math.cos(a) * r * 3.4, 0.35, Math.sin(a) * r * 3.4, 0.4 + any() * 0.3, 1.1 + any() * 0.5, '#b7a88e', 0, 0.42, 1.2); }
   }
   /** White flash that spreads out, for a flashbang. */
-  sparkle(x: number, y: number, z: number) { const q = this.rings.find((o) => o.t > 0.4) ?? this.rings[0]; q.t = 0; q.r = 2.4; q.m.position.set(x, y, z); q.m.visible = true; this.flash(this.o.position.set(x, y, z), 5); this.bitsOf(x, y, z, 50, 9, ['#ffffff', '#fff3c4', '#dfe8f2'], 0.6); for (let n = 0; n < 6; n++) { const a = n * 1.05; this.puff(x, y, z, Math.cos(a) * 3, 1, Math.sin(a) * 3, 0.4, 0.9, '#eef1f2'); } }
+  sparkle(x: number, y: number, z: number) { const q = this.rings.find((o) => o.t > 0.4) ?? this.rings[0]; q.t = 0; q.r = 2.4; q.m.position.set(x, y, z); q.m.visible = true; this.flash(this.o.position.set(x, y, z), 5); this.glint(this.o.position, 160, 0.3); this.spray(x, y, z, 0, 0.5, 0, 40, 11); for (let n = 0; n < 9; n++) { const a = n * 0.7; this.puff(x, y, z, Math.cos(a) * 3, 1, Math.sin(a) * 3, 0.4, 1.3, '#e4e7e8', 0, 0.5); } }
 
   update(dt: number) {
     const o = this.o;
@@ -175,15 +206,17 @@ export class Fx {
       this.bits.instanceMatrix.needsUpdate = true;
     }
     this.fly(dt); this.fall(dt);
-    this.hazy -= dt; this.puffs.visible = this.hazy > 0;
-    if (this.puffs.visible) {
-      this.s.forEach((q, i) => {
-        if (q.t >= q.life) { this.puffs.setMatrixAt(i, this.none); return; }
-        q.t += dt; const k = Math.min(1, q.t / q.life), slow = Math.exp(-dt * 4); q.vx *= slow; q.vz *= slow; q.vy *= slow; q.x += q.vx * dt; q.y += q.vy * dt; q.z += q.vz * dt;
-        o.position.set(q.x, q.y, q.z); o.rotation.set(i, i * 2, 0); o.scale.setScalar(q.r * (0.5 + 1.1 * Math.sqrt(k)) * (1 - k * k * k)); o.updateMatrix(); this.puffs.setMatrixAt(i, o.matrix);
-      }); this.puffs.instanceMatrix.needsUpdate = true;
+    this.smoke.update(dt); this.lively -= dt; this.sparks.visible = this.lively > 0;
+    if (this.sparks.visible) {
+      const v = this.dir;
+      this.k.forEach((q, i) => {
+        if (q.t >= q.life) { this.sparks.setMatrixAt(i, this.none); return; }
+        q.t += dt; q.vy -= 14 * dt; q.x += q.vx * dt; q.y += q.vy * dt; q.z += q.vz * dt; if (q.y < q.low) { q.y = q.low; q.vy = Math.abs(q.vy) * 0.4; q.vx *= 0.6; q.vz *= 0.6; }
+        const speed = v.set(q.vx, q.vy, q.vz).length() || 1, w = q.w * (1 - q.t / q.life); o.position.set(q.x, q.y, q.z); o.quaternion.setFromUnitVectors(AXIS, v.divideScalar(speed)); o.scale.set(w, w, Math.min(0.5, 0.03 + speed * 0.03)); o.updateMatrix(); this.sparks.setMatrixAt(i, o.matrix);
+      }); this.sparks.instanceMatrix.needsUpdate = true;
     }
-    for (const q of this.rings) { if (q.t > 0.4) { q.m.visible = false; continue; } q.t += dt; const k = q.t / 0.4; q.m.scale.setScalar(q.r * (0.25 + 0.75 * Math.sqrt(k))); (q.m.material as THREE.MeshBasicMaterial).opacity = 0.42 * Math.max(0, 1 - k) ** 1.5; }
+    if (this.light && this.light.intensity > 0) { this.light.intensity = Math.max(0, this.light.intensity - (this.glare / this.glareFor) * dt); }
+    for (const q of this.rings) { if (q.t > 0.4) { q.m.visible = false; continue; } q.t += dt; const k = q.t / 0.4; q.m.scale.setScalar(q.r * (0.25 + 0.75 * Math.sqrt(k))); (q.m.material as THREE.MeshBasicMaterial).opacity = 0.2 * Math.max(0, 1 - k) ** 1.5; }
     for (const f of this.flashes) { f.t += dt; if (f.t > 0.06) f.m.visible = false; else f.m.scale.setScalar(f.s * (1 + f.t * 9)); }
   }
 
