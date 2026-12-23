@@ -123,11 +123,18 @@ export class Stage {
     const back = this.rig.third(this.map, x, y, z, yaw, pitch, zoom, dt);
     this.cam.position.set(this.rig.x, this.rig.camY, this.rig.z); this.look(yaw, pitch, zoom, dt); return back;
   }
-  first(x: number, y: number, z: number, yaw: number, pitch: number, zoom: number, dt: number) { this.cam.position.set(x, this.rig.height(y, dt) + EYE - this.rig.drop, z); this.look(yaw, pitch, zoom, dt); }
+  /** Movement of the head in first person: steps, a lean into sideways runs, and a dip on landing. `side` is the speed to the right. */
+  stepping(side: number, pace: number, ground: boolean, up: number, dt: number) {
+    const e = ease(8, dt); this.tilt += (Math.max(-1, Math.min(1, side / 6)) * -0.014 - this.tilt) * e; this.stride += ((ground ? Math.min(1, pace / 6) : 0) - this.stride) * e; this.steps += dt * (6 + pace * 0.75);
+    if (ground && this.falling < -3) this.dipV -= Math.min(2.2, -this.falling * 0.16); this.falling = ground ? 0 : up;
+    this.dipV += (-190 * this.dip - 21 * this.dipV) * Math.min(dt, 0.03); this.dip += this.dipV * Math.min(dt, 0.03);
+  }
+  private roll = 0; private tilt = 0; private stride = 0; private steps = 0; private falling = 0; private dip = 0; private dipV = 0;
+  first(x: number, y: number, z: number, yaw: number, pitch: number, zoom: number, dt: number) { const c = (this.stride * 0.016) / zoom; this.cam.position.set(x + Math.cos(yaw) * Math.cos(this.steps) * c * 0.6, this.rig.height(y, dt) + EYE - this.rig.drop + (Math.sin(this.steps) ** 2 - 0.5) * c + this.dip, z - Math.sin(yaw) * Math.cos(this.steps) * c * 0.6); this.roll = this.tilt / zoom; this.look(yaw, pitch, zoom, dt); }
   private look(yaw: number, pitch: number, zoom: number, dt: number) {
     // Shake is a smooth wobble rather than a random jump every frame.
     const j = Math.min(1.5, this.shake) ** 2 * 0.016, t = this.time;
-    this.cam.rotation.set(pitch + (Math.sin(t * 41) + Math.sin(t * 27.3)) * j * 0.5, yaw + (Math.sin(t * 35.7 + 1) + Math.sin(t * 23.1)) * j * 0.5, 0, 'YXZ');
+    this.cam.rotation.set(pitch + (Math.sin(t * 41) + Math.sin(t * 27.3)) * j * 0.5, yaw + (Math.sin(t * 35.7 + 1) + Math.sin(t * 23.1)) * j * 0.5, this.roll + (Math.sin(t * 31.3 + 2) + Math.sin(t * 19.7)) * j * 0.4, 'YXZ'); this.roll = 0;
     const base = (this.cam.aspect < 1 ? 82 : 66) + 6 * this.rush, f = (2 * Math.atan(Math.tan((base * Math.PI) / 360) / zoom) * 180) / Math.PI;
     const n = this.cam.fov + (f - this.cam.fov) * ease(16, dt); if (Math.abs(n - this.cam.fov) > 0.01) { this.cam.fov = n; this.cam.updateProjectionMatrix(); }
   }
@@ -220,6 +227,7 @@ export class Stage {
     const step = Math.min(0.1, this.time - this.burned); this.burned = roll.value = this.time;
     for (const [id, g] of this.zones) if (!list.some((z) => z[0] === id)) { this.scene.remove(g); this.zones.delete(id); }
     for (const [id, kind, x, y, z, r, left] of list) {
+      if (kind > 1) continue;
       let g = this.zones.get(id);
       if (!g) {
         g = new THREE.Group(); g.position.set(x, y, z);
@@ -296,16 +304,16 @@ export class Thumbs {
     if (q.kind === 'gun') return this.gun(q.gun, ITEMS.indexOf(q) + 1);
     return this.shoot(q.id, () => {
       const look: Look = [1, q.kind === 'hat' ? q.model! : 7, q.kind === 'face' ? q.model! : 6, 0], p = makeFighter(q.case === 1 ? 0 : 1, look, [0, 0, q.kind === 'suit' ? ITEMS.indexOf(q) + 1 : 0]);
-      if (q.kind !== 'suit') { const g = new THREE.Group(); p.head.position.set(0, 0, 0); g.add(p.head); return g; }
+      if (q.kind !== 'suit') { const g = new THREE.Group(); p.head.position.set(0, 0, 0); p.head.scale.setScalar(1); g.add(p.head); return g; }
       return p.root;
     }, () => {
-      const [y, d] = q.kind === 'suit' ? [0.98, 3.2] : q.kind === 'hat' ? [0.52, 2.75] : [0.32, 1.75];
+      const [y, d] = q.kind === 'suit' ? [1.02, 3.3] : q.kind === 'hat' ? [0.52, 2.75] : [0.32, 1.75];
       this.cam.position.set(d * 0.42, y + d * 0.12, -d * 0.9); this.cam.lookAt(0, y, 0);
     });
   }
   /** Somebody's head, for badges. */
   face(look: Look, role: Role) {
-    return this.shoot(`f${role}${look}`, () => { const p = makeFighter(role, look, []), g = new THREE.Group(); p.head.position.set(0, 0, 0); g.add(p.head); return g; }, () => { this.cam.position.set(0.72, 0.42, -2.35); this.cam.lookAt(0, 0.34, 0); });
+    return this.shoot(`f${role}${look}`, () => { const p = makeFighter(role, look, []), g = new THREE.Group(); p.head.position.set(0, 0, 0); p.head.scale.setScalar(1); g.add(p.head); return g; }, () => { this.cam.position.set(0.72, 0.42, -2.35); this.cam.lookAt(0, 0.34, 0); });
   }
   box(c: number) { return this.shoot(`c${c}`, () => new THREE.Mesh(caseGeo(CASES[c].colors[0], CASES[c].colors[1]), vinyl), () => { this.cam.position.set(1.7, 1.55, -2.75); this.cam.lookAt(0, 0.42, 0); }); }
   nade(kind: number) { return this.shoot(`n${kind}`, () => new THREE.Mesh(nadeGeo(kind), vinyl), () => { this.cam.position.set(0.92, 0.4, -0.66); this.cam.lookAt(0, 0.03, 0); }); }

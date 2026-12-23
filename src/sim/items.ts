@@ -21,10 +21,10 @@ export interface Paint { p: Pattern; c: [main: string, trim: string, extra: stri
 
 export type Kind = 'gun' | 'hat' | 'face' | 'suit';
 export interface Item { id: string; kind: Kind; name: string; rank: number; case: number; gun: number; paint?: Paint; model?: number;
-  /** Another shape of the melee weapon, by its name in the client's weapon models. */
-  shape?: string;
   /** Comes with this mastery level of a class and from nowhere else: no case, shop or drop has it, and it cannot be sold. */
-  earn?: { cls: number; level: number } }
+  earn?: { cls: number; level: number };
+  /** Another shape of the melee weapon, by its name in the client's weapon models. */
+  shape?: string }
 
 export const CASES = [
   { name: 'Supply Case', colors: ['#59633f', '#e9a92c'] },

@@ -15,8 +15,10 @@ export const DISARM_TIME = 5;
 
 export const BODY_R = 0.45;
 export const EYE = 1.5;
-export const HEAD_Y = 1.5;
-export const HEAD_R = 0.34;
+export const HEAD_Y = 1.57;
+export const HEAD_R = 0.28;
+/** Top of the body below the head. */
+export const BODY_TOP = 1.36;
 export const WALK = 5.4;
 export const GRAVITY = 18;
 export const JUMP_V = 6.9;

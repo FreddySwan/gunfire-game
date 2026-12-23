@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { LOOK, RAIDER, type Look, type Role } from '../sim/config.ts';
 import { ITEMS, type Gear } from '../sim/items.ts';
-import { SHIN, SOLE, THIGH, bend, type P3 } from './anim.ts';
+import { HIP, SHIN, SOLE, THIGH, bend, type P3 } from './anim.ts';
 import { Build, type V3 } from './build.ts';
 import { vinyl } from './look.ts';
 import { beaconGeo, headGeo, memo } from './models.ts';
@@ -16,7 +16,9 @@ export const CLOTH = SIDE;
 const VEST = ['#75623f', '#303a42'], POUCH = ['#5f4f32', '#242c33'], TROUSERS = ['#a08a60', '#46525b'], FOLD = ['#857149', '#38434b'], BOOT = ['#6b5232', '#23282c'], GLOVE = ['#4a3d2a', '#262c31'];
 export const UPPER = 0.3, FORE = 0.3;
 /** Shoulders, measured from the waist. */
-export const SHOULDER: P3 = [0.29, 0.49, 0];
+export const SHOULDER: P3 = [0.262, 0.485, 0];
+/** Heads are modelled large, for badges. On a body they are smaller. */
+export const HEAD: P3 = [0.65, 0.72, 0.72];
 
 const wearable = (role: Role, accent: string) => { const b = new Build(); b.main = CLOTH[role]; b.trims = [accent || TROUSERS[role]]; return b; };
 type Part = (b: Build, role: Role, leg: string, glove: string) => void;
@@ -53,16 +55,16 @@ const hips: Part = (b, role, trim) => {
   b.soft(0.05, 0.17, 0.1, INK, [0.236, -0.06, 0.02], { r: [0.1, 0, 0] }, 0.018); b.soft(0.035, 0.075, 0.045, GUN, [0.24, 0.05, 0.045], { r: [0.3, 0, 0] }, 0.012); b.tube(0.04, 0.04, 0.11, role === RAIDER ? '#59633f' : GUN, [0.1, -0.01, 0.19], {}, 12); b.tube(0.02, 0.02, 0.03, INK, [0.1, 0.06, 0.19], {}, 8);
 };
 const thigh = (side: number): Part => (b, role, trim) => {
-  b.add(new THREE.CapsuleGeometry(0.106, THIGH - 0.05, 3, 12), trim, [0, -THIGH / 2 + 0.01, 0]); b.ball(0.094, trim, [0, -THIGH, 0], {}, 14);
+  b.tube(0.112, 0.09, THIGH - 0.04, trim, [0, -THIGH / 2 + 0.01, 0], {}, 16); b.ball(0.111, trim, [0, -0.02, 0], {}, 14); b.ball(0.091, trim, [0, -THIGH, 0], {}, 14); for (const y of [0.19, 0.3]) b.ring(0.099 - y * 0.02, 0.007, FOLD[role], [0, -y, 0], { r: [H + (y - 0.24) * 3, 0, 0] });
   // Cargo pocket with a flap
-  b.soft(0.05, 0.13, 0.13, FOLD[role], [side * 0.092, -0.15, 0], {}, 0.02); b.soft(0.056, 0.04, 0.138, trim, [side * 0.093, -0.1, 0], {}, 0.014); b.ball(0.009, INK, [side * 0.122, -0.1, 0], {}, 6);
-  if (side > 0) { b.box(0.215, 0.022, 0.215, POUCH[role], [0, -0.07, 0]); } else b.ring(0.106, 0.008, FOLD[role], [0, -0.2, 0], { r: [H, 0, 0] });
+  b.soft(0.05, 0.13, 0.13, FOLD[role], [side * 0.094, -0.2, 0], {}, 0.02); b.soft(0.056, 0.04, 0.138, trim, [side * 0.095, -0.15, 0], {}, 0.014); b.ball(0.009, INK, [side * 0.124, -0.15, 0], {}, 6);
+  if (side > 0) { b.box(0.215, 0.022, 0.215, POUCH[role], [0, -0.1, 0]); }
 };
 const shin: Part = (b, role, trim) => {
   // Knee pad, bloused trousers and a laced boot
-  b.tube(0.094, 0.1, 0.14, trim, [0, -0.075, 0], {}, 16); b.ring(0.097, 0.016, FOLD[role], [0, -0.135, 0], { r: [H, 0, 0] });
-  b.soft(0.135, 0.135, 0.045, VEST[role], [0, -0.012, -0.082], { r: [-0.08, 0, 0] }, 0.02); b.soft(0.095, 0.09, 0.022, POUCH[role], [0, -0.012, -0.108], { r: [-0.08, 0, 0] }, 0.009); b.ring(0.1, 0.008, INK, [0, -0.015, 0], { r: [H, 0, 0] });
-  b.tube(0.084, 0.082, 0.11, BOOT[role], [0, -0.195, 0], {}, 16); b.ring(0.084, 0.01, INK, [0, -0.145, 0], { r: [H, 0, 0] }); for (let k = 0; k < 3; k++) b.box(0.05, 0.008, 0.01, SAND, [0, -0.17 - k * 0.026, -0.084]);
+  b.tube(0.09, 0.096, 0.13, trim, [0, -0.075, 0], {}, 16); b.tube(0.096, 0.084, 0.1, trim, [0, -0.185, 0], {}, 16); b.ring(0.089, 0.017, FOLD[role], [0, -0.228, 0], { r: [H, 0, 0] });
+  b.soft(0.13, 0.145, 0.045, VEST[role], [0, -0.012, -0.08], { r: [-0.08, 0, 0] }, 0.02); b.soft(0.092, 0.1, 0.022, POUCH[role], [0, -0.012, -0.106], { r: [-0.08, 0, 0] }, 0.009); for (const y of [-0.045, 0.02]) b.ring(0.096, 0.007, INK, [0, y, 0], { r: [H, 0, 0] });
+  b.tube(0.078, 0.074, 0.13, BOOT[role], [0, -0.29, 0], {}, 16); b.ring(0.079, 0.009, INK, [0, -0.236, 0], { r: [H, 0, 0] }); for (let k = 0; k < 4; k++) b.box(0.048, 0.008, 0.01, SAND, [0, -0.255 - k * 0.026, -0.078]);
 };
 const foot: Part = (b, role) => {
   const c = BOOT[role];
@@ -91,7 +93,7 @@ export const fist = (side: number): Part => (b, role, _t, glove) => {
 const JOINTS = ['chest', 'hips', 'thighL', 'shinL', 'footL', 'thighR', 'shinR', 'footR', 'upperL', 'foreL', 'handL', 'upperR', 'foreR', 'handR'] as const;
 type Joint = (typeof JOINTS)[number];
 const PARTS: Record<Joint, Part> = { chest, hips, thighL: thigh(-1), shinL: shin, footL: foot, thighR: thigh(1), shinR: shin, footR: foot, upperL: upper, foreL: fore, handL: fist(-1), upperR: upper, foreR: fore, handR: fist(1) };
-const partGeo = (j: Joint, role: Role, accent: string, coarse = false) => { const b = wearable(role, accent); b.coarse = coarse; PARTS[j](b, role, accent || TROUSERS[role], accent || GLOVE[role]); return b.geo(); };
+const partGeo = (j: Joint, role: Role, accent: string, coarse = false) => { const b = wearable(role, accent); b.coarse = coarse; PARTS[j](b, role, accent || TROUSERS[role], accent || GLOVE[role]); const g = b.geo(); return j === 'chest' ? g.scale(0.9, 1, 0.88) : j === 'hips' ? g.scale(0.92, 1, 0.88) : g; };
 
 /** The whole figure in one geometry. Each vertex follows exactly one joint and is stored around it. */
 const figure = (role: Role, accent: string, coarse = false) => memo(`fig${role}${accent}${coarse}`, () => joined((j) => partGeo(j, role, accent, coarse)));
@@ -103,7 +105,7 @@ const joined = (make: (j: Joint) => THREE.BufferGeometry) => mergeGeometries(JOI
 
 /** A few simple shapes with the same joints, for the shadow. */
 const ROUGH: Record<Joint, (b: Build) => unknown> = {
-  chest: (b) => b.box(0.52, 0.52, 0.33, 0, [0, 0.27, 0]).ball(0.33, 0, [0, 0.93, 0], {}, 9).tube(0.36, 0.36, 0.05, 0, [0, 1.08, 0], {}, 10), hips: (b) => b.box(0.44, 0.2, 0.3, 0, [0, 0, 0]),
+  chest: (b) => b.box(0.47, 0.52, 0.3, 0, [0, 0.27, 0]).ball(0.21, 0, [0, 0.8, 0], {}, 9), hips: (b) => b.box(0.44, 0.2, 0.3, 0, [0, 0, 0]),
   thighL: (b) => b.tube(0.1, 0.09, THIGH, 0, [0, -THIGH / 2, 0], {}, 6), shinL: (b) => b.tube(0.09, 0.09, SHIN, 0, [0, -SHIN / 2, 0], {}, 6), footL: (b) => b.box(0.15, 0.08, 0.29, 0, [0, 0, -0.05]), thighR: (b) => ROUGH.thighL(b), shinR: (b) => ROUGH.shinL(b), footR: (b) => ROUGH.footL(b),
   upperL: (b) => b.tube(0.085, 0.08, UPPER, 0, [0, -UPPER / 2, 0], {}, 6), foreL: (b) => b.tube(0.075, 0.055, FORE, 0, [0, -FORE / 2, 0], {}, 6), handL: (b) => b.box(0.11, 0.12, 0.13, 0, [0, 0, 0]), upperR: (b) => ROUGH.upperL(b), foreR: (b) => ROUGH.foreL(b), handR: (b) => b.box(0.11, 0.12, 0.13, 0, [0, 0, 0]).box(0.09, 0.12, 0.8, 0, [-0.03, 0.12, -0.25]),
 };
@@ -131,9 +133,9 @@ const SUIT = (role: Role, gear: Gear) => { const p = ITEMS[(gear[2] || 0) - 1]?.
 export function makeFighter(role: Role, look: Look, gear: Gear = []): Rigged {
   const accent = LOOK.accent[look[3]], root = new THREE.Group(), body = new THREE.Group(), aim = new THREE.Group(), gun = new THREE.Group(), j = {} as Record<Joint, THREE.Bone>;
   for (const n of JOINTS) j[n] = new THREE.Bone();
-  body.position.y = 0.56; body.add(j.chest, j.hips, aim); aim.position.y = 0.5; aim.add(gun);
-  for (const s of ['L', 'R'] as const) { body.add(j[`thigh${s}`], j[`upper${s}`], j[`fore${s}`], j[`hand${s}`]); j[`thigh${s}`].add(j[`shin${s}`]); j[`shin${s}`].add(j[`foot${s}`]); j[`thigh${s}`].position.set(s === 'L' ? -0.115 : 0.115, 0, 0); j[`thigh${s}`].rotation.order = 'YXZ'; j[`shin${s}`].position.y = -THIGH; j[`foot${s}`].position.y = -SHIN; }
-  const face = (coarse: boolean) => memo(`h${role}${look.slice(0, 3)}${coarse}`, () => headGeo(role, look, coarse)), head = new THREE.Mesh(face(false), vinyl); head.position.y = 0.63; j.chest.add(head);
+  body.position.y = HIP; body.add(j.chest, j.hips, aim); aim.position.y = 0.5; aim.add(gun);
+  for (const s of ['L', 'R'] as const) { body.add(j[`thigh${s}`], j[`upper${s}`], j[`fore${s}`], j[`hand${s}`]); j[`thigh${s}`].add(j[`shin${s}`]); j[`shin${s}`].add(j[`foot${s}`]); j[`thigh${s}`].position.set(s === 'L' ? -0.108 : 0.108, 0, 0); j[`thigh${s}`].rotation.order = 'YXZ'; j[`shin${s}`].position.y = -THIGH; j[`foot${s}`].position.y = -SHIN; }
+  const face = (coarse: boolean) => memo(`h${role}${look.slice(0, 3)}${coarse}`, () => headGeo(role, look, coarse)), head = new THREE.Mesh(face(false), vinyl); head.position.y = 0.6; head.scale.set(...HEAD); j.chest.add(head);
   const skin = new THREE.SkinnedMesh(figure(role, accent), SUIT(role, gear));
   skin.bind(new THREE.Skeleton(JOINTS.map((n) => j[n]), JOINTS.map(() => new THREE.Matrix4())), new THREE.Matrix4());
   // Generous, so a figure is not hidden while one of its hands is still in view.

@@ -1,7 +1,7 @@
 // The authoritative match. No rendering, no networking, no timers of its own:
 // call step() at TICK and read the state back.
 import {
-  AMMO_RESPAWN, ASSAULT, ASSIST_TIME, AURA, BARREL, BODY_R, BOOM_TIME, BTN, BY_NADE, BY_SENTRY, CHAIN_TIME, CLASSES, CRATE_LOOT, DAZZLE, DRAW_TIME, ENGINEER, EYE, GRAVITY, GUARD, HEAD_R, HEAD_Y, HEAL_RATE, HEAVY, LIVE_TIME, MEDIC, MELEE, NADES, NADE_BITS, NADE_GRAVITY, OVER_TIME,
+  AMMO_RESPAWN, ASSAULT, ASSIST_TIME, AURA, BARREL, BODY_R, BODY_TOP, BOOM_TIME, BTN, BY_NADE, BY_SENTRY, CHAIN_TIME, CLASSES, CRATE_LOOT, DAZZLE, DRAW_TIME, ENGINEER, EYE, GRAVITY, GUARD, HEAD_R, HEAD_Y, HEAL_RATE, HEAVY, LIVE_TIME, MEDIC, MELEE, NADES, NADE_BITS, NADE_GRAVITY, OVER_TIME,
   OFFERS, PERKS, POINTS, RAIDER, REST, SCAN_RANGE, SENTRY, SKILLS, SLIDE, SLOT_BITS, SNIPER, SQUAD_SIZE, SWAP_AFTER, SWITCH_TIME, TICK, TOUGH, TWISTS, WARDEN, WEAPONS, WIN_ROUNDS, ZONES, loadTime, lookSize, workTime,
   type Card, type Look, type Role,
 } from './config.ts';
@@ -416,7 +416,7 @@ export class World {
       const a = dx * dx + dz * dz, b = lx * dx + lz * dz, q = b * b - a * (lx * lx + lz * lz - BODY_R * BODY_R);
       if (a > 1e-6 && q > 0) {
         const t = (b - Math.sqrt(q)) / a, y = oy + dy * t;
-        if (t > 0 && t < max && y > p.y && y < p.y + 1.25 - p.low && (!best || t < best.t)) best = { f, t, head: false };
+        if (t > 0 && t < max && y > p.y && y < p.y + BODY_TOP - p.low && (!best || t < best.t)) best = { f, t, head: false };
       }
     }
     return best;

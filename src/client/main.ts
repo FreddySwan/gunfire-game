@@ -13,7 +13,7 @@ import './progress.css';
 import * as THREE from 'three';
 import logo from './logo.svg?raw';
 import { LITE } from './look.ts';
-import { ASSAULT, BY_NADE, BY_SENTRY, HEAVY, MEDIC, SENTRY, SNIPER, loadTime, BTN, EYE, HEAD_R, NADES, NADE_BITS, SLOT_BITS, SWITCH_TIME, HEAD_Y, LOOK, RAIDER, TICK, WALK, WEAPONS, cleanLook, lookSize, ZONES, type Look, type Role } from '../sim/config.ts';
+import { ASSAULT, BY_NADE, BY_SENTRY, BODY_TOP, HEAVY, MEDIC, SENTRY, SNIPER, loadTime, BTN, EYE, HEAD_R, NADES, NADE_BITS, SLOT_BITS, SWITCH_TIME, HEAD_Y, LOOK, RAIDER, TICK, WALK, WEAPONS, cleanLook, lookSize, ZONES, type Look, type Role } from '../sim/config.ts';
 import { dress, ITEMS, readProfile, type Gear, type Profile, type Reward, type Tally } from '../sim/items.ts';
 import { CELL, LARGE, MAPS, RANDOM_MAP, type GameMap } from '../sim/map.ts';
 import { moveBody, sprintOf, type Body, type Cmd } from '../sim/move.ts';
@@ -139,6 +139,7 @@ function onEvent(e: GameEvent, s: Snap) {
     case 'hit': {
       const x = n('x'), y = n('y'), z = n('z'), by = n('by'), to = n('to'), d = n('d'), w = n('w'), soak = n('a') >= d * 0.6, t = s.f[to];
       const kind: HitKind = e.l ? 'lucky' : e.h ? 'head' : n('g') ? 'guard' : soak ? 'armor' : 'plain', src = origin(by, w, s); struck(x, y, z, kind, src);
+      views[to]?.flinch(kind === 'head', src ? Math.atan2(src.x - t[1], src.z - t[3]) : undefined);
       if (by === you && to !== you) {
         const own = (to < 4) === (you < 4); if (own) break; if (w !== BY_SENTRY) hits.mark(kind, d); hits.add(to, d, kind, [t[1], t[2] + 1.45, t[3]], t[6] / 100, t[7] / 100);
         if (w !== BY_SENTRY) audio.play(kind === 'lucky' ? 'lucky' : kind === 'plain' ? 'hit' : kind);
@@ -219,7 +220,7 @@ function aim(rows: FighterRow[], eye: { x: number; y: number; z: number }) {
     const a = angDiff(Math.atan2(-lx, -lz), yaw), b = Math.atan2(ly, Math.hypot(lx, lz)) - pitch, gap = Math.hypot(a, b * 0.7);
     if (gap < bestA + 0.5 / d && map.canSee(eye.x, eye.y, eye.z, f[1], f[2] + 1.1, f[3])) { bestA = gap; near = f[0]; dYaw = a; dPitch = b; }
     const m = lx * dx + ly * dy + lz * dz, px = sx + dx * m - f[1], py = sy + dy * m - f[2], pz = sz + dz * m - f[3], r = Math.hypot(px, pz);
-    if (m < t && ((py > 0 && py < 1.25 - low && r < 0.5) || Math.hypot(r, py - HEAD_Y + low - HEAD_R * (big - 1)) < HEAD_R * big)) { t = m; foe = f[0]; }
+    if (m < t && ((py > 0 && py < BODY_TOP - low && r < 0.5) || Math.hypot(r, py - HEAD_Y + low - HEAD_R * (big - 1)) < HEAD_R * big)) { t = m; foe = f[0]; }
   }
   const ex = sx + dx * t - eye.x, ey = sy + dy * t - eye.y, ez = sz + dz * t - eye.z;
   if (Math.hypot(ex, ey, ez) > 0.8) { aimYaw = Math.atan2(-ex, -ez); aimPitch = Math.atan2(ey, Math.hypot(ex, ez)); } else { aimYaw = yaw; aimPitch = pitch; }
@@ -277,7 +278,7 @@ function mood(s: Snap) {
   return s.pt < 25 || Math.min(left(0), left(1)) < 2 ? 'hot' : 'live';
 }
 
-const pose = (r: FighterRow): Pose => ({ x: r[1], y: r[2], z: r[3], yaw: r[4], pitch: r[5], alive: (r[8] & 1) !== 0, ground: (r[8] & 2) !== 0, using: (r[8] & 4) !== 0, gold: (r[8] & 16) !== 0, carrier: (r[8] & 32) !== 0, weapon: r[9], load: loadTime(r[9], r[15]), reloading: (r[8] & 8) !== 0, slide: (r[8] & FLAG.slide) !== 0, sprint: (r[8] & FLAG.sprint) !== 0, blind: (r[8] & FLAG.blind) !== 0, ammo: r[0] === you && snap ? snap.me.ammo / snap.me.mag : r[13] / 10, work: r[14] / 100, bomb: snap?.b.s === 'planted' ? [snap.b.x, snap.b.y, snap.b.z] : undefined, floor: groundBelow(r[1], r[2], r[3]) });
+const pose = (r: FighterRow): Pose => ({ x: r[1], y: r[2], z: r[3], yaw: r[4], pitch: r[5], alive: (r[8] & 1) !== 0, ground: (r[8] & 2) !== 0, using: (r[8] & 4) !== 0, gold: (r[8] & 16) !== 0, carrier: (r[8] & 32) !== 0, weapon: r[9], load: loadTime(r[9], r[15]), reloading: (r[8] & 8) !== 0, slide: (r[8] & FLAG.slide) !== 0, sprint: (r[8] & FLAG.sprint) !== 0, blind: (r[8] & FLAG.blind) !== 0, guard: (r[8] & FLAG.guard) !== 0, dash: (r[8] & FLAG.dash) !== 0, ammo: r[0] === you && snap ? snap.me.ammo / snap.me.mag : r[13] / 10, work: r[14] / 100, bomb: snap?.b.s === 'planted' ? [snap.b.x, snap.b.y, snap.b.z] : undefined, floor: groundBelow(r[1], r[2], r[3]) });
 /** Top of whatever is under somebody: a prop they stand on, or the floor. */
 function groundBelow(x: number, y: number, z: number) { const h = map.heightAt(x, z); return h <= y + 0.3 ? h : map.floorAt(x, z); }
 function dropViews() { stage.fx.clean(); gadgets.clean(); hits.clean(); stage.patches([], PATCH); stage.aimArc(null, 0, false, false); for (const v of views) v?.dispose(); views = Array(8).fill(null); }
@@ -340,7 +341,7 @@ function frame(ts = performance.now()) {
   const f = rows[focus], low = lowOf({ slide: f[8] & FLAG.slide ? 1 : 0 }), eye = { x: f[1], y: f[2] + EYE - low, z: f[3] }, live = alive || focus === you;
   spYaw = live ? yaw : spYaw + angDiff(f[4], spYaw) * ease(5, dt); spPitch = live ? pitch : spPitch + (f[5] - spPitch) * ease(5, dt);
   stage.rig.duck(low, dt); stage.rush += ((alive ? (body.dash > 0 ? 3 : body.slide > 0 ? 1.3 : sprintOf(body)) : 0) - stage.rush) * ease(body.dash > 0 ? 26 : 9, dt);
-  if (settings.first && alive) { camBack = 0; stage.first(f[1], f[2], f[3], yaw, pitch, zoom, dt); } else camBack = stage.third(f[1], f[2], f[3], spYaw, spPitch, zoom, dt);
+  if (settings.first && alive) { camBack = 0; stage.stepping(body.vx * Math.cos(yaw) - body.vz * Math.sin(yaw), Math.hypot(body.vx, body.vz), body.ground, body.vy, dt); stage.first(f[1], f[2], f[3], yaw, pitch, zoom, dt); } else camBack = stage.third(f[1], f[2], f[3], spYaw, spPitch, zoom, dt);
   hud.watching(!alive && s.ph === 'live' && focus !== you ? focus : -1, s.f[focus][6]);
   stage.cam.updateMatrixWorld();
   lastAim = alive ? aim(rows, eye) : null;
@@ -363,6 +364,8 @@ function frame(ts = performance.now()) {
   audio.setEar(f[1], f[3], yaw); audio.groove(s.b.s === 'planted' && s.ph === 'live', s.b.t, { x: s.b.x, z: s.b.z });
   const showHands = alive && firstPerson() && zoom < 2;
   if (showHands) stage.handsUpdate(roleOf(you), looks[you], gears[you] ?? [], s.f[you][9], s.f[you][8] & FLAG.gold ? -1 : gears[you]?.[3 + s.f[you][9]] ?? 0, dt, { yaw: softYaw, pitch: softPitch, pace: Math.min(1, Math.hypot(body.vx, body.vz) / 5), ground: body.ground, up: body.vy }, loaded, s.me.ammo / s.me.mag, zoom, s.me.use > 0 ? s.me.use : -1);
+  // The picture loses its colour while the player is out, and the edges redden when little health is left.
+  stage.grey += ((alive || s.ph !== 'live' ? 0 : 0.75) - stage.grey) * ease(4, dt); stage.hurt += ((alive ? Math.max(0, 1 - s.f[you][6] / 35) : 0) - stage.hurt) * ease(6, dt);
   stage.render(showHands, dt);
   hud.frame(s, dt, focus === you ? yaw : f[4], { x: f[1], z: f[3] }, you);
   hud.ring(s.ph === 'draw' ? 0 : loaded, reloadLeft);
@@ -406,6 +409,7 @@ const cast = [[29.0, 52.4, 0, 0, 2, -0.35], [30.9, 52.0, 1, 1, 6, 0.3], [27.4, 5
 let castIn = false, dressing = false, dressSide: Role = 0, model: FighterView | null = null, modelKey = '';
 function undress() { model?.dispose(); model = null; modelKey = ''; for (const c of cast) c.v.group.visible = true; }
 function menuScene(t: number, dt: number) {
+  stage.hurt = stage.grey = 0;
   // These screens cover everything, so drawing the scene behind them would only cost battery.
   if (covered) return;
   if (!castIn) { castIn = true; map = MAPS[0]; stage.setMap(map); hud.setMap(map); stage.shake = 0; for (const c of cast) stage.scene.add(c.v.group); stage.setFog(false); }

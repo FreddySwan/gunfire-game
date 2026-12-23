@@ -17,7 +17,7 @@ export function headGeo(role: Role, [skinN, hat, face]: Look, coarse = false) {
   for (const s of [-1, 1]) b.ball(0.07, skin, [s * 0.265, 0.24, 0]);
 
   const eyes = (skip = 0) => {
-    for (const s of [-1, 1]) if (s !== skip) { b.ball(0.044, '#ffffff', [s * 0.12, 0.3, -0.222], { s: [1.1, 0.85, 1] }, 10); b.ball(0.026, INK, [s * 0.115, 0.3, -0.254], {}, 8); b.box(0.13, 0.035, 0.04, hair, [s * 0.12, 0.375, -0.238], { r: [0, 0, s * 0.14] }); }
+    for (const s of [-1, 1]) if (s !== skip) { b.ball(0.036, '#eee9e0', [s * 0.12, 0.3, -0.216], { s: [1.15, 0.72, 0.8] }, 10); b.ball(0.021, INK, [s * 0.116, 0.3, -0.236], { s: [1, 0.95, 0.8] }, 8); b.soft(0.092, 0.022, 0.03, skin, [s * 0.12, 0.328, -0.232], { r: [0, 0, s * 0.08] }, 0.01); b.box(0.13, 0.035, 0.04, hair, [s * 0.12, 0.375, -0.238], { r: [0, 0, s * 0.14] }); }
   };
   const moustache = (k: number) => {
     for (const s of [-1, 1]) { b.soft(0.17 * k, 0.065 * k, 0.07, hair, [s * 0.085 * k, 0.125, -0.26], { r: [0, 0, s * 0.22] }, 0.03); b.ball(0.035 * k, hair, [s * 0.18 * k, 0.125 + 0.04 * k, -0.25], {}, 8); }

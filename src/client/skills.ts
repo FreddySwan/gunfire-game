@@ -6,7 +6,7 @@ import { angDiff } from '../sim/world.ts';
 import { ramp } from './anim.ts';
 import { Build } from './build.ts';
 import type { Fx } from './fx.ts';
-import { glow, vinyl } from './look.ts';
+import { glow, lamp as shine, vinyl } from './look.ts';
 import { AMBER, BONE, GUN, INK, OLIVE, STEEL } from './palette.ts';
 
 const H = Math.PI / 2, OWN = '#6fe08a', FOE = '#ff4a2e', BLUE = '#7fd0ff';
@@ -43,7 +43,7 @@ export class Gadgets {
   private geo = { legs: legs(), head: head(), guns: guns(), own: lamp(OWN), foe: lamp(FOE) }; private t = 0;
   private shape = new THREE.SphereGeometry(1, 28, 20).scale(0.72, 1.08, 0.72);
   private disc = new THREE.CircleGeometry(1, 40).rotateX(-H); private edge = new THREE.RingGeometry(0.93, 1, 48).rotateX(-H); private cross: THREE.BufferGeometry;
-  private mats = [OWN, FOE].map((color) => ({ disc: new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.16, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 }), edge: new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.85, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 }), cross: new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.8 }) }));
+  private mats = [OWN, FOE].map((color) => ({ disc: new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.16, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 }), edge: shine(new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.85, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 }), 2), cross: shine(new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.8 }), 2) }));
   private kit: THREE.BufferGeometry;
 
   constructor(private scene: THREE.Scene, private fx: Fx) {
