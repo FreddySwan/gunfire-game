@@ -87,13 +87,13 @@ export function play(s: Sfx, at: At = null) {
     case 'hurt': tone(o, 'sine', 190, 80, 0.14, 0.9); break;
     case 'ko': tone(o, 'square', 500, 90, 0.25, 0.25); hiss(o, 4200, 1, 0.3, 0.3); break;
     case 'boom': tone(o, 'sine', 120, 28, 0.55, 1.6); hiss(o, 420, 0.4, 0.55, 1.6, 0, 'lowpass'); hiss(o, 5000, 1, 0.35, 0.3, 0.04); break;
-    case 'finale': tone(o, 'sine', 90, 22, 1.6, 2); hiss(o, 300, 0.3, 1.5, 2, 0, 'lowpass'); notes([523, 659, 784, 1047], 0.09, 'square', 0.2); break;
+    case 'finale': tone(o, 'sine', 90, 22, 1.8, 2); hiss(o, 300, 0.3, 1.8, 2, 0, 'lowpass'); for (const d of [0.35, 0.7, 1.15]) { tone(o, 'sine', 75, 26, 0.6, 1.3, d); hiss(o, 380, 0.4, 0.6, 1.2, d, 'lowpass'); } break;
     case 'jump': tone(o, 'sine', 260, 460, 0.1, 0.25); break;
     case 'reload': hiss(o, 2600, 4, 0.04, 0.6); break;
     case 'crate': notes([392, 523, 659, 784], 0.06, 'square', 0.18); break;
     case 'dud': tone(o, 'sawtooth', 300, 90, 0.5, 0.35); break;
     case 'spring': tone(o, 'sine', 150, 900, 0.35, 0.6); break;
-    case 'plant': notes([330, 330, 494], 0.11, 'square', 0.25); break;
+    case 'plant': notes([990, 990, 1320], 0.11, 'square', 0.2); break;
     case 'click': tone(o, 'triangle', 640, 760, 0.05, 0.35); break;
     case 'win': notes([523, 659, 784, 1047, 1319], 0.1, 'square', 0.2); break;
     case 'lose': notes([392, 349, 311, 262], 0.15, 'triangle', 0.4); break;
@@ -110,17 +110,14 @@ export function play(s: Sfx, at: At = null) {
   }
 }
 
-// The Boombox plays its own short groove and speeds up as time runs out.
-const BASS = [110, 0, 110, 131, 0, 98, 110, 0], LEAD = [440, 0, 523, 0, 0, 587, 0, 494];
+// The beacon sends a short double beep over a hum, faster and higher as time runs out.
 let beat = 0, nextBeat = 0;
 export function groove(on: boolean, left: number, at: At) {
   if (!on || !ctx) { nextBeat = 0; return; }
   if (ctx.currentTime < nextBeat) return;
-  const gap = 0.1 + 0.11 * Math.max(0, Math.min(1, left / 28));
+  const k = Math.max(0, Math.min(1, left / 28)), gap = 0.13 + 0.75 * k, f = 1500 - 420 * k;
   nextBeat = Math.max(ctx.currentTime, nextBeat) + gap;
-  const o = out(1.1, at), i = beat++ % 8; if (!o) return;
-  if (BASS[i]) tone(o, 'square', BASS[i], BASS[i], gap * 0.9, 0.22);
-  if (LEAD[i] && beat % 32 > 15) tone(o, 'triangle', LEAD[i], LEAD[i], gap * 0.8, 0.25);
-  if (i % 4 === 0) tone(o, 'sine', 150, 45, 0.12, 0.7);
-  if (i % 2) hiss(o, 7000, 1, 0.03, 0.25);
+  const o = out(1.1, at); if (!o) return;
+  tone(o, 'square', f, f, 0.055, 0.2); if (k > 0.2) tone(o, 'square', f * 1.26, f * 1.26, 0.05, 0.16, 0.085);
+  if (beat++ % 2 === 0) tone(o, 'sine', 70, 62, Math.min(0.5, gap * 1.6), 0.5);
 }

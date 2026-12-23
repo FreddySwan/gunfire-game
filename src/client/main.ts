@@ -1,14 +1,14 @@
-import '@fontsource/lilita-one/latin-400.css';
+import '@fontsource/russo-one/latin-400.css';
+import '@fontsource/russo-one/cyrillic-400.css';
 import '@fontsource/rubik/latin-500.css';
 import '@fontsource/rubik/latin-700.css';
 import '@fontsource/rubik/cyrillic-500.css';
 import '@fontsource/rubik/cyrillic-700.css';
-import '@fontsource/rubik/latin-900.css';
-import '@fontsource/rubik/cyrillic-900.css';
 import './style.css';
 import './menu.css';
 import './hud.css';
 import * as THREE from 'three';
+import logo from './logo.svg?raw';
 import { BTN, EYE, HEAD_R, NADES, NADE_BITS, SLOT_BITS, SWITCH_TIME, HEAD_Y, LOOK, RAIDER, TICK, WALK, WEAPONS, cleanLook, lookSize, ZONES, type Look, type Role } from '../sim/config.ts';
 import { dress, ITEMS, readProfile, type Gear, type Profile, type Reward, type Tally } from '../sim/items.ts';
 import { LARGE, MAPS, RANDOM_MAP, type GameMap } from '../sim/map.ts';
@@ -119,7 +119,7 @@ function onEvent(e: GameEvent, s: Snap) {
       const t = s.f[n('to')]; stage.fx.confetti(t[1], t[2] + 1, t[3], 40, 5); audio.play('ko', at(n('to'))); hud.feed(n('by'), n('to'), n('w'), s.roles, !!e.l, !!e.h);
       if (n('to') === you) { hud.banner(tr('Knocked out'), '', 2.2); const by = n('by'); if (by >= 0 && by !== you) hud.outBy(by, Math.max(0, n('w')), Math.max(0, s.f[by][6])); input.clear(); }
       else if (n('by') === you) hud.mark('k');
-      if (n('by') === you && n('to') !== you) hud.banner(tr('Knockout!'), e.l ? tr('Pure luck') : hud.names[n('to')], 1.1);
+      if (n('by') === you && n('to') !== you) hud.banner(tr('Knockout!'), e.l ? tr('Critical hit') : hud.names[n('to')], 1.1);
       break;
     }
     case 'chain': if (mine) hud.banner(tr(n('n') === 2 ? 'Double knockout!' : n('n') === 3 ? 'Triple knockout!' : 'Unstoppable!'), tr('Bonus points'), 1.6); break;
@@ -127,20 +127,20 @@ function onEvent(e: GameEvent, s: Snap) {
     case 'dazzled': if (n('by') === you) { hud.mark(); toast(tr('{n} is dazzled', { n: hud.names[n('to')] })); } break;
     case 'throw': if (!mine) audio.play('toss', at(n('i'))); break;
     case 'pop': { const x = n('x'), y = n('y'), z = n('z'), k = n('k'); if (k === 2) stage.fx.sparkle(x, y, z); audio.play(k === 1 ? 'flour' : k === 2 ? 'glitter' : 'burn', { x, z }); break; }
-    case 'wobble': if (mine) toast(tr('Wobble Toy saved you!')); else toast(tr('{n} wobbled back up', { n: hud.names[n('i')] })); audio.play('spring', at(n('i'))); break;
+    case 'wobble': if (mine) toast(tr('Second Wind saved you!')); else toast(tr('{n} is back up', { n: hud.names[n('i')] })); audio.play('spring', at(n('i'))); break;
     case 'boom': stage.fx.boom(n('x'), n('y'), n('z'), n('r')); audio.play('boom', { x: n('x'), z: n('z') }); stage.shake = Math.max(stage.shake, 1.2 - Math.hypot(n('x') - body.x, n('z') - body.z) / 14); break;
     case 'finale': for (let k = 0; k < 3; k++) stage.fx.boom(n('x'), n('y') + k, n('z'), 6 + k * 4); audio.play('finale', { x: n('x'), z: n('z') }); stage.shake = 2.5; break;
     case 'crate': stage.fx.confetti(n('x'), map.floorAt(n('x'), n('z')) + 0.8, n('z'), 26, 4); audio.play(e.loot === 'dud' ? 'dud' : e.loot === 'spring' ? 'spring' : 'crate', at(n('i'))); if (mine) hud.loot(e.loot as string); break;
-    case 'plant': stage.bomb.rotation.y = s.f[n('i')][4] + Math.PI; hud.banner(tr('Boombox planted'), tr('Site {s}', { s: n('site') ? 'B' : 'A' }), 2.4); audio.play('plant'); break;
+    case 'plant': stage.bomb.rotation.y = s.f[n('i')][4] + Math.PI; hud.banner(tr('Beacon planted'), tr('Site {s}', { s: n('site') ? 'B' : 'A' }), 2.4); audio.play('plant'); break;
     case 'ammo': if (mine) { toast(tr('Ammo refilled')); audio.play('ammo'); } else audio.play('ammo', at(n('i'))); break;
     case 'points': if (mine) { hud.gain(n('n')); if (s.ph === 'live') audio.play('coin'); } break;
     case 'bonk': if (!mine) { audio.shot(s.f[n('i')][9], at(n('i'))); views[n('i')]?.recoil(); } break;
-    case 'pickup': if (mine) hud.banner(tr('You carry the Boombox!'), tr('Take it to A or B, then hold Plant'), 3); break;
-    case 'dropped': if (s.roles[you < 4 ? 0 : 1] === RAIDER) toast(tr('The Boombox was dropped')); break;
+    case 'pickup': if (mine) hud.banner(tr('You carry the beacon!'), tr('Take it to A or B, then hold Plant'), 3); break;
+    case 'dropped': if (s.roles[you < 4 ? 0 : 1] === RAIDER) toast(tr('The beacon was dropped')); break;
     case 'reload': if (mine) { audio.play('reload'); const long = WEAPONS[s.f[you][9]].reload * 1000, later = (k: number, sound: audio.Sfx) => setTimeout(() => { if (playing && snap && snap.me.reload > 0) audio.play(sound); }, long * k); later(SEATED, 'ammo'); later(0.83, 'bolt'); } break;
     case 'live': audio.play('live'); sting('go'); {
       const b = s.b.by, raider = s.roles[you < 4 ? 0 : 1] === RAIDER;
-      if (raider && b === you) hud.banner(tr('You carry the Boombox!'), tr('Take it to A or B, then hold Plant'), 4); else hud.banner(tr('Go!'), raider && b >= 0 ? tr('{n} carries the Boombox', { n: hud.names[b] }) : '', raider ? 2.4 : 0.9);
+      if (raider && b === you) hud.banner(tr('You carry the beacon!'), tr('Take it to A or B, then hold Plant'), 4); else hud.banner(tr('Go!'), raider && b >= 0 ? tr('{n} carries the beacon', { n: hud.names[b] }) : '', raider ? 2.4 : 0.9);
       break;
     }
     case 'over': { const w = n('squad') === (you < 4 ? 0 : 1); hud.banner(tr(w ? 'Round won' : 'Round lost'), tr(e.reason as string), 4.6); hud.outBy(-1); sting(w ? 'roundwin' : 'roundlose'); break; }
@@ -413,7 +413,7 @@ function outfit() {
   const swatches = (i: number, colors: readonly string[], label: string) => {
     const d = document.createElement('div'); d.className = 'sw';
     colors.forEach((c, k) => {
-      const b = document.createElement('button'), on = settings.look[i] === k; b.style.background = c || 'linear-gradient(135deg,#4b2e55 50%,#14304a 50%)'; b.className = on ? 'on' : '';
+      const b = document.createElement('button'), on = settings.look[i] === k; b.style.background = c || 'linear-gradient(135deg,#a08a60 50%,#46525b 50%)'; b.className = on ? 'on' : '';
       b.setAttribute('aria-label', `${tr(label)} ${k + 1}`); b.setAttribute('aria-pressed', String(on)); b.onclick = () => set(i, k); d.append(b);
     });
     return d;
@@ -430,7 +430,7 @@ function outfit() {
     const mk = (s: string, by: number, a: string) => { const b = document.createElement('button'); b.textContent = s; b.setAttribute('aria-label', `${tr(label)}: ${tr(a)}`); b.onclick = () => void go(now + by); return b; };
     d.append(mk('‹', -1, 'previous'), n, mk('›', 1, 'next')); return d;
   };
-  $('opts').replaceChildren(row('Hat', stepper(1, LOOK.hat, 'Hat', 'hat')), row('Face', stepper(2, LOOK.face, 'Face', 'face')), row('Suit', stepper(-1, ['Work clothes'], 'Suit', 'suit')), row('Skin', swatches(0, LOOK.skin, 'Skin')), row('Details', swatches(3, LOOK.accent, 'Details')));
+  $('opts').replaceChildren(row('Headgear', stepper(1, LOOK.hat, 'Headgear', 'hat')), row('Face', stepper(2, LOOK.face, 'Face', 'face')), row('Suit', stepper(-1, ['Work clothes'], 'Suit', 'suit')), row('Skin', swatches(0, LOOK.skin, 'Skin')), row('Details', swatches(3, LOOK.accent, 'Details')));
 }
 settings.look = cleanLook(settings.look);
 $('dress').onclick = () => { dressing = true; outfit(); show('wardrobe'); }; $('dressx').onclick = () => { dressing = false; drawMe(); show('menu'); login?.saveLook(); };
@@ -472,6 +472,7 @@ function fillMaps() {
 $<HTMLSelectElement>('mapsel2').onchange = (e) => link?.send({ t: 'map', map: +(e.target as HTMLSelectElement).value });
 function language(l: Lang) { setLang(l); $('lang').textContent = l === 'uk' ? 'EN' : 'УК'; $('lang').setAttribute('aria-label', l === 'uk' ? 'English' : 'Українська'); $('lang').lang = l === 'uk' ? 'en' : 'uk'; fillMaps(); viewLabel(); login?.relabel(); drawWallet(); drawMe(); }
 collect(document.body); language(settings.lang || detect());
+$('logo').innerHTML = logo;
 $('lang').onclick = () => { settings.lang = getLang() === 'uk' ? 'en' : 'uk'; saveSettings(); $('err').textContent = ''; language(settings.lang); };
 
 const invited = new URLSearchParams(location.search).get('g');

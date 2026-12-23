@@ -21,7 +21,6 @@
     "ws": "^8.23.4"
   },
   "devDependencies": {
-    "@fontsource/lilita-one": "^5.3.1",
     "@fontsource/rubik": "^5.3.1",
     "@fontsource/russo-one": "^5.3.1",
     "@types/node": "^26.6.12",
