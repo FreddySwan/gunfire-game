@@ -13,7 +13,7 @@ import { UNDER, makeArms, makeFighter, place, type Arm } from './body.ts';
 import { Gun } from './guns.ts';
 import { Sway, type Motion } from './sway.ts';
 import { vinyl } from './look.ts';
-import { ammoGeo, boomboxGeo, caseGeo, crateGeo, nadeGeo } from './models.ts';
+import { ammoGeo, beaconGeo, caseGeo, crateGeo, nadeGeo } from './models.ts';
 
 export { FighterView, type Pose } from './fighter.ts';
 
@@ -44,9 +44,9 @@ export class Stage {
     this.setMap(MAPS[0]);
     this.blob = new THREE.MeshBasicMaterial({ map: blobTex(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 });
     this.fx = new Fx(this.scene); this.fx.map = this.map;
-    this.bomb = new THREE.Mesh(boomboxGeo(), vinyl); this.bomb.visible = false; this.scene.add(this.bomb);
+    this.bomb = new THREE.Mesh(beaconGeo(), vinyl); this.bomb.visible = false; this.scene.add(this.bomb);
     this.beam = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 9, 8, 1, true).translate(0, 4.5, 0), new THREE.MeshBasicMaterial({ color: '#f6c945', transparent: true, opacity: 0.4, depthWrite: false })); this.beam.visible = false; this.scene.add(this.beam);
-    this.hands.add(new THREE.HemisphereLight('#eaf6ff', '#d9a86a', 1.9)); const l = new THREE.DirectionalLight('#ffe9c2', 2.4); l.position.set(2, 4, 3); this.handBox = new THREE.Mesh(boomboxGeo(), vinyl); this.handBox.visible = false; this.hands.add(l, this.handRoot, this.handBox);
+    this.hands.add(new THREE.HemisphereLight('#eaf6ff', '#d9a86a', 1.9)); const l = new THREE.DirectionalLight('#ffe9c2', 2.4); l.position.set(2, 4, 3); this.handBox = new THREE.Mesh(beaconGeo(), vinyl); this.handBox.visible = false; this.hands.add(l, this.handRoot, this.handBox);
     this.resize(); addEventListener('resize', () => this.resize());
   }
   setMap(m: GameMap) {
