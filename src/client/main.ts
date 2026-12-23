@@ -9,6 +9,8 @@ import './menu.css';
 import './hud.css';
 import './classes.css';
 import './progress.css';
+import './skill.css';
+import { drawSkill } from './skill.ts';
 import * as THREE from 'three';
 import logo from './logo.svg?raw';
 import { LITE } from './look.ts';
@@ -322,7 +324,7 @@ function frame(ts = performance.now()) {
   if (showHands) stage.handsUpdate(roleOf(you), looks[you], gears[you] ?? [], s.f[you][9], s.f[you][8] & FLAG.gold ? -1 : gears[you]?.[3 + s.f[you][9]] ?? 0, dt, { yaw: softYaw, pitch: softPitch, pace: Math.min(1, Math.hypot(body.vx, body.vz) / 5), ground: body.ground, up: body.vy }, loaded, s.me.ammo / s.me.mag, zoom, s.me.use > 0 ? s.me.use : -1);
   // The picture loses its colour while the player is out, and the edges redden when little health is left.
   stage.grey += ((alive || s.ph !== 'live' ? 0 : 0.75) - stage.grey) * ease(4, dt); stage.hurt += ((alive ? Math.max(0, 1 - s.f[you][6] / 35) : 0) - stage.hurt) * ease(6, dt);
-  stage.render(showHands, dt);
+  stage.render(showHands, dt); drawSkill(s.me, alive);
   hud.frame(s, dt, focus === you ? yaw : f[4], { x: f[1], z: f[3] }, you);
   hud.ring(s.ph === 'draw' ? 0 : loaded, reloadLeft);
   // The gap in the crosshair is the real shot spread, projected onto the screen.
