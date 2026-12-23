@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { CELL, WALL, type GameMap } from '../sim/map.ts';
 import { Build } from './build.ts';
+import { SHADES, drawProp } from './props.ts';
 
 const rnd = (i: number) => { const s = Math.sin(i * 127.1 + 11.7) * 43758.5; return s - Math.floor(s); };
 
@@ -254,7 +255,7 @@ function chunks(scene: THREE.Group, g: THREE.BufferGeometry, mat: THREE.Material
 }
 
 export function buildLevel(map: GameMap) {
-  const scene = new THREE.Group(), theme = THEMES[map.id], { heights, props, w: W, h: H } = map, snow = theme.kind === 'snow', fair = theme.kind === 'fair';
+  const scene = new THREE.Group(), theme = THEMES[map.id], { heights, props, w: W, h: H } = map;
   const pos: number[] = [], nor: number[] = [], uv: number[] = [], col: number[] = [];
   /** `at` is where on the wall pattern the quad starts, so four metres pass before it repeats. */
   const quad = (p: number[][], n: number[], w: number, h: number, c: THREE.Color, k0 = 1, k1 = 1, at: [number, number] = [0, 0]) => {
@@ -315,50 +316,8 @@ export function buildLevel(map: GameMap) {
   }
 
   // --- Props ---
-  const b = new Build(), glass = new Build();
-  for (const p of props) {
-    const x = (p.x + 0.5) * CELL, z = (p.y + 0.5) * CELL, k = rnd(p.x * 31 + p.y); b.lift = glass.lift = p.base;
-    const wood = (fair ? ['#e58fb0', '#7fb7e8', '#f3d9a4'] : snow ? ['#bfe3f2', '#d6eefa', '#aed6ea'] : ['#c98d4e', '#b87a3f', '#d79c5b'])[Math.floor(k * 3)], edge = fair ? '#6b4a9c' : snow ? '#ffffff' : '#8c5a2e';
-    if (p.prop === 'crate' || p.prop === 'tall') {
-      for (let n = 0; n < (p.prop === 'tall' ? 2 : 1); n++) {
-        const y = 0.55 + n * 1.1, tint = n && !fair && !snow ? '#d79c5b' : wood;
-        b.box(1.92, 1.04, 1.92, tint, [x, y, z]);
-        for (const s of [-1, 1]) { b.box(2, 0.16, 2, edge, [x, y + s * 0.47, z]); for (const t of [-1, 1]) b.box(0.18, 1.08, 0.18, edge, [x + s * 0.91, y, z + t * 0.91]); }
-        // Gaps between the boards, nails and an iron corner
-        for (const s of [-1, 1]) { for (const q of [-0.13, 0.13]) { b.box(1.66, 0.018, 0.012, '#5b3a22', [x, y + q, z + s * 0.958]); b.box(0.012, 0.018, 1.66, '#5b3a22', [x + s * 0.958, y + q, z]); } for (const t of [-1, 1]) for (const v of [-1, 1]) { b.box(0.04, 0.04, 0.012, '#39404f', [x + t * 0.91, y + v * 0.47, z + s * 1.002]); b.box(0.012, 0.04, 0.04, '#39404f', [x + s * 1.002, y + v * 0.47, z + t * 0.91]); } }
-        for (let q = -1; q <= 1; q++) b.box(1.98, 0.008, 0.02, '#5b3a22', [x, y + 0.551, z + q * 0.5]);
-        // Pickle, star or cherry on each side
-        for (const s of [-1, 1]) for (const side of [0, 1]) {
-          const q: V3 = side ? [x, y, z + s * 0.93] : [x + s * 0.93, y, z], thin = 0.25;
-          if (fair) b.add(new THREE.CylinderGeometry(0.3, 0.3, 0.08, 5), '#f6c945', q, { r: side ? [Math.PI / 2, 0, 0] : [0, 0, Math.PI / 2] });
-          else if (snow) b.ball(0.24, '#f28aa5', q, { s: side ? [1, 1, thin] : [thin, 1, 1] }, 10);
-          else b.ball(0.24, '#4f8a2c', q, { s: side ? [1.4, 0.8, thin] : [thin, 0.8, 1.4], r: side ? [0, 0, 0.6] : [0.6, 0, 0] }, 10);
-        }
-      }
-    } else if (p.prop === 'barrel') {
-      const body = fair ? '#e8553a' : snow ? '#f28aa5' : '#2f7fb8', band = snow ? '#ffffff' : '#f6c945';
-      b.tube(0.78, 0.78, 0.36, body, [x, 0.2, z], {}, 18); b.tube(0.9, 0.78, 0.36, body, [x, 0.38, z], {}, 18); b.tube(0.78, 0.9, 0.4, body, [x, 0.76, z], {}, 18);
-      b.tube(0.72, 0.72, 0.06, fair ? '#fff1d6' : snow ? '#ffffff' : '#8fd0e0', [x, 1.0, z], {}, 18); for (const y of [0.16, 0.9]) b.ring(0.82, 0.05, band, [x, y, z], { r: [Math.PI / 2, 0, 0] });
-      for (let n = 0; n < 12; n++) { const q = n * 0.5236; b.box(0.012, 0.62, 0.012, '#22242e', [x + Math.cos(q) * 0.872, 0.53, z + Math.sin(q) * 0.872]); } b.tube(0.09, 0.09, 0.03, '#39404f', [x + 0.4, 1.045, z], {}, 10); b.box(0.44, 0.02, 0.05, '#39404f', [x - 0.2, 1.04, z + 0.1]);
-    } else if (p.prop === 'counter') {
-      b.box(2, 0.86, 1.7, '#f4ead0', [x, 0.43, z]); b.box(2.02, 0.14, 1.9, '#1b8a84', [x, 0.96, z]);
-      for (let n = 0; n < 3; n++) { b.tube(0.16, 0.16, 0.3, '#a9d86e', [x - 0.6 + n * 0.6, 1.17, z + (n % 2) * 0.2], {}, 10); b.tube(0.15, 0.15, 0.07, '#e8553a', [x - 0.6 + n * 0.6, 1.35, z + (n % 2) * 0.2], {}, 10); }
-    } else if (p.prop === 'vat' && fair) {
-      // Gumball machine
-      b.tube(0.8, 0.98, 1.2, '#e8553a', [x, 0.6, z], {}, 20); b.box(0.5, 0.4, 0.1, '#f6c945', [x, 0.7, z + 0.93]); b.tube(0.5, 0.86, 0.3, '#e8553a', [x, 3.08, z], {}, 20); b.ball(0.16, '#f6c945', [x, 3.3, z], {}, 10);
-      for (let n = 0; n < 34; n++) { const a = n * 2.4, r = 0.2 + (n % 4) * 0.17; b.ball(0.17, ['#e8553a', '#f6c945', '#1b8a84', '#7b3fa0', '#fff1d6'][n % 5], [x + Math.cos(a) * r, 1.35 + n * 0.035, z + Math.sin(a) * r], {}, 7); }
-      glass.ball(0.95, '#e6f4ff', [x, 2.1, z], {}, 20);
-    } else if (p.prop === 'vat' && snow) {
-      // Soft-serve tower
-      b.tube(0.98, 0.8, 1.1, '#d79c5b', [x, 0.55, z], {}, 18); for (const y of [0.35, 0.75]) b.ring(0.9, 0.05, '#b87a3f', [x, y, z], { r: [Math.PI / 2, 0, 0] });
-      for (let n = 0; n < 4; n++) b.add(new THREE.TorusGeometry(0.62 - n * 0.15, 0.34 - n * 0.045, 10, 20), n % 2 ? '#fff6de' : '#f28aa5', [x, 1.4 + n * 0.48, z], { r: [Math.PI / 2 + 0.08, 0, 0] }); b.add(new THREE.ConeGeometry(0.2, 0.5, 10), '#f28aa5', [x, 3.05, z]);
-    } else if (p.prop === 'vat') {
-      b.tube(0.99, 0.99, 0.35, '#39404f', [x, 0.17, z], {}, 22); b.tube(0.98, 0.98, 0.32, '#e8553a', [x, 3.05, z], {}, 22); b.tube(0.8, 0.98, 0.14, '#c63f2a', [x, 3.27, z], {}, 22);
-      for (let n = 0; n < 9; n++) { const a = rnd(n + p.x) * 6.3, r = 0.2 + rnd(n * 3 + p.y) * 0.42; b.ball(0.2, n % 2 ? '#4f8a2c' : '#6fae3a', [x + Math.cos(a) * r, 0.6 + n * 0.26, z + Math.sin(a) * r], { s: [0.75, 1.9, 0.75], r: [rnd(n) * 2, 0, rnd(n + 7) * 2] }, 9); }
-      glass.tube(0.95, 0.95, 2.55, '#d6f5a8', [x, 1.62, z], {}, 22);
-    }
-  }
-  b.lift = glass.lift = 0;
+  const b = new Build();
+  for (const p of props) if (p.prop !== 'ride') drawProp(b, p.prop, theme.kind, rnd(p.x * 31 + p.y) * SHADES, [(p.x + 0.5) * CELL, p.base, (p.y + 0.5) * CELL]);
   const rides = props.filter((p) => p.prop === 'ride');
   if (rides.length) {
     const cx = (Math.min(...rides.map((p) => p.x)) + Math.max(...rides.map((p) => p.x)) + 1) * CELL / 2, cz = (Math.min(...rides.map((p) => p.y)) + Math.max(...rides.map((p) => p.y)) + 1) * CELL / 2;
@@ -374,7 +333,6 @@ export function buildLevel(map: GameMap) {
   decorate(b, theme, map, faces);
   theme.scenery(b, (i, j) => heights[j * W + i] === WALL, map);
   chunks(scene, b.geo(), new THREE.MeshLambertMaterial({ vertexColors: true }), W, H);
-  if (!glass.empty) scene.add(new THREE.Mesh(glass.geo(), new THREE.MeshPhongMaterial({ vertexColors: true, transparent: true, opacity: 0.38, shininess: 90, depthWrite: false })));
 
   // Site letters painted on the floor
   map.sites.forEach((s, n) => {
