@@ -7,7 +7,7 @@ import { promisify } from 'node:util';
 import { brotliCompress, constants, gzip } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer, type WebSocket } from 'ws';
-import { gearOf, levelOf } from '../sim/items.ts';
+import { gearOf, personOf } from '../sim/items.ts';
 import type { ClientMsg, ServerMsg } from '../sim/protocol.ts';
 import { api, openAccounts, sessionKey } from './accounts.ts';
 import { Room, cleanName, runLoop, type Player } from '../sim/room.ts';
@@ -70,13 +70,13 @@ wss.on('connection', (ws: WebSocket, req) => {
   const refill = setInterval(() => { budget = Math.min(120, budget + 60); }, 1000);
   const beat = setInterval(() => { if (!alive) { ws.terminate(); return; } alive = false; ws.ping(); }, 10_000);
   ws.on('pong', () => { alive = true; });
-  const enter = (r: Room, name: unknown, token: unknown, look: unknown) => {
+  const enter = (r: Room, name: unknown, token: unknown, look: unknown, badge: unknown) => {
     const tok = String(token ?? '').slice(0, 40);
     if (tok.length < 8) { send({ t: 'error', m: 'Please reload the page.' }); return; }
     // Checked on every entry, because the player may have logged out since.
     const account = accounts?.find(sessionKey(req)), shown = account?.name ?? cleanName(name);
     if (!account && accounts?.taken(shown)) { send({ t: 'error', m: 'That name belongs to an account. Log in or pick another.' }); return; }
-    const p = r.join(shown, tok, send, look, { raw, account: account?.id, level: account ? levelOf(account.profile.xp) : 0, gear: account ? gearOf(account.profile) : undefined });
+    const p = r.join(shown, tok, send, look, { raw, account: account?.id, badge, person: account ? personOf(account.profile) : undefined, gear: account ? gearOf(account.profile) : undefined });
     if (typeof p === 'string') { send({ t: 'error', m: p }); return; }
     room = r; me = p;
   };
@@ -96,15 +96,15 @@ wss.on('connection', (ws: WebSocket, req) => {
       const r = new Room(newCode());
       r.onReward = (p, tally) => {
         const got = accounts && p.account ? accounts.reward(p.account, tally) : { r: null, p: null };
-        if (got.p) p.level = levelOf(got.p.xp);
+        if (got.p) p.person = personOf(got.p);
         return got;
       };
       rooms.set(r.code, r);
-      enter(r, m.name, m.token, m.look);
+      enter(r, m.name, m.token, m.look, m.badge);
     } else if (m.t === 'join') {
       leave(true);
       const r = rooms.get(String(m.code).toUpperCase());
-      if (r) enter(r, m.name, m.token, m.look); else send({ t: 'error', m: 'No game with that code. It may have ended.' });
+      if (r) enter(r, m.name, m.token, m.look, m.badge); else send({ t: 'error', m: 'No game with that code. It may have ended.' });
     } else if (m.t === 'leave') leave(true);
     else if (room && me) room.handle(me, m);
   });

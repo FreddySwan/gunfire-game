@@ -4,6 +4,7 @@ import { WEAPONS } from '../sim/config.ts';
 import * as audio from './audio.ts';
 import { $, el, toast } from './hud.ts';
 import { t } from './i18n.ts';
+import { levelUp } from './profile.ts';
 import type { Thumbs } from './view.ts';
 import { doAct, wallet } from './wallet.ts';
 
@@ -21,13 +22,8 @@ function tile(q: Item, on: (() => void) | null, extra: Node[] = []) {
 }
 const caseTile = (c: number, note: Node, on: () => void) => { const b = el('button', 'tile box'); b.append(pic(thumbs.box(c)), el('b', '', t(CASES[c].name)), note); b.onclick = () => { audio.wake(); audio.play('click'); on(); }; return b; };
 
-/** Level, progress and coins, wherever they are shown. */
-export function drawWallet() {
-  const p = wallet.p; $('me').hidden = !p; for (const e of document.querySelectorAll('.coins')) e.textContent = p ? String(p.coins) : '';
-  if (!p) return;
-  const l = levelOf(p.xp), a = xpFor(l), b = xpFor(l + 1);
-  $('melv').textContent = t('Level {n}', { n: l }); $('mexp').textContent = `${p.xp - a} / ${b - a}`; $('mebar').style.width = `${((p.xp - a) / (b - a)) * 100}%`;
-}
+/** Coins, wherever they are shown. */
+export function drawWallet() { for (const e of document.querySelectorAll('.coins')) e.textContent = wallet.p ? String(wallet.p.coins) : ''; }
 
 export function inventory() {
   back = 'inventory'; const p = wallet.p, g = $('invgrid'); show('inventory');
@@ -131,7 +127,7 @@ export function showReward(r: Reward | null, p: Profile | null, note = '') {
   const l0 = levelOf(r.from), bar = el('div', 'xpbar'), fill = el('i'), a = xpFor(r.level), b = xpFor(r.level + 1); bar.append(fill);
   fill.style.width = `${r.level > l0 ? 0 : ((r.from - a) / (b - a)) * 100}%`; setTimeout(() => { fill.style.width = `${((p.xp - a) / (b - a)) * 100}%`; }, 400);
   const left = el('div'), top = el('div', 'gain'), coins = price(r.coins); coins.prepend('+'); top.append(el('b', '', t('Level {n}', { n: r.level })), el('span', '', t('+{n} XP', { n: r.xp })), coins); left.append(top, bar);
-  if (r.level > l0) left.append(el('p', 'up', t('New level! You also get a case and 100 coins.')));
+  levelUp(r); if (r.level > l0) left.append(el('p', 'up', t('New level! You also get a case and 100 coins.')));
   box.replaceChildren(left);
   if (r.item) { const d = tile(itemAt(r.item)!, null); d.classList.add('drop'); box.append(d); } else if (r.case !== undefined) { const d = el('div', 'tile box drop'); d.append(pic(thumbs.box(r.case)), el('b', '', t(CASES[r.case].name)), el('small', '', t('Dropped'))); box.append(d); } else box.append(el('p', 'nodrop', t('No drop this time')));
 }

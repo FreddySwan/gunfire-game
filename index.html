@@ -14,25 +14,48 @@
 <canvas id="view"></canvas>
 
 <section id="menu" class="screen">
-  <div class="panel">
-    <div class="head"><h1>Gunfire</h1><div><button id="acc" class="link">Log in</button><button id="lang" class="link" lang="uk">Українська</button></div></div>
-    <p class="tag">Four against four, one loud Boombox, and a lot of luck.</p>
-    <label for="name">Your name</label>
-    <input id="name" maxlength="14" autocomplete="off" placeholder="Player" enterkeyhint="done">
-    <div id="online">
-      <button id="create" class="big">Play with friends</button>
+  <header id="mtop">
+    <button id="me" aria-label="Your profile"><span id="mepic"></span><span id="meinfo"><b id="mename"></b><small id="melv"></small><span class="xpbar"><i id="mebar"></i></span></span></button>
+    <h1>Gunfire</h1>
+    <div id="mside"><span class="coin coins"></span><button id="lang" lang="uk"></button><button id="gear" aria-label="Settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M18.7 5.3l-2.1 2.1M7.4 16.6l-2.1 2.1"/></svg></button></div>
+  </header>
+  <nav id="extras">
+    <button id="inv"><svg viewBox="0 0 24 24"><path d="M4 8h16v12H4zM8 8V5a4 4 0 0 1 8 0v3M4 13h16"/></svg><span>Inventory</span><em id="invn" hidden></em></button>
+    <button id="shopb"><svg viewBox="0 0 24 24"><path d="M3 4h3l2.5 11h9L20 7H7"/><circle cx="10" cy="19.5" r="1.4"/><circle cx="16.5" cy="19.5" r="1.4"/></svg><span>Shop</span></button>
+    <button id="dress"><svg viewBox="0 0 24 24"><path d="M8.5 3L3 6l2 5 2-1v11h10V10l2 1 2-5-5.5-3a3.5 3.5 0 0 1-7 0z"/></svg><span>Outfit</span></button>
+    <button id="arms"><svg viewBox="0 0 24 24"><path d="M2.5 8H21v4h-7l-1 3H9.5l-1.5 5H4l1.5-8h-3z"/></svg><span>Arsenal</span></button>
+    <button id="how"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.3 9.3a2.8 2.8 0 1 1 4 2.6c-.9.5-1.3 1-1.3 2M12 17.2v.1"/></svg><span>How to play</span></button>
+  </nav>
+  <div id="play" class="panel">
+    <span class="seg" id="mode" role="group" aria-label="Game mode"><button data-v="0">Bots</button><button data-v="1">With friends</button></span>
+    <div id="solo">
+      <div class="sides"><button id="soloR" class="side"><b>Raider</b><small>Plants the Boombox</small></button><button id="soloW" class="side ward"><b>Warden</b><small>Protects the sites</small></button></div>
+      <div id="mapbox"><button id="mapprev" aria-label="Previous map">‹</button><span id="mappic"></span><div><small>Map</small><b id="mapname"></b><small id="mapkind"></small></div><button id="mapnext" aria-label="Next map">›</button></div>
+      <span class="seg" id="level" role="group" aria-label="Bot difficulty"><button data-v="0">Easy</button><button data-v="1">Normal</button><button data-v="2">Hard</button></span>
+      <button id="go" class="big">Play</button>
+    </div>
+    <div id="online" hidden>
+      <div id="guest"><label for="name2">Your name</label><input id="name2" maxlength="14" autocomplete="off" placeholder="Player" enterkeyhint="done"></div>
+      <button id="create" class="big">Create a room</button>
+      <p class="note" id="orjoin">Or enter a friend's code</p>
       <form id="joinform"><input id="code" maxlength="5" autocomplete="off" autocapitalize="characters" placeholder="Room code" aria-label="Room code"><button>Join</button></form>
     </div>
     <p id="nonet" hidden>This copy is for playing against bots. Games with friends need the Gunfire server.</p>
-    <div class="solo"><button id="soloR">Bots, as Raider</button><button id="soloW">Bots, as Warden</button></div>
-    <div class="opts">
-      <span class="seg" id="level" role="group" aria-label="Bot difficulty"><button data-v="0">Easy</button><button data-v="1">Normal</button><button data-v="2">Hard</button></span>
-      <select id="mapsel" aria-label="Map"></select>
-    </div>
     <p id="err" role="alert"></p>
   </div>
-  <nav id="extras"><div id="me" hidden><b id="melv"></b><span class="coin coins"></span><div class="xpbar"><i id="mebar"></i></div><small id="mexp"></small></div><button id="inv">Inventory</button><button id="shopb">Shop</button><button id="dress">Outfit</button><button id="arms">Arsenal</button><button id="how">How to play</button></nav>
 </section>
+
+<section id="profile" class="screen full" hidden><div class="panel wide">
+  <div class="head"><h2>Profile</h2><span class="coin coins"></span><button id="profx" class="big">Back</button></div>
+  <div class="gate" id="profgate" hidden><p>Log in to earn levels, coins and skins for your matches.</p><button class="big">Log in</button></div>
+  <div id="prof">
+    <div id="who"><span id="whopic"></span><div id="whoinfo"><input id="name" maxlength="14" autocomplete="off" placeholder="Player" aria-label="Your name" enterkeyhint="done"><b id="whotitle" class="title"></b><div class="xpbar"><i id="whobar"></i></div><small id="whoxp"></small><button id="acc" class="link">Log in</button></div></div>
+    <div><h3>Badge</h3><div id="icons"></div><div id="colors"></div></div>
+  </div>
+  <div id="stats"></div>
+  <div id="recentbox"><h3>Last matches</h3><div id="recent"></div></div>
+  <h3>Medals</h3><div id="medals"></div>
+</div></section>
 
 <section id="wardrobe" class="screen" hidden>
   <div class="panel">
@@ -95,20 +118,20 @@
 
 <div id="hud" hidden>
   <div id="blind"></div>
-  <div id="top"><div class="sc s0"><i id="pips0"></i><b id="sc0">0</b></div><div id="clock">1:40</div><div class="sc s1"><b id="sc1">0</b><i id="pips1"></i></div></div>
+  <div id="top"><div class="sc s0"><div class="team" id="team0"></div><b id="sc0">0</b></div><div id="clock"><b id="time">1:40</b><small id="roundn"></small></div><div class="sc s1"><b id="sc1">0</b><div class="team" id="team1"></div></div></div>
   <canvas id="map" width="352" height="396"></canvas>
   <div id="twist"></div><div id="ping"></div><div id="pts" class="pts"></div>
   <div id="feed"></div>
   <div id="marks"></div>
   <div id="goal"><svg viewBox="0 0 24 24"><path d="M3 9h18v10H3zM7 9V5h10v4"/><circle cx="8" cy="14" r="2"/><circle cx="16" cy="14" r="2"/></svg><span></span></div>
   <div id="cross"><i></i><i></i><i></i><i></i></div><div id="ring"><svg viewBox="0 0 44 44"><circle cx="22" cy="22" r="18"/><circle id="ringv" cx="22" cy="22" r="18"/></svg><b id="ringt"></b></div><div id="mark"><i></i><i></i><i></i><i></i></div>
-  <div id="hurt"></div>
+  <div id="hurt"></div><div id="dirs"></div>
   <div id="pops"></div>
-  <div id="life"><div class="bar"><i id="hp"></i><i id="ar"></i></div><b id="hpn">100</b><span id="perk"></span></div>
-  <div id="gun"><span id="gname"></span><div><b id="ammo"></b><span id="spare"></span></div></div>
+  <div id="life"><div id="perk"></div><div id="hpbox"><svg viewBox="0 0 24 24"><path d="M12 20.5S3.5 15 3.5 9A4.5 4.5 0 0 1 12 7a4.5 4.5 0 0 1 8.5 2c0 6-8.5 11.5-8.5 11.5z"/></svg><b id="hpn">100</b><div class="bar"><i id="hplag"></i><i id="hp"></i></div></div><div id="arbox"><svg viewBox="0 0 24 24"><path d="M12 3l8 3v5c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6z"/></svg><b id="arn"></b><div class="bar"><i id="ar"></i></div></div></div>
+  <div id="gun"><div id="slots"></div><div id="gunbox"><img id="gpic" alt=""><div><span id="gname"></span><div id="count2"><b id="ammo"></b><span id="spare"></span></div><div id="mag"><i></i></div></div></div></div>
   <div id="nadebox"><div id="nades"></div><small id="nname"></small></div>
   <div id="prog"><i></i><span></span></div>
-  <div id="spec"></div>
+  <div id="spec" hidden></div><div id="koby" hidden></div>
   <div id="banner"></div>
   <div id="stick"><div id="knob"></div></div>
   <div id="btns">
@@ -129,9 +152,9 @@
 
 <section id="pause" class="screen" hidden><div class="panel">
   <h2>Settings</h2>
-  <label for="sens">Look speed</label><input id="sens" type="range" min="0.3" max="2.5" step="0.1">
-  <label class="chk"><input id="auto" type="checkbox"> Auto-fire on touch when aiming at someone</label>
+  <div class="sliders"><label for="musicv">Music</label><input id="musicv" type="range" min="0" max="1" step="0.05"><label for="sfxv">Effects</label><input id="sfxv" type="range" min="0" max="1" step="0.05"><label for="sens">Look speed</label><input id="sens" type="range" min="0.3" max="2.5" step="0.1"></div>
   <label class="chk"><input id="mute" type="checkbox"> Mute sound</label>
+  <label class="chk"><input id="auto" type="checkbox"> Auto-fire on touch when aiming at someone</label>
   <label class="chk"><input id="lite" type="checkbox"> Simple graphics for older phones</label>
   <div class="row"><button id="pquit">Leave game</button><button id="resume" class="big">Resume</button></div>
 </div></section>
@@ -164,6 +187,7 @@
   </ul>
   <div class="row"><button id="helpx" class="big">Got it</button></div>
 </div></section>
+<section id="levelup" hidden><div class="rays"></div><div id="lvbits"></div><div id="lvbox"><p id="lvh">New level!</p><div id="lvpic"></div><b id="lvn"></b><p id="lvtitle"></p><div id="lvgifts"></div><button id="lvgo" class="big">Great!</button></div></section>
 <div id="toast" role="status"></div>
 <script type="module" src="/src/client/main.ts"></script>
 </body>

@@ -104,7 +104,7 @@ export class Stage {
   orbit(t: number) {
     const a = Math.sin(t * 0.12) * 0.12, land = this.cam.aspect > 1;
     this.cam.position.set(31.4 + Math.sin(a) * 5, 1.35, 57.2); this.cam.fov = land ? 46 : 62; this.cam.updateProjectionMatrix();
-    this.cam.lookAt(land ? 30.1 : 31.3, land ? 1.3 : 0.35, 52);
+    this.cam.lookAt(land ? 31.7 : 31.3, land ? 1.2 : 0.9, 52);
   }
 
   /** The weapon and both arms as their owner sees them. `work` is the share of planting or unplugging that is done, or -1. */
@@ -225,6 +225,10 @@ export class Thumbs {
       const [y, d] = q.kind === 'suit' ? [0.98, 3.2] : q.kind === 'hat' ? [0.52, 2.75] : [0.32, 1.75];
       this.cam.position.set(d * 0.42, y + d * 0.12, -d * 0.9); this.cam.lookAt(0, y, 0);
     });
+  }
+  /** Somebody's head, for badges. */
+  face(look: Look, role: Role) {
+    return this.shoot(`f${role}${look}`, () => { const p = makeFighter(role, look, []), g = new THREE.Group(); p.head.position.set(0, 0, 0); g.add(p.head); return g; }, () => { this.cam.position.set(0.72, 0.42, -2.35); this.cam.lookAt(0, 0.34, 0); });
   }
   box(c: number) { return this.shoot(`c${c}`, () => new THREE.Mesh(caseGeo(CASES[c].colors[0], CASES[c].colors[1]), vinyl), () => { this.cam.position.set(1.7, 1.55, -2.75); this.cam.lookAt(0, 0.42, 0); }); }
   nade(kind: number) { return this.shoot(`n${kind}`, () => new THREE.Mesh(nadeGeo(kind), vinyl), () => { this.cam.position.set(0.92, 0.4, -0.66); this.cam.lookAt(0, 0.03, 0); }); }

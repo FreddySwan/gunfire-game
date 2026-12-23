@@ -5,8 +5,9 @@ import { mkdirSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { BOT_NAMES, SQUAD_SIZE, WIN_ROUNDS, cleanLook, type Look } from '../sim/config.ts';
+import { SQUAD_SIZE, WIN_ROUNDS, cleanLook, type Look } from '../sim/config.ts';
 import { act, readProfile, reward, today, type Action, type Profile, type Tally } from '../sim/items.ts';
+import { BOT_NAMES } from '../sim/people.ts';
 import { cleanName } from '../sim/room.ts';
 
 export interface Account { id: number; name: string; look: Look; profile: Profile }
@@ -28,8 +29,8 @@ const MIN_ROUND = 12_000, MAX_MATCH = 2 * 60 * 60_000;
 /** Reads a result sent by a browser and refuses what the rules of a match do not allow. */
 export function botTally(v: unknown): Tally | null {
   const o = Object(v) as Record<string, unknown>, whole = (q: unknown, lo: number, hi: number): q is number => Number.isInteger(q) && (q as number) >= lo && (q as number) <= hi;
-  if (!whole(o.rounds, WIN_ROUNDS, 2 * WIN_ROUNDS - 1) || !whole(o.ko, 0, o.rounds * SQUAD_SIZE) || !whole(o.goals, 0, o.rounds)) return null;
-  return { ko: o.ko, goals: o.goals, rounds: o.rounds, won: o.won === true };
+  if (!whole(o.rounds, WIN_ROUNDS, 2 * WIN_ROUNDS - 1) || !whole(o.ko, 0, o.rounds * SQUAD_SIZE) || !whole(o.goals, 0, o.rounds) || !(o.out === undefined || whole(o.out, 0, o.rounds))) return null;
+  return { ko: o.ko, out: o.out as number | undefined, goals: o.goals, rounds: o.rounds, won: o.won === true };
 }
 
 /** Counts events per key and forgets them after `window` ms. */
