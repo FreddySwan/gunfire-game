@@ -39,6 +39,8 @@ export const WARDEN = 1;
 export const BTN = { fire: 1, jump: 2, reload: 4, use: 8, jar: 16, zoom: 32, slide: 64 } as const;
 /** The kind of grenade travels in the bits above the buttons. */
 export const NADE_BITS = 7;
+/** Above those, the weapon to take out: 1 main, 2 pistol, 3 melee, 0 to keep the current one. */
+export const SLOT_BITS = 9;
 
 /** Running straight ahead without shooting turns into a sprint after a moment. */
 export const SPRINT = { after: 0.5, ramp: 0.35, boost: 0.25 };
@@ -58,7 +60,7 @@ export interface Weapon {
   kick: number; sway: number;
   pellets: number; range: number;
   speed: number; zoom: number; weight: number;
-  kind: 'ray' | 'lob' | 'honk';
+  kind: 'ray' | 'lob' | 'honk' | 'melee';
   /** Spare magazines at the start of a round. */
   spare: number;
   /** Only this side finds it. */
@@ -67,6 +69,8 @@ export interface Weapon {
   /** For launchers: how fast the shell flies and how far its blast reaches. */
   shell?: number; blast?: number;
   ramp?: boolean; pierce?: boolean; slow?: number; mark?: number;
+  /** Everybody carries it as a second or third weapon. It never shows up on a card. */
+  carried?: boolean;
   /** Match points it costs. Such a weapon never shows up on a card. */
   price?: number;
   about: string;
@@ -91,7 +95,13 @@ export const WEAPONS: Weapon[] = [
   w({ id: 'washer', name: 'Pressure Washer', blurb: 'Fast, exact, easy to hold', dmg: 25, rate: 10, mag: 40, reload: 1.6, zoom: 1.6, range: 80, weight: 0, price: 300, spread: 0.007, run: 2.2, bloom: 0.8, kick: 0.006, sway: 0.003, about: 'Takes paint off ships. The Wardens borrowed it, the Raiders borrowed it back.' }),
   w({ id: 'organ', name: 'Street Organ', blurb: 'Never stops playing', dmg: 32, rate: 9, mag: 90, spare: 1, reload: 3.4, speed: 0.9, weight: 0, price: 500, ramp: true, spread: 0.014, run: 1.8, bloom: 0.4, kick: 0.005, sway: 0.005, about: 'Turn the handle and every pipe joins in. It needs a moment to get going, and you walk slower while carrying it.' }),
   w({ id: 'rocket', name: 'Firework Tube', blurb: 'One shot clears a room', dmg: 150, rate: 1.1, mag: 4, spare: 3, reload: 2.6, speed: 1, weight: 0, price: 700, kind: 'lob', shell: 38, blast: 5.5, spread: 0.004, run: 2, bloom: 0, kick: 0.06, sway: 0.01, about: 'Saved for the town festival that never happened. Flies almost straight and goes off on whatever it touches.' }),
+  w({ id: 'corker', name: 'Corker', blurb: 'Everybody has one in a pocket', dmg: 22, rate: 4.5, mag: 10, spare: 2, reload: 1.1, speed: 1.08, range: 60, weight: 0, carried: true, spread: 0.01, run: 2.2, bloom: 0.5, kick: 0.012, sway: 0.004, about: 'Shoots corks from the bottling line. It comes out by itself once your main weapon is empty.' }),
+  w({ id: 'wrench', name: 'Big Wrench', blurb: 'Never runs out', dmg: 50, rate: 1.7, mag: 1, spare: 0, reload: 1, speed: 1.14, range: 2.5, zoom: 1, weight: 0, carried: true, kind: 'melee', spread: 0, run: 1, bloom: 0, kick: 0, sway: 0, about: 'For stuck valves and stubborn people. A hit from behind counts double. You run fastest with it.' }),
 ];
+/** What everybody carries besides the weapon from the card. */
+export const PISTOL = WEAPONS.findIndex((q) => q.id === 'corker'), MELEE = WEAPONS.findIndex((q) => q.id === 'wrench');
+/** Seconds before a weapon that was just taken out can fire. */
+export const SWITCH_TIME = 0.35;
 
 /** Points for a match, separate from shop coins. Everybody starts at zero and spends them before a round. */
 export const POINTS = { ko: 100, goal: 100, win: 50, loss: 75, assist: 50, chain: 50 };
@@ -142,8 +152,6 @@ export const TWISTS: Twist[] = [
 
 export const CRATE_LOOT = ['heal', 'armor', 'golden', 'reveal', 'rush', 'jars', 'spring', 'dud'] as const;
 export const AMMO_RESPAWN = 18;
-/** Weak shove for when every pocket is empty. */
-export const BONK = { dmg: 34, range: 2.3, wait: 0.7 };
 export const LOOT_TEXT: Record<string, string> = {
   heal: 'Snack! +50 health', armor: 'Bubble wrap! +50 armor', golden: 'Your weapon turned golden!',
   reveal: 'Your team can see everyone', rush: 'Turbo shoes!', jars: 'Grenades! +1 of each kind',
@@ -152,4 +160,3 @@ export const LOOT_TEXT: Record<string, string> = {
 
 export interface Card { w: number; k: number; gold: boolean }
 
-export const BOT_NAMES = ['Biscuit', 'Mop', 'Gherkin', 'Waffles', 'Dumpling', 'Socks', 'Turnip', 'Noodle', 'Crumpet', 'Pogo', 'Radish', 'Button'];

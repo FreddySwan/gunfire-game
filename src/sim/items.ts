@@ -2,6 +2,7 @@
 // server, the offline build and the tests all run the same code. Coins are only
 // earned by playing; nothing here can be bought with money.
 import { LOOK, WEAPONS, type Look } from './config.ts';
+import { ICONS, cleanBadge, type Badge, type Person } from './people.ts';
 
 export const RANKS = [
   { name: 'Common', color: '#9fb6c3', odds: 50, price: 120 },
@@ -81,14 +82,25 @@ export function randomGear(rand: () => number): Gear {
 
 // --- Profile ------------------------------------------------------------------
 
-export interface Profile { xp: number; coins: number; cases: number[]; items: Record<string, number>; gear: (string | null)[]; played: number; won: number }
-export const newProfile = (): Profile => ({ xp: 0, coins: 200, cases: [1, 0, 0], items: {}, gear: Array(SLOTS).fill(null), played: 0, won: 0 });
+export interface Profile { xp: number; coins: number; cases: number[]; items: Record<string, number>; gear: (string | null)[]; played: number; won: number;
+  badge: Badge;
+  /** Totals since the profile page exists. `best` is the most knockouts in one match, `row` counts wins in a row. */
+  ko: number; out: number; goals: number; rounds: number; best: number; row: number; bestRow: number; recent: Played[] }
+/** One finished match: won, knockouts, times knocked out, Boombox goals, day. */
+export type Played = [won: 0 | 1, ko: number, out: number, goals: number, day: number];
+export const RECENT = 8;
+export const newProfile = (): Profile => ({ xp: 0, coins: 200, cases: [1, 0, 0], items: {}, gear: Array(SLOTS).fill(null), played: 0, won: 0, badge: [0, 0], ko: 0, out: 0, goals: 0, rounds: 0, best: 0, row: 0, bestRow: 0, recent: [] });
+/** The part of a profile that other players see. */
+export const personOf = (p: Profile): Person => ({ badge: p.badge, level: levelOf(p.xp), played: p.played, won: p.won, ko: p.ko, out: p.out, best: p.best });
 
 /** Reads a stored profile and drops whatever no longer exists. */
 export function readProfile(v: unknown): Profile {
   const p = newProfile(), o = (v && typeof v === 'object' ? v : {}) as Partial<Profile>, n = (q: unknown, d: number) => (Number.isFinite(q) ? Math.max(0, Math.floor(q as number)) : d);
   if (!('xp' in o)) return p;
   p.xp = n(o.xp, 0); p.coins = n(o.coins, 0); p.cases = CASES.map((_, i) => n(o.cases?.[i], 0)); p.played = n(o.played, 0); p.won = n(o.won, 0);
+  for (const k of ['ko', 'out', 'goals', 'rounds', 'best', 'row', 'bestRow'] as const) p[k] = n(o[k], 0);
+  p.badge = cleanBadge(o.badge, levelOf(p.xp));
+  if (Array.isArray(o.recent)) p.recent = o.recent.filter((m) => Array.isArray(m) && m.length === 5).slice(0, RECENT).map((m) => [m[0] ? 1 : 0, n(m[1], 0), n(m[2], 0), n(m[3], 0), n(m[4], 0)]);
   for (const [id, c] of Object.entries(o.items ?? {})) if (itemAt(id) && n(c, 0)) p.items[id] = n(c, 0);
   p.gear = p.gear.map((_, s) => { const id = o.gear?.[s], q = id && p.items[id] ? itemAt(id) : undefined; return q && slotOf(q) === s ? q.id : null; });
   return p;
@@ -110,14 +122,19 @@ export function drawFrom(c: number, rand: () => number) { const rank = roll(rand
 
 // --- After a match --------------------------------------------------------------
 
-export interface Tally { ko: number; goals: number; rounds: number; won: boolean }
+export interface Tally { ko: number; goals: number; rounds: number; won: boolean;
+  /** Times knocked out. Browsers with an older copy of the game leave it out. */
+  out?: number }
 export interface Reward { xp: number; coins: number; from: number; level: number; item?: string; case?: number; bonus: number[] }
 
 export function reward(p: Profile, m: Tally, rand: () => number): Reward {
   const xp = 20 * m.rounds + 15 * m.ko + 40 * m.goals + (m.won ? 100 : 0);
   let coins = 8 * m.rounds + 6 * m.ko + 15 * m.goals + (m.won ? 60 : 20);
   const from = p.xp, was = levelOf(from), out: Reward = { xp, coins: 0, from, level: 0, bonus: [] };
-  p.xp += xp; p.played++; if (m.won) p.won++; out.level = levelOf(p.xp);
+  p.xp += xp; p.played++; if (m.won) p.won++;
+  const down = m.out ?? 0; p.ko += m.ko; p.out += down; p.goals += m.goals; p.rounds += m.rounds; p.best = Math.max(p.best, m.ko); p.row = m.won ? p.row + 1 : 0; p.bestRow = Math.max(p.bestRow, p.row);
+  p.recent = [[m.won ? 1 : 0, m.ko, down, m.goals, today()] as Played, ...p.recent].slice(0, RECENT);
+  out.level = levelOf(p.xp);
   // Every new level brings a case and some coins.
   for (let l = was; l < out.level; l++) { const c = Math.floor(rand() * CASES.length); p.cases[c]++; out.bonus.push(c); coins += 100; }
   const luck = rand();
@@ -139,7 +156,7 @@ export function shopOf(day: number): Item[] {
 }
 export const sellPrice = (q: Item) => Math.floor(RANKS[q.rank].price / 4);
 
-export type Action = { a: 'open' | 'case'; c: number } | { a: 'buy' | 'sell' | 'wear' | 'off'; id: string };
+export type Action = { a: 'open' | 'case'; c: number } | { a: 'buy' | 'sell' | 'wear' | 'off'; id: string } | { a: 'badge'; badge: Badge };
 /** Applies one tap in the inventory or shop. Returns an error text, or the item a case gave. */
 export function act(p: Profile, m: Action, rand: () => number, day: number): { error?: string; got?: string } {
   if (m.a === 'open' || m.a === 'case') {
@@ -147,6 +164,10 @@ export function act(p: Profile, m: Action, rand: () => number, day: number): { e
     if (m.a === 'case') { if (p.coins < CASE_PRICE) return { error: 'Not enough coins.' }; p.coins -= CASE_PRICE; p.cases[c]++; return {}; }
     if (p.cases[c] < 1) return { error: 'You have no case of this kind.' };
     p.cases[c]--; const q = drawFrom(c, rand); add(p, q.id); return { got: q.id };
+  }
+  if (m.a === 'badge') {
+    if (ICONS[m.badge?.[0]]?.level > levelOf(p.xp)) return { error: 'You need a higher level for that.' };
+    p.badge = cleanBadge(m.badge, levelOf(p.xp)); return {};
   }
   const q = itemAt(String((m as { id?: unknown }).id)); if (!q) return { error: 'That does not exist.' };
   if (m.a === 'buy') {

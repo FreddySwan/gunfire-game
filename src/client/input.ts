@@ -1,4 +1,5 @@
 import type { Look } from '../sim/config.ts';
+import type { Badge } from '../sim/people.ts';
 
 // Touch sticks and buttons, plus keyboard and mouse. Produces one state object.
 /** Safari has no deviceMemory and reports too few cores, so iPhones start with full graphics and rely on the adaptive resolution. */
@@ -6,8 +7,8 @@ function weak() {
   const memory = (navigator as { deviceMemory?: number }).deviceMemory;
   return memory !== undefined && matchMedia('(pointer: coarse)').matches && (memory <= 3 || navigator.hardwareConcurrency <= 4);
 }
-export interface Settings { sens: number; auto: boolean; first: boolean; mute: boolean; name: string; level: number; map: number; lang: '' | 'en' | 'uk'; look: Look; lite: boolean }
-export const settings: Settings = { sens: 1, auto: true, first: false, mute: false, name: '', level: 1, map: -1, lang: '', look: [0, 0, 0, 0], lite: weak() };
+export interface Settings { sens: number; auto: boolean; first: boolean; mute: boolean; name: string; level: number; map: number; lang: '' | 'en' | 'uk'; look: Look; lite: boolean; music: number; sfx: number; side: 0 | 1; badge: Badge }
+export const settings: Settings = { sens: 1, auto: true, first: false, mute: false, name: '', level: 1, map: -1, lang: '', look: [0, 0, 0, 0], lite: weak(), music: 0.7, sfx: 0.8, side: 0, badge: [0, 0] };
 /** Pace while Shift is held, as a share of running speed. */
 export const STROLL = 0.45;
 /** Speed for a stick pushed `m` of the way: slow and precise first, running near the edge. */
@@ -22,8 +23,10 @@ export class Input {
   down = { fire: false, jump: false, reload: false, use: false, jar: false, slide: false };
   /** Chosen kind of grenade. Holding its button aims, letting go throws. */
   nade = 0; toss = false;
+  /** Weapon to take out with the next command: 0 main, 1 pistol, 2 melee, -1 to keep the current one. */
+  slot = -1;
   zoom = false; active = false;
-  onView = () => {}; onCard = (_: number) => {}; onScore = (_: boolean) => {}; onNade = (_: number) => {};
+  onView = () => {}; onCard = (_: number) => {}; onScore = (_: boolean) => {}; onNade = (_: number) => {}; onSwap = () => {};
   private keys = new Set<string>(); private move = -1; private mox = 0; private moy = 0; private looks = new Map<number, [number, number]>();
 
   constructor(surface: HTMLElement) {
@@ -72,6 +75,7 @@ export class Input {
       for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(t, () => { if (k === 'jar' && this.down.jar && t === 'pointerup') this.toss = true; this.down[k] = false; b.classList.remove('on'); });
     }
     $('b-zoom').addEventListener('pointerdown', (e) => { e.stopPropagation(); this.zoom = !this.zoom; });
+    $('b-swap').addEventListener('pointerdown', (e) => { e.stopPropagation(); this.onSwap(); });
     $('b-view').addEventListener('pointerdown', (e) => { e.stopPropagation(); this.onView(); });
 
     addEventListener('keydown', (e) => {
@@ -82,6 +86,7 @@ export class Input {
       this.mode(false); this.keys.add(e.code);
       if (e.code === 'KeyV') this.onView();
       if (/^Digit[1-7]$/.test(e.code)) this.onCard(+e.code[5] - 1);
+      if (e.code === 'KeyX') this.onSwap();
       if (e.code === 'KeyQ') this.onNade(-1);
       this.fromKeys();
     });
@@ -95,6 +100,6 @@ export class Input {
     const pace = (k('ShiftLeft', 'ShiftRight') ? STROLL : 1) / Math.max(1, Math.hypot(this.mx, this.mz)); this.mx *= pace; this.mz *= pace;
     this.down.jump = k('Space'); this.down.reload = k('KeyR'); this.down.use = k('KeyE', 'KeyF'); this.down.slide = k('KeyC'); const jar = k('KeyG'); if (this.down.jar && !jar) this.toss = true; this.down.jar = jar;
   }
-  clear() { this.keys.clear(); this.mx = this.mz = 0; for (const k of Object.keys(this.down) as (keyof Input['down'])[]) this.down[k] = false; this.toss = false; this.zoom = false; this.move = -1; this.looks.clear(); $('stick').classList.remove('on'); }
+  clear() { this.keys.clear(); this.mx = this.mz = 0; for (const k of Object.keys(this.down) as (keyof Input['down'])[]) this.down[k] = false; this.toss = false; this.slot = -1; this.zoom = false; this.move = -1; this.looks.clear(); $('stick').classList.remove('on'); }
   private mode(t: boolean) { this.touch = t; document.body.classList.toggle('touch', t); }
 }

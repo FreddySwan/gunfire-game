@@ -3,6 +3,8 @@ import { DRAW_TIME, LOOT_TEXT, NADES, OFFERS, PERKS, RAIDER, TWISTS, WEAPONS, ty
 import { CELL, MAPS, type GameMap } from '../sim/map.ts';
 import { t } from './i18n.ts';
 import type { Thumbs } from './view.ts';
+import { badgeOf, titleName } from './avatar.ts';
+import { nobody, type Person } from '../sim/people.ts';
 import { FLAG, type LobbyPlayer, type Snap } from '../sim/protocol.ts';
 import { play } from './audio.ts';
 
@@ -14,7 +16,10 @@ const width = (id: string, v: number) => { const k = `${id}%`, q = String(v); if
 /** Full width of the shot cone in degrees. */
 const cone = (r: number) => +((r * 2 * 180) / Math.PI).toFixed(1);
 export const el = (tag: string, cls = '', text = '') => { const e = document.createElement(tag); if (cls) e.className = cls; e.textContent = text; return e; };
+const picture = (src: string, cls = '') => { const i = document.createElement('img'); i.src = src; i.alt = ''; i.className = cls; i.draggable = false; return i; };
 export const roleName = (r: number) => t(r === RAIDER ? 'Raiders' : 'Wardens');
+/** The weapon a tap on the switch button takes out: the next one that can be used. */
+export const nextSlot = (me: Snap['me']) => [1, 2].map((k) => (me.slot + k) % 3).find((k) => me.slots[k][1] < 0 || me.slots[k][1] + me.slots[k][2] > 0) ?? me.slot;
 const gunName = (w: number, gold: boolean) => (gold ? t('Golden {w}', { w: t(WEAPONS[w].name) }) : t(WEAPONS[w].name));
 
 /** Length of the reload ring, radius 18 in its own units. */
@@ -24,8 +29,17 @@ let toastT = 0;
 const SPIN = 1.4;
 export function toast(s: string) { const box = $('toast'); box.textContent = s; box.classList.add('on'); clearTimeout(toastT); toastT = window.setTimeout(() => box.classList.remove('on'), 2400); }
 
+/** A map from above, big enough to follow a player around on. */
+export function drawMap(g2: HTMLCanvasElement, m: GameMap, letters = true) {
+  const g = g2.getContext('2d')!, s = 5.5, W = m.w, H = m.h; g2.width = W * s * 2; g2.height = H * s * 2; g.setTransform(2, 0, 0, 2, 0, 0);
+  for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { const c = j * W + i, h = m.heights[c]; if (h === 4) continue; g.fillStyle = !m.open(c) ? '#7f9a8a' : m.floor[c] ? (m.floor[c] > 1 ? '#fff3cf' : '#d2bb8a') : m.ground[c] === 1 ? '#9bdcf2' : m.ground[c] === 2 ? '#ef7a60' : '#e9d9b0'; g.fillRect(i * s, j * s, s + 0.5, s + 0.5); }
+  if (!letters) return; g.font = "400 26px 'Lilita One'"; g.textAlign = 'center'; g.fillStyle = '#0f4c55';
+  for (const q of m.sites) g.fillText(q.name, ((q.x0 + q.x1) / 2 / CELL) * s, ((q.z0 + q.z1) / 2 / CELL) * s + 9);
+}
+const HEAD = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.5"/><circle cx="12" cy="12" r="1.5"/><path d="M12 1.5v5M12 17.5v5M1.5 12h5M17.5 12h5"/></svg>';
+
 export class Hud {
-  names: string[] = []; you = 0; levels: number[] = []; thumbs!: Thumbs;
+  names: string[] = []; you = 0; people: Person[] = []; faces: string[] = []; thumbs!: Thumbs;
   /** Skin somebody wears on a weapon, as Gun takes it. */
   skinOf: (w: number) => number = () => 0;
   private drawKey = ''; private wheelT = 0; private mapT = 1; private spin = 0; private bannerT = 0; private grid: HTMLCanvasElement; private hurtV = 0; private level: GameMap = MAPS[0]; private want = -1; private lastSec = -1;
@@ -35,30 +49,38 @@ export class Hud {
   constructor() { this.grid = document.createElement('canvas'); this.setMap(MAPS[0]); }
   setMap(m: GameMap) {
     this.level = m;
-    const g = this.grid.getContext('2d')!, s = 5.5, W = m.w, H = m.h; this.grid.width = W * s * 2; this.grid.height = H * s * 2; g.setTransform(2, 0, 0, 2, 0, 0);
-    for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { const c = j * W + i, h = m.heights[c]; if (h === 4) continue; g.fillStyle = !m.open(c) ? '#7f9a8a' : m.floor[c] ? (m.floor[c] > 1 ? '#fff3cf' : '#d2bb8a') : m.ground[c] === 1 ? '#9bdcf2' : m.ground[c] === 2 ? '#ef7a60' : '#e9d9b0'; g.fillRect(i * s, j * s, s + 0.5, s + 0.5); }
-    g.font = "400 26px 'Lilita One'"; g.textAlign = 'center'; g.fillStyle = '#0f4c55';
-    for (const q of m.sites) g.fillText(q.name, ((q.x0 + q.x1) / 2 / CELL) * s, ((q.z0 + q.z1) / 2 / CELL) * s + 9);
+    drawMap(this.grid, m);
   }
+  /** Everybody's name, badge and level for this match. `faces` are pictures of the figures. */
+  humans: boolean[] = [];
+  cast(names: string[], people: Person[], faces: string[], humans: boolean[]) { this.names = names; this.people = people; this.faces = faces; this.humans = humans; this.teamKey = ''; }
+  private teamKey = '';
+  badge(i: number, level = false) { return badgeOf(this.people[i] ?? nobody(), this.faces[i], level); }
+  /** Name, title and level of somebody, as shown next to their badge. */
+  private who(i: number) { const p = this.people[i] ?? nobody(), d = el('div', 'whois'); d.append(el('b', '', this.names[i] ?? ''), el('small', '', p.level ? `${t('Level {n}', { n: p.level })} · ${t(titleName(p.level))}` : t('Guest'))); return d; }
 
   frame(s: Snap, dt: number, yaw: number, pos: { x: number; z: number }, mine: number) {
     const squad = mine < 4 ? 0 : 1, me = s.f[mine], alive = (me[8] & FLAG.alive) !== 0;
     for (const q of [0, 1]) {
       set(`sc${q}`, String(s.sc[q]));
       const cls = `sc s${q}${s.roles[q] ? ' ward' : ''}${q === squad ? ' mine' : ''}`, box = $(`sc${q}`).parentElement!; if (box.className !== cls) box.className = cls;
-      const pips = s.f.slice(q * 4, q * 4 + 4).map((f) => (f[8] & FLAG.alive ? '1' : '0')).join('');
-      if (last.get(`p${q}`) !== pips) { last.set(`p${q}`, pips); $(`pips${q}`).innerHTML = [...pips].map((p) => `<u class="${p === '1' ? '' : 'x'}"></u>`).join(''); }
     }
+    this.teams(s, squad);
     const hot = s.b.s === 'planted' && s.ph === 'live', left = Math.max(0, Math.ceil(hot ? s.b.t : s.pt));
-    set('clock', s.ph === 'live' || s.ph === 'draw' ? `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` : '-'); $('clock').classList.toggle('hot', hot);
+    set('time', s.ph === 'live' || s.ph === 'draw' ? `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` : '-'); $('clock').classList.toggle('hot', hot); $('clock').classList.toggle('late', !hot && s.ph === 'live' && left <= 15);
+    set('roundn', t('Round {n}', { n: s.r }));
     set('twist', s.ph !== 'draw' && s.tw ? t(TWISTS[s.tw].name) : '');
 
-    const hp = Math.max(0, me[6]); set('hpn', String(hp)); width('hp', hp); width('ar', Math.min(100, me[7])); $('life').classList.toggle('low', hp < 35);
-    set('perk', alive && s.ph !== 'draw' ? `${me[8] & FLAG.slow ? `${t('Soaked!')} ` : ''}${t(PERKS[s.me.perk].name)} · ${t('{p}% luck', { p: Math.round(s.me.luck * 100) })}` : '');
+    const hp = Math.max(0, me[6]); set('hpn', String(hp)); width('hp', hp); width('ar', Math.min(100, me[7])); set('arn', String(me[7])); $('arbox').hidden = me[7] <= 0; $('life').classList.toggle('low', hp < 35);
+    // A pale bar follows the real one, so a loss can be seen.
+    this.lagHp = hp >= this.lagHp ? hp : Math.max(hp, this.lagHp - dt * 55); width('hplag', Math.round(this.lagHp));
+    const perk = alive && s.ph !== 'draw' ? `${me[8] & FLAG.slow ? t('Soaked!') : ''}|${t(PERKS[s.me.perk].name)}|${t('{p}% luck', { p: Math.round(s.me.luck * 100) })}` : '';
+    if (last.get('perk') !== perk) { last.set('perk', perk); $('perk').replaceChildren(...perk.split('|').map((q, i) => el('span', i ? '' : 'wet', q)).filter((e) => e.textContent)); }
     set('pts', String(s.me.pts));
-    set('gname', gunName(me[9], (me[8] & FLAG.gold) !== 0)); $('gun').classList.toggle('gold', (me[8] & FLAG.gold) !== 0);
-    set('ammo', String(s.me.ammo)); const none = s.me.ammo + s.me.spare <= 0; set('spare', none ? t('No ammo') : `/ ${s.me.spare}`);
-    $('gun').classList.toggle('low', s.me.ammo <= s.me.mag * 0.25); $('gun').classList.toggle('out', none || s.me.spare <= 0); this.nades(s.me.nades); const bl = (s.ph === 'draw' ? 0 : Math.min(1, s.me.blind / 0.8)).toFixed(2); if (last.get('blind') !== bl) { last.set('blind', bl); $('blind').style.opacity = bl; }
+    set('gname', gunName(me[9], (me[8] & FLAG.gold) !== 0)); this.weapon(s, me); $('gun').classList.toggle('gold', (me[8] & FLAG.gold) !== 0);
+    const melee = s.me.slots[s.me.slot][1] < 0, next = s.me.slots[nextSlot(s.me)][0], none = s.me.slots[0][1] + s.me.slots[0][2] <= 0; set('ammo', melee ? '∞' : String(s.me.ammo)); set('spare', melee ? '' : `/ ${s.me.spare}`);
+    if (last.get('swap') !== String(next)) { last.set('swap', String(next)); $<HTMLImageElement>('swappic').src = this.thumbs.gun(next); }
+    $('gun').classList.toggle('low', !melee && s.me.ammo <= s.me.mag * 0.25); $('gun').classList.toggle('out', !melee && s.me.spare <= 0); this.nades(s.me.nades); const bl = (s.ph === 'draw' ? 0 : Math.min(1, s.me.blind / 0.8)).toFixed(2); if (last.get('blind') !== bl) { last.set('blind', bl); $('blind').style.opacity = bl; }
     const raider = s.roles[squad] === RAIDER;
     $('b-use').classList.toggle('show', s.me.can !== '' || s.me.use > 0); set('b-use', t(raider ? 'Plant' : 'Unplug'));
     $('prog').style.display = s.me.use > 0 ? 'block' : 'none'; ($('prog').firstElementChild as HTMLElement).style.width = `${s.me.use * 100}%`; $('prog').lastElementChild!.textContent = t(raider ? 'Planting' : 'Unplugging');
@@ -72,11 +94,56 @@ export class Hud {
     if (alive && s.ph === 'live' && none && s.me.can === '' && !carry) goal = t('No ammo! Find a green box');
     const box = $('goal'), line = box.lastElementChild!; if (line.textContent !== goal) line.textContent = goal;
     box.classList.toggle('carry', carry || (s.me.can !== '' && alive)); box.classList.toggle('act', s.me.can !== '' && s.me.use <= 0);
-    this.hurtV = Math.max(0, this.hurtV - dt * 2.2); $('hurt').style.opacity = String(this.hurtV);
+    this.hurtV = Math.max(0, this.hurtV - dt * 2.2); { const low = alive && s.ph === 'live' && hp < 35 ? 0.32 + 0.14 * Math.sin((this.beat += dt * 6)) : 0, v = Math.max(this.hurtV, low).toFixed(2); if (last.get('hurt') !== v) { last.set('hurt', v); $('hurt').style.opacity = v; } }
+    this.turnHits(s, yaw, pos, dt);
     document.body.classList.toggle('said', this.bannerT > 0);
     if (this.bannerT > 0 && (this.bannerT -= dt) <= 0) $('banner').textContent = '';
     // Twenty times a second is plenty for a map this small.
     if ((this.mapT += dt) > 0.05) { this.mapT = 0; this.map(s, yaw, pos, mine, squad); } this.draw(s, dt);
+  }
+
+  private lagHp = 100; private beat = 0;
+  /** The four badges of each squad. Own squad also shows its health. */
+  private teams(s: Snap, squad: number) {
+    const key = `${this.you}${s.roles}`; if (this.teamKey !== key) { this.teamKey = key; last.delete('t0'); last.delete('t1'); for (const q of [0, 1]) $(`team${q}`).replaceChildren(...[0, 1, 2, 3].map((k) => { const i = q * 4 + k, d = el('div', `mate${i === this.you ? ' me' : ''}`); d.append(this.badge(i)); if (q === squad) { const bar = el('i'); bar.append(el('u')); d.append(bar); } return d; })); }
+    for (const q of [0, 1]) {
+      const rows = s.f.slice(q * 4, q * 4 + 4), now = rows.map((f) => `${f[8] & FLAG.alive ? 1 : 0}${q === squad ? Math.ceil(f[6] / 5) : ''}${f[8] & FLAG.carrier && s.roles[q] === RAIDER && q === squad ? 'c' : ''}`).join(); if (last.get(`t${q}`) === now) continue; last.set(`t${q}`, now);
+      [...$(`team${q}`).children].forEach((d, k) => { const f = rows[k]; d.classList.toggle('x', !(f[8] & FLAG.alive)); d.classList.toggle('box', q === squad && (f[8] & FLAG.carrier) !== 0); const u = d.querySelector('u'); if (u) { u.style.width = `${f[6]}%`; u.classList.toggle('low', f[6] < 35); } });
+    }
+  }
+  /** The weapon in hand: its picture, and one mark per round in the magazine. */
+  private weapon(s: Snap, me: number[]) {
+    const gold = (me[8] & FLAG.gold) !== 0, src = this.thumbs.gun(me[9], gold ? -1 : this.skinOf(me[9])); if (last.get('gpic') !== src) { last.set('gpic', src); $<HTMLImageElement>('gpic').src = src; }
+    const k = `${s.me.ammo}/${s.me.mag}`; if (last.get('mag') !== k) { last.set('mag', k); const m = $('mag'); m.style.setProperty('--n', String(Math.min(40, s.me.mag))); (m.firstElementChild as HTMLElement).style.width = `${(s.me.ammo / Math.max(1, s.me.mag)) * 100}%`; }
+    this.loadout(s.me.slots.map(([w, ammo]) => ({ w, ammo })), s.me.slot);
+  }
+  onSlot = (_: number) => {};
+  /** Main weapon, pistol and melee weapon. `ammo` is -1 for a weapon that needs none. */
+  loadout(slots: { w: number; ammo: number }[], active: number) {
+    const box = $('slots'), key = slots.map((q) => q.w).join();
+    if (last.get('slots') !== key) { last.set('slots', key); box.replaceChildren(...slots.map((q, i) => { const b = el('button'); b.setAttribute('aria-label', t(WEAPONS[q.w].name)); b.append(el('small', '', String(i + 1)), picture(this.thumbs.gun(q.w, this.skinOf(q.w))), el('em')); b.addEventListener('pointerdown', (e) => { e.stopPropagation(); this.onSlot(i); }); return b; })); }
+    slots.forEach((q, i) => { const b = box.children[i], text = q.ammo < 0 ? '∞' : String(q.ammo), cls = `${i === active ? 'pick' : ''}${q.ammo ? '' : ' none'}`; if (b.className !== cls) b.className = cls; if (b.lastElementChild!.textContent !== text) b.lastElementChild!.textContent = text; });
+  }
+
+  private hits: { x: number; z: number; t: number; e: HTMLElement }[] = [];
+  /** Remembers where a hit came from. An arc around the crosshair points there for a moment. */
+  from(x: number, z: number) { let h = this.hits.find((q) => Math.hypot(q.x - x, q.z - z) < 2); if (!h) { h = { x, z, t: 0, e: el('i') }; this.hits.push(h); $('dirs').append(h.e); } Object.assign(h, { x, z, t: 1.3 }); }
+  private turnHits(_: Snap, yaw: number, pos: { x: number; z: number }, dt: number) {
+    for (const h of this.hits) { h.t -= dt; const a = yaw - Math.atan2(-(h.x - pos.x), -(h.z - pos.z)); h.e.style.transform = `rotate(${a.toFixed(3)}rad)`; h.e.style.opacity = String(Math.max(0, Math.min(1, h.t * 1.6))); if (h.t <= 0) h.e.remove(); }
+    this.hits = this.hits.filter((h) => h.t > 0);
+  }
+
+  private byT = 0;
+  /** Who knocked the player out, with what, and how much health they had left. -1 hides it. */
+  outBy(i: number, w = 0, hp = 0) {
+    const box = $('koby'); clearTimeout(this.byT); box.hidden = i < 0; if (i < 0) return; const right = el('div', 'with'); right.append(picture(this.thumbs.gun(w)), el('small', '', `${t(WEAPONS[w].name)} · ${t('{n} health left', { n: hp })}`));
+    const mid = this.who(i); mid.prepend(el('small', 'kob', t('Knocked out by'))); box.replaceChildren(this.badge(i, true), mid, right); this.byT = window.setTimeout(() => { box.hidden = true; }, 4500);
+  }
+  private seen = -1;
+  /** The team-mate the camera follows after a knockout, or -1. */
+  watching(i: number, hp = 0) {
+    const box = $('spec'); if (i !== this.seen) { this.seen = i; box.hidden = i < 0; if (i < 0) return; const mid = this.who(i); mid.prepend(el('small', 'kob', t('Watching'))); const bar = el('div', 'bar'); bar.append(el('i')); mid.append(bar); box.replaceChildren(this.badge(i, true), mid); }
+    if (i >= 0) { const w = `${hp}%`, u = box.querySelector<HTMLElement>('.bar i')!; if (u.style.width !== w) u.style.width = w; }
   }
 
   nade = 0; onNade = (_: number) => {}; private stock: number[] = [];
@@ -127,10 +194,11 @@ export class Hud {
   pop(x: number, y: number, d: number, lucky: boolean, head: boolean) {
     const p = el('div', `pop${lucky ? ' l' : head ? ' h' : ''}`, lucky ? t('Lucky! {d}', { d }) : String(d)); p.style.left = `${x + (Math.random() - 0.5) * 26}px`; p.style.top = `${y}px`; $('pops').append(p); setTimeout(() => p.remove(), 820);
   }
-  feed(by: number, to: number, w: number, roles: number[], lucky: boolean) {
-    const d = el('div'), who = (i: number) => el('span', roles[i < 4 ? 0 : 1] === RAIDER ? 'r' : 'w', this.names[i]);
-    if (by >= 0) d.append(who(by), ` ${lucky ? `${t('lucky')} ` : ''}${WEAPONS[w] ? t(WEAPONS[w].name) : ''} `);
-    d.append(who(to)); if (by < 0 || by === to) d.append(` ${t('went boom')}`); $('feed').append(d); while ($('feed').children.length > 4) $('feed').firstChild!.remove(); setTimeout(() => d.remove(), 5000);
+  feed(by: number, to: number, w: number, roles: number[], lucky: boolean, head: boolean) {
+    const d = el('div', by === this.you ? 'mine' : to === this.you ? 'lost' : ''), who = (i: number) => { const e = el('span', roles[i < 4 ? 0 : 1] === RAIDER ? 'r' : 'w', this.names[i]); e.prepend(this.badge(i)); return e; };
+    if (by >= 0 && by !== to) d.append(who(by)); if (WEAPONS[w] && by !== to) { const g = picture(this.thumbs.gun(w), 'with'); g.alt = t(WEAPONS[w].name); d.append(g); }
+    if (head) { const h = el('span', 'head'); h.innerHTML = HEAD; d.append(h); } if (lucky) d.append(el('span', 'luck', t('lucky')));
+    d.append(who(to)); if (by < 0 || by === to) d.append(` ${t('went boom')}`); $('feed').append(d); while ($('feed').children.length > 4) $('feed').firstChild!.remove(); setTimeout(() => d.remove(), 5500);
   }
   loot(id: string) { toast(t(LOOT_TEXT[id] ?? id)); }
 
@@ -188,14 +256,14 @@ export class Hud {
   arsenal() {
     const list: (Node | string)[] = [], top = (f: (w: (typeof WEAPONS)[0]) => number) => Math.max(...WEAPONS.map(f));
     const dmg = (w: (typeof WEAPONS)[0]) => w.dmg * w.pellets, bars: [string, (w: (typeof WEAPONS)[0]) => number][] = [['Damage', dmg], ['Shots per second', (w) => w.rate * (w.ramp ? 2 : 1)], ['Range', (w) => w.range], ['Magazine', (w) => w.mag], ['Recoil', (w) => +((w.kick * 180) / Math.PI).toFixed(1)], ['Spread, still', (w) => cone(w.spread)], ['Spread, running', (w) => cone(w.spread * w.run)]];
-    for (const [side, title] of [[undefined, 'Both sides'], [0, 'Raiders only'], [1, 'Wardens only'], [2, 'For match points']] as [number | undefined, string][]) {
+    for (const [side, title] of [[undefined, 'Both sides'], [0, 'Raiders only'], [1, 'Wardens only'], [2, 'For match points'], [3, 'Everybody carries']] as [number | undefined, string][]) {
       list.push(el('h3', '', t(title)));
       WEAPONS.forEach((w, i) => {
-        if ((w.price ? 2 : w.side) !== side) return;
+        if ((w.carried ? 3 : w.price ? 2 : w.side) !== side) return;
         const row = el('div', `gunrow${side === 0 ? ' r' : ''}`), img = document.createElement('img'), text = el('div'); img.src = this.thumbs.gun(i); img.alt = '';
         text.append(el('b', '', t(w.name)), ...(w.price ? [el('b', 'pts', String(w.price))] : []), el('p', '', t(w.about)));
-        for (const [name, f] of bars) { const s = el('div', 'stat'), bar = el('i'), fill = el('u'); fill.style.width = `${Math.max(3, (f(w) / top(f)) * 100)}%`; bar.append(fill); s.append(el('span', '', t(name)), bar, el('span', '', String(f(w)))); text.append(s); }
-        const sp = el('div', 'stat'); sp.append(el('span', '', t('Spare ammo')), el('span'), el('span', '', String(w.mag * w.spare))); text.append(sp);
+        for (const [name, f] of w.kind === 'melee' ? bars.slice(0, 3) : bars) { const s = el('div', 'stat'), bar = el('i'), fill = el('u'); fill.style.width = `${Math.max(3, (f(w) / top(f)) * 100)}%`; bar.append(fill); s.append(el('span', '', t(name)), bar, el('span', '', String(f(w)))); text.append(s); }
+        const sp = el('div', 'stat'); sp.append(el('span', '', t('Spare ammo')), el('span'), el('span', '', w.kind === 'melee' ? '∞' : String(w.mag * w.spare))); text.append(sp);
         row.append(img, text); list.push(row);
       });
     }
@@ -227,11 +295,16 @@ export class Hud {
     b.onclick = () => { play('click'); this.choose(i); }; return b;
   }
 
+  onPerson = (_: number) => {};
   board(s: Snap, title: string, final: boolean) {
     $('boardh').textContent = title; $('boardrow').hidden = !final; if (!final) $('reward').hidden = true;
+    const score = (f: number[]) => f[10] * 2 + (f[12] ?? 0) - f[11] * 0.5, top = [...s.f].sort((a, b) => score(b) - score(a))[0];
     for (const q of [0, 1]) {
-      const tb = $(`tb${q}`), cap = el('caption', '', `${roleName(s.roles[q])}: ${s.sc[q]}`), head = el('tr'); head.append(el('th', '', t('Player')), el('th', '', t('KO')), el('th', '', t('Help')), el('th', '', t('Out')));
-      const rows = s.f.slice(q * 4, q * 4 + 4).sort((a, b) => b[10] - a[10]).map((f) => { const r = el('tr', f[0] === this.you ? 'me' : ''); r.append(el('td', '', this.names[f[0]] + (this.levels[f[0]] ? ` · ${t('lv {n}', { n: this.levels[f[0]] })}` : '')), el('td', '', String(f[10])), el('td', '', String(f[12] ?? 0)), el('td', '', String(f[11]))); return r; });
+      const tb = $(`tb${q}`), cap = el('caption', s.roles[q] ? 'ward' : '', roleName(s.roles[q])), head = el('tr'); cap.append(el('span', '', String(s.sc[q]))); head.append(el('th', '', t('Player')), el('th', '', t('KO')), el('th', '', t('Help')), el('th', '', t('Out')));
+      const rows = s.f.slice(q * 4, q * 4 + 4).sort((a, b) => score(b) - score(a)).map((f) => {
+        const r = el('tr', `${f[0] === this.you ? 'me' : ''}${final || f[8] & FLAG.alive ? '' : ' x'}`), name = el('td'), row = el('button', 'pl'); row.append(this.badge(f[0], true), el('span', '', this.names[f[0]])); if (final && f === top) row.append(el('em', 'mvp', '★'));
+        row.onclick = () => this.onPerson(f[0]); name.append(row); r.append(name, el('td', '', String(f[10])), el('td', '', String(f[12] ?? 0)), el('td', '', String(f[11]))); return r;
+      });
       tb.replaceChildren(cap, head, ...rows);
     }
     $('board').hidden = false;
@@ -240,7 +313,8 @@ export class Hud {
   lobby(players: LobbyPlayer[], you: number, host: number, onSquad: (n: 0 | 1) => void) {
     for (const q of [0, 1] as const) {
       const box = $(`sq${q}`), list = players.filter((p) => p.squad === q);
-      box.replaceChildren(el('h3', '', t(q ? 'Start as Wardens' : 'Start as Raiders')), ...list.map((p) => el('div', '', `${p.name}${p.level ? ` · ${t('lv {n}', { n: p.level })}` : ''}${p.id === you ? ` ${t('(you)')}` : ''}${p.id === host ? `, ${t('host')}` : ''}`)), ...Array.from({ length: 4 - list.length }, () => el('div', 'bot', t('Bot'))));
+      box.classList.toggle('ward', q === 1);
+      box.replaceChildren(el('h3', '', t(q ? 'Start as Wardens' : 'Start as Raiders')), ...list.map((p) => { const d = el('div', p.on ? 'pl' : 'pl bot'), tx = el('span', '', `${p.name}${p.id === you ? ` ${t('(you)')}` : ''}`); if (p.id === host) tx.append(el('small', '', t('host'))); d.append(badgeOf(p.person, this.thumbs.face(p.look, q), true), tx); return d; }), ...Array.from({ length: 4 - list.length }, () => el('div', 'pl bot', t('Bot'))));
       box.onclick = () => onSquad(q);
     }
   }

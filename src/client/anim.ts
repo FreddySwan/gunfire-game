@@ -44,6 +44,9 @@ export function reloadAt(k: number, h: Handling): Reload {
   };
 }
 
+/** A blow with a melee weapon, `t` seconds after it began: up for a moment, down hard, then slowly back. From -0.3 to 1. */
+export const swingAt = (t: number) => (t < 0.07 ? -0.3 * ramp(t, 0, 0.07) : t < 0.17 ? -0.3 + 1.3 * ramp(t, 0.07, 0.17) : 1 - ramp(t, 0.2, 0.52));
+
 /** Elbow or knee between two ends. `pole` says which way it points. */
 export function bend(s: P3, t: P3, pole: P3, a: number, b: number): P3 {
   let dx = t[0] - s[0], dy = t[1] - s[1], dz = t[2] - s[2]; const far = Math.hypot(dx, dy, dz) || 1e-6; dx /= far; dy /= far; dz /= far;

@@ -6,20 +6,25 @@ import '@fontsource/rubik/cyrillic-700.css';
 import '@fontsource/rubik/latin-900.css';
 import '@fontsource/rubik/cyrillic-900.css';
 import './style.css';
+import './menu.css';
+import './hud.css';
 import * as THREE from 'three';
-import { BTN, EYE, HEAD_R, NADES, NADE_BITS, HEAD_Y, LOOK, RAIDER, TICK, WALK, WEAPONS, cleanLook, lookSize, ZONES, type Look, type Role } from '../sim/config.ts';
-import { dress, ITEMS, levelOf, readProfile, type Gear, type Profile, type Reward, type Tally } from '../sim/items.ts';
+import { BTN, EYE, HEAD_R, NADES, NADE_BITS, SLOT_BITS, SWITCH_TIME, HEAD_Y, LOOK, RAIDER, TICK, WALK, WEAPONS, cleanLook, lookSize, ZONES, type Look, type Role } from '../sim/config.ts';
+import { dress, ITEMS, readProfile, type Gear, type Profile, type Reward, type Tally } from '../sim/items.ts';
 import { LARGE, MAPS, RANDOM_MAP, type GameMap } from '../sim/map.ts';
 import { moveBody, sprintOf, type Body, type Cmd } from '../sim/move.ts';
 import { FLAG, type FighterRow, type ServerMsg, type Snap } from '../sim/protocol.ts';
 import { angDiff, dirOf, lowOf, rampOf, spreadOf, tossFrom, veiled, type GameEvent } from '../sim/world.ts';
 import { me as account, setupAccount } from './account.ts';
 import * as audio from './audio.ts';
-import { $, Hud, toast } from './hud.ts';
+import { $, Hud, drawMap, nextSlot, toast } from './hud.ts';
 import { collect, detect, getLang, setLang, t as tr, type Lang } from './i18n.ts';
 import { Input, saveSettings, settings } from './input.ts';
+import { setMood, setMusic, sting } from './music.ts';
 import { onlineLink, soloLink, type Link } from './net.ts';
+import { drawMe, drawProfile, hideLevelUp, myPerson, openCard, setupProfile } from './profile.ts';
 import { ease } from './rig.ts';
+import { heft } from './sway.ts';
 import { drawWallet, setupVault, showReward } from './vault.ts';
 import { SEATED } from './anim.ts';
 import { FighterView, Stage, Thumbs, type Pose } from './view.ts';
@@ -38,7 +43,7 @@ let yawTo = 0, pitchTo = 0, softYaw = 0, softPitch = 0;
 const kick = { y: 0, p: 0, toY: 0, toP: 0, rest: 9 };
 const steps: number[] = Array(8).fill(0); let gap = 4;
 const face = (y: number, p: number) => { yaw = yawTo = softYaw = spYaw = y; pitch = pitchTo = softPitch = spPitch = p; Object.assign(kick, { y: 0, p: 0, toY: 0, toP: 0 }); };
-let yaw = 0, pitch = 0, aimYaw = 0, aimPitch = 0, fireT = 0, fireHeld = false, heat = 0, reloadLeft = 0, onFoe = 0, camBack = 3, watch = -1, stepD = 0, lastRound = 0, showScore = false, wasAlive = true;
+let yaw = 0, pitch = 0, aimYaw = 0, aimPitch = 0, fireT = 0, fireHeld = false, heat = 0, reloadLeft = 0, reloadOf = -1, onFoe = 0, camBack = 3, watch = -1, stepD = 0, lastRound = 0, showScore = false, wasAlive = true;
 const now = () => performance.now() / 1000;
 const muzzleTmp = new THREE.Vector3();
 
@@ -56,9 +61,10 @@ function onMsg(m: ServerMsg) {
       $('again').textContent = tr(isHost ? 'Play again' : 'Waiting for the host'); ($('again') as HTMLButtonElement).disabled = !isHost;
     }
   } else if (m.t === 'go') {
-    const fresh = !playing || you !== m.you; you = hud.you = m.you; every = m.every; humans = m.humans; looks = m.looks; gears = m.gear; hud.levels = m.levels; hud.names = m.names.map((n, i) => (humans[i] ? n : tr(n)));
+    const fresh = !playing || you !== m.you; you = hud.you = m.you; every = m.every; humans = m.humans; looks = m.looks; gears = m.gear; 
     if (MAPS[m.map] !== map) { map = MAPS[m.map]; stage.setMap(map); hud.setMap(map); }
-    if (fresh) startPlay(); else dropViews();
+    hud.cast(m.names, m.people, looks.map((l, i) => thumbs.face(l, i < 4 ? 0 : 1)), humans);
+    if (fresh) startPlay(); else { thumbs.rest(); dropViews(); }
   } else if (m.t === 'reward') { pay = m; if (m.p) setWallet(readProfile(m.p)); }
   else if (m.t === 'pong') hud.ping(performance.now() - m.n);
   else if (m.t === 'snap') onSnap(m.s);
@@ -106,12 +112,12 @@ function onEvent(e: GameEvent, s: Snap) {
     case 'hit': {
       const x = n('x'), y = n('y'), z = n('z'); stage.fx.confetti(x, y, z, e.l ? 14 : 4, 2.4);
       if (n('by') === you && n('to') !== you) { hud.mark(e.l ? 'l' : e.h ? 'h' : ''); audio.play(e.l ? 'lucky' : e.h ? 'head' : 'hit'); const v = new THREE.Vector3(x, y + 0.5, z).project(stage.cam); if (v.z < 1) hud.pop(((v.x + 1) / 2) * innerWidth, ((1 - v.y) / 2) * innerHeight, n('d'), !!e.l, !!e.h); }
-      if (n('to') === you) { hud.hurt(); audio.play('hurt'); stage.shake = Math.min(1, stage.shake + 0.35); }
+      if (n('to') === you) { hud.hurt(); const by = n('by'); if (by >= 0 && by !== you) hud.from(s.f[by][1], s.f[by][3]); audio.play('hurt'); stage.shake = Math.min(1, stage.shake + 0.35); }
       break;
     }
     case 'ko': {
-      const t = s.f[n('to')]; stage.fx.confetti(t[1], t[2] + 1, t[3], 40, 5); audio.play('ko', at(n('to'))); hud.feed(n('by'), n('to'), n('w'), s.roles, !!e.l);
-      if (n('to') === you) { hud.banner(tr('Knocked out'), n('by') >= 0 && n('by') !== you ? tr('by {n}', { n: hud.names[n('by')] }) : '', 2.2); input.clear(); }
+      const t = s.f[n('to')]; stage.fx.confetti(t[1], t[2] + 1, t[3], 40, 5); audio.play('ko', at(n('to'))); hud.feed(n('by'), n('to'), n('w'), s.roles, !!e.l, !!e.h);
+      if (n('to') === you) { hud.banner(tr('Knocked out'), '', 2.2); const by = n('by'); if (by >= 0 && by !== you) hud.outBy(by, Math.max(0, n('w')), Math.max(0, s.f[by][6])); input.clear(); }
       else if (n('by') === you) hud.mark('k');
       if (n('by') === you && n('to') !== you) hud.banner(tr('Knockout!'), e.l ? tr('Pure luck') : hud.names[n('to')], 1.1);
       break;
@@ -128,17 +134,17 @@ function onEvent(e: GameEvent, s: Snap) {
     case 'plant': stage.bomb.rotation.y = s.f[n('i')][4] + Math.PI; hud.banner(tr('Boombox planted'), tr('Site {s}', { s: n('site') ? 'B' : 'A' }), 2.4); audio.play('plant'); break;
     case 'ammo': if (mine) { toast(tr('Ammo refilled')); audio.play('ammo'); } else audio.play('ammo', at(n('i'))); break;
     case 'points': if (mine) { hud.gain(n('n')); if (s.ph === 'live') audio.play('coin'); } break;
-    case 'bonk': audio.play('bonk', mine ? null : at(n('i'))); views[n('i')]?.recoil(); if (mine) stage.handsKick(); break;
+    case 'bonk': if (!mine) { audio.shot(s.f[n('i')][9], at(n('i'))); views[n('i')]?.recoil(); } break;
     case 'pickup': if (mine) hud.banner(tr('You carry the Boombox!'), tr('Take it to A or B, then hold Plant'), 3); break;
     case 'dropped': if (s.roles[you < 4 ? 0 : 1] === RAIDER) toast(tr('The Boombox was dropped')); break;
     case 'reload': if (mine) { audio.play('reload'); const long = WEAPONS[s.f[you][9]].reload * 1000, later = (k: number, sound: audio.Sfx) => setTimeout(() => { if (playing && snap && snap.me.reload > 0) audio.play(sound); }, long * k); later(SEATED, 'ammo'); later(0.83, 'bolt'); } break;
-    case 'live': audio.play('live'); {
+    case 'live': audio.play('live'); sting('go'); {
       const b = s.b.by, raider = s.roles[you < 4 ? 0 : 1] === RAIDER;
       if (raider && b === you) hud.banner(tr('You carry the Boombox!'), tr('Take it to A or B, then hold Plant'), 4); else hud.banner(tr('Go!'), raider && b >= 0 ? tr('{n} carries the Boombox', { n: hud.names[b] }) : '', raider ? 2.4 : 0.9);
       break;
     }
-    case 'over': { const w = n('squad') === (you < 4 ? 0 : 1); hud.banner(tr(w ? 'Round won' : 'Round lost'), tr(e.reason as string), 4.6); audio.play(w ? 'win' : 'lose'); break; }
-    case 'done': { const w = n('squad') === (you < 4 ? 0 : 1); input.active = false; $('toast').classList.remove('on'); $('banner').textContent = ''; document.exitPointerLock?.(); hud.board(s, tr(w ? 'Your squad wins!' : 'The other squad wins'), true); showReward(pay?.r ?? null, pay?.p ?? null, paying ? 'Counting your reward' : ''); pay = null; paying = false; audio.play(w ? 'win' : 'lose'); if (w) for (let k = 0; k < 5; k++) stage.fx.confetti(body.x, body.y + 2, body.z, 60, 7); break; }
+    case 'over': { const w = n('squad') === (you < 4 ? 0 : 1); hud.banner(tr(w ? 'Round won' : 'Round lost'), tr(e.reason as string), 4.6); hud.outBy(-1); sting(w ? 'roundwin' : 'roundlose'); break; }
+    case 'done': { const w = n('squad') === (you < 4 ? 0 : 1); input.active = false; $('toast').classList.remove('on'); $('banner').textContent = ''; document.exitPointerLock?.(); hud.board(s, tr(w ? 'Your squad wins!' : 'The other squad wins'), true); showReward(pay?.r ?? null, pay?.p ?? null, paying ? 'Counting your reward' : ''); pay = null; paying = false; sting(w ? 'victory' : 'defeat'); if (w) for (let k = 0; k < 5; k++) stage.fx.confetti(body.x, body.y + 2, body.z, 60, 7); break; }
   }
 }
 
@@ -181,7 +187,7 @@ function pump(rt: number, fire: boolean) {
   const s = snap!, d = input.down, alive = (s.f[you][8] & FLAG.alive) !== 0;
   const c: Cmd = {
     seq: ++seq, mx: +input.mx.toFixed(2), mz: +input.mz.toFixed(2), yaw: +yaw.toFixed(4), pitch: +pitch.toFixed(4), ay: +aimYaw.toFixed(4), ap: +aimPitch.toFixed(4), rt: +rt.toFixed(3),
-    b: (fire ? BTN.fire : 0) | (d.jump ? BTN.jump : 0) | (d.reload ? BTN.reload : 0) | (d.use ? BTN.use : 0) | (input.toss ? BTN.jar | (input.nade << NADE_BITS) : 0) | (d.slide ? BTN.slide : 0) | (input.zoom ? BTN.zoom : 0),
+    b: (fire ? BTN.fire : 0) | (d.jump ? BTN.jump : 0) | (d.reload ? BTN.reload : 0) | (d.use ? BTN.use : 0) | (input.toss ? BTN.jar | (input.nade << NADE_BITS) : 0) | (d.slide ? BTN.slide : 0) | (input.zoom ? BTN.zoom : 0) | ((input.slot + 1) << SLOT_BITS),
   };
   if (alive) {
     prev = { x: body.x, y: body.y, z: body.z }; const g = body.ground, was = body.slide;
@@ -194,7 +200,7 @@ function pump(rt: number, fire: boolean) {
     // Own shots look and sound immediately; the server decides what they hit.
     const w = WEAPONS[s.f[you][9]]; fireT = Math.max(0, fireT - TICK);
     if (fire && fireT <= 0 && s.me.ammo > 0 && s.me.reload <= 0 && s.me.use <= 0 && s.ph !== 'draw') {
-      fireT = 1 / (w.rate * rampOf(w, heat)); audio.shot(s.f[you][9], null); views[you]?.recoil(); stage.handsFire(); stage.fx.flash(firstPerson() ? stage.handMuzzleWorld() : views[you]!.muzzleAt());
+      fireT = 1 / (w.rate * rampOf(w, heat)); audio.shot(s.f[you][9], null); views[you]?.recoil(); stage.handsFire(heft(w.kick)); if (w.kind !== 'melee') stage.fx.flash(firstPerson() ? stage.handMuzzleWorld() : views[you]!.muzzleAt());
       // Thumbs correct slower than a mouse, so touch gets a little less.
       const k = (input.zoom ? 0.7 : 1) * (input.touch ? 0.8 : 1) * (Math.hypot(body.vx, body.vz) > 3 ? 1.2 : 1);
       kick.toP = Math.min(0.32, kick.toP + w.kick * k); kick.toY += (Math.random() * 2 - 1) * w.sway * k; kick.rest = 0;
@@ -203,8 +209,15 @@ function pump(rt: number, fire: boolean) {
     if (fire && !fireHeld && s.me.ammo <= 0 && s.me.spare <= 0 && s.ph === 'live') audio.play('empty');
     fireHeld = fire;
   }
-  input.toss = false;
+  input.toss = false; input.slot = -1;
   link!.send({ t: 'cmd', c: [c] }); link!.tick();
+}
+
+/** The music follows the round: calm while people sneak, louder when time or players run out. */
+function mood(s: Snap) {
+  if (s.ph === 'done') return 'menu'; if (s.ph !== 'live') return s.ph; if (s.b.s === 'planted') return 'planted';
+  const left = (q: number) => s.f.filter((f) => (f[0] < 4 ? 0 : 1) === q && f[8] & FLAG.alive).length;
+  return s.pt < 25 || Math.min(left(0), left(1)) < 2 ? 'hot' : 'live';
 }
 
 const pose = (r: FighterRow): Pose => ({ x: r[1], y: r[2], z: r[3], yaw: r[4], pitch: r[5], alive: (r[8] & 1) !== 0, ground: (r[8] & 2) !== 0, using: (r[8] & 4) !== 0, gold: (r[8] & 16) !== 0, carrier: (r[8] & 32) !== 0, weapon: r[9], reloading: (r[8] & 8) !== 0, slide: (r[8] & FLAG.slide) !== 0, sprint: (r[8] & FLAG.sprint) !== 0, blind: (r[8] & FLAG.blind) !== 0, ammo: r[0] === you && snap ? snap.me.ammo / snap.me.mag : r[13] / 10, work: r[14] / 100, bomb: snap?.b.s === 'planted' ? [snap.b.x, snap.b.y, snap.b.z] : undefined, floor: groundBelow(r[1], r[2], r[3]) });
@@ -221,9 +234,10 @@ function frame(ts = performance.now()) {
   if (playing && !snap && link?.solo) link.tick();
   // Between the start of a match and its first update the match's map is already in place. The menu scene would swap it out.
   if (playing && !snap) return;
-  if (!playing || !snap) { menuScene(t, dt); return; }
+  if (!playing || !snap) { setMood('menu'); menuScene(t, dt); return; }
   stage.pace(dt);
 
+  setMood(mood(snap));
   // The playback clock runs at an even pace and is only nudged towards the server's.
   const want = t + offset - (link!.solo ? TICK : every * TICK + Math.max(0.02, Math.min(0.16, late * 1.3 + 0.01))); clock += dt;
   clock = Math.abs(want - clock) > 0.25 ? want : clock + (want - clock) * ease(2.5, dt);
@@ -247,7 +261,10 @@ function frame(ts = performance.now()) {
   kick.p += (kick.toP - kick.p) * ease(26, dt); kick.y += (kick.toY - kick.y) * ease(26, dt);
   yaw = softYaw + kick.y; pitch = Math.min(1.45, softPitch + kick.p);
 
-  reloadLeft = s.me.reload <= 0 ? 0 : Math.abs(reloadLeft - dt - s.me.reload) > 0.15 ? s.me.reload : Math.max(0.01, reloadLeft - dt);
+  // Runs on its own and is only nudged towards the server's, whose updates arrive unevenly. The last moment plays to its end.
+  const w0 = WEAPONS[s.f[you][9]]; if (s.f[you][9] !== reloadOf) { reloadOf = s.f[you][9]; reloadLeft = 0; fireT = SWITCH_TIME; heat = 0; if (w0.kind === 'melee') input.zoom = false; }
+  if (s.me.reload <= 0) reloadLeft = reloadLeft > 0.3 ? 0 : Math.max(0, reloadLeft - dt);
+  else { const gone = reloadLeft - dt; reloadLeft = reloadLeft <= 0 || Math.abs(gone - s.me.reload) > 0.4 ? s.me.reload : Math.max(0.01, gone + (s.me.reload - gone) * ease(3, dt)); }
   const w = WEAPONS[s.f[you][9]], loaded = alive && reloadLeft > 0 ? 1 - reloadLeft / w.reload : 0, reach = w.kind === 'honk' ? 8 : w.range * 0.8;
   onFoe = assist && settings.auto && lastAim && lastAim.foe >= 0 && lastAim.dist < reach && w.kind !== 'lob' && s.me.ammo > 0 ? onFoe + dt : 0;
   const fire = input.down.fire || onFoe > 0.13;
@@ -267,7 +284,7 @@ function frame(ts = performance.now()) {
   spYaw = live ? yaw : spYaw + angDiff(f[4], spYaw) * ease(5, dt); spPitch = live ? pitch : spPitch + (f[5] - spPitch) * ease(5, dt);
   stage.rig.duck(low, dt); stage.rush += ((alive ? (body.slide > 0 ? 1.3 : sprintOf(body)) : 0) - stage.rush) * ease(9, dt);
   if (settings.first && alive) { camBack = 0; stage.first(f[1], f[2], f[3], yaw, pitch, zoom, dt); } else camBack = stage.third(f[1], f[2], f[3], spYaw, spPitch, zoom, dt);
-  const text = !alive && s.ph === 'live' ? (focus === you ? '' : tr('Watching {n}', { n: hud.names[focus] })) : ''; if ($('spec').textContent !== text) $('spec').textContent = text;
+  hud.watching(!alive && s.ph === 'live' && focus !== you ? focus : -1, s.f[focus][6]);
   stage.cam.updateMatrixWorld();
   lastAim = alive ? aim(rows, eye) : null;
 
@@ -288,7 +305,7 @@ function frame(ts = performance.now()) {
   stage.aimArc(aiming ? tossFrom({ x: f[1], y: f[2], z: f[3], vx: body.vx, vz: body.vz, slide: body.slide }, aimYaw, aimPitch, toss.speed) : null, toss.fuse, !!toss.splat, s.tw === 1);
   audio.setEar(f[1], f[3], yaw); audio.groove(s.b.s === 'planted' && s.ph === 'live', s.b.t, { x: s.b.x, z: s.b.z });
   const showHands = alive && firstPerson() && zoom < 2;
-  if (showHands) stage.handsUpdate(roleOf(you), looks[you], gears[you] ?? [], s.f[you][9], s.f[you][8] & FLAG.gold ? -1 : gears[you]?.[3 + s.f[you][9]] ?? 0, dt, Math.min(1, Math.hypot(body.vx, body.vz) / 5) * (body.ground ? 1 : 0), loaded, turn / Math.max(dt, 0.001), s.me.ammo / s.me.mag, zoom, s.me.use > 0 ? s.me.use : -1);
+  if (showHands) stage.handsUpdate(roleOf(you), looks[you], gears[you] ?? [], s.f[you][9], s.f[you][8] & FLAG.gold ? -1 : gears[you]?.[3 + s.f[you][9]] ?? 0, dt, { yaw: softYaw, pitch: softPitch, pace: Math.min(1, Math.hypot(body.vx, body.vz) / 5), ground: body.ground, up: body.vy }, loaded, s.me.ammo / s.me.mag, zoom, s.me.use > 0 ? s.me.use : -1);
   stage.render(showHands, dt);
   hud.frame(s, dt, focus === you ? yaw : f[4], { x: f[1], z: f[3] }, you);
   hud.ring(s.ph === 'draw' ? 0 : loaded, reloadLeft);
@@ -296,7 +313,7 @@ function frame(ts = performance.now()) {
   const wide = spreadOf(w, Math.hypot(body.vx, body.vz), body.ground, input.zoom, heat); gap += (3 + (Math.tan(wide) / Math.tan((stage.cam.fov * Math.PI) / 360)) * innerHeight * 0.5 - gap) * ease(16, dt);
   cross(alive && s.ph !== 'draw' && !loaded, Math.round(gap));
   hud.signs(s, you, alive, onScreen);
-  if (showScore && $('board').hidden) hud.board(s, tr('Scores'), false);
+  if (showScore && $('board').hidden && s.ph !== 'done') hud.board(s, tr('Scores'), false);
 }
 let crossWas = '';
 function cross(on: boolean, g: number) { const k = `${on}${g}`; if (k === crossWas) return; crossWas = k; $('cross').style.display = on ? '' : 'none'; $('cross').style.setProperty('--g', `${g}px`); }
@@ -338,33 +355,47 @@ function menuScene(t: number, dt: number) {
 
 // --- Screens ------------------------------------------------------------------
 
-function show(id: string) { for (const s of ['menu', 'lobby', 'board', 'pause', 'help', 'arsenal', 'wardrobe', 'account', 'inventory', 'shop', 'casev']) $(s).hidden = s !== id; if (id !== 'menu') $('err').textContent = ''; covered = ['inventory', 'shop', 'casev'].includes(id); }
+function show(id: string) { for (const s of ['menu', 'lobby', 'board', 'pause', 'help', 'arsenal', 'wardrobe', 'account', 'inventory', 'shop', 'casev', 'profile']) $(s).hidden = s !== id; if (id !== 'menu') $('err').textContent = ''; covered = ['inventory', 'shop', 'casev', 'profile'].includes(id); }
 let covered = false;
 function startPlay() {
   dressing = false; undress(); $('detail').hidden = true;
-  WEAPONS.forEach((_, i) => { thumbs.gun(i, hud.skinOf(i)); thumbs.gun(i, -1); }); thumbs.rest();
+  WEAPONS.forEach((_, i) => { thumbs.gun(i); thumbs.gun(i, hud.skinOf(i)); thumbs.gun(i, -1); }); thumbs.rest();
   playing = true; snap = null; snaps = []; offset = -Infinity; late = 0.02; paying = false; hud.ping(0); pending = []; seq = 0; acc = 0; lastRound = 0; wasAlive = true; lastAim = null; gap = 4; crossWas = ''; dropViews();
   for (const c of cast) stage.scene.remove(c.v.group); castIn = false;
+  hideLevelUp(); hud.outBy(-1); hud.watching(-1);
   show(''); $('hud').hidden = false; $('feed').replaceChildren(); input.clear(); input.active = true; viewLabel();
 }
 function stopPlay() { playing = false; snap = null; input.active = false; input.clear(); dropViews(); $('hud').hidden = true; $('draw').hidden = true; document.exitPointerLock?.(); }
-function toMenu() { link?.close(); link = null; stopPlay(); show('menu'); try { history.replaceState(null, '', location.pathname); } catch { /* framed page */ } }
+function toMenu() { link?.close(); link = null; stopPlay(); hideLevelUp(); $('detail').hidden = true; drawMe(); show('menu'); try { history.replaceState(null, '', location.pathname); } catch { /* framed page */ } }
 const viewLabel = () => { $('b-view').textContent = tr(settings.first ? '3rd' : '1st'); $('b-view').setAttribute('aria-label', tr(settings.first ? 'Switch to third person' : 'Switch to first person')); };
 function seg(id: string, v: number, on: (v: number) => void, enabled = true) { for (const b of $(id).querySelectorAll('button')) { b.classList.toggle('on', +b.dataset.v! === v); b.setAttribute('aria-pressed', String(+b.dataset.v! === v)); b.disabled = !enabled; b.onclick = () => on(+b.dataset.v!); } }
 const pickLevel = (v: number) => { settings.level = v; saveSettings(); seg('level', v, pickLevel); };
 pickLevel(settings.level);
 
-const nameBox = $<HTMLInputElement>('name'); nameBox.value = settings.name;
+const nameBox = $<HTMLInputElement>('name'), nameBox2 = $<HTMLInputElement>('name2'); nameBox.value = nameBox2.value = settings.name;
+for (const [a, b] of [[nameBox, nameBox2], [nameBox2, nameBox]]) a.oninput = () => { b.value = a.value; settings.name = a.value.trim(); saveSettings(); drawMe(); };
 const myName = () => { if (account.name) return account.name; settings.name = nameBox.value.trim(); saveSettings(); return settings.name || tr('Player'); };
 function full() { audio.wake(); if (input.touch) document.documentElement.requestFullscreen?.().then(() => (screen.orientation as unknown as { lock?: (o: string) => Promise<void> }).lock?.('landscape')).catch(() => {}); }
 function solo(squad: 0 | 1) {
   full(); link?.close(); link = null; beginBots();
-  const paid = async (m: Tally) => { paying = true; const from = link, q = await endBots(m); if (link === from && !$('board').hidden) showReward(q.r, q.p, q.error ? 'The reward could not be saved.' : ''); }; const l: ServerMsg[] = []; let ready = false; const k = soloLink(myName(), squad, settings.level, settings.map, settings.look, (m) => (ready ? onMsg(m) : l.push(m)), myGear(), wallet.p ? levelOf(wallet.p.xp) : 0, paid); link = k; ready = true; l.forEach(onMsg); }
+  const paid = async (m: Tally) => { paying = true; const from = link, q = await endBots(m); if (link === from && !$('board').hidden) showReward(q.r, q.p, q.error ? 'The reward could not be saved.' : ''); }; const l: ServerMsg[] = []; let ready = false; const k = soloLink(myName(), squad, settings.level, settings.map, settings.look, (m) => (ready ? onMsg(m) : l.push(m)), myGear(), myPerson(), paid); link = k; ready = true; l.forEach(onMsg); }
 function online(code: string | null) {
   full(); $('err').textContent = tr('Connecting'); link?.close();
-  link = onlineLink(myName(), code, settings.look, onMsg, (s) => { if (s === 'retry') toast(tr('Connection lost. Reconnecting')); if (s === 'lost') { toMenu(); $('err').textContent = tr('Could not reach the server.'); } });
+  link = onlineLink(myName(), code, settings.look, myPerson().badge, onMsg, (s) => { if (s === 'retry') toast(tr('Connection lost. Reconnecting')); if (s === 'lost') { toMenu(); $('err').textContent = tr('Could not reach the server.'); } });
 }
-$('soloR').onclick = () => solo(0); $('soloW').onclick = () => solo(1);
+const pickSide = (v: 0 | 1) => { settings.side = v; saveSettings(); for (const [id, k] of [['soloR', 0], ['soloW', 1]] as const) { $(id).classList.toggle('on', k === v); $(id).setAttribute('aria-pressed', String(k === v)); } };
+$('soloR').onclick = () => { audio.play('click'); pickSide(0); drawMe(); }; $('soloW').onclick = () => { audio.play('click'); pickSide(1); drawMe(); }; pickSide(settings.side); $('go').onclick = () => solo(settings.side);
+const pickMode = (v: number) => { seg('mode', v, pickMode); $('solo').hidden = v === 1; $('online').hidden = v !== 1 || __SOLO__; $('nonet').hidden = v !== 1 || !__SOLO__; $('err').textContent = ''; };
+pickMode(0);
+/** Large maps first, with "random" in front of them. */
+const ORDER = [RANDOM_MAP, ...[...MAPS.keys()].sort((a, b) => +(a < LARGE) - +(b < LARGE) || a - b)], plans = new Map<number, HTMLCanvasElement>();
+function drawMapPick() {
+  const i = settings.map; $('mapname').textContent = tr(MAPS[i]?.name ?? 'Random'); $('mapkind').textContent = tr(!MAPS[i] ? 'one of the large maps' : i < LARGE ? 'small, for quick games' : 'large, with many ways');
+  let c = plans.get(i); if (!c && MAPS[i]) { c = document.createElement('canvas'); drawMap(c, MAPS[i], false); plans.set(i, c); }
+  if (c) $('mappic').replaceChildren(c); else $('mappic').textContent = '?';
+}
+const stepMap = (by: number) => { audio.wake(); audio.play('click'); const k = ORDER.indexOf(settings.map); settings.map = ORDER[((k < 0 ? 0 : k) + by + ORDER.length) % ORDER.length]; saveSettings(); drawMapPick(); };
+$('mapprev').onclick = () => stepMap(-1); $('mapnext').onclick = () => stepMap(1);
 $('create').onclick = () => online(null);
 $('joinform').onsubmit = (e) => { e.preventDefault(); const c = $<HTMLInputElement>('code').value.trim().toUpperCase(); if (c.length === 5) online(c); else $('err').textContent = tr('Room codes have 5 letters.'); };
 $('invite').onclick = async () => {
@@ -373,7 +404,7 @@ $('invite').onclick = async () => {
   try { await navigator.clipboard.writeText(url); toast(tr('Invite link copied')); } catch { toast(url); }
 };
 $('start').onclick = () => { audio.wake(); link?.send({ t: 'start' }); }; $('leave').onclick = toMenu; $('quit').onclick = toMenu; $('pquit').onclick = toMenu;
-$('again').onclick = () => { stopPlay(); if (link?.solo) beginBots(); link?.send({ t: 'again' }); };
+$('again').onclick = () => { stopPlay(); hideLevelUp(); if (link?.solo) beginBots(); link?.send({ t: 'again' }); };
 $('arms').onclick = () => { hud.arsenal(); show('arsenal'); $('arsenal').scrollTop = 0; }; $('armsx').onclick = () => show('menu');
 function outfit() {
   seg('side', dressSide, (v) => { dressSide = v as Role; outfit(); });
@@ -402,43 +433,48 @@ function outfit() {
   $('opts').replaceChildren(row('Hat', stepper(1, LOOK.hat, 'Hat', 'hat')), row('Face', stepper(2, LOOK.face, 'Face', 'face')), row('Suit', stepper(-1, ['Work clothes'], 'Suit', 'suit')), row('Skin', swatches(0, LOOK.skin, 'Skin')), row('Details', swatches(3, LOOK.accent, 'Details')));
 }
 settings.look = cleanLook(settings.look);
-$('dress').onclick = () => { dressing = true; outfit(); show('wardrobe'); }; $('dressx').onclick = () => { dressing = false; show('menu'); login?.saveLook(); };
+$('dress').onclick = () => { dressing = true; outfit(); show('wardrobe'); }; $('dressx').onclick = () => { dressing = false; drawMe(); show('menu'); login?.saveLook(); };
 $('mix').onclick = () => { settings.look = lookSize.map((n) => Math.floor(Math.random() * n)) as Look; saveSettings(); outfit(); };
 const login = __SOLO__ ? null : setupAccount(() => nameBox.value.trim(), () => settings.look, (m) => {
   setWallet(m.profile ? readProfile(m.profile) : null, m.day);
-  nameBox.value = account.name ?? settings.name; nameBox.readOnly = !!account.name;
+  nameBox.value = nameBox2.value = account.name ?? settings.name; nameBox.readOnly = !!account.name; $('guest').hidden = !!account.name;
   if (account.look) { settings.look = cleanLook(account.look); saveSettings(); }
-}, () => show('account'), () => show('menu'));
+  drawMe(); if (!$('profile').hidden) drawProfile();
+}, () => show('account'), () => { drawMe(); show('menu'); });
 $('acc').hidden = __SOLO__;
 $('how').onclick = () => { show('help'); $('help').scrollTop = 0; }; $('helpx').onclick = () => show('menu');
-$('b-menu').onclick = () => { input.clear(); input.active = false; $('pause').hidden = false; }; $('resume').onclick = () => { $('pause').hidden = true; input.active = playing; };
-const sens = $<HTMLInputElement>('sens'), auto = $<HTMLInputElement>('auto'), mute = $<HTMLInputElement>('mute');
-sens.value = String(settings.sens); auto.checked = settings.auto; mute.checked = settings.mute; const lite = $<HTMLInputElement>('lite'); lite.checked = settings.lite; lite.onchange = () => { settings.lite = lite.checked; saveSettings(); stage.setLite(lite.checked); }; audio.setMuted(settings.mute);
-sens.oninput = () => { settings.sens = +sens.value; saveSettings(); }; auto.onchange = () => { settings.auto = auto.checked; saveSettings(); }; mute.onchange = () => { settings.mute = mute.checked; audio.setMuted(mute.checked); saveSettings(); };
-hud.onCard = (i) => link?.send({ t: 'card', i }); hud.onBuy = (i) => link?.send({ t: 'buy', i }); input.onCard = (i) => { if (snap?.ph === 'draw') hud.choose(i); else hud.pickNade(i); }; input.onNade = (i) => hud.pickNade(i); hud.onNade = (i) => { input.nade = i; };
+const openSettings = () => { $('pquit').hidden = !playing; $('resume').textContent = tr(playing ? 'Resume' : 'Done'); $('pause').hidden = false; };
+$('b-menu').onclick = () => { input.clear(); input.active = false; openSettings(); }; $('gear').onclick = () => { audio.wake(); openSettings(); }; $('resume').onclick = () => { $('pause').hidden = true; input.active = playing && snap?.ph !== 'done'; };
+$('top').onclick = () => { if (playing && snap && snap.ph !== 'done') { showScore = !!$('board').hidden; if (!showScore) $('board').hidden = true; } };
+$('board').onclick = (e) => { if (playing && snap?.ph !== 'done' && !(e.target as HTMLElement).closest('button')) { showScore = false; $('board').hidden = true; } };
+hud.onPerson = (i) => { audio.play('click'); if (hud.people[i]) openCard(hud.people[i], hud.names[i], hud.faces[i], hud.humans[i] === false); };
+const sens = $<HTMLInputElement>('sens'), auto = $<HTMLInputElement>('auto'), mute = $<HTMLInputElement>('mute'), musicV = $<HTMLInputElement>('musicv'), sfxV = $<HTMLInputElement>('sfxv');
+const sound = () => { audio.setVolume(settings.sfx, settings.mute); setMusic(settings.mute ? 0 : settings.music); };
+musicV.value = String(settings.music); sfxV.value = String(settings.sfx); musicV.oninput = () => { settings.music = +musicV.value; saveSettings(); audio.wake(); sound(); }; sfxV.oninput = () => { settings.sfx = +sfxV.value; saveSettings(); sound(); }; sfxV.onchange = () => { audio.wake(); audio.play('coin'); };
+sens.value = String(settings.sens); auto.checked = settings.auto; mute.checked = settings.mute; const lite = $<HTMLInputElement>('lite'); lite.checked = settings.lite; lite.onchange = () => { settings.lite = lite.checked; saveSettings(); stage.setLite(lite.checked); }; sound();
+sens.oninput = () => { settings.sens = +sens.value; saveSettings(); }; auto.onchange = () => { settings.auto = auto.checked; saveSettings(); }; mute.onchange = () => { settings.mute = mute.checked; saveSettings(); sound(); };
+hud.onCard = (i) => link?.send({ t: 'card', i }); hud.onBuy = (i) => link?.send({ t: 'buy', i }); input.onCard = (i) => { if (snap?.ph === 'draw') hud.choose(i); else if (i < 3) input.slot = i; else hud.pickNade(i - 3); }; input.onSwap = () => { if (snap) input.slot = nextSlot(snap.me); }; input.onNade = (i) => hud.pickNade(i); hud.onNade = (i) => { input.nade = i; }; hud.onSlot = (i) => { input.slot = i; };
 input.onView = () => { settings.first = !settings.first; saveSettings(); viewLabel(); };
 input.onScore = (on) => { showScore = on; if (!on && playing && snap?.ph !== 'done') $('board').hidden = true; };
-document.addEventListener('visibilitychange', () => { if (document.hidden) input.clear(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) input.clear(); audio.rest(document.hidden); });
+// Browsers allow sound only after the first touch, so the music starts with it.
+for (const k of ['pointerup', 'keydown']) addEventListener(k, () => audio.wake(), { capture: true, passive: true });
 for (const k of ['touchmove', 'gesturestart', 'dblclick']) document.addEventListener(k, (e) => { if (!(e.target as HTMLElement).closest?.('.screen')) e.preventDefault(); }, { passive: false });
 
 const thumbs = hud.thumbs = new Thumbs(); hud.skinOf = (w) => myGear()[3 + w];
-setupVault(thumbs, show); wallet.changed = drawWallet;
+setupVault(thumbs, show); setupProfile(thumbs, () => thumbs.face(dress(settings.look, myGear()), settings.side), show); wallet.changed = () => { drawWallet(); drawMe(); };
 for (const b of document.querySelectorAll<HTMLElement>('.gate button')) b.onclick = () => login?.open();
 
 function fillMaps() {
-  for (const id of ['mapsel', 'mapsel2']) {
-    const s = $<HTMLSelectElement>(id), v = s.value || String(settings.map);
-    s.replaceChildren(new Option(tr('Random large map'), String(RANDOM_MAP)), ...[...MAPS.keys()].sort((a, b) => +(a < LARGE) - +(b < LARGE) || a - b).map((i) => new Option(tr(MAPS[i].name) + (i < LARGE ? ` · ${tr('small')}` : ''), String(i)))); s.value = v;
-  }
+  const s = $<HTMLSelectElement>('mapsel2'), v = s.value || String(settings.map);
+  s.replaceChildren(...ORDER.map((i) => new Option(MAPS[i] ? tr(MAPS[i].name) + (i < LARGE ? ` · ${tr('small')}` : '') : tr('Random large map'), String(i)))); s.value = v; drawMapPick();
 }
-$<HTMLSelectElement>('mapsel').onchange = (e) => { settings.map = +(e.target as HTMLSelectElement).value; saveSettings(); };
 $<HTMLSelectElement>('mapsel2').onchange = (e) => link?.send({ t: 'map', map: +(e.target as HTMLSelectElement).value });
-function language(l: Lang) { setLang(l); $('lang').textContent = l === 'uk' ? 'English' : 'Українська'; $('lang').lang = l === 'uk' ? 'en' : 'uk'; fillMaps(); viewLabel(); login?.relabel(); drawWallet(); }
+function language(l: Lang) { setLang(l); $('lang').textContent = l === 'uk' ? 'EN' : 'УК'; $('lang').setAttribute('aria-label', l === 'uk' ? 'English' : 'Українська'); $('lang').lang = l === 'uk' ? 'en' : 'uk'; fillMaps(); viewLabel(); login?.relabel(); drawWallet(); drawMe(); }
 collect(document.body); language(settings.lang || detect());
 $('lang').onclick = () => { settings.lang = getLang() === 'uk' ? 'en' : 'uk'; saveSettings(); $('err').textContent = ''; language(settings.lang); };
 
-if (__SOLO__) { $('online').hidden = true; $('nonet').hidden = false; }
 const invited = new URLSearchParams(location.search).get('g');
-if (invited && !__SOLO__) { $<HTMLInputElement>('code').value = invited.slice(0, 5).toUpperCase(); $('create').hidden = true; $('joinform').querySelector('button')!.classList.add('big'); $('err').textContent = tr('You were invited. Enter a name and tap Join.'); }
+if (invited && !__SOLO__) { $<HTMLInputElement>('code').value = invited.slice(0, 5).toUpperCase(); pickMode(1); $('create').hidden = true; $('orjoin').hidden = true; $('joinform').querySelector('button')!.classList.add('big'); $('err').textContent = tr('You were invited. Enter a name and tap Join.'); }
 void document.fonts?.ready.then(() => frame()); if (!document.fonts) frame();
-if (import.meta.env.DEV || new URLSearchParams(location.search).has('debug')) Object.assign(window, { dbg: { stage, input, get link() { return link; }, get snap() { return snap; }, get aim() { return lastAim; }, look: face, kick, wallet, get gap() { return gap; }, get late() { return late; }, get lead() { return clock - (snap?.t ?? 0); } } });
+if (import.meta.env.DEV || new URLSearchParams(location.search).has('debug')) Object.assign(window, { dbg: { stage, input, views: () => views, you: () => you, get link() { return link; }, get snap() { return snap; }, get aim() { return lastAim; }, look: face, kick, wallet, hud, showReward, get gap() { return gap; }, get late() { return late; }, get lead() { return clock - (snap?.t ?? 0); } } });

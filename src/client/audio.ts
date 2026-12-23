@@ -1,20 +1,27 @@
 // All sound is synthesised, so there is nothing to download.
 let ctx: AudioContext | null = null, master: GainNode, noise: AudioBuffer;
 let ear = { x: 0, z: 0, yaw: 0 };
-export let muted = false;
+let muted = false, volume = 0.8, woken: () => void = () => {};
+const loud = () => (muted ? 0 : volume * 0.7);
+/** The shared audio context, or null until the page may make sound. */
+export const context = () => ctx;
+export const onWake = (f: () => void) => { woken = f; };
 
 export function wake() {
   try {
     if (!ctx) {
-      ctx = new AudioContext(); master = ctx.createGain(); master.gain.value = muted ? 0 : 0.55;
+      ctx = new AudioContext(); master = ctx.createGain(); master.gain.value = loud();
       const comp = ctx.createDynamicsCompressor(); master.connect(comp).connect(ctx.destination);
       noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
       const d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+      woken();
     }
     if (ctx.state === 'suspended') void ctx.resume();
   } catch { ctx = null; }
 }
-export function setMuted(m: boolean) { muted = m; if (ctx) master.gain.value = m ? 0 : 0.55; }
+export function setVolume(v: number, off: boolean) { volume = v; muted = off; if (ctx) master.gain.value = loud(); }
+/** Silence while the page is out of sight. */
+export function rest(away: boolean) { if (ctx) void (away ? ctx.suspend() : ctx.resume()).catch(() => {}); }
 export function setEar(x: number, z: number, yaw: number) { ear = { x, z, yaw }; }
 
 type At = { x: number; z: number } | null;
@@ -57,6 +64,8 @@ const SHOTS: ((o: AudioNode) => void)[] = [
   (o) => { hiss(o, 4200, 0.9, 0.08, 0.75); tone(o, 'triangle', 480, 160, 0.06, 0.55); },
   (o) => { const f = [262, 330, 392, 523][Math.floor(Math.random() * 4)]; tone(o, 'square', f, f, 0.09, 0.22); tone(o, 'sine', 130, 60, 0.08, 0.7); hiss(o, 1200, 0.8, 0.06, 0.5); },
   (o) => { tone(o, 'sine', 300, 1500, 0.35, 0.45); hiss(o, 1600, 0.5, 0.35, 1.1); },
+  (o) => { tone(o, 'sine', 420, 980, 0.05, 0.9); hiss(o, 1500, 1.4, 0.05, 0.7); },
+  (o) => { hiss(o, 520, 1.1, 0.2, 0.9); hiss(o, 1300, 1.6, 0.11, 0.5, 0.05); },
 ];
 export function shot(w: number, at: At) { const o = out(at ? 0.55 : 0.5, at); if (o) SHOTS[w]?.(o); }
 
