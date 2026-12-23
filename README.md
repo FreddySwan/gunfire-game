@@ -43,7 +43,8 @@ npm install
 android/build.sh        # writes android/build/gunfire.apk
 ```
 
-- The game is inside the APK, so bot matches work without internet. When the server answers within 4 seconds, the app shows the server's version of the page instead. A new deploy therefore reaches players without a new APK.
+- The game updates itself. When the server answers within 4 seconds, the app shows the server's version and saves it on the phone for playing without internet. Until the first update it uses the copy inside the APK. An app that comes back to the main menu after 10 minutes in the background looks for a new version again.
+- A new APK is only needed when something under `android/` changes.
 - The page runs under the server's address, so rooms, accounts and invite links work as on the site. The address is `server_host` in `android/res/values/values.xml`.
 - Set `ANDROID_KEYSTORE` and `ANDROID_KEYSTORE_PASS` to sign a release. Android installs an update only when it has the same key as the installed app, so keep the key safe and out of this repository. Without them the script signs with a throwaway key.
 - The phone's back button presses the visible screen's own back button. The list of those buttons is `BACK` in `MainActivity.java`.
