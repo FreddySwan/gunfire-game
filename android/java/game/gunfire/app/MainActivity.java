@@ -26,7 +26,7 @@ import java.io.InputStream;
 public final class MainActivity extends Activity {
   /** Does what the visible screen's own back button does. Answers 0 in the main menu. */
   private static final String BACK = "(function(){var g=function(i){return document.getElementById(i)},s=function(i){var e=g(i);return !!e&&!e.hidden},"
-      + "p=[['pause','resume'],['detail','detail'],['wardrobe','dressx'],['account','accx'],['inventory','invx'],['shop','shopx'],['arsenal','armsx'],['help','helpx'],['board','quit'],['lobby','leave'],['hud','b-menu']];"
+      + "p=[['levelup','lvgo'],['pause','resume'],['detail','detail'],['wardrobe','dressx'],['account','accx'],['inventory','invx'],['shop','shopx'],['profile','profx'],['arsenal','armsx'],['help','helpx'],['board','quit'],['lobby','leave'],['hud','b-menu']];"
       + "for(var i=0;i<p.length;i++)if(s(p[i][0])&&g(p[i][1])){g(p[i][1]).click();return 1}"
       + "if(s('casev')){var b=g('casebtns').lastElementChild;if(b)b.click();return 1}return 0})()";
 
