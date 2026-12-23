@@ -20,6 +20,7 @@ import { collect, detect, getLang, setLang, t as tr, type Lang } from './i18n.ts
 import { Input, saveSettings, settings } from './input.ts';
 import { onlineLink, soloLink, type Link } from './net.ts';
 import { ease } from './rig.ts';
+import { heft } from './sway.ts';
 import { drawWallet, setupVault, showReward } from './vault.ts';
 import { SEATED } from './anim.ts';
 import { FighterView, Stage, Thumbs, type Pose } from './view.ts';
@@ -38,7 +39,7 @@ let yawTo = 0, pitchTo = 0, softYaw = 0, softPitch = 0;
 const kick = { y: 0, p: 0, toY: 0, toP: 0, rest: 9 };
 const steps: number[] = Array(8).fill(0); let gap = 4;
 const face = (y: number, p: number) => { yaw = yawTo = softYaw = spYaw = y; pitch = pitchTo = softPitch = spPitch = p; Object.assign(kick, { y: 0, p: 0, toY: 0, toP: 0 }); };
-let yaw = 0, pitch = 0, aimYaw = 0, aimPitch = 0, fireT = 0, fireHeld = false, heat = 0, reloadLeft = 0, onFoe = 0, camBack = 3, watch = -1, stepD = 0, lastRound = 0, showScore = false, wasAlive = true;
+let yaw = 0, pitch = 0, aimYaw = 0, aimPitch = 0, fireT = 0, fireHeld = false, heat = 0, reloadLeft = 0, reloadOf = -1, onFoe = 0, camBack = 3, watch = -1, stepD = 0, lastRound = 0, showScore = false, wasAlive = true;
 const now = () => performance.now() / 1000;
 const muzzleTmp = new THREE.Vector3();
 
@@ -194,7 +195,7 @@ function pump(rt: number, fire: boolean) {
     // Own shots look and sound immediately; the server decides what they hit.
     const w = WEAPONS[s.f[you][9]]; fireT = Math.max(0, fireT - TICK);
     if (fire && fireT <= 0 && s.me.ammo > 0 && s.me.reload <= 0 && s.me.use <= 0 && s.ph !== 'draw') {
-      fireT = 1 / (w.rate * rampOf(w, heat)); audio.shot(s.f[you][9], null); views[you]?.recoil(); stage.handsFire(); stage.fx.flash(firstPerson() ? stage.handMuzzleWorld() : views[you]!.muzzleAt());
+      fireT = 1 / (w.rate * rampOf(w, heat)); audio.shot(s.f[you][9], null); views[you]?.recoil(); stage.handsFire(heft(w.kick)); stage.fx.flash(firstPerson() ? stage.handMuzzleWorld() : views[you]!.muzzleAt());
       // Thumbs correct slower than a mouse, so touch gets a little less.
       const k = (input.zoom ? 0.7 : 1) * (input.touch ? 0.8 : 1) * (Math.hypot(body.vx, body.vz) > 3 ? 1.2 : 1);
       kick.toP = Math.min(0.32, kick.toP + w.kick * k); kick.toY += (Math.random() * 2 - 1) * w.sway * k; kick.rest = 0;
@@ -247,7 +248,10 @@ function frame(ts = performance.now()) {
   kick.p += (kick.toP - kick.p) * ease(26, dt); kick.y += (kick.toY - kick.y) * ease(26, dt);
   yaw = softYaw + kick.y; pitch = Math.min(1.45, softPitch + kick.p);
 
-  reloadLeft = s.me.reload <= 0 ? 0 : Math.abs(reloadLeft - dt - s.me.reload) > 0.15 ? s.me.reload : Math.max(0.01, reloadLeft - dt);
+  // Runs on its own and is only nudged towards the server's, whose updates arrive unevenly. The last moment plays to its end.
+  if (s.f[you][9] !== reloadOf) { reloadOf = s.f[you][9]; reloadLeft = 0; }
+  if (s.me.reload <= 0) reloadLeft = reloadLeft > 0.3 ? 0 : Math.max(0, reloadLeft - dt);
+  else { const gone = reloadLeft - dt; reloadLeft = reloadLeft <= 0 || Math.abs(gone - s.me.reload) > 0.4 ? s.me.reload : Math.max(0.01, gone + (s.me.reload - gone) * ease(3, dt)); }
   const w = WEAPONS[s.f[you][9]], loaded = alive && reloadLeft > 0 ? 1 - reloadLeft / w.reload : 0, reach = w.kind === 'honk' ? 8 : w.range * 0.8;
   onFoe = assist && settings.auto && lastAim && lastAim.foe >= 0 && lastAim.dist < reach && w.kind !== 'lob' && s.me.ammo > 0 ? onFoe + dt : 0;
   const fire = input.down.fire || onFoe > 0.13;
@@ -288,7 +292,7 @@ function frame(ts = performance.now()) {
   stage.aimArc(aiming ? tossFrom({ x: f[1], y: f[2], z: f[3], vx: body.vx, vz: body.vz, slide: body.slide }, aimYaw, aimPitch, toss.speed) : null, toss.fuse, !!toss.splat, s.tw === 1);
   audio.setEar(f[1], f[3], yaw); audio.groove(s.b.s === 'planted' && s.ph === 'live', s.b.t, { x: s.b.x, z: s.b.z });
   const showHands = alive && firstPerson() && zoom < 2;
-  if (showHands) stage.handsUpdate(roleOf(you), looks[you], gears[you] ?? [], s.f[you][9], s.f[you][8] & FLAG.gold ? -1 : gears[you]?.[3 + s.f[you][9]] ?? 0, dt, Math.min(1, Math.hypot(body.vx, body.vz) / 5) * (body.ground ? 1 : 0), loaded, turn / Math.max(dt, 0.001), s.me.ammo / s.me.mag, zoom, s.me.use > 0 ? s.me.use : -1);
+  if (showHands) stage.handsUpdate(roleOf(you), looks[you], gears[you] ?? [], s.f[you][9], s.f[you][8] & FLAG.gold ? -1 : gears[you]?.[3 + s.f[you][9]] ?? 0, dt, { yaw: softYaw, pitch: softPitch, pace: Math.min(1, Math.hypot(body.vx, body.vz) / 5), ground: body.ground, up: body.vy }, loaded, s.me.ammo / s.me.mag, zoom, s.me.use > 0 ? s.me.use : -1);
   stage.render(showHands, dt);
   hud.frame(s, dt, focus === you ? yaw : f[4], { x: f[1], z: f[3] }, you);
   hud.ring(s.ph === 'draw' ? 0 : loaded, reloadLeft);
@@ -441,4 +445,4 @@ if (__SOLO__) { $('online').hidden = true; $('nonet').hidden = false; }
 const invited = new URLSearchParams(location.search).get('g');
 if (invited && !__SOLO__) { $<HTMLInputElement>('code').value = invited.slice(0, 5).toUpperCase(); $('create').hidden = true; $('joinform').querySelector('button')!.classList.add('big'); $('err').textContent = tr('You were invited. Enter a name and tap Join.'); }
 void document.fonts?.ready.then(() => frame()); if (!document.fonts) frame();
-if (import.meta.env.DEV || new URLSearchParams(location.search).has('debug')) Object.assign(window, { dbg: { stage, input, get link() { return link; }, get snap() { return snap; }, get aim() { return lastAim; }, look: face, kick, wallet, get gap() { return gap; }, get late() { return late; }, get lead() { return clock - (snap?.t ?? 0); } } });
+if (import.meta.env.DEV || new URLSearchParams(location.search).has('debug')) Object.assign(window, { dbg: { stage, input, views: () => views, you: () => you, get link() { return link; }, get snap() { return snap; }, get aim() { return lastAim; }, look: face, kick, wallet, get gap() { return gap; }, get late() { return late; }, get lead() { return clock - (snap?.t ?? 0); } } });

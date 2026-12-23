@@ -7,6 +7,7 @@ import { SHOULDER, UNDER, makeFighter, outline, place, type Rigged } from './bod
 import type { Fx } from './fx.ts';
 import { GOLDEN, Gun } from './guns.ts';
 import { ease } from './rig.ts';
+import { Kick } from './sway.ts';
 
 export interface Pose {
   x: number; y: number; z: number; yaw: number; pitch: number; alive: boolean; ground: boolean; using: boolean; gold: boolean; carrier: boolean; weapon: number; reloading?: boolean; slide?: boolean; sprint?: boolean; blind?: boolean;
@@ -35,7 +36,7 @@ export class FighterView {
   readonly parts: Rigged; readonly group = new THREE.Group(); fx: Fx | null = null; tag: THREE.Sprite | null = null;
   private gun: Gun | null = null; private gunKey = ''; private shadow: THREE.Mesh; private flat: THREE.SkinnedMesh;
   private walk = 0; private speed = 0; private lx = NaN; private lz = 0; private vx = 0; private vz = 0; private legYaw = 0; private back = 1; private time = Math.random() * 9;
-  private kick = 0; private ready = 0; private reload = 0; private slid = 0; private rush = 0; private daze = 0; private air = 0; private land = 0; private fallV = 0; private wasY = 0; private work = 0; private workT = 0; private workK = 0; private dead = 0; private fell = 0; private way = 1;
+  private kick = new Kick(); private ready = 0; private reload = 0; private slid = 0; private rush = 0; private daze = 0; private air = 0; private land = 0; private stair = 0; private fallV = 0; private wasY = 0; private work = 0; private workT = 0; private workK = 0; private dead = 0; private fell = 0; private way = 1;
 
   constructor(readonly role: Role, look: Look, blob: THREE.Material, readonly gear: Gear = []) {
     this.parts = makeFighter(role, look, gear); this.group.add(this.parts.root); this.parts.root.rotation.order = 'YXZ'; this.parts.head.rotation.order = 'YXZ'; this.parts.aim.rotation.order = 'YXZ'; this.parts.chest.rotation.order = 'YXZ';
@@ -48,7 +49,7 @@ export class FighterView {
     this.tag = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), depthTest: false, fog: false, sizeAttenuation: false }));
     this.tag.scale.set(0.22, 0.048, 1); this.tag.position.y = 2.25; this.tag.renderOrder = 5; this.group.add(this.tag);
   }
-  recoil() { this.kick = 1; this.ready = 2.5; this.gun?.fire(); }
+  recoil() { this.kick.shot(); this.ready = 2.5; this.gun?.fire(); }
   /** Frees what belongs to this figure alone. The models are shared and stay. */
   dispose() { this.group.removeFromParent(); this.shadow.geometry.dispose(); (this.flat.material as THREE.Material).dispose(); this.parts.skin.skeleton.dispose(); this.gun?.dispose(); const m = this.tag?.material; m?.map?.dispose(); m?.dispose(); }
   get pace() { return this.speed; }
@@ -73,12 +74,14 @@ export class FighterView {
 
   update(p: Pose, dt: number, bigHead: boolean, moon: boolean) {
     const q = this.parts, t = (this.time += dt); this.arm(p); const gun = this.gun!;
-    this.group.position.set(p.x, p.y, p.z);
+    // On stairs the feet jump from step to step. The figure glides over them.
+    const rise = p.y - this.wasY; if (p.ground && this.air < 0.3 && Math.abs(rise) > 0.06 && Math.abs(rise) < 0.7) this.stair -= rise; this.stair *= Math.exp(-dt * 14);
+    this.group.position.set(p.x, p.y + this.stair, p.z);
     if (Number.isNaN(this.lx)) { this.lx = p.x; this.lz = p.z; }
     if (dt > 0) { let vx = (p.x - this.lx) / dt, vz = (p.z - this.lz) / dt; const v = Math.hypot(vx, vz), lim = v > 11 ? 0 : 1; vx *= lim; vz *= lim; const e = ease(14, dt); this.vx += (vx - this.vx) * e; this.vz += (vz - this.vz) * e; this.lx = p.x; this.lz = p.z; }
     this.speed = Math.hypot(this.vx, this.vz);
     const to = (v: number, on: boolean | undefined, rate: number) => v + ((on ? 1 : 0) - v) * ease(rate, dt), live = p.alive;
-    this.slid = to(this.slid, p.slide && live, 13); this.rush = to(this.rush, p.sprint && live, 8); this.daze = to(this.daze, p.blind && live, 10); this.kick = Math.max(0, this.kick - dt * 9); this.ready -= dt;
+    this.slid = to(this.slid, p.slide && live, 13); this.rush = to(this.rush, p.sprint && live, 8); this.daze = to(this.daze, p.blind && live, 10); this.kick.update(dt); this.ready -= dt;
 
     // Landing bends the knees by as much as the fall was fast.
     if (dt > 0) { const vy = (p.y - this.wasY) / dt; if (p.ground && this.air > 0.5 && this.fallV < -2) this.land = clamp(-this.fallV / 13, 0.15, 1); if (!p.ground) this.fallV = Math.max(-14, Math.min(14, vy)); else this.fallV = 0; this.wasY = p.y; }
@@ -122,7 +125,7 @@ export class FighterView {
     const r = gun.update(dt, p.ammo ?? 1, (this.reload = p.reloading && live ? this.reload + dt / WEAPONS[p.weapon].reload : 0)), breath = Math.sin(t * 1.9) * 0.007, busy = r.tilt, lean = 0.1 * k * Math.sign(ahead) * Math.min(1, Math.abs(ahead) / 3) + 0.2 * this.rush + 0.07 * this.land, still = (1 - w) * (1 - f);
     q.root.rotation.set(this.way * 1.52 * f + 0.45 * this.slid * (1 - f), p.yaw, 0); q.root.position.y = 0.15 * f;
     q.hips.rotation.set(-lean * 0.4, this.legYaw * 0.5 * (1 - w) + s * 0.13 * k, s * 0.03 * k);
-    q.chest.position.y = breath * still; q.chest.rotation.set(-lean - 0.3 * w + this.kick * 0.05 * still + p.pitch * 0.18 * still, (-0.42 + this.legYaw * 0.16 - s * 0.12 * k - busy * 0.26) * still, (-s * 0.035 * k - side * 0.012) * still);
+    q.chest.position.y = breath * still; q.chest.rotation.set(-lean - 0.3 * w + this.kick.v * 0.05 * still + p.pitch * 0.18 * still, (-0.42 + this.legYaw * 0.16 - s * 0.12 * k - busy * 0.26) * still, (-s * 0.035 * k - side * 0.012) * still);
     q.head.scale.setScalar(bigHead ? 2 : 1);
     q.head.rotation.set(p.pitch * 0.6 * still + lean * 0.8 - q.chest.rotation.x * 0.4 - busy * 0.32 - 0.2 * w - 0.35 * this.daze + 0.25 * f * this.way, -q.chest.rotation.y - busy * 0.5 + Math.sin(t * 7) * 0.14 * this.daze + 0.5 * f, -0.09 * still * (1 - busy));
 
@@ -131,8 +134,8 @@ export class FighterView {
     q.aim.position.set(0, 0.5 + breath * 1.4 + Math.cos(ph * 2) * 0.012 * k, 0);
     q.aim.rotation.set((p.pitch + 0.08 * busy - 0.4 * this.rush - 0.35 * this.daze) * still, (-busy * 0.72 + 0.62 * this.rush) * still, 0);
     // Swung out to the right while loading, where the third-person camera can see it past the body. Slung on the back while both hands are needed.
-    q.gun.position.set(0.15 - 0.1 * busy + Math.sin(w * Math.PI) * 0.35, -0.03 + 0.045 * raise + busy * 0.02 + r.tap * 0.03 + s * 0.008 * k, -0.33 + this.kick * 0.065 + 0.03 * raise);
-    q.gun.rotation.set(this.kick * 0.09 + r.tilt * 0.14 - r.tap * 0.06, 0, r.tilt * 0.5 + s * 0.03 * k);
+    q.gun.position.set(0.15 - 0.1 * busy + Math.sin(w * Math.PI) * 0.35, -0.03 + 0.045 * raise + busy * 0.02 + r.tap * 0.03 + s * 0.008 * k, -0.33 + this.kick.v * 0.065 + 0.03 * raise);
+    q.gun.rotation.set(this.kick.v * 0.09 + r.tilt * 0.14 - r.tap * 0.06, 0, r.tilt * 0.5 + s * 0.03 * k);
     if (w > 0.01) { q.gun.position.lerp(tmp.set(0.05, -0.12, 0.3), w); q.gun.quaternion.slerp(q0.setFromEuler(new THREE.Euler(1.35, 0, 0.75, 'ZXY')), w); }
 
     // --- Hands ---
