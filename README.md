@@ -76,7 +76,9 @@ A stylised military base with no real armies or flags. Colours shared by props, 
 
 ## Weapons, ammo and looks
 
-Seven weapons are shared, and each side has two of its own: Buzzsaw and Lance for Raiders, Tracker and Cryojet for Wardens. Ammo is limited. Green boxes on the map refill it and return after 18 seconds. All stats and descriptions live in `src/sim/config.ts`, and the Arsenal screen is built from them.
+Wooden crates let bullets through with less force and fall apart, red barrels explode, everything else holds (`TOUGH` in `src/sim/config.ts`). Each match plays on its own copy of the map (`GameMap.fork()`), and everything stands again the next round.
+
+Seven weapons are shared, and each side has two of its own: Buzzsaw and Lance for Raiders, Tracker and Cryojet for Wardens. Ammo is limited. Green boxes on the map refill it and return after 18 seconds. All stats and descriptions live in `src/sim/config.ts`, and the Arsenal screen is built from them. Models are in `src/client/arsenal.ts`. Weapon ids are older than the names (`organ` is the Warhammer), because saved skins refer to them.
 
 Players choose a hat, face, skin and detail colour. The server checks the choice and shares it with the room.
 
