@@ -1,5 +1,5 @@
 // Bot decisions. Each bot produces the same command a human client sends.
-import { BTN, EYE, NADES, NADE_BITS, NADE_GRAVITY, OFFERS, RAIDER, WEAPONS } from './config.ts';
+import { ASSAULT, BTN, ENGINEER, EYE, HEAVY, MEDIC, NADES, NADE_BITS, NADE_GRAVITY, OFFERS, RAIDER, SENTRY, SNIPER, WEAPONS } from './config.ts';
 import type { Cmd } from './move.ts';
 import { angDiff, lowOf, veiled, type Fighter, type World } from './world.ts';
 
@@ -31,12 +31,12 @@ export class Brain {
   private yaw = 0; private pitch = 0; private foe = -1; private seenT = 0; private lostT = 9; private lookT = 0;
   private goal = -1; private holdT = 0; private strafe = 1; private strafeT = 0; private ex = 0; private ey = 0; private errT = 0;
   private stuckT = 0; private px = 0; private pz = 0; private sideT = 0; private post = 0; private wait = 0;
-  private alarm: { x: number; z: number; t: number } | null = null; private pickAt = 0; private nadeT = 0; private viaDone = false;
+  private alarm: { x: number; z: number; t: number } | null = null; private pickAt = 0; private nadeT = 0; private viaDone = false; private skillT = 0;
 
   newRound(w: World, f: Fighter) {
     this.yaw = f.yaw; this.pitch = 0; this.foe = -1; this.goal = -1; this.holdT = 0; this.alarm = null; this.seenT = 0; this.lostT = 9;
     this.post = f.id % 4 === 3 ? 2 : f.id % 2;
-    this.viaDone = false; this.nadeT = 3 + w.rand() * 5; this.wait = w.rand() * 1.5; this.pickAt = 1 + w.rand() * 3;
+    this.viaDone = false; this.nadeT = 3 + w.rand() * 5; this.skillT = 2 + w.rand() * 6; this.wait = w.rand() * 1.5; this.pickAt = 1 + w.rand() * 3;
   }
   replan() { this.goal = -1; this.holdT = 0; }
   onHurt(by: Fighter) { this.alarm = { x: by.x, z: by.z, t: 1.5 }; }
@@ -56,7 +56,7 @@ export class Brain {
     if ((this.wait -= dt) > 0) return c;
 
     const sk = SKILL[w.difficulty] ?? SKILL[1], gun = WEAPONS[f.weapon];
-    const foe = this.look(w, f, dt); this.nadeT -= dt;
+    const seen = this.look(w, f, dt), foe = seen ?? this.sentry(w, f); this.nadeT -= dt; this.skillT -= dt; if (!seen && foe) this.seenT += dt;
     let wantYaw = this.yaw, wantPitch = 0, gx = f.x, gz = f.z, moving = false;
 
     const using = w.canUse(f);
@@ -104,7 +104,8 @@ export class Brain {
     this.pitch += (wantPitch - this.pitch) * Math.min(1, dt * 10);
     c.yaw = c.ay = this.yaw; c.pitch = c.ap = this.pitch;
 
-    this.grenade(w, f, foe, c);
+    this.grenade(w, f, seen, c);
+    if (f.cool <= 0 && this.skillT <= 0 && w.phase === 'live' && !urgent) { this.skillT = 0.4 + w.rand() * 0.6; if (this.wants(w, f, seen, moving)) c.b |= BTN.skill; }
 
     if (moving) {
       const a = angDiff(Math.atan2(-(gx - f.x), -(gz - f.z)), this.yaw);
@@ -122,6 +123,21 @@ export class Brain {
       for (const o of w.fighters) if (o !== f && o.alive && o.squad === f.squad && o.id < f.id && Math.hypot(o.x - f.x, o.z - f.z) < 1.2) { c.mx *= 0.5; c.mz *= 0.5; }
     }
     return c;
+  }
+
+  /** A sentry gun of the other side that can be shot at. It is treated like somebody standing there. */
+  private sentry(w: World, f: Fighter): Fighter | null {
+    const s = w.sentries.find((q) => w.fighters[q.by].squad !== f.squad && Math.hypot(q.x - f.x, q.z - f.z) < SENTRY.range + 4 && w.map.canSee(f.x, f.y + EYE, f.z, q.x, q.y + SENTRY.eye, q.z));
+    return s ? ({ id: -2, x: s.x, y: s.y - 0.45, z: s.z, vx: 0, vz: 0, slide: 0 } as Fighter) : null;
+  }
+
+  /** Whether this is a good moment for the skill of the class. */
+  private wants(w: World, f: Fighter, foe: Fighter | null, moving: boolean) {
+    if (f.cls === ASSAULT) return foe ? f.hurtT < 1 || w.rand() < 0.25 : false;
+    if (f.cls === MEDIC) return w.mates(f).some((o) => o.alive && o.hp < 60 && Math.hypot(o.x - f.x, o.z - f.z) < 3.5);
+    if (f.cls === ENGINEER) return foe ? this.seenT > 0.3 && w.rand() < 0.5 : !moving && w.phaseT < 88 && w.rand() < 0.4;
+    if (f.cls === SNIPER) return !foe && w.foes(f).some((o) => Math.hypot(o.x - f.x, o.z - f.z) < 26);
+    return f.cls === HEAVY && !!foe && f.hurtT < 1;
   }
 
   private pickSide(w: World) { return w.rand() < 0.5 ? -1 : 1; }

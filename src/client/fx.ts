@@ -21,6 +21,7 @@ export const SHOTS: Look[] = [
   SHOT, SHOT, { ...SHOT, w: 0.95, c: '#ffcf7a', v: 170, len: 3, size: 0.12 }, { ...SHOT, w: 2.7, c: '#ffc27a', v: 260, len: 11, size: 0.34 }, { ...SHOT, c: '#ff7a2e', v: 140, len: 4.2, mark: 'tag', size: 0.17, dust: '#ffb27a' },
   { ...SHOT, w: 1.7, c: '#8fe3ff', v: 46, len: 1.7, mark: 'frost', size: 0.32, dust: '#dff6ff' }, { ...SHOT, w: 0.75, c: '#cfd8ff', v: 190, len: 3.2, size: 0.12 }, { ...SHOT, w: 1.5, c: '#ffc65c', v: 170, len: 5, size: 0.18 }, SHOT, { ...SHOT, w: 0.9, len: 2.2, size: 0.1 }, SHOT,
   { ...SHOT, w: 1.05, c: '#ffd884', v: 165, len: 4 }, { ...SHOT, w: 0.85, c: '#c4ffd2', len: 2.6, size: 0.1 }, { ...SHOT, w: 0.75, c: '#ffb45c', v: 115, len: 1.8, size: 0.11 }, { ...SHOT, w: 1.1, c: '#dfe8ff', v: 230, len: 6, size: 0.17 }, { ...SHOT, w: 1.15, c: '#ffb86a', v: 160, len: 4.4, size: 0.14 },
+  { ...SHOT, w: 0.7, c: '#7be0a0', v: 90, len: 1.2, size: 0.07 }, { ...SHOT, w: 0.8, c: '#ffb45c', v: 110, len: 1.6, size: 0.1 }, { ...SHOT, w: 1.5, c: '#ffe2a0', v: 200, len: 5, size: 0.19 }, SHOT,
 ];
 /** Props that are round, or smaller than the square they block. */
 const ROUND: Partial<Record<Prop, number>> = { barrel: 0.86, vat: 0.97 };

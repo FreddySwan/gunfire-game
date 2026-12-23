@@ -258,12 +258,12 @@ export class Hud {
   arsenal() {
     const list: (Node | string)[] = [], top = (f: (w: (typeof WEAPONS)[0]) => number) => Math.max(...WEAPONS.map(f));
     const dmg = (w: (typeof WEAPONS)[0]) => w.dmg * w.pellets, bars: [string, (w: (typeof WEAPONS)[0]) => number][] = [['Damage', dmg], ['Shots per second', (w) => w.rate * (w.ramp ? 2 : 1)], ['Range', (w) => w.range], ['Magazine', (w) => w.mag], ['Recoil', (w) => +((w.kick * 180) / Math.PI).toFixed(1)], ['Spread, still', (w) => cone(w.spread)], ['Spread, running', (w) => cone(w.spread * w.run)]];
-    for (const [side, title] of [[4, 'One for each class'], [undefined, 'Both sides'], [0, 'Raiders only'], [1, 'Wardens only'], [2, 'For match points'], [3, 'Everybody carries']] as [number | undefined, string][]) {
+    for (const [side, title] of [[4, 'One for each class'], [undefined, 'Both sides'], [0, 'Raiders only'], [1, 'Wardens only'], [2, 'For match points'], [5, 'Second weapon of each class'], [3, 'Everybody carries']] as [number | undefined, string][]) {
       list.push(el('h3', '', t(title)));
       WEAPONS.forEach((w, i) => {
-        if ((w.cls !== undefined ? 4 : w.carried ? 3 : w.price ? 2 : w.side) !== side) return;
+        if ((w.cls !== undefined ? 4 : w.holster !== undefined ? 5 : w.carried ? 3 : w.price ? 2 : w.side) !== side) return;
         const row = el('div', `gunrow${side === 0 ? ' r' : ''}`), img = document.createElement('img'), text = el('div'); img.src = this.thumbs.gun(i); img.alt = '';
-        text.append(el('b', '', t(w.name)), ...(w.cls !== undefined ? [el('b', 'pts', t(CLASSES[w.cls].name)), el('p', '', `${t(CLASSES[w.cls].blurb)}.`)] : []), ...(w.price ? [el('b', 'pts', String(w.price))] : []), el('p', '', t(w.about)));
+        text.append(el('b', '', t(w.name)), ...(w.cls !== undefined ? [el('b', 'pts', t(CLASSES[w.cls].name)), el('p', '', `${t(CLASSES[w.cls].blurb)}.`)] : []), ...(w.holster !== undefined ? [el('b', 'pts', t(CLASSES[w.holster].name))] : []), ...(w.price ? [el('b', 'pts', String(w.price))] : []), el('p', '', t(w.about)));
         for (const [name, f] of w.kind === 'melee' ? bars.slice(0, 3) : bars) { const s = el('div', 'stat'), bar = el('i'), fill = el('u'); fill.style.width = `${Math.max(3, (f(w) / top(f)) * 100)}%`; bar.append(fill); s.append(el('span', '', t(name)), bar, el('span', '', String(f(w)))); text.append(s); }
         const sp = el('div', 'stat'); sp.append(el('span', '', t('Spare ammo')), el('span'), el('span', '', w.kind === 'melee' ? '∞' : String(w.mag * w.spare))); text.append(sp);
         row.append(img, text); list.push(row);

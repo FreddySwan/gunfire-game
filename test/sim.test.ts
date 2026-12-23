@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BTN, CLASSES, NADE_BITS, SLOT_BITS, OFFERS, TICK, WEAPONS, WIN_ROUNDS, loadTime, workTime } from '../src/sim/config.ts';
+import { BTN, CLASSES, NADE_BITS, SKILLS, SLOT_BITS, OFFERS, TICK, WEAPONS, WIN_ROUNDS, loadTime, workTime } from '../src/sim/config.ts';
 import { MAPS, WALL } from '../src/sim/map.ts';
 import { moveBody, type Body } from '../src/sim/move.ts';
 import { World, veiled } from '../src/sim/world.ts';
@@ -52,10 +52,10 @@ describe('ammo and side weapons', () => {
   const cmd = (o = {}) => ({ seq: 0, mx: 0, mz: 0, yaw: 0, pitch: 0, ay: 0, ap: 0, b: 0, rt: 1e9, ...o });
   const duel = (w: World, gun: string, gap = 4) => { const a = w.fighters[0], b = w.fighters[4], c = w.fighters[5]; w.arm(a, id(gun), false); a.fireT = 0; Object.assign(a, { x: 32, z: 63 }); Object.assign(b, { x: 32, z: 63 - gap, armor: 0, hp: 100 }); Object.assign(c, { x: 32, z: 63 - gap - 1.5, armor: 0, hp: 100 }); for (const f of w.fighters) f.trail = []; return { a, b, c }; };
   it('takes bullets from the reserve, then takes out the pistol and at last the wrench', () => {
-    const w = live(), { a, b } = duel(w, 'popper', 1.6); a.ammo = 0; a.spare = 5;
+    const w = live(), { a, b } = duel(w, 'popper', 1.6); a.cls = 0; w.arm(a, id('popper'), false); a.fireT = 0; a.ammo = 0; a.spare = 5;
     for (let i = 0; i < 60; i++) w.apply(a, cmd({ ay: Math.PI }), TICK);
     expect([a.ammo, a.spare]).toEqual([5, 0]);
-    a.ammo = 0; w.apply(a, cmd(), TICK); expect([WEAPONS[a.weapon].id, a.slot, a.ammo, a.spare]).toEqual(['corker', 1, 10, 20]);
+    a.ammo = 0; w.apply(a, cmd(), TICK); expect([WEAPONS[a.weapon].id, a.slot, a.ammo, a.spare]).toEqual(['corker', 1, 18, 54]);
     a.ammo = a.spare = 0; for (let i = 0; i < 14; i++) w.apply(a, cmd(), TICK); expect([WEAPONS[a.weapon].id, a.slot]).toEqual(['wrench', 2]);
     b.yaw = Math.PI; b.hp = 100; for (let i = 0; i < 12; i++) w.apply(a, cmd({ b: BTN.fire }), TICK);
     expect(b.hp).toBeGreaterThan(0); expect(b.hp).toBeLessThan(100);
@@ -65,9 +65,9 @@ describe('ammo and side weapons', () => {
     expect([hit(Math.PI, 1.6), hit(0, 1.6), hit(0, 3.5)]).toEqual([50, 0, 100]);
   });
   it('switches by hand, keeps every magazine, and gives the main weapon back at an ammo box', () => {
-    const w = live(), { a } = duel(w, 'chugger'); a.ammo = 7;
-    w.apply(a, cmd({ b: 2 << SLOT_BITS }), TICK); expect([a.slot, a.ammo]).toEqual([1, 10]);
-    w.apply(a, cmd({ b: BTN.fire }), TICK); expect(a.ammo).toBe(10);
+    const w = live(), { a } = duel(w, 'chugger'); a.cls = 0; w.arm(a, id('chugger'), false); a.fireT = 0; a.ammo = 7;
+    w.apply(a, cmd({ b: 2 << SLOT_BITS }), TICK); expect([a.slot, a.ammo]).toEqual([1, 18]);
+    w.apply(a, cmd({ b: BTN.fire }), TICK); expect(a.ammo).toBe(18);
     w.apply(a, cmd({ b: 1 << SLOT_BITS }), TICK); expect([a.slot, a.ammo, a.spare]).toEqual([0, 7, 48]);
     a.ammo = a.spare = 0; a.fireT = 0; w.apply(a, cmd(), TICK); expect(a.slot).toBe(1);
     w.apply(a, cmd({ b: 1 << SLOT_BITS }), TICK); expect(a.slot).toBe(1);
@@ -119,9 +119,40 @@ describe('grenades', () => {
   });
 });
 
+describe('skills', () => {
+  const cmd = (o = {}) => ({ seq: 0, mx: 0, mz: 0, yaw: 0, pitch: 0, ay: 0, ap: 0, b: BTN.skill, rt: 1e9, ...o }), run = (w: World, secs: number) => { for (let i = 0; i < secs * 30; i++) w.step(); };
+  const live = (cls: number) => { const w = new World(names, 1, rng(5)); while (w.phase !== 'live') w.step(); w.fighters.forEach((f, i) => { f.human = true; f.queue = []; f.perk = 0; f.armor = 0; f.cls = 0; Object.assign(f, { x: 4 + i * 2, z: 53, y: 0, yaw: 0 }); }); w.crates = []; const a = w.fighters[0]; Object.assign(a, { x: 32, z: 63, cls }); w.arm(a, 2, false); w.events = []; return { w, a, foe: w.fighters[4] }; };
+  it('gives every class its own second weapon and skill', () => {
+    expect(new Set(CLASSES.map((c) => c.p)).size).toBe(5); for (const c of CLASSES) expect(WEAPONS[c.p].carried).toBe(true); expect(SKILLS.length).toBe(CLASSES.length);
+    for (let c = 0; c < 5; c++) { const { a } = live(c); expect(a.packs[1].w).toBe(CLASSES[c].p); }
+  });
+  it('dashes a few metres, stops at walls and needs time in between', () => {
+    const { w, a } = live(0), z = a.z; for (let i = 0; i < 12; i++) w.apply(a, cmd(), TICK);
+    expect(z - a.z).toBeGreaterThan(2.8); expect(z - a.z).toBeLessThan(6); expect(a.cool).toBeGreaterThan(6); expect(w.events.filter((e) => e.e === 'skill')).toHaveLength(1);
+    const at = a.z; for (let i = 0; i < 20; i++) w.apply(a, cmd(), TICK); expect(Math.abs(at - a.z)).toBeLessThan(0.3);
+    for (let i = 0; i < 40; i++) { a.cool = 0; w.apply(a, cmd(), TICK); } expect(w.map.open(w.map.cellAt(a.x, a.z))).toBe(true);
+  });
+  it('heals the own team in the zone and nobody else', () => {
+    const { w, a, foe } = live(1), mate = w.fighters[1]; for (const f of [a, mate, foe]) { Object.assign(f, { x: 32, z: 63 }); f.hp = 30; f.hurtT = 0; }
+    w.apply(a, cmd(), TICK); run(w, 3); expect(a.hp).toBeGreaterThan(65); expect(mate.hp).toBeGreaterThan(65); expect(foe.hp).toBe(30); run(w, 7); expect(w.zones).toEqual([]);
+  });
+  it('places one sentry gun that fires at enemies, and can be shot to pieces', () => {
+    const { w, a, foe } = live(2); Object.assign(foe, { x: 32, z: 57 }); w.apply(a, cmd(), TICK); expect(w.sentries).toHaveLength(1); run(w, 3); expect(foe.hp).toBeLessThan(80); expect(w.fighters[1].hp).toBe(100);
+    foe.hp = 100; foe.cls = 2; w.arm(foe, 2, false); foe.fireT = 0; const s = w.sentries[0]; foe.points = 0; a.x = 20;
+    for (let i = 0; i < 90 && w.sentries.length; i++) w.apply(foe, cmd({ b: BTN.fire, yaw: Math.PI, ay: Math.PI, ap: -0.2 }), TICK); expect(w.sentries).toEqual([]); expect(foe.points).toBe(50); expect(s.hp).toBeLessThanOrEqual(0);
+  });
+  it('marks enemies nearby, and shields the heavy class', () => {
+    const q = live(3); Object.assign(q.foe, { x: 32, z: 50 }); Object.assign(q.w.fighters[5], { x: 4, z: 4 }); q.w.apply(q.a, cmd(), TICK); expect(q.foe.markT).toBeGreaterThan(3); expect(q.w.fighters[5].markT).toBe(0);
+    const { w, a, foe } = live(4); w.rand = () => 0.99; w.hurt(a, foe, 50, false, 0, 0, 0); expect(a.hp).toBe(50); w.apply(a, cmd(), TICK); w.hurt(a, foe, 50, false, 0, 0, 0); expect(a.hp).toBe(30); run(w, 5.2); expect(w.guarded(a)).toBe(false);
+  });
+  it('sets fire with the flare gun', () => {
+    const { w, a, foe } = live(4); Object.assign(foe, { x: 32, z: 55 }); w.swap(a, 1); a.fireT = 0; w.apply(a, cmd({ b: BTN.fire }), TICK); run(w, 1); expect(foe.hp).toBeLessThan(80); expect(w.zones.some((z) => z.kind === 'sauce')).toBe(true);
+  });
+});
+
 describe('moving', () => {
   const env = { speed: 1, gravity: 18, jumps: 1, frozen: false }, go = (b = 0, o = {}) => ({ seq: 0, mx: 0, mz: 1, yaw: 0, pitch: 0, ay: 0, ap: 0, b, rt: 0, ...o });
-  const body = (x: number, z: number, y = 0): Body => ({ x, y, z, vx: 0, vy: 0, vz: 0, ground: true, jumps: 0, held: false, slide: 0, run: 0 });
+  const body = (x: number, z: number, y = 0): Body => ({ x, y, z, vx: 0, vy: 0, vz: 0, ground: true, jumps: 0, held: false, slide: 0, run: 0, cool: 0, dash: 0 });
   const map = MAPS[5], v = (b: Body) => Math.hypot(b.vx, b.vz);
   it('builds up a sprint that a shot ends, and slides faster than it runs', () => {
     const b = body(9, 74); for (let i = 0; i < 40; i++) moveBody(map, b, go(), env, TICK);
@@ -144,7 +175,7 @@ describe('moving', () => {
 
 describe('ground', () => {
   const env = { speed: 1, gravity: 18, jumps: 1, frozen: false }, still = { seq: 0, mx: 0, mz: 0, yaw: 0, pitch: 0, ay: 0, ap: 0, b: 0, rt: 0 };
-  const at = (x: number, z: number): Body => ({ x, y: 0, z, vx: 5, vy: 0, vz: 0, ground: true, jumps: 0, held: false, slide: 0, run: 0 });
+  const at = (x: number, z: number): Body => ({ x, y: 0, z, vx: 5, vy: 0, vz: 0, ground: true, jumps: 0, held: false, slide: 0, run: 0, cool: 0, dash: 0 });
   it('slides on ice and launches from pads', () => {
     const dry = at(17, 35), wet = at(27, 35), peak = MAPS[2];
     for (let i = 0; i < 6; i++) { moveBody(peak, dry, still, env, TICK); moveBody(peak, wet, still, env, TICK); }
@@ -202,7 +233,7 @@ it('keeps firing every weapon while the trigger is held', () => {
     const w = new World(Array.from({ length: 8 }, (_, k) => `B${k}`), 1), f = w.fighters[0]; w.seatHuman(0, 'Me'); while (w.phase === 'draw') w.step();
     w.arm(f, i, false); f.hp = 1e6; const full = f.ammo, ticks = Math.ceil((0.3 + 2.4 / q.rate) * 30);
     for (let k = 0; k < ticks; k++) w.apply(f, { seq: k, mx: 0, mz: 0, yaw: 0, pitch: 0.6, ay: 0, ap: 0.6, b: BTN.fire, rt: 0 }, TICK);
-    expect(full - f.ammo, q.id).toBeGreaterThanOrEqual(2);
+    expect(full - f.ammo, q.id).toBeGreaterThanOrEqual(Math.min(2, q.mag));
   });
 });
 

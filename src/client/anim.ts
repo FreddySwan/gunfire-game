@@ -57,7 +57,9 @@ export function bend(s: P3, t: P3, pole: P3, a: number, b: number): P3 {
   return [s[0] + dx * along + px * out, s[1] + dy * along + py * out, s[2] + dz * along + pz * out];
 }
 
-export const THIGH = 0.27, SHIN = 0.24, SOLE = 0.05;
+export const THIGH = 0.38, SHIN = 0.35, SOLE = 0.05;
+/** Height of the hips while standing. */
+export const HIP = THIGH + SHIN + SOLE;
 export interface Leg { thigh: number; knee: number }
 /** One leg of a run or walk. `ph` is the step cycle and `k` how fast it goes, from 0 to 1. Knees bend while the leg swings forward. */
 export const stride = (ph: number, k: number): Leg => ({ thigh: (Math.sin(ph) * (0.42 + 0.4 * k) + 0.1 * k) * Math.min(1, k * 2.5), knee: 0.12 + (0.1 + 1.25 * Math.max(0, Math.cos(ph - 0.25)) * (0.5 + 0.5 * k)) * Math.min(1, k * 2.5) });

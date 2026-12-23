@@ -30,14 +30,16 @@ export type ServerMsg =
 
 /** id, x, y, z, yaw, pitch, hp, armor, flags, weapon, kills, deaths, assists, magazine in tenths, percent planted or disarmed, class */
 export type FighterRow = number[];
-export const FLAG = { alive: 1, ground: 2, using: 4, reloading: 8, gold: 16, carrier: 32, rush: 64, slow: 128, marked: 256, slide: 512, sprint: 1024, blind: 2048 } as const;
+export const FLAG = { alive: 1, ground: 2, using: 4, reloading: 8, gold: 16, carrier: 32, rush: 64, slow: 128, marked: 256, slide: 512, sprint: 1024, blind: 2048, guard: 4096, dash: 8192 } as const;
 
 export interface Snap {
   n: number; t: number; ph: Phase; pt: number; r: number; sc: [number, number]; tw: number; win: number; why: string;
-  /** Grenades: id, x, y, z, kind. Patches: id, kind (0 flour, 1 sauce), x, y, z, radius, seconds left. */
+  /** Grenades: id, x, y, z, kind. Patches: id, kind (0 smoke, 1 fire, 2 healing), x, y, z, radius, seconds left. */
   f: FighterRow[]; j: number[][]; z: number[][]; c: number[][]; bx: number[]; rv: number[];
   /** Props that are gone, as in GameMap.broken. */
   bk: string;
+  /** Sentry guns: id, owner, x, y, z, direction, health. */
+  tu: number[][];
   b: { s: string; x: number; y: number; z: number; t: number; site: number; by: number };
   me: Self; ev: GameEvent[]; roles: [number, number];
 }
@@ -51,4 +53,6 @@ export interface Self {
   slots: number[][]; slot: number;
   /** Number in CLASSES. `next` takes over at the next round. */
   cls: number; next: number;
+  /** Skill of the class: seconds until it is ready, and seconds it still works. `dash` belongs to the movement. */
+  cool: number; act: number; dash: number;
 }
