@@ -1,6 +1,6 @@
 # Gunfire
 
-A 4v4 team shooter for phone browsers. Raiders plant a ticking Boombox in a seaside pickle factory, Wardens stop them, and luck gets a say. Play with friends through a room link, or solo against bots.
+A 4v4 team shooter for phone browsers. Raiders carry a strike beacon into a military base and plant it, Wardens stop them. Five classes, each with a weapon of its own. Play with friends through a room link, or solo against bots.
 
 Characters, weapons, maps and all sound are original and generated in code, so there are no asset files to download.
 
@@ -43,32 +43,42 @@ A profile has a badge, a level, a title, a match record and medals. Tap your car
 
 Bots have the same kind of profile, always the same one for the same nickname (`src/sim/people.ts`). Their card says that they are bots.
 
+## Classes
+
+Assault, Medic, Engineer, Sniper and Heavy are listed in `CLASSES` in `src/sim/config.ts`. Each has one skill and one weapon that never shows up on random cards. Pick a class in the menu, in a room, or before a round. A change during a round counts from the next one. The choice is remembered on the device.
+
 ## Music
 
 There are no audio files. The tunes are written as notes in `src/client/score.ts`, and `synth.ts` turns them into sound in a worker when the game opens. During a round, drums and melody join in as the fight heats up. Music and effects have their own volume in the settings.
 
 ## How a round works
 
-- Draw: three random cards, each a weapon plus a perk. Keep one.
-- Points: a knockout, a plant and an unplug give 100 each, a won round 50 and a lost one 75. Before a round they buy gold for the picked weapon (200) or a Pressure Washer (300), Street Organ (500) or Firework Tube (700), for that round only. Everybody starts a match at zero. Prices and income are `OFFERS` and `POINTS` in `src/sim/config.ts`.
+- Draw: three cards, each a weapon plus a perk. The first always holds the weapon of your class, the others are random. Keep one.
+- Points: a knockout, a plant and a disarm give 100 each, a won round 50 and a lost one 75. Before a round they buy gold for the picked weapon (200) or a Phantom (300), Warhammer (500) or Bulldog (700), for that round only. Everybody starts a match at zero. Prices and income are `OFFERS` and `POINTS` in `src/sim/config.ts`.
 - Twist: from round 2, one random rule for everyone, such as low gravity or bouncing bullets.
-- Live, 100 seconds: Raiders hold Plant for 3 s at A or B, then guard the Boombox for 28 s. Wardens hold Unplug for 5 s.
+- Live, 100 seconds: Raiders hold Plant for 3 s at A or B, then guard the beacon for 28 s. Wardens hold Disarm for 5 s.
 - First squad to 5 rounds wins. Sides swap after round 4.
-- Any hit can be lucky and do double damage. Squads that are behind, and players who were knocked out in lost rounds, get better odds.
+- Any hit can be critical and do double damage. Squads that are behind, and players who were knocked out in lost rounds, get better odds.
 
 ## Maps and languages
 
-There are six maps. The three large ones have long lanes, connectors, raised floors with stairs and several ways to each site: Old Harbour, Night Bazaar and Glacier Station. Three small ones are there for quick games: Brine Works, Wobbly Fair (bounce pads) and Snowcone Peak (slippery pond). Random picks a large one. A map is one entry in `src/sim/map.ts` plus a look in `src/client/level.ts`, and can have any size.
+There are six maps. The three large ones have long lanes, connectors, raised floors with stairs and several ways to each site: Old Harbour, Night Bazaar and Glacier Station. Three small ones are there for quick games: Fuel Depot, Proving Ground (bounce pads) and Summit Post (slippery pond). Random picks a large one. A map is one entry in `src/sim/map.ts` plus a look in `src/client/level.ts`, and can have any size.
 
 ## Moving and grenades
 
-Running straight ahead turns into a sprint, C or the slide button slides under shots, and jumping at a tall crate climbs it. Everybody starts a round with a pickle jar (explodes), a flour bag (cloud that blocks sight, for bots too), a glitter ball (dazzles whoever looks at it) and hot sauce (burning floor). Hold the button to see the path, let go to throw. Helping with a knockout and several knockouts in a row give extra match points.
+Running straight ahead turns into a sprint, C or the slide button slides under shots, and jumping at a tall crate climbs it. Everybody starts a round with a frag grenade, a smoke grenade (blocks sight, for bots too), a flashbang (blinds whoever looks at it) and an incendiary (burning floor). Hold the button to see the path, let go to throw. Helping with a knockout and several knockouts in a row give extra match points.
 
 The interface is in English and Ukrainian. It follows the browser's language, and the menu has a switch. Texts are in `src/client/i18n.ts`, and a test fails when one is missing.
 
+## Look
+
+A stylised military base with no real armies or flags. Colours shared by props, characters and maps are in `src/client/palette.ts`, the interface uses the same ones in `src/client/style.css`, and the logo is `src/client/logo.svg`. Raiders are sand and orange, Wardens are blue.
+
 ## Weapons, ammo and looks
 
-Seven weapons are shared, and each side has two of its own: Popcorn Maker and Subwoofer for Raiders, Label Gun and Brine Hose for Wardens. Ammo is limited. Green boxes on the map refill it and return after 18 seconds. All stats and descriptions live in `src/sim/config.ts`, and the Arsenal screen is built from them.
+Wooden crates let bullets through with less force and fall apart, red barrels explode, everything else holds (`TOUGH` in `src/sim/config.ts`). Each match plays on its own copy of the map (`GameMap.fork()`), and everything stands again the next round.
+
+Seven weapons are shared, and each side has two of its own: Buzzsaw and Lance for Raiders, Tracker and Cryojet for Wardens. Ammo is limited. Green boxes on the map refill it and return after 18 seconds. All stats and descriptions live in `src/sim/config.ts`, and the Arsenal screen is built from them. Models are in `src/client/arsenal.ts`. Weapon ids are older than the names (`organ` is the Warhammer), because saved skins refer to them.
 
 Players choose a hat, face, skin and detail colour. The server checks the choice and shares it with the room.
 

@@ -1,4 +1,5 @@
 // Balance data shared by the server, the bots and the client.
+import type { Prop } from './map.ts';
 
 export const TICK = 1 / 30;
 export const SQUAD_SIZE = 4;
@@ -10,7 +11,7 @@ export const LIVE_TIME = 100;
 export const OVER_TIME = 5;
 export const BOOM_TIME = 28;
 export const PLANT_TIME = 3;
-export const UNPLUG_TIME = 5;
+export const DISARM_TIME = 5;
 
 export const BODY_R = 0.45;
 export const EYE = 1.5;
@@ -23,15 +24,15 @@ export const JUMP_V = 6.9;
 /** Appearance choices. Jackets keep the side's colour so nobody is mistaken for the other side. */
 export const LOOK = {
   skin: ['#f2c09a', '#e6aa7c', '#c98a5e', '#a8704a', '#8b5a3c', '#5f3d2c'],
-  hat: ['Classic', 'Party hat', 'Bucket', 'Fried egg', 'Flowerpot', 'Propeller cap', 'Pickle', 'No hat'],
-  face: ['Classic', 'Round glasses', 'Eyepatch', 'Red nose', 'Big moustache', 'Sleepy mask', 'Plain face'],
-  accent: ['', '#f6c945', '#7b3fa0', '#2f7fb8', '#6fae3a', '#f28aa5', '#f4ead0', '#2b2b3a'],
+  hat: ['Classic', 'Beret', 'Combat helmet', 'Boonie hat', 'Cap and headset', 'Field cap', 'Bandana', 'No headgear'],
+  face: ['Classic', 'Tactical glasses', 'Eyepatch', 'Face paint', 'Moustache', 'Balaclava', 'Plain face'],
+  accent: ['', '#e9a92c', '#6a4f7d', '#3f6f94', '#59633f', '#a63a28', '#e6e1d0', '#2b2f33'],
 } as const;
 export type Look = [skin: number, hat: number, face: number, accent: number];
 export const lookSize = [LOOK.skin.length, LOOK.hat.length, LOOK.face.length, LOOK.accent.length];
 export const cleanLook = (v: unknown): Look => lookSize.map((n, i) => { const q = Array.isArray(v) ? Number(v[i]) : 0; return Number.isInteger(q) && q >= 0 && q < n ? q : 0; }) as Look;
 
-/** Role 0 plants the Boombox, role 1 unplugs it. */
+/** Role 0 plants the beacon, role 1 disarms it. */
 export type Role = 0 | 1;
 export const RAIDER = 0;
 export const WARDEN = 1;
@@ -65,10 +66,14 @@ export interface Weapon {
   spare: number;
   /** Only this side finds it. */
   side?: Role;
-  /** Effects: fires faster while held, goes through people, slows, or marks for the whole team. */
   /** For launchers: how fast the shell flies and how far its blast reaches. */
   shell?: number; blast?: number;
+  /** Effects: fires faster while held, goes through people, slows, or marks for the whole team. */
   ramp?: boolean; pierce?: boolean; slow?: number; mark?: number;
+  /** Only this class finds it, always on its first card. */
+  cls?: number;
+  /** Seconds of speed after a hit, share of the damage that comes back as health, damage to props, and full force behind wood. */
+  rush?: number; heal?: number; wreck?: number; punch?: boolean;
   /** Everybody carries it as a second or third weapon. It never shows up on a card. */
   carried?: boolean;
   /** Match points it costs. Such a weapon never shows up on a card. */
@@ -81,23 +86,50 @@ const w = (o: Partial<Weapon> & Pick<Weapon, 'id' | 'name' | 'blurb' | 'dmg' | '
 });
 
 export const WEAPONS: Weapon[] = [
-  w({ id: 'popper', name: 'Popper', blurb: 'Quick, light sidearm', dmg: 27, rate: 5, mag: 12, spare: 4, reload: 1.2, speed: 1.08, weight: 2, spread: 0.008, run: 2.4, bloom: 0.5, kick: 0.013, sway: 0.004, about: 'The factory door alarm, rebuilt to be useful. Light enough that you run faster with it.' }),
-  w({ id: 'rattler', name: 'Rattler', blurb: 'Sprays a lot, fast', dmg: 15, rate: 12, mag: 32, speed: 1.04, range: 60, spread: 0.025, run: 1.6, bloom: 0.6, kick: 0.0075, sway: 0.007, about: 'Shakes like a jar of loose bolts. Forgives bad aim up close and wastes ammo far away.' }),
-  w({ id: 'chugger', name: 'Chugger', blurb: 'Steady all-round rifle', dmg: 24, rate: 7.5, mag: 24, zoom: 1.5, spread: 0.01, run: 2.8, bloom: 1.1, kick: 0.0115, sway: 0.0045, about: 'Built from a bottling pump. No tricks, just works at any distance.' }),
-  w({ id: 'knocker', name: 'Door Knocker', blurb: 'Huge up close', dmg: 13, rate: 1.3, mag: 6, spare: 3, reload: 2.2, pellets: 8, range: 26, spread: 0.07, run: 1.25, bloom: 0, kick: 0.05, sway: 0.012, about: 'Eight pellets at once. Knock first, ask who is there later.' }),
-  w({ id: 'postcard', name: 'Postcard', blurb: 'One long-range delivery', dmg: 88, rate: 0.8, mag: 4, reload: 2.6, spare: 3, speed: 0.92, zoom: 3.2, weight: 1.6, spread: 0.0015, run: 24, bloom: 0, kick: 0.075, sway: 0.012, about: 'Greetings from very far away. Aim, breathe, send. It slows you down.' }),
-  w({ id: 'lobber', name: 'Jar Lobber', blurb: 'Fires exploding pickle jars', dmg: 70, rate: 1.1, mag: 4, reload: 2.6, spare: 1, speed: 0.95, weight: 1.3, kind: 'lob', spread: 0.008, run: 2.2, bloom: 0, kick: 0.03, sway: 0.008, about: 'Lobs jars in an arc, over crates and even over walls. Mind your own feet.' }),
-  w({ id: 'honker', name: 'Honker', blurb: 'Blasts people off their feet', dmg: 34, rate: 1.5, mag: 5, reload: 2, spare: 3, range: 10, speed: 1.06, weight: 1.3, kind: 'honk', spread: 0, run: 1, bloom: 0, kick: 0.055, sway: 0.02, about: 'A ship horn on a handle. Little damage, but it throws people off ledges, sites and good ideas.' }),
-  w({ id: 'popcorn', name: 'Popcorn Maker', blurb: 'The longer you fire, the faster it pops', dmg: 17, rate: 6, mag: 40, reload: 2.4, speed: 0.98, range: 55, weight: 2.4, side: 0, ramp: true, spread: 0.024, run: 1.7, bloom: 0.7, kick: 0.0075, sway: 0.008, about: 'Stolen from a cinema that asked for quiet. Starts slow, then goes wild if you keep the button down.' }),
-  w({ id: 'woofer', name: 'Subwoofer', blurb: 'One bass note goes through everyone', dmg: 52, rate: 1.4, mag: 5, reload: 2.4, range: 70, zoom: 1.7, weight: 2, side: 0, spare: 3, pierce: true, spread: 0.003, run: 9, bloom: 0, kick: 0.06, sway: 0.01, about: 'The spare speaker of the Boombox. The bass does not stop at the first person in line.' }),
-  w({ id: 'labeler', name: 'Label Gun', blurb: 'Hits stick a label your team can see', dmg: 20, rate: 6, mag: 18, reload: 1.5, speed: 1.05, weight: 2.4, side: 1, spare: 3, mark: 4, spread: 0.009, run: 2.2, bloom: 0.4, kick: 0.0095, sway: 0.003, about: 'Every jar needs a label, and so does every Raider. Whoever you hit is shown to your whole team for 4 seconds.' }),
-  w({ id: 'hose', name: 'Brine Hose', blurb: 'Short stream that slows people down', dmg: 10, rate: 14, mag: 60, reload: 2.2, range: 15, weight: 2.4, side: 1, slow: 1.2, spread: 0.025, run: 1.4, bloom: 0.2, kick: 0.0015, sway: 0.003, about: 'Standard cleaning equipment. Soaked shoes run 40% slower, which is all a Warden needs.' }),
-  w({ id: 'washer', name: 'Pressure Washer', blurb: 'Fast, exact, easy to hold', dmg: 25, rate: 10, mag: 40, reload: 1.6, zoom: 1.6, range: 80, weight: 0, price: 300, spread: 0.007, run: 2.2, bloom: 0.8, kick: 0.006, sway: 0.003, about: 'Takes paint off ships. The Wardens borrowed it, the Raiders borrowed it back.' }),
-  w({ id: 'organ', name: 'Street Organ', blurb: 'Never stops playing', dmg: 32, rate: 9, mag: 90, spare: 1, reload: 3.4, speed: 0.9, weight: 0, price: 500, ramp: true, spread: 0.014, run: 1.8, bloom: 0.4, kick: 0.005, sway: 0.005, about: 'Turn the handle and every pipe joins in. It needs a moment to get going, and you walk slower while carrying it.' }),
-  w({ id: 'rocket', name: 'Firework Tube', blurb: 'One shot clears a room', dmg: 150, rate: 1.1, mag: 4, spare: 3, reload: 2.6, speed: 1, weight: 0, price: 700, kind: 'lob', shell: 38, blast: 5.5, spread: 0.004, run: 2, bloom: 0, kick: 0.06, sway: 0.01, about: 'Saved for the town festival that never happened. Flies almost straight and goes off on whatever it touches.' }),
-  w({ id: 'corker', name: 'Corker', blurb: 'Everybody has one in a pocket', dmg: 22, rate: 4.5, mag: 10, spare: 2, reload: 1.1, speed: 1.08, range: 60, weight: 0, carried: true, spread: 0.01, run: 2.2, bloom: 0.5, kick: 0.012, sway: 0.004, about: 'Shoots corks from the bottling line. It comes out by itself once your main weapon is empty.' }),
-  w({ id: 'wrench', name: 'Big Wrench', blurb: 'Never runs out', dmg: 50, rate: 1.7, mag: 1, spare: 0, reload: 1, speed: 1.14, range: 2.5, zoom: 1, weight: 0, carried: true, kind: 'melee', spread: 0, run: 1, bloom: 0, kick: 0, sway: 0, about: 'For stuck valves and stubborn people. A hit from behind counts double. You run fastest with it.' }),
+  w({ id: 'popper', name: 'Stinger', blurb: 'Light machine pistol', dmg: 27, rate: 5, mag: 12, spare: 4, reload: 1.2, speed: 1.08, weight: 2, spread: 0.008, run: 2.4, bloom: 0.5, kick: 0.013, sway: 0.004, about: 'Small enough for a holster, quick enough for a doorway. You run faster with it.' }),
+  w({ id: 'rattler', name: 'Hornet', blurb: 'Sprays a lot, fast', dmg: 15, rate: 12, mag: 32, speed: 1.04, range: 60, spread: 0.025, run: 1.6, bloom: 0.6, kick: 0.0075, sway: 0.007, about: 'Drum-fed submachine gun. Forgives bad aim up close and wastes ammo far away.' }),
+  w({ id: 'chugger', name: 'Ranger', blurb: 'Steady all-round rifle', dmg: 24, rate: 7.5, mag: 24, zoom: 1.5, spread: 0.01, run: 2.8, bloom: 1.1, kick: 0.0115, sway: 0.0045, about: 'Standard issue on both sides. No tricks, just works at any distance.' }),
+  w({ id: 'knocker', name: 'Breacher', blurb: 'Huge up close', dmg: 13, rate: 1.3, mag: 6, spare: 3, reload: 2.2, pellets: 8, range: 26, spread: 0.07, run: 1.25, bloom: 0, kick: 0.05, sway: 0.012, about: 'Pump shotgun with eight pellets a shell. Opens doors and ends arguments.' }),
+  w({ id: 'postcard', name: 'Longbow', blurb: 'One shot over a long distance', dmg: 88, rate: 0.8, mag: 4, reload: 2.6, spare: 3, speed: 0.92, zoom: 3.2, weight: 1.6, spread: 0.0015, run: 24, bloom: 0, kick: 0.075, sway: 0.012, about: 'Bolt-action sniper rifle. Aim, breathe, squeeze. It slows you down.' }),
+  w({ id: 'lobber', name: 'Thumper', blurb: 'Drum of 40 mm grenades', dmg: 70, rate: 1.1, mag: 4, reload: 2.6, spare: 1, speed: 0.95, weight: 1.3, kind: 'lob', spread: 0.008, run: 2.2, bloom: 0, kick: 0.03, sway: 0.008, about: 'Lobs grenades in an arc, over crates and even over walls. Mind your own feet.' }),
+  w({ id: 'honker', name: 'Concussor', blurb: 'Blasts people off their feet', dmg: 34, rate: 1.5, mag: 5, reload: 2, spare: 3, range: 10, speed: 1.06, weight: 1.3, kind: 'honk', spread: 0, run: 1, bloom: 0, kick: 0.055, sway: 0.02, about: 'A shock-wave cannon. Little damage, but it throws people off ledges, sites and good ideas.' }),
+  w({ id: 'popcorn', name: 'Buzzsaw', blurb: 'The longer you fire, the faster it spins', dmg: 17, rate: 6, mag: 40, reload: 2.4, speed: 0.98, range: 55, weight: 2.4, side: 0, ramp: true, spread: 0.024, run: 1.7, bloom: 0.7, kick: 0.0075, sway: 0.008, about: 'Hand-held rotary gun of the Raiders. Starts slow, then goes wild if you keep the trigger down.' }),
+  w({ id: 'woofer', name: 'Lance', blurb: 'One round goes through everyone', dmg: 52, rate: 1.4, mag: 5, reload: 2.4, range: 70, zoom: 1.7, weight: 2, side: 0, spare: 3, pierce: true, spread: 0.003, run: 9, bloom: 0, kick: 0.06, sway: 0.01, about: 'Anti-materiel rifle of the Raiders. The round does not stop at the first person in line.' }),
+  w({ id: 'labeler', name: 'Tracker', blurb: 'Hits show the target to your team', dmg: 20, rate: 6, mag: 18, reload: 1.5, speed: 1.05, weight: 2.4, side: 1, spare: 3, mark: 4, spread: 0.009, run: 2.2, bloom: 0.4, kick: 0.0095, sway: 0.003, about: 'Carbine of the Wardens with marker rounds. Whoever you hit is shown to your whole team for 4 seconds.' }),
+  w({ id: 'hose', name: 'Cryojet', blurb: 'Short cold jet that slows people down', dmg: 10, rate: 14, mag: 60, reload: 2.2, range: 15, weight: 2.4, side: 1, slow: 1.2, spread: 0.025, run: 1.4, bloom: 0.2, kick: 0.0015, sway: 0.003, about: 'Cryo projector of the Wardens. Frozen boots run 40% slower, which is all a Warden needs.' }),
+  w({ id: 'washer', name: 'Phantom', blurb: 'Fast, exact, easy to hold', dmg: 25, rate: 10, mag: 40, reload: 1.6, zoom: 1.6, range: 80, weight: 0, price: 300, spread: 0.007, run: 2.2, bloom: 0.8, kick: 0.006, sway: 0.003, about: 'Suppressed rifle for special jobs. Officially it does not exist.' }),
+  w({ id: 'organ', name: 'Warhammer', blurb: 'Never stops firing', dmg: 32, rate: 9, mag: 90, spare: 1, reload: 3.4, speed: 0.9, weight: 0, price: 500, ramp: true, spread: 0.014, run: 1.8, bloom: 0.4, kick: 0.005, sway: 0.005, about: 'Belt-fed heavy machine gun. It needs a moment to get going, and you walk slower while carrying it.' }),
+  w({ id: 'rocket', name: 'Bulldog', blurb: 'One shot clears a room', dmg: 150, rate: 1.1, mag: 4, spare: 3, reload: 2.6, speed: 1, weight: 0, price: 700, kind: 'lob', shell: 38, blast: 5.5, spread: 0.004, run: 2, bloom: 0, kick: 0.06, sway: 0.01, about: 'Rocket launcher. Flies almost straight and goes off on whatever it touches.' }),
+  w({ id: 'corker', name: 'Service Pistol', blurb: 'Everybody has one in the holster', dmg: 22, rate: 4.5, mag: 10, spare: 2, reload: 1.1, speed: 1.08, range: 60, weight: 0, carried: true, spread: 0.01, run: 2.2, bloom: 0.5, kick: 0.012, sway: 0.004, about: 'Plain, reliable, always there. It comes out by itself once your main weapon is empty.' }),
+  w({ id: 'wrench', name: 'Trench Shovel', blurb: 'Never runs out', dmg: 50, rate: 1.7, mag: 1, spare: 0, reload: 1, speed: 1.14, range: 2.5, zoom: 1, weight: 0, carried: true, kind: 'melee', spread: 0, run: 1, bloom: 0, kick: 0, sway: 0, about: 'Digs holes and settles close fights. A hit from behind counts double. You run fastest with it.' }),
+  // One for each class, in the order of CLASSES
+  w({ id: 'spearhead', name: 'Spearhead', blurb: 'Every hit makes you faster', dmg: 25, rate: 9, mag: 30, reload: 1.9, spare: 3, weight: 0, cls: 0, zoom: 1.5, rush: 0.7, spread: 0.011, run: 2, bloom: 0.8, kick: 0.0095, sway: 0.0045, about: 'Assault rifle made for the first one through the door. A hit gives you a short burst of speed.' }),
+  w({ id: 'lifeline', name: 'Lifeline', blurb: 'Hits give you health back', dmg: 17, rate: 11, mag: 34, spare: 3, speed: 1.05, range: 60, weight: 0, cls: 1, heal: 0.3, spread: 0.02, run: 1.6, bloom: 0.6, kick: 0.007, sway: 0.005, about: 'Compact submachine gun of the medics. 30% of the damage you do comes back as health.' }),
+  w({ id: 'sapper', name: 'Sapper', blurb: 'Tears cover apart', dmg: 10, rate: 2.6, mag: 8, spare: 3, reload: 2.4, pellets: 7, range: 24, weight: 0, cls: 2, wreck: 3, spread: 0.065, run: 1.25, bloom: 0, kick: 0.034, sway: 0.01, about: 'Automatic shotgun. It does three times the damage to crates and barrels.' }),
+  w({ id: 'ghost', name: 'Ghost', blurb: 'Shoots through wood without losing force', dmg: 46, rate: 2.6, mag: 10, spare: 3, reload: 2.1, speed: 0.98, zoom: 2.6, weight: 0, cls: 3, punch: true, spread: 0.003, run: 9, bloom: 0.3, kick: 0.03, sway: 0.006, about: 'Quiet marksman rifle. A wooden crate is no cover from it.' }),
+  w({ id: 'bastion', name: 'Bastion', blurb: 'Pins people down', dmg: 21, rate: 10, mag: 80, spare: 2, reload: 3.4, speed: 0.92, range: 80, weight: 0, cls: 4, slow: 0.5, spread: 0.017, run: 2, bloom: 0.35, kick: 0.007, sway: 0.006, about: 'Light machine gun with a box of 80. Whoever is hit moves slower for half a second.' }),
 ];
+
+/** Chosen by the player. `w` is the weapon only this class gets: its first card, every round. */
+export interface Class { id: string; name: string; blurb: string; w: number }
+const signature = (n: number) => WEAPONS.findIndex((q) => q.cls === n);
+export const CLASSES: Class[] = [
+  { id: 'assault', name: 'Assault', blurb: 'Reloads 25% faster', w: signature(0) },
+  { id: 'medic', name: 'Medic', blurb: 'Heals team-mates within 6 metres', w: signature(1) },
+  { id: 'engineer', name: 'Engineer', blurb: 'Plants and switches off 35% faster', w: signature(2) },
+  { id: 'sniper', name: 'Sniper', blurb: 'Shows whoever they hit to the team', w: signature(3) },
+  { id: 'heavy', name: 'Heavy', blurb: 'Starts with 40 armor, moves 6% slower', w: signature(4) },
+];
+export const ASSAULT = 0, MEDIC = 1, ENGINEER = 2, SNIPER = 3, HEAVY = 4;
+export const AURA = { range: 6, rate: 5 };
+/** Seconds that a class needs to load a weapon. */
+export const loadTime = (w: number, cls: number) => WEAPONS[w].reload * (cls === ASSAULT ? 0.75 : 1);
+/** Seconds that planting or switching off takes somebody. */
+export const workTime = (role: Role, perk: number, cls: number) => (role === RAIDER ? PLANT_TIME : DISARM_TIME) / (PERKS[perk]?.id === 'hands' ? 2 : 1) * (cls === ENGINEER ? 0.65 : 1);
+/** What a prop withstands. Wood lets bullets through with `left` of their force. Barrels go off. */
+export const TOUGH: Partial<Record<Prop, { hp: number; left: number; boom?: boolean }>> = { crate: { hp: 170, left: 0.55 }, tall: { hp: 260, left: 0.45 }, barrel: { hp: 45, left: 0, boom: true } };
+export const BARREL = { r: 4.2, dmg: 75 };
+
 /** What everybody carries besides the weapon from the card. */
 export const PISTOL = WEAPONS.findIndex((q) => q.id === 'corker'), MELEE = WEAPONS.findIndex((q) => q.id === 'wrench');
 /** Seconds before a weapon that was just taken out can fire. */
@@ -116,10 +148,10 @@ export interface Nade { id: string; name: string; blurb: string; speed: number; 
   /** Opens on the first floor it lands on instead of bouncing on. */
   splat?: boolean }
 export const NADES: Nade[] = [
-  { id: 'jar', name: 'Pickle jar', blurb: 'Blows up after a moment', speed: 16, fuse: 1.6 },
-  { id: 'flour', name: 'Flour bag', blurb: 'A thick cloud nobody can see through', speed: 16, fuse: 3, splat: true },
-  { id: 'glitter', name: 'Glitter ball', blurb: 'Dazzles everyone who looks at it', speed: 17, fuse: 1.3 },
-  { id: 'sauce', name: 'Hot sauce', blurb: 'Sets the floor on fire', speed: 15, fuse: 3, splat: true },
+  { id: 'jar', name: 'Frag grenade', blurb: 'Blows up after a moment', speed: 16, fuse: 1.6 },
+  { id: 'flour', name: 'Smoke grenade', blurb: 'A thick cloud nobody can see through', speed: 16, fuse: 3, splat: true },
+  { id: 'glitter', name: 'Flashbang', blurb: 'Blinds everyone who looks at it', speed: 17, fuse: 1.3 },
+  { id: 'sauce', name: 'Incendiary', blurb: 'Sets the floor on fire', speed: 15, fuse: 3, splat: true },
 ];
 export const NADE_GRAVITY = 16;
 /** Patches that grenades leave behind: radius, seconds, damage per second. */
@@ -128,34 +160,34 @@ export const DAZZLE = { range: 24, time: 2.4 };
 
 export interface Perk { id: string; name: string; blurb: string }
 export const PERKS: Perk[] = [
-  { id: 'springy', name: 'Springy Socks', blurb: 'Jump again in mid-air' },
-  { id: 'clover', name: 'Pocket Clover', blurb: '+15% lucky hits' },
-  { id: 'padded', name: 'Extra Padding', blurb: 'Start with 45 armor' },
-  { id: 'hands', name: 'Fast Fingers', blurb: 'Plant and unplug twice as fast' },
-  { id: 'wobble', name: 'Wobble Toy', blurb: '50% chance to survive a knockout' },
-  { id: 'snack', name: 'Victory Snack', blurb: 'Knockouts heal 40' },
-  { id: 'slippers', name: 'Fast Slippers', blurb: 'Move 15% faster' },
-  { id: 'party', name: 'Party Popper', blurb: 'You explode when knocked out' },
+  { id: 'springy', name: 'Jump Pack', blurb: 'Jump again in mid-air' },
+  { id: 'clover', name: 'Hollow Points', blurb: '+15% critical hits' },
+  { id: 'padded', name: 'Extra Plates', blurb: 'Start with 45 armor' },
+  { id: 'hands', name: 'Field Toolkit', blurb: 'Plant and disarm twice as fast' },
+  { id: 'wobble', name: 'Second Wind', blurb: '50% chance to survive a knockout' },
+  { id: 'snack', name: 'Field Rations', blurb: 'Knockouts heal 40' },
+  { id: 'slippers', name: 'Light Boots', blurb: 'Move 15% faster' },
+  { id: 'party', name: 'Last Charge', blurb: 'You explode when knocked out' },
 ];
 
 export interface Twist { id: string; name: string; blurb: string }
 export const TWISTS: Twist[] = [
-  { id: 'plain', name: 'Plain Day', blurb: 'Nothing weird. Suspicious.' },
-  { id: 'moon', name: 'Moon Shoes', blurb: 'Gravity is on a break' },
-  { id: 'noggin', name: 'Big Noggins', blurb: 'Heads are twice the size' },
-  { id: 'bouncy', name: 'Bouncy Bullets', blurb: 'Shots ricochet off walls' },
-  { id: 'luck', name: 'Lucky Hour', blurb: 'Lucky hits happen three times as often' },
-  { id: 'sugar', name: 'Sugar Rush', blurb: 'Everybody runs faster' },
-  { id: 'crates', name: 'Crate Rain', blurb: 'Mystery crates keep falling' },
-  { id: 'brine', name: 'Brine Fog', blurb: 'You can barely see' },
+  { id: 'plain', name: 'Standard Orders', blurb: 'No surprises. Suspicious.' },
+  { id: 'moon', name: 'Low Gravity', blurb: 'Jumps go higher and last longer' },
+  { id: 'noggin', name: 'Easy Targets', blurb: 'Heads are twice the size' },
+  { id: 'bouncy', name: 'Ricochet', blurb: 'Shots ricochet off walls' },
+  { id: 'luck', name: 'Sharp Eye', blurb: 'Critical hits happen three times as often' },
+  { id: 'sugar', name: 'Forced March', blurb: 'Everybody runs faster' },
+  { id: 'crates', name: 'Supply Drop', blurb: 'Supply crates keep falling' },
+  { id: 'brine', name: 'Smokescreen', blurb: 'You can barely see' },
 ];
 
 export const CRATE_LOOT = ['heal', 'armor', 'golden', 'reveal', 'rush', 'jars', 'spring', 'dud'] as const;
 export const AMMO_RESPAWN = 18;
 export const LOOT_TEXT: Record<string, string> = {
-  heal: 'Snack! +50 health', armor: 'Bubble wrap! +50 armor', golden: 'Your weapon turned golden!',
-  reveal: 'Your team can see everyone', rush: 'Turbo shoes!', jars: 'Grenades! +1 of each kind',
-  spring: 'It was a spring!', dud: 'Empty. Just confetti.',
+  heal: 'Field kit! +50 health', armor: 'Armor plates! +50 armor', golden: 'Your weapon turned golden!',
+  reveal: 'Your team can see everyone', rush: 'Adrenaline!', jars: 'Grenades! +1 of each kind',
+  spring: 'Booby trap!', dud: 'The crate was empty.',
 };
 
 export interface Card { w: number; k: number; gold: boolean }

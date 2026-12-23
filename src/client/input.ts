@@ -7,8 +7,8 @@ function weak() {
   const memory = (navigator as { deviceMemory?: number }).deviceMemory;
   return memory !== undefined && matchMedia('(pointer: coarse)').matches && (memory <= 3 || navigator.hardwareConcurrency <= 4);
 }
-export interface Settings { sens: number; auto: boolean; first: boolean; mute: boolean; name: string; level: number; map: number; lang: '' | 'en' | 'uk'; look: Look; lite: boolean; music: number; sfx: number; side: 0 | 1; badge: Badge }
-export const settings: Settings = { sens: 1, auto: true, first: false, mute: false, name: '', level: 1, map: -1, lang: '', look: [0, 0, 0, 0], lite: weak(), music: 0.7, sfx: 0.8, side: 0, badge: [0, 0] };
+export interface Settings { sens: number; auto: boolean; first: boolean; mute: boolean; name: string; level: number; map: number; lang: '' | 'en' | 'uk'; look: Look; lite: boolean; music: number; sfx: number; side: 0 | 1; badge: Badge; cls: number }
+export const settings: Settings = { sens: 1, auto: true, first: false, mute: false, name: '', level: 1, map: -1, lang: '', look: [0, 0, 0, 0], lite: weak(), music: 0.7, sfx: 0.8, side: 0, badge: [0, 0], cls: 0 };
 /** Pace while Shift is held, as a share of running speed. */
 export const STROLL = 0.45;
 /** Speed for a stick pushed `m` of the way: slow and precise first, running near the edge. */

@@ -2,18 +2,20 @@
 import * as THREE from 'three';
 import { RAIDER, WEAPONS, type Look, type Role } from '../sim/config.ts';
 import type { Gear } from '../sim/items.ts';
-import { THIGH, clamp, plantAt, ramp, reach, squat, stride, unplugAt, type Leg, type P3 } from './anim.ts';
+import { THIGH, clamp, plantAt, ramp, reach, squat, stride, disarmAt, type Leg, type P3 } from './anim.ts';
 import { SHOULDER, UNDER, makeFighter, outline, place, type Rigged } from './body.ts';
-import type { Fx } from './fx.ts';
+import { LITTER, type Fx } from './fx.ts';
 import { GOLDEN, Gun } from './guns.ts';
 import { ease } from './rig.ts';
 import { Kick } from './sway.ts';
 
 export interface Pose {
   x: number; y: number; z: number; yaw: number; pitch: number; alive: boolean; ground: boolean; using: boolean; gold: boolean; carrier: boolean; weapon: number; reloading?: boolean; slide?: boolean; sprint?: boolean; blind?: boolean;
-  /** Share of the magazine that is left, and how far along planting or unplugging is. */
+  /** Seconds that a reload takes. */
+  load?: number;
+  /** Share of the magazine that is left, and how far along planting or disarming is. */
   ammo?: number; work?: number;
-  /** The planted Boombox, for whoever kneels next to it, and the floor below. */
+  /** The planted beacon, for whoever kneels next to it, and the floor below. */
   bomb?: P3; floor?: number;
 }
 
@@ -63,7 +65,7 @@ export class FighterView {
     this.gunKey = key; this.gun?.dispose(); const g = this.gun = new Gun(WEAPONS[p.weapon].id, p.gold ? GOLDEN : this.gear[3 + p.weapon]);
     g.mesh.scale.setScalar(SIZE); this.parts.gun.clear(); this.parts.gun.add(g.mesh);
     g.onShell = (kind) => { if (!this.fx || !this.group.visible) return; const m = g.mesh; m.updateWorldMatrix(true, false); this.fx.shell(kind, tmp.set(...g.port).applyMatrix4(m.matrixWorld), new THREE.Vector3().setFromMatrixColumn(m.matrixWorld, 0).normalize()); };
-    g.onDrop = (clip) => this.toss(clip, -0.3, 0.4, 5);
+    g.onDrop = (clip) => this.toss(clip, -0.3, 0.4, LITTER);
   }
   /** Something leaves the hands and falls. */
   private toss(o: THREE.Object3D, side: number, up: number, life: number) {
@@ -94,7 +96,7 @@ export class FighterView {
     }
     const f = this.fell; q.gun.visible = live;
 
-    // Planting and unplugging.
+    // Planting and disarming.
     const plant = this.role === RAIDER; this.work = to(this.work, p.using && live, 9);
     if (p.using) { this.workT += dt; const k = p.work ?? 0; this.workK = this.workT < 0.1 ? k : Math.max(this.workK, this.workK + (k - this.workK) * ease(18, dt)); } else if (this.work < 0.03) this.workT = this.workK = 0;
     const w = this.work;
@@ -122,7 +124,7 @@ export class FighterView {
     if (w > 0.5) q.legR.foot.rotation.x = -0.9;
 
     // --- Trunk and head ---
-    const r = gun.update(dt, p.ammo ?? 1, (this.reload = p.reloading && live ? this.reload + dt / WEAPONS[p.weapon].reload : 0)), blow = gun.swing * (live ? 1 : 0), breath = Math.sin(t * 1.9) * 0.007, busy = r.tilt, lean = 0.1 * k * Math.sign(ahead) * Math.min(1, Math.abs(ahead) / 3) + 0.2 * this.rush + 0.07 * this.land, still = (1 - w) * (1 - f);
+    const r = gun.update(dt, p.ammo ?? 1, (this.reload = p.reloading && live ? this.reload + dt / (p.load ?? WEAPONS[p.weapon].reload) : 0)), blow = gun.swing * (live ? 1 : 0), breath = Math.sin(t * 1.9) * 0.007, busy = r.tilt, lean = 0.1 * k * Math.sign(ahead) * Math.min(1, Math.abs(ahead) / 3) + 0.2 * this.rush + 0.07 * this.land, still = (1 - w) * (1 - f);
     q.root.rotation.set(this.way * 1.52 * f + 0.45 * this.slid * (1 - f), p.yaw, 0); q.root.position.y = 0.15 * f;
     q.hips.rotation.set(-lean * 0.4, this.legYaw * 0.5 * (1 - w) + s * 0.13 * k, s * 0.03 * k);
     q.chest.position.y = breath * still; q.chest.rotation.set(-lean - 0.3 * w + this.kick.v * 0.05 * still + p.pitch * 0.18 * still, (-0.42 + this.legYaw * 0.16 - s * 0.12 * k - busy * 0.26 + blow * 0.5) * still, (-s * 0.035 * k - side * 0.012) * still);
@@ -141,7 +143,7 @@ export class FighterView {
     // --- Hands ---
     for (const o of [q.chest, q.aim, q.gun]) o.updateMatrix();
     m0.multiplyMatrices(q.aim.matrix, q.gun.matrix); q0.setFromRotationMatrix(m0);
-    const floor = -q.body.position.y, job = w > 0.01 ? (plant ? plantAt(this.workK, this.workT, floor) : unplugAt(this.workK, this.workT, this.near(p))) : null;
+    const floor = -q.body.position.y, job = w > 0.01 ? (plant ? plantAt(this.workK, this.workT, floor) : disarmAt(this.workK, this.workT, this.near(p))) : null;
     const shoulder = (x: number): P3 => { tmp.set(SHOULDER[0] * x, SHOULDER[1], SHOULDER[2]).applyMatrix4(q.chest.matrix); return [tmp.x, tmp.y, tmp.z]; };
     const finish = (h: THREE.Vector3, turn: THREE.Quaternion, x: number, at: P3 | null) => {
       if (at) { h.lerp(tmp.set(...at), w); turn.slerp(PRESS, w); }
@@ -154,13 +156,13 @@ export class FighterView {
     if (this.daze > 0.01) { hand.lerp(tmp.set(-0.06, 0.8, -0.36), this.daze); q1.slerp(LIMP, this.daze); }
     finish(hand, q1, -1, job?.left ?? null);
 
-    // --- Boombox ---
+    // --- Beacon ---
     const carried = job && plant; q.pack.visible = p.carrier || (!!carried && p.using);
     if (carried) { q.pack.position.set(...job.box); q.pack.rotation.set(0, job.spin, 0); q.pack.scale.setScalar(0.85 + 0.35 * ramp(this.workK, 0.12, 0.36)); } else { q.pack.position.set(0, 0.24 + breath, 0.33); q.pack.rotation.set(lean * 0.6, Math.PI - 0.1 * still + s * 0.03 * k, 0); q.pack.scale.setScalar(0.85); }
     this.shadow.visible = live && p.ground; if (this.tag) this.tag.visible = live;
     const u = (this.flat.material as THREE.ShaderMaterial).uniforms; u.low.value = p.floor ?? p.y;
   }
-  /** Where the planted Boombox is for somebody kneeling, or a spot in front when it is not known. */
+  /** Where the planted beacon is for somebody kneeling, or a spot in front when it is not known. */
   private near(p: Pose): P3 {
     if (!p.bomb) return [0, -this.parts.body.position.y, -0.55];
     const dx = p.bomb[0] - p.x, dz = p.bomb[2] - p.z, s = Math.sin(p.yaw), c = Math.cos(p.yaw), x = dx * c - dz * s, z = dx * s + dz * c, d = Math.hypot(x, z) || 1, m = Math.min(d, 0.75);

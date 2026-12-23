@@ -2,25 +2,26 @@
 import * as THREE from 'three';
 import { MAPS, type GameMap } from '../sim/map.ts';
 import { EYE, NADE_GRAVITY, RAIDER, TICK, WEAPONS, type Look, type Role } from '../sim/config.ts';
-import { Fx } from './fx.ts';
+import type { Cover } from './cover.ts';
+import { Fx, LITTER } from './fx.ts';
 import { buildLevel } from './level.ts';
 import { Rig, ease } from './rig.ts';
 import { fly } from '../sim/world.ts';
 import { CASES, ITEMS, type Gear, type Item } from '../sim/items.ts';
 import { paintTime } from './paint.ts';
-import { PLANT_SIDE, clamp, plantAt, ramp, unplugAt, type P3 } from './anim.ts';
+import { PLANT_SIDE, clamp, plantAt, ramp, disarmAt, type P3 } from './anim.ts';
 import { UNDER, makeArms, makeFighter, place, type Arm } from './body.ts';
 import { Gun } from './guns.ts';
 import { Sway, type Motion } from './sway.ts';
 import { vinyl } from './look.ts';
-import { ammoGeo, boomboxGeo, caseGeo, crateGeo, nadeGeo } from './models.ts';
+import { ammoGeo, beaconGeo, caseGeo, crateGeo, nadeGeo } from './models.ts';
 
 export { FighterView, type Pose } from './fighter.ts';
 
 const PUFF = new THREE.IcosahedronGeometry(1, 2), POOL = new THREE.CircleGeometry(1, 28).rotateX(-Math.PI / 2), FLAME = new THREE.ConeGeometry(0.3, 1, 6, 1, true).translate(0, 0.5, 0);
 // Clouds are solid from both sides: nobody sees through them, not even from inside.
-const FLOUR = ['#fbf4e2', '#efe4cb'].map((color) => new THREE.MeshLambertMaterial({ color, emissive: '#8f8672', side: THREE.DoubleSide }));
-const SAUCE = new THREE.MeshBasicMaterial({ color: '#b3200f', transparent: true, opacity: 0.85, polygonOffset: true, polygonOffsetFactor: -3 });
+const SMOKE = ['#c9cdca', '#b4bab8'].map((color) => new THREE.MeshLambertMaterial({ color, emissive: '#6d7371', side: THREE.DoubleSide }));
+const SCORCH = new THREE.MeshBasicMaterial({ color: '#4a1c0c', transparent: true, opacity: 0.8, polygonOffset: true, polygonOffsetFactor: -3 });
 const FIRE = ['#ff5a1f', '#ff9a2e', '#ffd34d'].map((color) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.88, side: THREE.DoubleSide }));
 
 const blobTex = () => {
@@ -44,25 +45,29 @@ export class Stage {
     this.setMap(MAPS[0]);
     this.blob = new THREE.MeshBasicMaterial({ map: blobTex(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 });
     this.fx = new Fx(this.scene); this.fx.map = this.map;
-    this.bomb = new THREE.Mesh(boomboxGeo(), vinyl); this.bomb.visible = false; this.scene.add(this.bomb);
-    this.beam = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 9, 8, 1, true).translate(0, 4.5, 0), new THREE.MeshBasicMaterial({ color: '#f6c945', transparent: true, opacity: 0.4, depthWrite: false })); this.beam.visible = false; this.scene.add(this.beam);
-    this.hands.add(new THREE.HemisphereLight('#eaf6ff', '#d9a86a', 1.9)); const l = new THREE.DirectionalLight('#ffe9c2', 2.4); l.position.set(2, 4, 3); this.handBox = new THREE.Mesh(boomboxGeo(), vinyl); this.handBox.visible = false; this.hands.add(l, this.handRoot, this.handBox);
+    this.bomb = new THREE.Mesh(beaconGeo(), vinyl); this.bomb.visible = false; this.scene.add(this.bomb);
+    this.beam = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 9, 8, 1, true).translate(0, 4.5, 0), new THREE.MeshBasicMaterial({ color: '#e9a92c', transparent: true, opacity: 0.4, depthWrite: false })); this.beam.visible = false; this.scene.add(this.beam);
+    this.hands.add(new THREE.HemisphereLight('#eaf6ff', '#d9a86a', 1.9)); const l = new THREE.DirectionalLight('#ffe9c2', 2.4); l.position.set(2, 4, 3); this.handBox = new THREE.Mesh(beaconGeo(), vinyl); this.handBox.visible = false; this.hands.add(l, this.handRoot, this.handBox);
     this.resize(); addEventListener('resize', () => this.resize());
   }
   setMap(m: GameMap) {
-    if (this.level && this.map === m) return;
+    // Every match has its own copy of the map, which looks the same until something breaks.
+    if (this.level && this.map.id === m.id) { this.map = this.fx.map = m; this.breakage(); return; }
     if (this.level) {
       this.scene.remove(this.level);
       this.level.traverse((o) => {
-        const q = o as THREE.Mesh; q.geometry?.dispose();
+        const q = o as THREE.Mesh; q.geometry?.dispose(); if (q instanceof THREE.InstancedMesh) q.dispose();
         if (q.material) { const mat = q.material as THREE.MeshLambertMaterial; mat.map?.dispose(); mat.normalMap?.dispose(); mat.dispose(); }
         if ((o as THREE.DirectionalLight).isDirectionalLight) (o as THREE.DirectionalLight).dispose();
       });
     }
-    const { group, fog } = buildLevel(m); this.map = m; this.level = group; if (this.fx) { this.fx.map = m; this.fx.clean(); }
+    const { group, fog, cover } = buildLevel(m); this.map = m; this.cover = cover; cover.sync(m); this.level = group; if (this.fx) { this.fx.map = m; this.fx.clean(); }
     this.boxes = m.ammoSpots.map(([x, z], i) => { const b = new THREE.Mesh(ammoGeo(), vinyl); b.position.set(x, m.floorAt(x, z), z); b.rotation.y = i * 1.3; group.add(b); return b; }); this.clear = fog; this.scene.add(group);
     this.renderer.shadowMap.needsUpdate = true; this.cold = true; this.setFog(false);
   }
+  private cover!: Cover;
+  /** Shows which crates and barrels still stand. */
+  breakage() { if (!this.cover.sync(this.map)) return false; this.renderer.shadowMap.needsUpdate = true; return true; }
   resize() {
     const w = innerWidth, h = innerHeight; this.renderer.setPixelRatio(Math.min(devicePixelRatio, this.lite ? 1 : 2) * this.ratio); this.renderer.setSize(w, h, false);
     this.cam.aspect = this.handCam.aspect = w / h; this.handCam.fov = w < h ? 74 : 58; this.cam.updateProjectionMatrix(); this.handCam.updateProjectionMatrix();
@@ -83,7 +88,7 @@ export class Stage {
     this.lite = on; this.renderer.shadowMap.enabled = !on; this.renderer.shadowMap.needsUpdate = true;
     this.scene.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.Material | undefined; if (m) m.needsUpdate = true; }); this.resize();
   }
-  setFog(thick: boolean) { this.fog.near = thick ? 3 : 60; this.fog.far = thick ? 19 : 230; this.fog.color.set(thick ? '#c9dba0' : this.clear); }
+  setFog(thick: boolean) { this.fog.near = thick ? 3 : 60; this.fog.far = thick ? 19 : 230; this.fog.color.set(thick ? '#b3b4a8' : this.clear); }
 
   third(x: number, y: number, z: number, yaw: number, pitch: number, zoom: number, dt: number) {
     const back = this.rig.third(this.map, x, y, z, yaw, pitch, zoom, dt);
@@ -108,7 +113,7 @@ export class Stage {
     this.cam.lookAt(land ? 31.7 : 31.3, land ? 1.2 : 0.9, 52);
   }
 
-  /** The weapon and both arms as their owner sees them. `work` is the share of planting or unplugging that is done, or -1. */
+  /** The weapon and both arms as their owner sees them. `work` is the share of planting or disarming that is done, or -1. */
   handsUpdate(role: Role, look: Look, gear: Gear, weapon: number, skin: number, dt: number, motion: Motion, reload: number, ammo: number, zoom: number, work: number) {
     const key = `${role},${weapon},${skin},${look[3]},${gear[2]}`;
     if (key !== this.handKey) {
@@ -116,7 +121,7 @@ export class Stage {
       this.handKey = key; this.handRoot.clear(); this.handGun?.dispose(); for (const a of this.arms ? [this.arms.L, this.arms.R] : []) this.hands.remove(a.upper, a.fore, a.hand);
       const g = this.handGun = new Gun(WEAPONS[weapon].id, skin); this.handRoot.add(g.mesh); this.arms = makeArms(role, look, gear); for (const a of [this.arms.L, this.arms.R]) this.hands.add(a.upper, a.fore, a.hand);
       g.onShell = (kind) => this.fx.shell(kind, this.handWorld(g.port), new THREE.Vector3(1, 0.1, 0).applyQuaternion(this.cam.quaternion));
-      g.onDrop = (clip) => { const m = new THREE.Matrix4().multiplyMatrices(this.cam.matrixWorld, g.mesh.matrixWorld); clip.applyMatrix4(m); clip.userData.size = 1; const s = this.cam.rotation.y; this.fx.drop(clip, -Math.cos(s) * 0.9, -2.2, Math.sin(s) * 0.9, 5); };
+      g.onDrop = (clip) => { const m = new THREE.Matrix4().multiplyMatrices(this.cam.matrixWorld, g.mesh.matrixWorld); clip.applyMatrix4(m); clip.userData.size = 1; const s = this.cam.rotation.y; this.fx.drop(clip, -Math.cos(s) * 0.9, -2.2, Math.sin(s) * 0.9, LITTER); };
     }
     const g = this.handGun!, arms = this.arms!, narrow = this.cam.aspect < 1, r = g.update(dt, ammo, reload);
     const v = this.sway; v.update(motion, dt); this.breath += dt; this.drawn = Math.min(1, this.drawn + dt / 0.32); const kick = v.kick.v, away = 1 - ramp(this.drawn, 0, 1), blow = g.swing;
@@ -127,7 +132,7 @@ export class Stage {
     this.handRoot.position.set(base[0] + v.stepX * 0.011 * calm + v.turn * 0.045 * calm - blow * (narrow ? 0.05 : 0.12) - busy * (narrow ? 0.05 : 0.12), base[1] + busy * 0.035 + r.tap * 0.03 + v.stepY * 0.014 * calm - v.tilt * 0.03 * calm - v.lift * 0.0045 * calm - away * 0.34 + blow * 0.07 - this.rush * 0.06 - w * 0.7 + Math.sin(this.breath * 1.9) * 0.003, base[2] + kick * (0.07 - 0.03 * a) - busy * 0.04 - blow * 0.16);
     this.handRoot.rotation.set(kick * 0.13 * (1 - a * 0.6) - v.tilt * 0.05 * calm - away * 0.7 - blow * 0.72 + busy * (0.28 - 0.2 * tall) - r.tap * 0.08, 0.05 * (1 - a) - v.turn * 0.06 * calm + busy * 0.42 + this.rush * 0.4, busy * -0.42 + v.turn * 0.07 * calm + blow * 0.5); this.handRoot.updateMatrix();
     const M = this.handRoot.matrix, turn = new THREE.Quaternion().setFromRotationMatrix(M), grip = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.22, 0, 0)), press = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.95, 0, 0));
-    const kind = role === RAIDER, floor = -0.42 - 0.75 * (1 - ramp(w, 0.2, 1)), job = w > 0.02 ? (kind ? plantAt(Math.max(0.38, work), this.handWorkT, floor) : unplugAt(clamp(work), this.handWorkT, [0, floor, -0.62])) : null, from = kind ? 0.8 * (1 - ramp(work, 0.04, 0.34)) : 0, set = (p: P3): THREE.Vector3 => new THREE.Vector3(p[0] - (kind ? PLANT_SIDE : 0), p[1] - from, p[2] - 0.15);
+    const kind = role === RAIDER, floor = -0.42 - 0.75 * (1 - ramp(w, 0.2, 1)), job = w > 0.02 ? (kind ? plantAt(Math.max(0.38, work), this.handWorkT, floor) : disarmAt(clamp(work), this.handWorkT, [0, floor, -0.62])) : null, from = kind ? 0.8 * (1 - ramp(work, 0.04, 0.34)) : 0, set = (p: P3): THREE.Vector3 => new THREE.Vector3(p[0] - (kind ? PLANT_SIDE : 0), p[1] - from, p[2] - 0.15);
     this.handBox.visible = !!job && w > 0.05; if (job) { this.handBox.position.copy(set(job.box)); this.handBox.rotation.set(0.22, kind ? job.spin : Math.PI, 0); this.handBox.scale.setScalar(0.9); }
     const right = new THREE.Vector3(0, -0.062, 0.03).applyMatrix4(M), qr = turn.clone().multiply(grip), left = new THREE.Vector3(...r.hand).applyMatrix4(M), ql = turn.clone().multiply(g.def.hold[2] < -0.1 ? UNDER.clone().slerp(grip, r.grip) : grip);
     if (job) { right.lerp(set(job.right), w); left.lerp(set(job.left), w); qr.slerp(press, w); ql.slerp(press, w); }
@@ -147,7 +152,7 @@ export class Stage {
     sync(this.crates, new Set(crates.map((c) => c[0]))); sync(this.jars, new Set(jars.map((c) => c[0])));
     for (const [id, x, z, y] of crates) {
       let g = this.crates.get(id);
-      if (!g) { g = new THREE.Group(); g.add(new THREE.Mesh(crateGeo(), vinyl)); const chute = new THREE.Mesh(new THREE.SphereGeometry(0.95, 14, 6, 0, 6.29, 0, 1.4), new THREE.MeshLambertMaterial({ color: '#f6c945', side: THREE.DoubleSide })); chute.position.y = 1.55; g.add(chute); this.crates.set(id, g); this.scene.add(g); }
+      if (!g) { g = new THREE.Group(); g.add(new THREE.Mesh(crateGeo(), vinyl)); const chute = new THREE.Mesh(new THREE.SphereGeometry(0.95, 14, 6, 0, 6.29, 0, 1.4), new THREE.MeshLambertMaterial({ color: '#7b8257', side: THREE.DoubleSide })); chute.position.y = 1.55; g.add(chute); this.crates.set(id, g); this.scene.add(g); }
       g.children[1].visible = y > 0; g.position.set(x, this.map.floorAt(x, z) + (y > 0 ? y : 0.1 + Math.sin(this.time * 2.5 + id) * 0.08), z); g.rotation.y = this.time * 0.9 + id;
     }
     for (const [id, x, y, z, kind] of jars) { let m = this.jars.get(id); if (!m) { m = new THREE.Mesh(nadeGeo(kind ?? 0), vinyl); this.jars.set(id, m); this.scene.add(m); m.position.set(x, y, z); } m.position.lerp(new THREE.Vector3(x, y, z), ease(30, dt)); m.rotation.x += dt * 9; m.rotation.z += dt * 5; }
@@ -156,15 +161,15 @@ export class Stage {
   }
 
   private zones = new Map<number, THREE.Group>();
-  /** Flour clouds and burning sauce: id, kind, x, y, z, radius, seconds left. */
+  /** Smoke and burning floor: id, kind, x, y, z, radius, seconds left. */
   patches(list: number[][], total: number[]) {
     for (const [id, g] of this.zones) if (!list.some((z) => z[0] === id)) { this.scene.remove(g); this.zones.delete(id); }
     for (const [id, kind, x, y, z, r, left] of list) {
       let g = this.zones.get(id);
       if (!g) {
         g = new THREE.Group(); g.position.set(x, y, z);
-        if (kind === 0) for (let n = 0; n < 17; n++) { const a = n * 2.4, q = n ? Math.sqrt(n / 17) : 0, m = new THREE.Mesh(PUFF, FLOUR[n % 2]); m.position.set(Math.cos(a) * r * 0.66 * q, (n % 3) * 0.85 - 0.55, Math.sin(a) * r * 0.66 * q); m.userData.s = r * (0.44 + (n % 4) * 0.045); g.add(m); }
-        else { const p = new THREE.Mesh(POOL, SAUCE); p.scale.setScalar(r); p.position.y = 0.035; g.add(p); for (let n = 0; n < 22; n++) { const a = n * 2.4, q = Math.sqrt((n + 0.5) / 22) * r * 0.88, m = new THREE.Mesh(FLAME, FIRE[n % 3]); m.position.set(Math.cos(a) * q, 0, Math.sin(a) * q); m.userData.s = 0.7 + (n % 5) * 0.16; g.add(m); } }
+        if (kind === 0) for (let n = 0; n < 17; n++) { const a = n * 2.4, q = n ? Math.sqrt(n / 17) : 0, m = new THREE.Mesh(PUFF, SMOKE[n % 2]); m.position.set(Math.cos(a) * r * 0.66 * q, (n % 3) * 0.85 - 0.55, Math.sin(a) * r * 0.66 * q); m.userData.s = r * (0.44 + (n % 4) * 0.045); g.add(m); }
+        else { const p = new THREE.Mesh(POOL, SCORCH); p.scale.setScalar(r); p.position.y = 0.035; g.add(p); for (let n = 0; n < 22; n++) { const a = n * 2.4, q = Math.sqrt((n + 0.5) / 22) * r * 0.88, m = new THREE.Mesh(FLAME, FIRE[n % 3]); m.position.set(Math.cos(a) * q, 0, Math.sin(a) * q); m.userData.s = 0.7 + (n % 5) * 0.16; g.add(m); } }
         this.zones.set(id, g); this.scene.add(g);
       }
       const age = total[kind] - left, open = Math.min(1, age / (kind ? 0.35 : 0.7)) * Math.min(1, left / 0.8), k = open * (2 - open), t = this.time;
