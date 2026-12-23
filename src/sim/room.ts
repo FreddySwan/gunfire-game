@@ -1,6 +1,7 @@
 // One game room: lobby, seats and the running match. The server uses it with
 // WebSockets and solo play uses it directly inside the page.
 import { CLASSES, OFFERS, SQUAD_SIZE, TICK, WEAPONS, cleanLook, workTime, type Look } from './config.ts';
+import { noClasses } from './progress.ts';
 import { NO_GEAR, dress, type Gear, type Profile, type Reward, type Tally } from './items.ts';
 import { BOT_NAMES, botPerson, cleanBadge, nobody, type Person } from './people.ts';
 import { LARGE, MAPS, RANDOM_MAP } from './map.ts';
@@ -15,7 +16,7 @@ export interface Player { id: number; token: string; name: string; look: Look; s
   tally: Tally; moves: number }
 /** What a logged-in player brings along. */
 export interface Extra { gear?: Gear; person?: Person; badge?: unknown; account?: number; raw?: (s: string) => void }
-const noTally = (): Tally => ({ ko: 0, out: 0, goals: 0, rounds: 0, won: false });
+const noTally = (): Tally => ({ ko: 0, out: 0, goals: 0, rounds: 0, won: false, cls: noClasses() });
 
 const num = (v: unknown, lo: number, hi: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : 0);
 const r2 = (v: number) => Math.round(v * 100) / 100;
@@ -158,10 +159,11 @@ export class Room {
     if (e.e === 'done') { this.finish(e.squad as number, w); return; }
     for (const p of this.players) {
       if (p.seat < 0 || !w.fighters[p.seat].human) continue;
-      if (e.e === 'ko' && e.by === p.seat && e.to !== p.seat) p.tally.ko++;
+      const as = p.tally.cls![w.fighters[p.seat].cls];
+      if (e.e === 'ko' && e.by === p.seat && e.to !== p.seat) { p.tally.ko++; as[1]++; }
       if (e.e === 'ko' && e.to === p.seat) p.tally.out = (p.tally.out ?? 0) + 1;
-      if ((e.e === 'plant' || e.e === 'disarm') && e.i === p.seat) p.tally.goals++;
-      if (e.e === 'over') p.tally.rounds++;
+      if ((e.e === 'plant' || e.e === 'disarm') && e.i === p.seat) { p.tally.goals++; as[2]++; }
+      if (e.e === 'over') { p.tally.rounds++; as[0]++; }
     }
   }
   private finish(squad: number, w: World) {

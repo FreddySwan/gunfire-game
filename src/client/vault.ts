@@ -4,6 +4,7 @@ import { WEAPONS } from '../sim/config.ts';
 import * as audio from './audio.ts';
 import { $, el, toast } from './hud.ts';
 import { t } from './i18n.ts';
+import { stepsOf } from './progress.ts';
 import { levelUp } from './profile.ts';
 import type { Thumbs } from './view.ts';
 import { doAct, wallet } from './wallet.ts';
@@ -55,10 +56,10 @@ function detail(q: Item) {
   } else {
     row.append(btn(t(wearing(q) ? 'Take off' : 'Equip'), 'big', async () => { await tap({ a: wearing(q) ? 'off' : 'wear', id: q.id }); close(); }));
     // Selling cannot be undone, so it takes a second tap.
-    let sure = false; const s = btn(t('Sell for {n}', { n: sellPrice(q) }), '', async () => { if (!sure) { sure = true; s.textContent = t('Really sell?'); return; } await tap({ a: 'sell', id: q.id }); if (wallet.p?.items[q.id]) { again(); detail(q); } else close(); }); row.append(s);
+    let sure = false; if (!q.earn) { const s = btn(t('Sell for {n}', { n: sellPrice(q) }), '', async () => { if (!sure) { sure = true; s.textContent = t('Really sell?'); return; } await tap({ a: 'sell', id: q.id }); if (wallet.p?.items[q.id]) { again(); detail(q); } else close(); }); row.append(s); }
   }
   row.append(btn(t('Close'), 'link', close));
-  $('detailbox').replaceChildren(pic(thumbs.item(q)), el('span', 'rank', t(RANKS[q.rank].name)), el('h2', '', t(q.name)), el('p', '', n ? `${what(q)} · ${t('You have {n}', { n })}` : what(q)), row);
+  $('detailbox').replaceChildren(pic(thumbs.item(q)), el('span', 'rank', t(RANKS[q.rank].name)), el('h2', '', t(q.name)), el('p', '', q.earn ? `${what(q)} · ${t('Earned with mastery')}` : n ? `${what(q)} · ${t('You have {n}', { n })}` : what(q)), row);
   box.hidden = false;
 }
 
@@ -129,7 +130,9 @@ export function showReward(r: Reward | null, p: Profile | null, note = '') {
   const left = el('div'), top = el('div', 'gain'), coins = price(r.coins); coins.prepend('+'); top.append(el('b', '', t('Level {n}', { n: r.level })), el('span', '', t('+{n} XP', { n: r.xp })), coins); left.append(top, bar);
   levelUp(r); if (r.level > l0) left.append(el('p', 'up', t('New level! You also get a case and 100 coins.')));
   box.replaceChildren(left);
+  const steps = stepsOf(r);
   if (r.item) { const d = tile(itemAt(r.item)!, null); d.classList.add('drop'); box.append(d); } else if (r.case !== undefined) { const d = el('div', 'tile box drop'); d.append(pic(thumbs.box(r.case)), el('b', '', t(CASES[r.case].name)), el('small', '', t('Dropped'))); box.append(d); } else box.append(el('p', 'nodrop', t('No drop this time')));
+  box.append(steps);
 }
 
 export function setupVault(th: Thumbs, showScreen: (id: string) => void) {

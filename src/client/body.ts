@@ -139,7 +139,7 @@ export function makeFighter(role: Role, look: Look, gear: Gear = []): Rigged {
   // Generous, so a figure is not hidden while one of its hands is still in view.
   skin.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.9, 0), 2); skin.boundingBox = new THREE.Box3(new THREE.Vector3(-0.5, 0, -0.5), new THREE.Vector3(0.5, 1.8, 0.5));
   const pack = new THREE.Mesh(beaconGeo(), vinyl); pack.scale.setScalar(0.85); pack.visible = false; body.add(pack);
-  root.add(body, skin);
+  root.add(body, skin); head.receiveShadow = skin.receiveShadow = pack.receiveShadow = true;
   const leg = (s: 'L' | 'R') => ({ thigh: j[`thigh${s}`], shin: j[`shin${s}`], foot: j[`foot${s}`] }), arm = (s: 'L' | 'R'): Arm => ({ upper: j[`upper${s}`], fore: j[`fore${s}`], hand: j[`hand${s}`] });
   return { root, body, chest: j.chest, hips: j.hips, head, aim, gun, pack, skin, near: [skin.geometry, head.geometry], far: [figure(role, accent, true), face(true)], legL: leg('L'), legR: leg('R'), armL: arm('L'), armR: arm('R') };
 }

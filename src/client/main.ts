@@ -9,8 +9,10 @@ import './menu.css';
 import './hud.css';
 import './classes.css';
 import './hits.css';
+import './progress.css';
 import * as THREE from 'three';
 import logo from './logo.svg?raw';
+import { LITE } from './look.ts';
 import { ASSAULT, BY_NADE, BY_SENTRY, HEAVY, MEDIC, SENTRY, SNIPER, loadTime, BTN, EYE, HEAD_R, NADES, NADE_BITS, SLOT_BITS, SWITCH_TIME, HEAD_Y, LOOK, RAIDER, TICK, WALK, WEAPONS, cleanLook, lookSize, ZONES, type Look, type Role } from '../sim/config.ts';
 import { dress, ITEMS, readProfile, type Gear, type Profile, type Reward, type Tally } from '../sim/items.ts';
 import { CELL, LARGE, MAPS, RANDOM_MAP, type GameMap } from '../sim/map.ts';
@@ -27,6 +29,7 @@ import { Input, saveSettings, settings } from './input.ts';
 import { setMood, setMusic, sting } from './music.ts';
 import { onlineLink, soloLink, type Link } from './net.ts';
 import { drawMe, drawProfile, hideLevelUp, myPerson, openCard, setupProfile } from './profile.ts';
+import { did, drawMissionCount, drawProgress, matchStart, setupProgress } from './progress.ts';
 import { ease } from './rig.ts';
 import { heft } from './sway.ts';
 import { drawWallet, setupVault, showReward } from './vault.ts';
@@ -35,7 +38,7 @@ import { Gadgets } from './skills.ts';
 import { FighterView, Stage, Thumbs, type Pose } from './view.ts';
 import { beginBots, doAct, endBots, myGear, owned, setWallet, wallet } from './wallet.ts';
 
-const stage = new Stage($<HTMLCanvasElement>('view'), settings.lite), hud = new Hud(), input = new Input($('view')), hits = new Hits(), gadgets = new Gadgets(stage.scene, stage.fx);
+const stage = new Stage($<HTMLCanvasElement>('view')), hud = new Hud(), input = new Input($('view')), hits = new Hits(), gadgets = new Gadgets(stage.scene, stage.fx);
 let link: Link | null = null, you = -1, humans: boolean[] = [], looks: Look[] = [], gears: Gear[] = [], pay: { r: Reward | null; p: Profile | null } | null = null, every = 2, playing = false, isHost = false;
 let snaps: { at: number; s: Snap }[] = [], snap: Snap | null = null, offset = -Infinity, late = 0.02, paying = false;
 let views: (FighterView | null)[] = Array(8).fill(null);
@@ -69,7 +72,7 @@ function onMsg(m: ServerMsg) {
     const fresh = !playing || you !== m.you; you = hud.you = m.you; every = m.every; humans = m.humans; looks = m.looks; gears = m.gear; 
     map = MAPS[m.map].fork(); stage.setMap(map); hud.setMap(map);
     hud.cast(m.names, m.people, looks.map((l, i) => thumbs.face(l, i < 4 ? 0 : 1)), humans);
-    if (fresh) startPlay(); else { thumbs.rest(); dropViews(); }
+    matchStart(); if (fresh) startPlay(); else { thumbs.rest(); dropViews(); }
     link?.send({ t: 'class', i: myClass() });
   } else if (m.t === 'reward') { pay = m; if (m.p) setWallet(readProfile(m.p)); }
   else if (m.t === 'pong') hud.ping(performance.now() - m.n);
@@ -110,8 +113,8 @@ function origin(by: number, w: number, s: Snap) {
 }
 /** Dust or sparks where a bullet hit somebody. They fly back towards the shooter. */
 function struck(x: number, y: number, z: number, kind: HitKind, src: { x: number; z: number } | null) {
-  const hard = kind !== 'plain', dx = src ? src.x - x : 0, dz = src ? src.z - z : 0, d = Math.hypot(dx, dz) || 1, colors = kind === 'guard' ? ['#dff4ff', '#7fd0ff'] : hard ? ['#ffe9a8', '#ffb45c', '#fff6dc'] : ['#6f6a55', '#8f8870', '#4f5736'];
-  stage.fx.bitsOf(x + (dx / d) * 0.25, y, z + (dz / d) * 0.25, kind === 'lucky' ? 16 : hard ? 8 : 5, hard ? 4 : 2, colors, hard ? 0.45 : 0.7);
+  const hard = kind !== 'plain', dx = src ? src.x - x : 0, dz = src ? src.z - z : 0, d = Math.hypot(dx, dz) || 1;
+  if (hard) stage.fx.spray(x + (dx / d) * 0.25, y, z + (dz / d) * 0.25, dx / d, 0.35, dz / d, kind === 'lucky' ? 16 : 8, 4.5); else stage.fx.bitsOf(x + (dx / d) * 0.25, y, z + (dz / d) * 0.25, 5, 2, ['#6f6a55', '#8f8870', '#4f5736'], 0.7);
   stage.fx.puff(x + (dx / d) * 0.3, y, z + (dz / d) * 0.3, (dx / d) * 0.9, 0.3, (dz / d) * 0.9, kind === 'plain' ? 0.12 : 0.08, 0.35, kind === 'guard' ? '#bfe6ff' : '#b8ad98');
 }
 /** Dust behind somebody who dashes. */
@@ -144,10 +147,9 @@ function onEvent(e: GameEvent, s: Snap) {
       break;
     }
     case 'ko': {
-      const t = s.f[n('to')], by = n('by'), to = n('to'), w = n('w'); for (let k = 0; k < 6; k++) stage.fx.puff(t[1] + Math.cos(k) * 0.3, t[2] + 0.35 + (k % 3) * 0.3, t[3] + Math.sin(k) * 0.3, Math.cos(k) * 0.7, 0.5, Math.sin(k) * 0.7, 0.24, 0.7, '#a59c8c');
-      stage.fx.bitsOf(t[1], t[2] + 1, t[3], 16, 3, ['#4f5736', '#2b2e29', '#8a8f86', '#b5986a'], 1); audio.play('ko', at(to)); hud.feed(by, to, w, s.roles, !!e.l, !!e.h);
+      const t = s.f[n('to')], by = n('by'), to = n('to'), w = n('w'); stage.fx.out(t[1], t[2] + 1, t[3]); audio.play('ko', at(to)); hud.feed(by, to, w, s.roles, !!e.l, !!e.h);
       if (to === you) { hud.banner(tr('Knocked out'), '', 2.2); if (by >= 0 && by !== you) hud.outBy(by, Math.max(0, w), Math.max(0, s.f[by][6])); input.clear(); }
-      else if (by === you) { hits.mark('ko'); hits.ko(to); audio.play('kill'); hud.banner(tr('Knockout!'), e.l ? tr('Critical hit') : hud.names[to], 1.1); }
+      else if (by === you) { hits.mark('ko'); hits.ko(to); audio.play('kill'); did('ko', s.me.cls); hud.banner(tr('Knockout!'), e.l ? tr('Critical hit') : hud.names[to], 1.1); }
       break;
     }
     case 'skill': {
@@ -183,7 +185,8 @@ function onEvent(e: GameEvent, s: Snap) {
     }
     case 'finale': for (let k = 0; k < 3; k++) stage.fx.boom(n('x'), n('y') + k, n('z'), 6 + k * 4); audio.play('finale', { x: n('x'), z: n('z') }); stage.shake = 2.5; break;
     case 'crate': stage.fx.confetti(n('x'), map.floorAt(n('x'), n('z')) + 0.8, n('z'), 26, 4); audio.play(e.loot === 'dud' ? 'dud' : e.loot === 'spring' ? 'spring' : 'crate', at(n('i'))); if (mine) hud.loot(e.loot as string); break;
-    case 'plant': stage.bomb.rotation.y = s.f[n('i')][4] + Math.PI; hud.banner(tr('Beacon planted'), tr('Site {s}', { s: n('site') ? 'B' : 'A' }), 2.4); audio.play('plant'); break;
+    case 'disarm': if (mine) did('goal', s.me.cls); break;
+    case 'plant': if (mine) did('goal', s.me.cls); stage.bomb.rotation.y = s.f[n('i')][4] + Math.PI; hud.banner(tr('Beacon planted'), tr('Site {s}', { s: n('site') ? 'B' : 'A' }), 2.4); audio.play('plant'); break;
     case 'ammo': if (mine) { toast(tr('Ammo refilled')); audio.play('ammo'); } else audio.play('ammo', at(n('i'))); break;
     case 'points': if (mine) { hud.gain(n('n')); if (s.ph === 'live') audio.play('coin'); } break;
     case 'bonk': if (!mine) { audio.shot(s.f[n('i')][9], at(n('i'))); views[n('i')]?.recoil(); } break;
@@ -195,7 +198,7 @@ function onEvent(e: GameEvent, s: Snap) {
       if (raider && b === you) hud.banner(tr('You carry the beacon!'), tr('Take it to A or B, then hold Plant'), 4); else hud.banner(tr('Go!'), raider && b >= 0 ? tr('{n} carries the beacon', { n: hud.names[b] }) : '', raider ? 2.4 : 0.9);
       break;
     }
-    case 'over': { const w = n('squad') === (you < 4 ? 0 : 1); hud.banner(tr(w ? 'Round won' : 'Round lost'), tr(e.reason as string), 4.6); hud.outBy(-1); sting(w ? 'roundwin' : 'roundlose'); break; }
+    case 'over': { did('round', s.me.cls); const w = n('squad') === (you < 4 ? 0 : 1); hud.banner(tr(w ? 'Round won' : 'Round lost'), tr(e.reason as string), 4.6); hud.outBy(-1); sting(w ? 'roundwin' : 'roundlose'); break; }
     case 'done': { const w = n('squad') === (you < 4 ? 0 : 1); input.active = false; $('toast').classList.remove('on'); $('banner').textContent = ''; document.exitPointerLock?.(); hud.board(s, tr(w ? 'Your squad wins!' : 'The other squad wins'), true); showReward(pay?.r ?? null, pay?.p ?? null, paying ? 'Counting your reward' : ''); pay = null; paying = false; sting(w ? 'victory' : 'defeat'); if (w) for (let k = 0; k < 5; k++) stage.fx.confetti(body.x, body.y + 2, body.z, 60, 7); break; }
   }
 }
@@ -346,10 +349,10 @@ function frame(ts = performance.now()) {
   const mine = you < 4;
   for (const r of rows) {
     const i = r[0]; let v = views[i];
-    if (!v) { v = views[i] = new FighterView(roleOf(i), looks[i], stage.blob, gears[i]); v.fx = stage.fx; v.simple = settings.lite; stage.scene.add(v.group); if ((i < 4) === mine && i !== you) v.setTag(hud.names[i], humans[i] ? '#ffe27a' : '#b9ffd0'); }
+    if (!v) { v = views[i] = new FighterView(roleOf(i), looks[i], stage.blob, gears[i]); v.fx = stage.fx; v.simple = LITE; stage.scene.add(v.group); if ((i < 4) === mine && i !== you) v.setTag(hud.names[i], humans[i] ? '#ffe27a' : '#b9ffd0'); }
     v.update(pose(r), dt, s.tw === 2 && s.ph !== 'draw', s.tw === 1);
     // Zooming in brings the details back.
-    v.far = Math.hypot(r[1] - stage.cam.position.x, r[3] - stage.cam.position.z) > (settings.lite ? 7 : 17) * zoom;
+    v.far = Math.hypot(r[1] - stage.cam.position.x, r[3] - stage.cam.position.z) > (LITE ? 7 : 17) * zoom;
     v.group.visible = !(i === you && alive && firstPerson());
     // Running can be heard. Walking slowly cannot.
     if (i !== you && r[8] & FLAG.alive && r[8] & FLAG.ground && s.ph === 'live') { const v2 = v.pace; if (v2 > 3.4 && (steps[i] += v2 * dt) > 2.4) { steps[i] = 0; audio.play('foot', at(i)); } }
@@ -420,7 +423,7 @@ function menuScene(t: number, dt: number) {
 
 // --- Screens ------------------------------------------------------------------
 
-function show(id: string) { hideClasses(); for (const s of ['menu', 'lobby', 'board', 'pause', 'help', 'arsenal', 'wardrobe', 'account', 'inventory', 'shop', 'casev', 'profile']) $(s).hidden = s !== id; if (id !== 'menu') $('err').textContent = ''; covered = ['inventory', 'shop', 'casev', 'profile'].includes(id); }
+function show(id: string) { hideClasses(); for (const s of ['menu', 'lobby', 'board', 'pause', 'help', 'arsenal', 'wardrobe', 'account', 'inventory', 'shop', 'casev', 'profile', 'progress']) $(s).hidden = s !== id; if (id !== 'menu') $('err').textContent = ''; covered = ['inventory', 'shop', 'casev', 'profile', 'progress'].includes(id); }
 let covered = false;
 function startPlay() {
   dressing = false; undress(); $('detail').hidden = true;
@@ -431,7 +434,7 @@ function startPlay() {
   show(''); $('hud').hidden = false; $('feed').replaceChildren(); input.clear(); input.active = true; viewLabel();
 }
 function stopPlay() { playing = false; snap = null; input.active = false; input.clear(); dropViews(); $('hud').hidden = true; $('draw').hidden = true; document.exitPointerLock?.(); }
-function toMenu() { link?.close(); link = null; stopPlay(); hideLevelUp(); $('detail').hidden = true; drawMe(); show('menu'); try { history.replaceState(null, '', location.pathname); } catch { /* framed page */ } }
+function toMenu() { if (settings.lite !== LITE) return location.reload(); link?.close(); link = null; stopPlay(); hideLevelUp(); $('detail').hidden = true; drawMe(); show('menu'); try { history.replaceState(null, '', location.pathname); } catch { /* framed page */ } }
 const viewLabel = () => { $('b-view').textContent = tr(settings.first ? '3rd' : '1st'); $('b-view').setAttribute('aria-label', tr(settings.first ? 'Switch to third person' : 'Switch to first person')); };
 function seg(id: string, v: number, on: (v: number) => void, enabled = true) { for (const b of $(id).querySelectorAll('button')) { b.classList.toggle('on', +b.dataset.v! === v); b.setAttribute('aria-pressed', String(+b.dataset.v! === v)); b.disabled = !enabled; b.onclick = () => on(+b.dataset.v!); } }
 const pickLevel = (v: number) => { settings.level = v; saveSettings(); seg('level', v, pickLevel); };
@@ -516,7 +519,7 @@ hud.onPerson = (i) => { audio.play('click'); if (hud.people[i]) openCard(hud.peo
 const sens = $<HTMLInputElement>('sens'), auto = $<HTMLInputElement>('auto'), mute = $<HTMLInputElement>('mute'), musicV = $<HTMLInputElement>('musicv'), sfxV = $<HTMLInputElement>('sfxv');
 const sound = () => { audio.setVolume(settings.sfx, settings.mute); setMusic(settings.mute ? 0 : settings.music); };
 musicV.value = String(settings.music); sfxV.value = String(settings.sfx); musicV.oninput = () => { settings.music = +musicV.value; saveSettings(); audio.wake(); sound(); }; sfxV.oninput = () => { settings.sfx = +sfxV.value; saveSettings(); sound(); }; sfxV.onchange = () => { audio.wake(); audio.play('coin'); };
-sens.value = String(settings.sens); auto.checked = settings.auto; mute.checked = settings.mute; const lite = $<HTMLInputElement>('lite'); lite.checked = settings.lite; lite.onchange = () => { settings.lite = lite.checked; saveSettings(); stage.setLite(lite.checked); }; sound();
+sens.value = String(settings.sens); auto.checked = settings.auto; mute.checked = settings.mute; const lite = $<HTMLInputElement>('lite'); lite.checked = settings.lite; lite.onchange = () => { settings.lite = lite.checked; settings.fancy = true; saveSettings(); if (!playing) location.reload(); }; sound();
 sens.oninput = () => { settings.sens = +sens.value; saveSettings(); }; auto.onchange = () => { settings.auto = auto.checked; saveSettings(); }; mute.onchange = () => { settings.mute = mute.checked; saveSettings(); sound(); };
 hud.onCard = (i) => link?.send({ t: 'card', i }); hud.onBuy = (i) => link?.send({ t: 'buy', i }); input.onCard = (i) => { if (snap?.ph === 'draw') hud.choose(i); else if (i < 3) input.slot = i; else hud.pickNade(i - 3); }; input.onLook = () => stage.handsLook(); input.onSwap = () => { if (snap) input.slot = nextSlot(snap.me); }; input.onNade = (i) => hud.pickNade(i); hud.onNade = (i) => { input.nade = i; }; hud.onSlot = (i) => { input.slot = i; };
 input.onView = () => { settings.first = !settings.first; saveSettings(); viewLabel(); };
@@ -527,7 +530,7 @@ for (const k of ['pointerup', 'keydown']) addEventListener(k, () => audio.wake()
 for (const k of ['touchmove', 'gesturestart', 'dblclick']) document.addEventListener(k, (e) => { if (!(e.target as HTMLElement).closest?.('.screen')) e.preventDefault(); }, { passive: false });
 
 const thumbs = hud.thumbs = new Thumbs(); hud.skinOf = (w) => myGear()[3 + w];
-setupClasses(thumbs, (i) => { if (playing) link?.send({ t: 'class', i }); }, () => playing); setupVault(thumbs, show); setupProfile(thumbs, () => thumbs.face(dress(settings.look, myGear()), settings.side), show); wallet.changed = () => { drawWallet(); drawMe(); };
+setupClasses(thumbs, (i) => { if (playing) link?.send({ t: 'class', i }); }, () => playing); setupVault(thumbs, show); setupProgress(thumbs, show); setupProfile(thumbs, () => thumbs.face(dress(settings.look, myGear()), settings.side), show); wallet.changed = () => { drawWallet(); drawMe(); drawMissionCount(); if (!$('progress').hidden) drawProgress(); };
 for (const b of document.querySelectorAll<HTMLElement>('.gate button')) b.onclick = () => login?.open();
 
 function fillMaps() {
@@ -543,4 +546,11 @@ $('lang').onclick = () => { settings.lang = getLang() === 'uk' ? 'en' : 'uk'; sa
 const invited = new URLSearchParams(location.search).get('g');
 if (invited && !__SOLO__) { $<HTMLInputElement>('code').value = invited.slice(0, 5).toUpperCase(); pickMode(1); $('create').hidden = true; $('orjoin').hidden = true; $('joinform').querySelector('button')!.classList.add('big'); $('err').textContent = tr('You were invited. Enter a name and tap Join.'); }
 void document.fonts?.ready.then(() => frame()); if (!document.fonts) frame();
-if (import.meta.env.DEV || new URLSearchParams(location.search).has('debug')) Object.assign(window, { dbg: { stage, input, views: () => views, you: () => you, get link() { return link; }, get snap() { return snap; }, get aim() { return lastAim; }, look: face, kick, wallet, hud, showReward, get gap() { return gap; }, get late() { return late; }, get lead() { return clock - (snap?.t ?? 0); } } });
+/** The Android app calls this for its back button. It answers whether there was something to go back from. */
+const BACK = [['levelup', 'lvgo'], ['cls', 'clsx'], ['pause', 'resume'], ['detail', 'detail'], ['wardrobe', 'dressx'], ['account', 'accx'], ['progress', 'progx'], ['inventory', 'invx'], ['shop', 'shopx'], ['profile', 'profx'], ['arsenal', 'armsx'], ['help', 'helpx'], ['board', 'quit'], ['lobby', 'leave'], ['hud', 'b-menu']];
+Object.assign(window, { gunfireBack: () => {
+  for (const [id, back] of BACK) if (!$(id).hidden) { $(back).click(); return true; }
+  if (!$('casev').hidden) { ($('casebtns').lastElementChild as HTMLElement | null)?.click(); return true; } return false;
+} });
+
+if (import.meta.env.DEV || new URLSearchParams(location.search).has('debug')) Object.assign(window, { dbg: { stage, did, input, views: () => views, you: () => you, get link() { return link; }, get snap() { return snap; }, get aim() { return lastAim; }, look: face, kick, wallet, hud, showReward, get gap() { return gap; }, get late() { return late; }, get lead() { return clock - (snap?.t ?? 0); } } });
