@@ -3,6 +3,10 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
+import { GUN, INK, STEEL } from './palette.ts';
+
+/** Colours that stand for bare metal. */
+const METAL = new Set<string | number>([GUN, INK, STEEL, '#39404f', '#8f9aa5', '#a9b4be', '#6b7482', '#4a5160', '#9aa0a2']);
 export type V3 = [number, number, number];
 interface Opt { r?: V3; s?: V3 }
 
@@ -28,6 +32,7 @@ export class Build {
     const c = new THREE.Color(color), n = q.attributes.position.count, a = new Float32Array(n * 3);
     for (let i = 0; i < n; i++) { a[i * 3] = c.r; a[i * 3 + 1] = c.g; a[i * 3 + 2] = c.b; }
     q.setAttribute('color', new THREE.BufferAttribute(a, 3));
+    q.setAttribute('metal', new THREE.BufferAttribute(new Float32Array(n).fill(METAL.has(color) ? 1 : 0), 1));
     if (this.main) q.setAttribute('paint', new THREE.BufferAttribute(new Float32Array(n).fill(color === this.main ? 1 : this.trims.includes(String(color)) ? 2 : 0), 1));
     this.parts.push(q);
     return this;

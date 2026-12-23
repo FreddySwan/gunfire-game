@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { TOUGH } from '../sim/config.ts';
 import { CELL, type GameMap } from '../sim/map.ts';
 import { Build } from './build.ts';
+import { finish } from './look.ts';
 import { memo } from './models.ts';
 import { GUN, INK } from './palette.ts';
 import { SHADES, propGeo, type Ground, type Standing } from './props.ts';
@@ -25,7 +26,7 @@ export class Cover {
   private none = new THREE.Matrix4().makeScale(0, 0, 0); private seen = '';
 
   constructor(map: GameMap, ground: Ground) {
-    const mat = new THREE.MeshLambertMaterial({ vertexColors: true }), sorts = new Map<string, number[]>(), shade = (n: number) => Math.floor(rnd(map.props[n].x * 31 + map.props[n].y) * SHADES);
+    const mat = finish({ rough: 0.72, metal: 0.4 }), sorts = new Map<string, number[]>(), shade = (n: number) => Math.floor(rnd(map.props[n].x * 31 + map.props[n].y) * SHADES);
     map.props.forEach((p, n) => { if (TOUGH[p.prop]) { const k = `${p.prop},${shade(n)}`; sorts.set(k, [...(sorts.get(k) ?? []), n]); } });
     for (const list of sorts.values()) {
       const kind = map.props[list[0]].prop as Standing, up = new THREE.InstancedMesh(propGeo(kind, ground, shade(list[0])), mat, list.length), down = new THREE.InstancedMesh(scraps(kind, ground), mat, list.length); up.castShadow = up.receiveShadow = down.receiveShadow = true;

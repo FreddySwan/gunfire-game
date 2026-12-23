@@ -5,6 +5,7 @@ import { Build } from './build.ts';
 import { TOUGH } from '../sim/config.ts';
 import { Cover } from './cover.ts';
 import { AMBER, BONE, DARK_OLIVE, GUN, INK, KHAKI, OLIVE, STEEL } from './palette.ts';
+import { LITE, SUN, finish } from './look.ts';
 import { SHADES, drawProp } from './props.ts';
 
 const rnd = (i: number) => { const s = Math.sin(i * 127.1 + 11.7) * 43758.5; return s - Math.floor(s); };
@@ -92,6 +93,8 @@ type V3 = [number, number, number];
 export interface Theme {
   wall: (i: number, j: number) => string; trim: string; roofs: string[]; grout: string; tile: V3;
   sky: [V3, V3, V3]; hemi: [string, string, number]; sun: [string, number]; fog: string; around: string; clouds: string;
+  /** Share of the ground with puddles, and how far the sky is covered. */
+  wet: number; cover: number;
   /** Shapes of crates, barrels and tanks. */
   kind: 'works' | 'fair' | 'snow';
   scenery: (b: Build, solid: (i: number, j: number) => boolean, map: GameMap) => void;
@@ -148,8 +151,11 @@ function radar(b: Build, x: number, y: number, z: number, k: number, turn: numbe
   b.tube(0.3 * k, 0.45 * k, 0.9 * k, STEEL, [x, y + 0.45 * k, z], {}, 12); b.add(new THREE.SphereGeometry(1.5 * k, 20, 8, 0, Math.PI * 2, 0, 0.95), BONE, [x - Math.sin(turn) * 0.9 * k, y + 0.95 * k, z - Math.cos(turn) * 0.9 * k], { r: [Math.PI / 2 - 0.35, turn, 0], s: [1, 1, 1] });
   b.tube(0.03 * k, 0.03 * k, 1.3 * k, GUN, [x + Math.sin(turn) * 0.45 * k, y + 1.65 * k, z + Math.cos(turn) * 0.45 * k], { r: [1.2, turn, 0] }, 6); b.ball(0.12 * k, '#a63a28', [x + Math.sin(turn) * 1.1 * k, y + 1.9 * k, z + Math.cos(turn) * 1.1 * k], {}, 8);
 }
+/** Columns of smoke that the map being built asked for. */
+let plumes: [number, number, number, string][] = [];
 /** Dark smoke far away, leaning with the wind. */
 function smoke(b: Build, x: number, z: number, h: number, c = '#4b4a47') {
+  if (!LITE) { plumes.push([x, z, h, c]); return; }
   for (let n = 0; n < 11; n++) { const t = n / 10; b.ball(2.4 + t * 7.5, c, [x + t * t * 26, t * h, z + Math.sin(n * 2.1) * 2.5], { s: [1.1, 0.85, 1] }, 8); }
 }
 /** Ridge tent. */
@@ -166,12 +172,12 @@ function roofs(b: Build, map: GameMap, share: number, salt: number, sheet: strin
 type Net = [string, string];
 const NET: Net = ['#5d6844', '#46502f'], SANDNET: Net = ['#a48f62', '#83734c'], ICENET: Net = ['#c9d2d2', '#8f9c9c'];
 
-const THEMES: Record<string, Theme> = {
+export const THEMES: Record<string, Theme> = {
   harbour: {
     kind: 'works',
     wall: (i, j) => (i < 17 ? (j < 24 ? '#b8a77e' : '#a5765a') : i > 26 ? (j < 17 ? '#7f959c' : '#b3ab95') : j < 11 ? '#8c9673' : '#b9b3a2'),
     trim: '#7d7c72', roofs: ['#565c52', '#61675a', '#4d534a'], grout: '#6b695f', tile: [48, 7, 56],
-    sky: [[0.98, 0.76, 0.54], [0.66, 0.7, 0.7], [0.32, 0.43, 0.52]], hemi: ['#e4e8ea', '#a58f68', 1.75], sun: ['#ffd9a6', 2.6], fog: '#cfc0a4', around: '#3a5f69', clouds: '#e8dcc8',
+    sky: [[0.98, 0.76, 0.54], [0.66, 0.7, 0.7], [0.32, 0.43, 0.52]], hemi: ['#e4e8ea', '#a58f68', 1.75], sun: ['#ffd9a6', 2.6], fog: '#cfc0a4', around: '#3a5f69', clouds: '#e8dcc8', wet: 0.36, cover: 0.55,
     scenery: (b, solid, map) => {
       roofs(b, map, 0.05, 3, [OLIVE, '#7b8070']);
       // Loading cranes along the quay
@@ -187,7 +193,7 @@ const THEMES: Record<string, Theme> = {
     kind: 'fair',
     wall: (i, j) => (j < 14 ? (i > 24 ? '#bf9a68' : '#a88a74') : j > 27 ? (i > 20 ? '#b4836a' : '#8d92a0') : i < 9 ? '#a0907e' : i > 38 ? '#93a08c' : '#c4ae82'),
     trim: '#8b7a5c', roofs: ['#5a5148', '#665c50', '#4e4640'], grout: '#6f6350', tile: [36, 18, 52],
-    sky: [[0.78, 0.46, 0.32], [0.28, 0.27, 0.42], [0.06, 0.08, 0.18]], hemi: ['#cfd3f0', '#c99868', 1.95], sun: ['#ffd2a0', 1.9], fog: '#7c6a68', around: '#4a4038', clouds: '#8f6a60',
+    sky: [[0.78, 0.46, 0.32], [0.28, 0.27, 0.42], [0.06, 0.08, 0.18]], hemi: ['#cfd3f0', '#c99868', 1.95], sun: ['#ffd2a0', 1.9], fog: '#7c6a68', around: '#4a4038', clouds: '#8f6a60', wet: 0.12, cover: 0.42,
     scenery: (b, solid, map) => {
       roofs(b, map, 0.05, 11, ['#8a7a55', '#a98f63']);
       const lamp = ['#ffd98f'];
@@ -204,7 +210,7 @@ const THEMES: Record<string, Theme> = {
     kind: 'snow',
     wall: (i, j) => (i < 17 && j < 18 ? '#a9705a' : i > 29 && j > 26 ? '#6f8d9e' : i > 13 && i < 33 && j > 13 && j < 34 ? '#a9b3b6' : i < 13 ? '#8b8f84' : '#7f9489'),
     trim: '#e8eef0', roofs: ['#eef3f6', '#e2eaef', '#f7fafb'], grout: '#8fa0aa', tile: [205, 13, 74],
-    sky: [[0.8, 0.86, 0.88], [0.5, 0.64, 0.74], [0.22, 0.34, 0.5]], hemi: ['#e8f1f8', '#97a5b4', 1.75], sun: ['#ffeccc', 2.1], fog: '#c3d0d8', around: '#d3dee4', clouds: '#eef4f7',
+    sky: [[0.8, 0.86, 0.88], [0.5, 0.64, 0.74], [0.22, 0.34, 0.5]], hemi: ['#e8f1f8', '#97a5b4', 1.75], sun: ['#ffeccc', 2.1], fog: '#c3d0d8', around: '#d3dee4', clouds: '#eef4f7', wet: 0, cover: 0.62,
     scenery: (b, solid, map) => {
       for (const [x, z, k] of tops(map, 0.1, 5)) {
         if (k < 0.5) pine(b, x, WALL, z, 0.8 + k); else if (k < 0.64) radar(b, x, WALL, z, 1, k * 30); else if (k < 0.8) mast(b, x, WALL, z, 5 + k * 4); else if (k < 0.92) tower(b, x, WALL, z, 2.4, '#7d8a86'); else { b.ball(1.5, '#e9eef0', [x, 4.5, z], {}, 14); b.tube(1.45, 1.5, 0.5, STEEL, [x, 4.2, z], {}, 16); }
@@ -217,7 +223,7 @@ const THEMES: Record<string, Theme> = {
     kind: 'works',
     wall: (i, j) => (j >= 24 ? '#ad8f5f' : i < 12 ? (j < 13 ? '#84906b' : '#b5aa8d') : i > 19 ? (j < 13 ? '#9c6a50' : '#b5aa8d') : '#7c9096'),
     trim: '#77756a', roofs: ['#5d5a50', '#69655a', '#524f47'], grout: '#69665c', tile: [52, 8, 54],
-    sky: [[0.98, 0.7, 0.42], [0.72, 0.62, 0.54], [0.34, 0.38, 0.44]], hemi: ['#e8e4dc', '#b38c5c', 1.75], sun: ['#ffcf94', 2.6], fog: '#c9ab84', around: '#75674e', clouds: '#d9c3a2',
+    sky: [[0.98, 0.7, 0.42], [0.72, 0.62, 0.54], [0.34, 0.38, 0.44]], hemi: ['#e8e4dc', '#b38c5c', 1.75], sun: ['#ffcf94', 2.6], fog: '#c9ab84', around: '#75674e', clouds: '#d9c3a2', wet: 0.33, cover: 0.5,
     scenery: (b, solid, map) => {
       roofs(b, map, 0.055, 9, [OLIVE, '#8d5a38']);
       // Storage tanks and a flare stack beyond the walls
@@ -230,7 +236,7 @@ const THEMES: Record<string, Theme> = {
     kind: 'fair',
     wall: (i, j) => (i + j < 20 ? '#a68c66' : i + j > 48 ? '#7f8f98' : i < 9 || i > 23 ? '#bba981' : '#8f8f78'),
     trim: '#7c7563', roofs: ['#6a6350', '#746c58', '#5f5948'], grout: '#8a7b5e', tile: [40, 24, 60],
-    sky: [[0.96, 0.86, 0.68], [0.66, 0.76, 0.8], [0.28, 0.5, 0.7]], hemi: ['#f0f0e6', '#c9a468', 1.8], sun: ['#fff0cf', 2.7], fog: '#dccba4', around: '#c2a672', clouds: '#fbf2e0',
+    sky: [[0.96, 0.86, 0.68], [0.66, 0.76, 0.8], [0.28, 0.5, 0.7]], hemi: ['#f0f0e6', '#c9a468', 1.8], sun: ['#fff0cf', 2.7], fog: '#dccba4', around: '#c2a672', clouds: '#fbf2e0', wet: 0, cover: 0.4,
     scenery: (b, solid, map) => {
       roofs(b, map, 0.05, 21, ['#8a7a55', '#a98f63']);
       // Camp in the desert, dunes and flat-topped hills
@@ -244,7 +250,7 @@ const THEMES: Record<string, Theme> = {
     kind: 'snow',
     wall: (i, j) => (j < 12 ? '#8ea2a8' : j > 21 ? '#a27561' : i < 6 || i > 25 ? '#a89a80' : '#858d7c'),
     trim: '#eef3f5', roofs: ['#f4f8fa', '#e8eff3', '#ffffff'], grout: '#a3b3bd', tile: [205, 16, 82],
-    sky: [[0.92, 0.9, 0.86], [0.56, 0.74, 0.86], [0.18, 0.42, 0.68]], hemi: ['#eef6fc', '#a3b3c2', 1.7], sun: ['#fff4dc', 2.2], fog: '#d6e2e9', around: '#e2ebf0', clouds: '#ffffff',
+    sky: [[0.92, 0.9, 0.86], [0.56, 0.74, 0.86], [0.18, 0.42, 0.68]], hemi: ['#eef6fc', '#a3b3c2', 1.7], sun: ['#fff4dc', 2.2], fog: '#d6e2e9', around: '#e2ebf0', clouds: '#ffffff', wet: 0, cover: 0.45,
     scenery: (b, solid, map) => {
       const { w: W, h: H } = map;
       for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { const k = rnd(i * 13 + j * 7); if (!solid(i, j) || k < 0.87) continue; const [x, z] = at(i, j); if (k < 0.965) pine(b, x, WALL, z, 0.8 + rnd(i + j * 3) * 0.7); else if (k < 0.98) mast(b, x, WALL, z, 6); else radar(b, x, WALL, z, 1, i); }
@@ -273,6 +279,73 @@ function chunks(scene: THREE.Group, g: THREE.BufferGeometry, mat: THREE.Material
     const m = new THREE.Mesh(q, mat); m.castShadow = m.receiveShadow = true; m.matrixAutoUpdate = false; scene.add(m);
   }
   g.dispose();
+}
+
+/** Walls and floors. Pale parts are dry and rough, dark joints a little smoother. `wet` puts puddles in low spots that mirror the sky. */
+function ground(o: { map: THREE.Texture; normalMap: THREE.Texture; vertexColors?: boolean }, wet: number) {
+  if (LITE) return new THREE.MeshLambertMaterial(o);
+  const m = new THREE.MeshStandardMaterial({ ...o, roughness: 0.9, metalness: 0, normalScale: new THREE.Vector2(1.25, 1.25) });
+  m.onBeforeCompile = (s) => {
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vAt;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvAt = (modelMatrix * vec4(position, 1.)).xyz;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vAt;\n${NOISE}`)
+      .replace('#include <roughnessmap_fragment>', `float lum = dot(diffuseColor.rgb, vec3(.33)), grain = noise2(vAt.xz * 9. + vAt.y * 7.); float roughnessFactor = clamp(.98 - .3 * lum + .1 * (grain - .5), .3, 1.);
+        // Broad patches of dust and damp, so a repeating pattern does not show
+        float broad = noise2(vAt.xz * .23 + vAt.y * .4) * .6 + noise2(vAt.xz * .9 + 7. + vAt.y) * .4; diffuseColor.rgb *= .84 + .3 * broad + .05 * (grain - .5);
+        float pool = 0.; ${wet ? `{ float n = noise2(vAt.xz * .34 + 3.7) * .7 + noise2(vAt.xz * 1.5) * .22 + noise2(vAt.xz * 5.) * .08; pool = smoothstep(${(1 - wet).toFixed(2)}, ${(1.06 - wet).toFixed(2)}, n); float damp = smoothstep(${(0.86 - wet).toFixed(2)}, ${(1.03 - wet).toFixed(2)}, n); diffuseColor.rgb *= 1. - .42 * damp; roughnessFactor = mix(mix(roughnessFactor, .5, damp * .6), .05, pool); }` : ''}`)
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n normal = normalize(mix(normal, nonPerturbedNormal, pool * .96));');
+  };
+  m.customProgramCacheKey = () => `ground${wet}`; return m;
+}
+const NOISE = /* glsl */ `
+float hash2(vec2 p){ vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+float noise2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(hash2(i), hash2(i + vec2(1,0)), f.x), mix(hash2(i + vec2(0,1)), hash2(i + vec2(1,1)), f.x), f.y); }`;
+
+/** Sky with a sun and drifting clouds. Colours of a theme are written as they look on a screen, so they are turned into light here. */
+export function skyMaterial(theme: Theme, still = false) {
+  const [c0, c1, c2] = theme.sky, light = (c: V3) => new THREE.Vector3(...c.map((v) => v ** 2.2)), cloud = new THREE.Color(theme.clouds), sun = new THREE.Color(theme.sun[0]);
+  return new THREE.ShaderMaterial({
+    uniforms: { c0: { value: light(c0) }, c1: { value: light(c1) }, c2: { value: light(c2) }, cc: { value: cloud }, sc: { value: sun }, dir: { value: SUN }, time: skyTime, cover: { value: theme.cover } }, side: THREE.BackSide, depthWrite: false, fog: false,
+    vertexShader: 'varying vec3 p; void main(){ p = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }',
+    fragmentShader: `uniform vec3 c0; uniform vec3 c1; uniform vec3 c2; uniform vec3 cc; uniform vec3 sc; uniform vec3 dir; uniform float time; uniform float cover; varying vec3 p;\n${NOISE}
+      float cloudy(vec2 q){ float a = .5, n = 0.; for (int i = 0; i < ${LITE || still ? 3 : 5}; i++) { n += a * noise2(q); q = q * 2.03 + 11.7; a *= .5; } return n; }
+      void main(){ vec3 d = normalize(p); float h = max(d.y, 0.); vec3 c = mix(c0, c1, smoothstep(0., .3, h)); c = mix(c, c2, smoothstep(.22, .85, h));
+        float s = max(dot(d, dir), 0.), low = pow(1. - h, 6.);
+        c += sc * (pow(s, 7.) * .22 + pow(s, 60.) * .5) * (1. - .3 * h);
+        // Clouds lie on a flat layer, so they shrink towards the horizon. Their edges towards the sun light up.
+        vec2 q = d.xz / (h + .14) * 1.15 + vec2(time * .006, time * .0025); float n = cloudy(q), k = smoothstep(1. - cover, 1.22 - cover, n) * smoothstep(.015, .16, d.y);
+        float thick = smoothstep(1.02 - cover, 1.4 - cover, cloudy(q + dir.xz * .16)); vec3 lit = cc * mix(1.18, .5, thick) + sc * pow(s, 5.) * .7 * (1. - thick * .7);
+        c = mix(c, mix(lit, c0, low * .7), k * .92);
+        ${still ? 'c += sc * pow(s, 400.) * 22.;' : `c += sc * (smoothstep(.9992, .9997, s) * ${LITE ? '1.2' : '26.'} + pow(s, 900.) * 1.4) * (1. - k);`}
+        gl_FragColor = vec4(c, 1.);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  });
+}
+const skyTime = { value: 0 };
+export const moveSky = (t: number) => { skyTime.value = t; };
+
+/** One upright picture that turns towards the camera, with smoke rolling up it. */
+function plume(x: number, z: number, h: number, c: string, theme: Theme) {
+  const g = new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0), m = new THREE.Mesh(g, new THREE.ShaderMaterial({
+    uniforms: { time: skyTime, dark: { value: new THREE.Color(c) }, haze: { value: new THREE.Color(theme.fog) }, sun: { value: new THREE.Color(theme.sun[0]) }, size: { value: new THREE.Vector2(h * 0.95, h * 1.25) } }, transparent: true, depthWrite: false, fog: false,
+    vertexShader: 'uniform vec2 size; varying vec2 u; void main(){ u = uv; vec4 o = modelMatrix * vec4(0., 0., 0., 1.); vec3 to = normalize(vec3(cameraPosition.x - o.x, 0., cameraPosition.z - o.z)), side = vec3(to.z, 0., -to.x); gl_Position = projectionMatrix * viewMatrix * vec4(o.xyz + side * position.x * size.x + vec3(0., position.y * size.y, 0.), 1.); }',
+    fragmentShader: `uniform float time; uniform vec3 dark; uniform vec3 haze; uniform vec3 sun; varying vec2 u;\n${NOISE}
+      float puff(vec2 p){ float a = .5, n = 0.; for (int i = 0; i < 4; i++) { n += a * noise2(p); p = p * 2.05 + 3.3; a *= .5; } return n; }
+      void main(){ float lean = u.y * u.y * .26, wide = .07 + .2 * pow(u.y, .7); vec2 q = vec2((u.x - .5 + .13 - lean) / wide, u.y); float s = q.x + (noise2(vec2(q.x * .7, u.y * 6. - time * .22)) - .5) * 1.1;
+        vec2 n = vec2(q.x * 1.1, u.y * 9. / (.6 + u.y) - time * .16); float d = puff(n), lit = d - puff(n + vec2(-.22, -.28)); float a = smoothstep(1.1, .35, abs(s) + (1. - d) * .55) * smoothstep(1., .5, u.y) * smoothstep(0., .04, u.y);
+        gl_FragColor = vec4(mix(dark * (.8 + lit * 2.2) + sun * max(0., lit) * .35, haze, .28 + .3 * u.y), a * .92);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  })); m.position.set(x, -1, z); m.frustumCulled = false; return m;
+}
+
+/** The surroundings as models reflect them: the sky above, the colour of the ground below. */
+export function reflections(renderer: THREE.WebGLRenderer, theme: Theme) {
+  const s = new THREE.Scene(), dome = new THREE.Mesh(new THREE.SphereGeometry(40, 32, 20), skyMaterial(theme, true)), [h, sat, l] = theme.tile;
+  const floor = new THREE.Mesh(new THREE.CircleGeometry(40, 24).rotateX(-Math.PI / 2).translate(0, -1.2, 0), new THREE.MeshBasicMaterial({ color: new THREE.Color().setHSL(h / 360, sat / 100, (l / 100) * 0.8), toneMapped: false })); s.add(dome, floor);
+  const p = new THREE.PMREMGenerator(renderer), t = p.fromScene(s, 0.02, 0.1, 100); p.dispose(); dome.geometry.dispose(); (dome.material as THREE.Material).dispose(); floor.geometry.dispose(); floor.material.dispose(); return t;
 }
 
 export function buildLevel(map: GameMap) {
@@ -324,10 +397,10 @@ export function buildLevel(map: GameMap) {
   }
   const g = new THREE.BufferGeometry();
   for (const [k, a, n] of [['position', pos, 3], ['normal', nor, 3], ['uv', uv, 2], ['color', col, 3]] as [string, number[], number][]) g.setAttribute(k, new THREE.Float32BufferAttribute(a, n));
-  chunks(scene, g, new THREE.MeshLambertMaterial({ map: wallTex(theme.kind), normalMap: wallBump(theme.kind), vertexColors: true }), W, H);
+  chunks(scene, g, ground({ map: wallTex(theme.kind), normalMap: wallBump(theme.kind), vertexColors: true }, 0), W, H);
 
   const ft = floorTex(theme), fb = floorBump(); for (const q of [ft, fb]) q.repeat.set(W / 2, H / 2);
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(W * CELL, H * CELL), new THREE.MeshLambertMaterial({ map: ft, normalMap: fb }));
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(W * CELL, H * CELL), ground({ map: ft, normalMap: fb }, theme.wet));
   floor.rotation.x = -Math.PI / 2; floor.position.set(W, 0, H); floor.receiveShadow = true;
   scene.add(floor);
   const dim = new THREE.MeshBasicMaterial({ map: shade(map), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }), low = new THREE.Mesh(floor.geometry.clone(), dim); low.rotation.copy(floor.rotation); low.position.copy(floor.position); low.position.y = 0.004; scene.add(low);
@@ -348,13 +421,13 @@ export function buildLevel(map: GameMap) {
   // Bounce pads
   for (const [i, j] of map.pads) { const [x, z] = at(i, j); b.tube(0.92, 0.98, 0.1, AMBER, [x, 0.05, z], {}, 24); b.tube(0.74, 0.74, 0.04, INK, [x, 0.11, z], {}, 24); for (const r of [0.55, 0.3]) b.ring(r, 0.03, AMBER, [x, 0.13, z], { r: [Math.PI / 2, 0, 0] }); }
   if (map.ice.length) for (const [i, j, w, h] of map.ice) {
-    const ice = new THREE.Mesh(new THREE.PlaneGeometry(w * CELL, h * CELL), new THREE.MeshPhongMaterial({ color: '#7fd0ee', shininess: 160, specular: '#ffffff', transparent: true, opacity: 0.85, polygonOffset: true, polygonOffsetFactor: -1 }));
+    const ice = new THREE.Mesh(new THREE.PlaneGeometry(w * CELL, h * CELL), LITE ? new THREE.MeshPhongMaterial({ color: '#7fd0ee', shininess: 160, specular: '#ffffff', transparent: true, opacity: 0.85, polygonOffset: true, polygonOffsetFactor: -1 }) : new THREE.MeshStandardMaterial({ color: '#6fb4d0', roughness: 0.08, transparent: true, opacity: 0.88, polygonOffset: true, polygonOffsetFactor: -1 }));
     ice.rotation.x = -Math.PI / 2; ice.position.set((i + w / 2) * CELL, 0.015, (j + h / 2) * CELL); ice.receiveShadow = true; scene.add(ice);
     for (let n = 0; n < 14; n++) b.box(0.6 + rnd(n) * 1.6, 0.012, 0.04, '#ffffff', [(i + 0.5 + rnd(n + 2) * (w - 1)) * CELL, 0.025, (j + 0.5 + rnd(n + 5) * (h - 1)) * CELL], { r: [0, rnd(n + 9) * 3, 0] });
   }
   decorate(b, theme, map, faces);
   theme.scenery(b, (i, j) => heights[j * W + i] === WALL, map);
-  chunks(scene, b.geo(), new THREE.MeshLambertMaterial({ vertexColors: true }), W, H);
+  chunks(scene, b.geo(), finish({ rough: 0.74, metal: 0.42 }), W, H);
 
   // Site letters painted on the floor
   map.sites.forEach((s) => {
@@ -370,8 +443,8 @@ export function buildLevel(map: GameMap) {
   });
 
   // --- Light, sea and sky ---
-  scene.add(new THREE.HemisphereLight(...theme.hemi));
-  const sun = new THREE.DirectionalLight(...theme.sun);
+  scene.add(new THREE.HemisphereLight(theme.hemi[0], theme.hemi[1], theme.hemi[2] * (LITE ? 1.15 : 0.5)));
+  const sun = new THREE.DirectionalLight(theme.sun[0], theme.sun[1] * (LITE ? 1.25 : 1.75));
   sun.position.set(W + 34, 52, H + 22); sun.target.position.set(W, 0, H); sun.castShadow = true;
   const span = Math.max(46, Math.hypot(W, H) * 0.97), res = span > 50 ? 3072 : 2048; sun.shadow.mapSize.set(res, res);
   Object.assign(sun.shadow.camera, { left: -span, right: span, top: span, bottom: -span, near: 5 - (span - 46), far: 130 + (span - 46) });
@@ -380,16 +453,9 @@ export function buildLevel(map: GameMap) {
 
   const sea = new THREE.Mesh(new THREE.CircleGeometry(260, 40), new THREE.MeshBasicMaterial({ color: theme.around }));
   sea.rotation.x = -Math.PI / 2; sea.position.set(W, -1.5, H); scene.add(sea);
-  const sky = new THREE.Mesh(new THREE.SphereGeometry(250, 24, 12), new THREE.ShaderMaterial({
-    uniforms: { c0: { value: theme.sky[0] }, c1: { value: theme.sky[1] }, c2: { value: theme.sky[2] } }, side: THREE.BackSide, depthWrite: false, fog: false,
-    vertexShader: 'varying vec3 p; void main(){ p = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }',
-    fragmentShader: 'uniform vec3 c0; uniform vec3 c1; uniform vec3 c2; varying vec3 p; void main(){ float h = max(p.y,0.); vec3 c = mix(c0, c1, smoothstep(0.,.28,h)); c = mix(c, c2, smoothstep(.25,.9,h)); float s = max(dot(p, normalize(vec3(.6,.55,.4))),0.); c += vec3(1.,.8,.5)*(pow(s,300.)*1.2 + pow(s,12.)*.18); gl_FragColor = vec4(c,1.); }',
-  }));
-  sky.position.set(W, 0, H); scene.add(sky);
-  const cl = new Build();
-  for (let n = 0; n < 14; n++) { const a = (n / 14) * 6.28 + rnd(n), r = 130 + rnd(n + 3) * 60, y = 34 + rnd(n + 8) * 40; for (let m = 0; m < 4; m++) cl.ball(7 + rnd(n * 4 + m) * 6, '#ffffff', [W + Math.cos(a) * r + (m - 1.5) * 9 * Math.sin(a), y + rnd(m + n) * 3, H + Math.sin(a) * r - (m - 1.5) * 9 * Math.cos(a)], { s: [1, 0.55, 1] }, 8); }
-  scene.add(new THREE.Mesh(cl.geo(), new THREE.MeshBasicMaterial({ color: theme.clouds, fog: false })));
-  return { group: scene, fog: theme.fog, cover };
+  const sky = new THREE.Mesh(new THREE.SphereGeometry(250, 32, 20), skyMaterial(theme)); sky.position.set(W, 0, H); sky.renderOrder = -1; scene.add(sky);
+  for (const [x, z, h, c] of plumes) scene.add(plume(x, z, h, c, theme)); plumes = [];
+  return { group: scene, fog: theme.fog, cover, theme };
 }
 
 /** Round radar bunker in the middle of two maps. */

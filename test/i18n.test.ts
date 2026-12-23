@@ -1,13 +1,13 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { UK } from '../src/client/i18n.ts';
-import { CLASSES, LOOK, LOOT_TEXT, NADES, PERKS, TWISTS, WEAPONS } from '../src/sim/config.ts';
+import { CLASSES, LOOK, LOOT_TEXT, NADES, PERKS, SKILLS, TWISTS, WEAPONS } from '../src/sim/config.ts';
 import { CASES, ITEMS, RANKS } from '../src/sim/items.ts';
 import { TITLES } from '../src/sim/people.ts';
 import { MAPS } from '../src/sim/map.ts';
 
 it('translates every weapon, perk, twist, crate, map, title and round result', () => {
-  const need = [...[...CLASSES, ...WEAPONS, ...PERKS, ...TWISTS].flatMap((o) => [o.name, o.blurb]), ...Object.values(LOOT_TEXT), ...MAPS.map((m) => m.name), ...NADES.flatMap((n) => [n.name, n.blurb]), ...WEAPONS.map((w) => w.about), ...TITLES.map((q) => q.name), ...LOOK.hat, ...LOOK.face, ...[...ITEMS, ...CASES, ...RANKS].map((q) => q.name)];
+  const need = [...[...CLASSES, ...SKILLS, ...WEAPONS, ...PERKS, ...TWISTS].flatMap((o) => [o.name, o.blurb]), ...Object.values(LOOT_TEXT), ...MAPS.map((m) => m.name), ...NADES.flatMap((n) => [n.name, n.blurb]), ...WEAPONS.map((w) => w.about), ...TITLES.map((q) => q.name), ...LOOK.hat, ...LOOK.face, ...[...ITEMS, ...CASES, ...RANKS].map((q) => q.name)];
   for (const m of (readFileSync('src/sim/items.ts', 'utf8') + readFileSync('src/server/accounts.ts', 'utf8')).matchAll(/error: '([^']+)'/g)) if (!/JSON|POST|Not found|Too long/.test(m[1])) need.push(m[1]);
   const world = readFileSync('src/sim/world.ts', 'utf8'); for (const m of world.matchAll(/\.endRound\([^']*'([^']+)'/g)) need.push(m[1]);
   expect(need.filter((s) => !UK[s])).toEqual([]);

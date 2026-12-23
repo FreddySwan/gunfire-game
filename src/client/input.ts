@@ -7,8 +7,8 @@ function weak() {
   const memory = (navigator as { deviceMemory?: number }).deviceMemory;
   return memory !== undefined && matchMedia('(pointer: coarse)').matches && (memory <= 3 || navigator.hardwareConcurrency <= 4);
 }
-export interface Settings { sens: number; auto: boolean; first: boolean; mute: boolean; name: string; level: number; map: number; lang: '' | 'en' | 'uk'; look: Look; lite: boolean; music: number; sfx: number; side: 0 | 1; badge: Badge; cls: number }
-export const settings: Settings = { sens: 1, auto: true, first: false, mute: false, name: '', level: 1, map: -1, lang: '', look: [0, 0, 0, 0], lite: weak(), music: 0.7, sfx: 0.8, side: 0, badge: [0, 0], cls: 0 };
+export interface Settings { sens: number; auto: boolean; first: boolean; mute: boolean; name: string; level: number; map: number; lang: '' | 'en' | 'uk'; look: Look; lite: boolean; /** Glow and film colours. Turned off by itself on slow devices. */ fancy: boolean; music: number; sfx: number; side: 0 | 1; badge: Badge; cls: number }
+export const settings: Settings = { sens: 1, auto: true, first: false, mute: false, name: '', level: 1, map: -1, lang: '', look: [0, 0, 0, 0], lite: weak(), fancy: true, music: 0.7, sfx: 0.8, side: 0, badge: [0, 0], cls: 0 };
 /** Pace while Shift is held, as a share of running speed. */
 export const STROLL = 0.45;
 /** Speed for a stick pushed `m` of the way: slow and precise first, running near the edge. */
@@ -20,7 +20,9 @@ const $ = (id: string) => document.getElementById(id)!;
 
 export class Input {
   mx = 0; mz = 0; lookX = 0; lookY = 0; touch = matchMedia('(pointer: coarse)').matches;
-  down = { fire: false, jump: false, reload: false, use: false, jar: false, slide: false };
+  /** Called when the player wants to look at the weapon. */
+  onLook = () => {};
+  down = { fire: false, jump: false, reload: false, use: false, jar: false, slide: false, skill: false };
   /** Chosen kind of grenade. Holding its button aims, letting go throws. */
   nade = 0; toss = false;
   /** Weapon to take out with the next command: 0 main, 1 pistol, 2 melee, -1 to keep the current one. */
@@ -69,12 +71,13 @@ export class Input {
     addEventListener('pointerup', up); addEventListener('pointercancel', up);
     addEventListener('contextmenu', (e) => e.preventDefault());
 
-    for (const k of ['fire', 'jump', 'reload', 'use', 'jar', 'slide'] as const) {
-      const b = $(`b-${k}`);
+    for (const k of ['fire', 'jump', 'reload', 'use', 'jar', 'slide', 'skill'] as const) {
+      const b = $(`b-${k}`); if (!b) continue;
       b.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); b.setPointerCapture(e.pointerId); this.down[k] = true; b.classList.add('on'); if (k === 'fire' || k === 'jar') this.looks.set(e.pointerId, [e.clientX, e.clientY]); });
       for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(t, () => { if (k === 'jar' && this.down.jar && t === 'pointerup') this.toss = true; this.down[k] = false; b.classList.remove('on'); });
     }
     $('b-zoom').addEventListener('pointerdown', (e) => { e.stopPropagation(); this.zoom = !this.zoom; });
+    $('gunbox').addEventListener('pointerdown', (e) => { e.stopPropagation(); this.onLook(); });
     $('b-swap').addEventListener('pointerdown', (e) => { e.stopPropagation(); this.onSwap(); });
     $('b-view').addEventListener('pointerdown', (e) => { e.stopPropagation(); this.onView(); });
 
@@ -87,6 +90,7 @@ export class Input {
       if (e.code === 'KeyV') this.onView();
       if (/^Digit[1-7]$/.test(e.code)) this.onCard(+e.code[5] - 1);
       if (e.code === 'KeyX') this.onSwap();
+      if (e.code === 'KeyT') this.onLook();
       if (e.code === 'KeyQ') this.onNade(-1);
       this.fromKeys();
     });
@@ -98,7 +102,7 @@ export class Input {
     const k = (...c: string[]) => c.some((q) => this.keys.has(q));
     this.mx = +k('KeyD', 'ArrowRight') - +k('KeyA', 'ArrowLeft'); this.mz = +k('KeyW', 'ArrowUp') - +k('KeyS', 'ArrowDown');
     const pace = (k('ShiftLeft', 'ShiftRight') ? STROLL : 1) / Math.max(1, Math.hypot(this.mx, this.mz)); this.mx *= pace; this.mz *= pace;
-    this.down.jump = k('Space'); this.down.reload = k('KeyR'); this.down.use = k('KeyE', 'KeyF'); this.down.slide = k('KeyC'); const jar = k('KeyG'); if (this.down.jar && !jar) this.toss = true; this.down.jar = jar;
+    this.down.jump = k('Space'); this.down.reload = k('KeyR'); this.down.use = k('KeyE'); this.down.skill = k('KeyF'); this.down.slide = k('KeyC'); const jar = k('KeyG'); if (this.down.jar && !jar) this.toss = true; this.down.jar = jar;
   }
   clear() { this.keys.clear(); this.mx = this.mz = 0; for (const k of Object.keys(this.down) as (keyof Input['down'])[]) this.down[k] = false; this.toss = false; this.slot = -1; this.zoom = false; this.move = -1; this.looks.clear(); $('stick').classList.remove('on'); }
   private mode(t: boolean) { this.touch = t; document.body.classList.toggle('touch', t); }

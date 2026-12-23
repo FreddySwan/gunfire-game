@@ -4,7 +4,7 @@ import { ITEMS, type Paint } from '../sim/items.ts';
 import { Build } from './build.ts';
 import { glow, vinyl } from './look.ts';
 import { paintMaterial } from './paint.ts';
-import { reloadAt, swingAt, type P3, type Reload } from './anim.ts';
+import { BLOWS, reloadAt, swingAt, type P3, type Reload } from './anim.ts';
 import { DEFS, INK, PAINT, type Def, type Shell } from './arsenal.ts';
 
 const GOLD: Paint = { p: 'solid', c: ['#ffc928', '#fff2b0', '#ffc928'] };
@@ -40,9 +40,10 @@ export class Gun {
   /** Called when an empty case flies out, and when the old magazine drops. */
   onShell: ((kind: Shell) => void) | null = null; onDrop: ((clip: THREE.Object3D) => void) | null = null;
 
-  constructor(readonly id: string, skin = 0) {
-    this.def = DEFS[id]; this.m = model(id); this.muzzle = this.def.muzzle;
-    const [a, t] = PAINT[id], paint = paintMaterial((skin === GOLDEN ? GOLD : ITEMS[skin - 1]?.paint ?? { p: 'solid', c: [a, t, a] }) as Paint);
+  constructor(id: string, skin = 0) {
+    // Some skins of the melee weapon change its shape.
+    id = ITEMS[skin - 1]?.shape ?? id; this.def = DEFS[id]; this.m = model(id); this.muzzle = this.def.muzzle;
+    const [a, t] = PAINT[id] ?? PAINT.wrench, paint = paintMaterial((skin === GOLDEN ? GOLD : ITEMS[skin - 1]?.paint ?? { p: 'solid', c: [a, t, a] }) as Paint);
     this.rounds = new THREE.Mesh(own(this.m.rounds.geo), vinyl); this.pips = new THREE.Mesh(own(this.m.pips.geo), glow);
     this.clip.add(new THREE.Mesh(this.m.clip, paint)); (this.def.fixed ? this.mesh : this.clip).add(this.rounds); this.clip.visible = !this.def.loose;
     this.mesh.add(this.body = new THREE.Mesh(this.m.body, paint), this.clip, this.pips);
@@ -57,19 +58,23 @@ export class Gun {
   }
   /** Far away the small parts are left out. */
   set far(on: boolean) { if (on === this.away) return; this.away = on; this.body.geometry = on ? this.m.far : this.m.body; if (this.bolt) this.bolt.visible = !on; this.pips.visible = !on && this.lit > 0 && !this.def.melee; }
-  fire() { this.cycle = 0; this.thrown = false; }
+  private shots = 0; private dry = true;
+  fire() { this.shots++; this.cycle = 0; this.thrown = false; }
   /** How far into a blow a melee weapon is, 0 for the others. */
   get swing() { return this.def.melee ? swingAt(this.cycle) : 0; }
+  /** Which of its blows a melee weapon is in the middle of. */
+  get blow() { const l = this.def.light ? BLOWS.light : BLOWS.heavy; return l[Math.max(0, this.shots - 1) % l.length]; }
   /** Moves the parts. `reload` runs from 0 to 1. Returns where the left hand goes and how the weapon tilts. */
   update(dt: number, share: number, reload: number): Reload {
-    const d = this.def, r = reloadAt(reload, d);
+    if (reload > 0 && this.was <= 0) this.dry = share <= 0;
+    const d = this.def, r = reloadAt(reload, d, this.dry || !!d.loose);
     this.cycle += dt;
     // A bolt snaps back with the shot. A pump or a long bolt is worked by hand a moment later.
     const c = d.manual ? (this.cycle - 0.16) / 0.42 : this.cycle / 0.09, k = c > 0 && c < 1 ? Math.sin(Math.PI * Math.sqrt(c)) : 0;
     if (!this.thrown && c > (d.manual ? 0.4 : 0)) { this.thrown = true; if (d.shell) this.onShell?.(d.shell); }
     const back = Math.max(k * (d.manual ? 1 : 0.7), r.bolt) * d.pull;
     if (this.bolt) {
-      if (d.turns) { this.turn += ((this.cycle < 0.3 ? 26 : 0) + r.bolt * 14) * dt; this.bolt.rotation.z = this.turn; this.bolt.position.set(d.turns * Math.sin(this.turn), d.turns * (1 - Math.cos(this.turn)), 0); }
+      if (d.step) { this.turn += (this.shots * d.step[1] - this.turn) * (1 - Math.exp(-dt * 22)); const a = this.turn + r.bolt * 3; this.bolt.rotation.z = a; this.bolt.position.set(d.step[0] * Math.sin(a), d.step[0] * (1 - Math.cos(a)), 0); } else if (d.turns) { this.turn += ((this.cycle < 0.3 ? 26 : 0) + r.bolt * 14) * dt; this.bolt.rotation.z = this.turn; this.bolt.position.set(d.turns * Math.sin(this.turn), d.turns * (1 - Math.cos(this.turn)), 0); }
       else this.bolt.position.z = back;
     }
     if (reload > 0.2 && this.was <= 0.2 && !d.loose && this.onDrop) {

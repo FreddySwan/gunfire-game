@@ -61,7 +61,17 @@ Bots have the same kind of profile, always the same one for the same nickname (`
 
 ## Classes
 
-Assault, Medic, Engineer, Sniper and Heavy are listed in `CLASSES` in `src/sim/config.ts`. Each has one skill and one weapon that never shows up on random cards. Pick a class in the menu, in a room, or before a round. A change during a round counts from the next one. The choice is remembered on the device.
+Assault, Medic, Engineer, Sniper and Heavy are listed in `CLASSES` in `src/sim/config.ts`. Each has an advantage, a skill, a main weapon that never shows up on random cards, and its own second weapon. Pick a class in the menu, in a room, or before a round. A change during a round counts from the next one. The choice is remembered on the device.
+
+| Class | Skill | Second weapon |
+| --- | --- | --- |
+| Assault | Breakthrough: a quick dash | Viper |
+| Medic | Field hospital: a zone that heals the squad | Sedative |
+| Engineer | Sentry gun: fires at enemies by itself and can be destroyed | Stubby |
+| Sniper | Recon pulse: reveals enemies nearby | Marshal |
+| Heavy | Steel wall: a shield that takes most of the damage | Flare Gun |
+
+A skill is on F, or its button on a phone. Cooldowns and durations are `SKILLS` in `src/sim/config.ts`, the rules are in `src/sim/world.ts`, and what they look like is in `src/client/skills.ts`.
 
 ## Music
 
@@ -98,13 +108,23 @@ Seven weapons are shared, and each side has two of its own: Buzzsaw and Lance fo
 
 Players choose a hat, face, skin and detail colour. The server checks the choice and shares it with the room.
 
-Matches give experience, coins and sometimes a case or a skin. Coins come only from playing and are spent in the shop. Everything is listed in `src/sim/items.ts` with its rank and odds. Skins change looks only, never damage or speed. For logged-in players the server picks every drop and keeps the inventory; the offline build keeps it in the browser.
+Matches give experience, coins and sometimes a case or a skin. Coins come only from playing and are spent in the shop. Everything is listed in `src/sim/items.ts` with its rank and odds. Skins change looks only, never damage or speed. Skins for the melee weapon can also turn it into a knife, a machete, an axe or a curved blade. For logged-in players the server picks every drop and keeps the inventory; the offline build keeps it in the browser.
 
 Matches against bots run on the player's device, so they never wait for the network. The server notes when such a match starts, checks that the result is possible for the time it took, and pays it once. A cheater could still send an invented result, which is acceptable because items change looks only.
 
 In online rooms the ping is shown next to the buttons at the top. Pick a Railway region close to the players (service Settings, Scale).
 
 How far the stick is pushed sets the walking speed. On a keyboard, hold Shift to walk. Standing still or walking makes shots tighter, and each weapon has its own recoil (`src/sim/config.ts`).
+
+## Progress
+
+Three missions a day, the same for everybody, are drawn in `missionsOf` in `src/sim/progress.ts`. Playing a class raises its mastery up to level 10, which pays coins and unlocks skins at levels 3, 6 and 10. Those skins carry `earn` in `src/sim/items.ts` and never come from cases, the shop or drops. The server works all of it out at the end of a match; the screen is `src/client/progress.ts`.
+
+## Graphics
+
+There are three levels. The full one draws into a target that holds more than white and finishes it in `src/client/post.ts`: glow, sun rays, film colours, sharpening. If the frame rate stays low, `Stage.pace` lowers the resolution first, then drops that step and remembers it. "Simple graphics" in the settings uses cheap materials without shadows (`LITE` in `src/client/look.ts`).
+
+Surfaces reflect the sky of their map (`reflections` in `src/client/level.ts`). Models use `finish()`, anything that shines by itself uses `lamp()`. Smoke, dust and fire are one draw call in `src/client/smoke.ts`. The scene keeps a fixed number of lights, because adding one makes the picture stall.
 
 ## Layout
 

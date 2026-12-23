@@ -4,25 +4,39 @@ import { MAPS, type GameMap } from '../sim/map.ts';
 import { EYE, NADE_GRAVITY, RAIDER, TICK, WEAPONS, type Look, type Role } from '../sim/config.ts';
 import type { Cover } from './cover.ts';
 import { Fx, LITTER } from './fx.ts';
-import { buildLevel } from './level.ts';
+import { THEMES, buildLevel, moveSky, reflections } from './level.ts';
 import { Rig, ease } from './rig.ts';
 import { fly } from '../sim/world.ts';
 import { CASES, ITEMS, type Gear, type Item } from '../sim/items.ts';
 import { paintTime } from './paint.ts';
-import { PLANT_SIDE, clamp, plantAt, ramp, disarmAt, type P3 } from './anim.ts';
+import { LOOK_OVER, PLANT_SIDE, SHOW, THROW, clamp, lookOver, plantAt, ramp, disarmAt, showAt, tossAt, type P3 } from './anim.ts';
+import { castGeo, sentryModel } from './skills.ts';
 import { UNDER, makeArms, makeFighter, place, type Arm } from './body.ts';
 import { Gun } from './guns.ts';
 import { Sway, type Motion } from './sway.ts';
-import { vinyl } from './look.ts';
+import { LITE, SUN, lamp, shineBright, vinyl } from './look.ts';
+import { Air } from './smoke.ts';
+import { Post } from './post.ts';
+import { saveSettings, settings } from './input.ts';
 import { ammoGeo, beaconGeo, caseGeo, crateGeo, nadeGeo } from './models.ts';
 
 export { FighterView, type Pose } from './fighter.ts';
 
-const PUFF = new THREE.IcosahedronGeometry(1, 2), POOL = new THREE.CircleGeometry(1, 28).rotateX(-Math.PI / 2), FLAME = new THREE.ConeGeometry(0.3, 1, 6, 1, true).translate(0, 0.5, 0);
+const PUFF = new THREE.IcosahedronGeometry(1, LITE ? 2 : 4), POOL = new THREE.CircleGeometry(1, 28).rotateX(-Math.PI / 2), FLAME = new THREE.ConeGeometry(0.3, 1, 6, 1, true).translate(0, 0.5, 0);
 // Clouds are solid from both sides: nobody sees through them, not even from inside.
-const SMOKE = ['#c9cdca', '#b4bab8'].map((color) => new THREE.MeshLambertMaterial({ color, emissive: '#6d7371', side: THREE.DoubleSide }));
-const SCORCH = new THREE.MeshBasicMaterial({ color: '#4a1c0c', transparent: true, opacity: 0.8, polygonOffset: true, polygonOffsetFactor: -3 });
-const FIRE = ['#ff5a1f', '#ff9a2e', '#ffd34d'].map((color) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.88, side: THREE.DoubleSide }));
+const SMOKE = ['#c9cdca', '#b4bab8'].map((color) => {
+  const m = new THREE.MeshLambertMaterial({ color, emissive: '#3b3f3e', side: THREE.DoubleSide }); if (LITE) return m;
+  // Lumps that roll slowly, and a ragged edge
+  m.onBeforeCompile = (s) => {
+    s.uniforms.time = roll; const N = 'float lump(vec3 p){ return sin(p.x * 2.1 + sin(p.y * 1.7 + p.z)) * .5 + sin(p.y * 2.7 + p.x * 1.3) * .3 + sin(p.z * 4.3 + p.y * 3.1 + p.x) * .2; } float speck(vec3 p){ return fract(sin(dot(floor(p * 21.), vec3(12.99, 78.23, 37.72))) * 43758.5); }\n';
+    s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\nuniform float time; varying vec3 vAt; ${N}`).replace('#include <begin_vertex>', 'vec3 at = (modelMatrix * vec4(position, 1.)).xyz; vec3 transformed = position * (1. + .15 * lump(at * 1.5 + time * vec3(.2, -.45, .15))); vAt = at;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nuniform float time; varying vec3 vAt; ${N}`).replace('#include <opaque_fragment>', 'outgoingLight = mix(outgoingLight, vec3(dot(outgoingLight, vec3(.33))), .3) * .55 + vec3(.21, .22, .22); outgoingLight *= .94 + .08 * lump(vAt * 1.9 + time * vec3(.25, -.5, .2)); float rimd = abs(dot(normalize(vViewPosition), normal)); if (rimd < .34 * speck(vAt)) discard;\n#include <opaque_fragment>');
+  }; return m;
+});
+const roll = { value: 0 }
+const soot = () => { const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d')!, r = g.createRadialGradient(32, 32, 14, 32, 32, 32); r.addColorStop(0, '#fff'); r.addColorStop(0.7, '#aaa'); r.addColorStop(1, '#000'); g.fillStyle = r; g.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c); };
+const SCORCH = new THREE.MeshBasicMaterial({ color: '#1d0f09', transparent: true, opacity: 0.8, depthWrite: false, alphaMap: soot(), polygonOffset: true, polygonOffsetFactor: -3 });
+const FIRE = ['#ff5a1f', '#ff9a2e', '#ffd34d'].map((color) => lamp(new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.88, side: THREE.DoubleSide }), 3.2));
 
 const blobTex = () => {
   const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d')!;
@@ -30,6 +44,8 @@ const blobTex = () => {
   g.fillStyle = r; g.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c);
 };
 
+/** The glow and the smoothing of edges cost phones a lot, and their pixels are tiny. */
+const TOUCH = matchMedia('(pointer: coarse)').matches;
 export class Stage {
   renderer: THREE.WebGLRenderer; scene = new THREE.Scene(); cam = new THREE.PerspectiveCamera(70, 1, 0.08, 500); fx: Fx;
   hands = new THREE.Scene(); handCam = new THREE.PerspectiveCamera(58, 1, 0.02, 10); private handRoot = new THREE.Group(); private handKey = ''; private handGun: Gun | null = null; private arms: { L: Arm; R: Arm } | null = null; private handBox: THREE.Mesh; private sway = new Sway(); /** Counts up while a weapon is brought into view. */ private drawn = 1; private aimed = 0; private handWork = 0; private handWorkT = 0; private boxes: THREE.Mesh[] = [];
@@ -38,16 +54,27 @@ export class Stage {
   rush = 0;
   private ratio = 1; private slow = 0; private frames = 0; shake = 0; private time = 0; rig = new Rig(); map: GameMap = MAPS[0]; private level: THREE.Group | null = null; private clear = '#cfe9dc';
 
-  constructor(canvas: HTMLCanvasElement, private lite = false) {
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: !lite, stencil: true, powerPreference: 'high-performance' });
+  /** Glow, sun rays and film colours. Null on simple graphics and on devices that were too slow for them. */
+  private post: Post | null = null; private env: THREE.WebGLRenderTarget | null = null; private sun = new THREE.Vector3(); private sunAt = new THREE.Vector2(); private key: THREE.DirectionalLight; private fill: THREE.HemisphereLight; private lit = 1; private sunColor = new THREE.Color(); private spin = new THREE.Quaternion();
+  /** How badly the player is hurt, and whether they are out, from 0 to 1. */
+  hurt = 0; grey = 0; private air: Air | null;
+  /** Muzzle flash on the player's own weapon. */
+  private flare: THREE.PointLight | null = null;
+
+  constructor(canvas: HTMLCanvasElement) {
+    const lite = LITE, fancy = !lite && settings.fancy;
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: !lite && !fancy, stencil: true, powerPreference: 'high-performance' });
+    if (fancy && Post.can(this.renderer)) this.post = new Post(this.renderer, TOUCH ? 2 : 4);
+    // The same curve as in Post, for pictures drawn straight to the screen.
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping; this.renderer.toneMappingExposure = lite ? 0.78 : 0.62; shineBright(!!this.post);
     this.renderer.shadowMap.enabled = !lite; this.renderer.shadowMap.type = THREE.PCFShadowMap; this.renderer.shadowMap.autoUpdate = false; this.renderer.autoClear = false;
     this.scene.fog = this.fog;
     this.setMap(MAPS[0]);
     this.blob = new THREE.MeshBasicMaterial({ map: blobTex(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 });
-    this.fx = new Fx(this.scene); this.fx.map = this.map;
+    this.air = LITE ? null : new Air(this.scene); this.fx = new Fx(this.scene); this.fx.map = this.map;
     this.bomb = new THREE.Mesh(beaconGeo(), vinyl); this.bomb.visible = false; this.scene.add(this.bomb);
     this.beam = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 9, 8, 1, true).translate(0, 4.5, 0), new THREE.MeshBasicMaterial({ color: '#e9a92c', transparent: true, opacity: 0.4, depthWrite: false })); this.beam.visible = false; this.scene.add(this.beam);
-    this.hands.add(new THREE.HemisphereLight('#eaf6ff', '#d9a86a', 1.9)); const l = new THREE.DirectionalLight('#ffe9c2', 2.4); l.position.set(2, 4, 3); this.handBox = new THREE.Mesh(beaconGeo(), vinyl); this.handBox.visible = false; this.hands.add(l, this.handRoot, this.handBox);
+    this.fill = new THREE.HemisphereLight('#eaf6ff', '#a08a68', lite ? 2.4 : 0.7); this.key = new THREE.DirectionalLight(this.sunColor, 3); this.handBox = new THREE.Mesh(beaconGeo(), vinyl); this.handBox.visible = false; if (!LITE) { this.flare = new THREE.PointLight('#ffb25c', 0, 3, 1.6); this.hands.add(this.flare); } this.hands.add(this.fill, this.key, this.handRoot, this.handBox); this.dress();
     this.resize(); addEventListener('resize', () => this.resize());
   }
   setMap(m: GameMap) {
@@ -63,42 +90,53 @@ export class Stage {
     }
     const { group, fog, cover } = buildLevel(m); this.map = m; this.cover = cover; cover.sync(m); this.level = group; if (this.fx) { this.fx.map = m; this.fx.clean(); }
     this.boxes = m.ammoSpots.map(([x, z], i) => { const b = new THREE.Mesh(ammoGeo(), vinyl); b.position.set(x, m.floorAt(x, z), z); b.rotation.y = i * 1.3; group.add(b); return b; }); this.clear = fog; this.scene.add(group);
-    this.renderer.shadowMap.needsUpdate = true; this.cold = true; this.setFog(false);
+    this.renderer.shadowMap.needsUpdate = true; this.cold = true; this.setFog(false); this.dress();
+  }
+  /** Light of the map on everything that stands in it, and on the weapon in the player's hands. */
+  private dress() {
+    if (!this.key) return;
+    const theme = THEMES[this.map.id]; this.sunColor.set(theme.sun[0]); this.key.color.copy(this.sunColor); this.post?.tint(this.sunColor); this.air?.weather(theme.kind === 'snow', this.sunColor);
+    if (LITE) return;
+    this.env?.dispose(); this.env = reflections(this.renderer, theme); this.scene.environment = this.hands.environment = this.env.texture; this.scene.environmentIntensity = 0.8; this.hands.environmentIntensity = 0.95;
   }
   private cover!: Cover;
   /** Shows which crates and barrels still stand. */
   breakage() { if (!this.cover.sync(this.map)) return false; this.renderer.shadowMap.needsUpdate = true; return true; }
   resize() {
-    const w = innerWidth, h = innerHeight; this.renderer.setPixelRatio(Math.min(devicePixelRatio, this.lite ? 1 : 2) * this.ratio); this.renderer.setSize(w, h, false);
+    const w = innerWidth, h = innerHeight; this.renderer.setPixelRatio(Math.min(devicePixelRatio, LITE ? 1 : this.post && TOUCH ? 1.6 : 2) * this.ratio); this.renderer.setSize(w, h, false); const px = this.renderer.getDrawingBufferSize(new THREE.Vector2()); this.post?.size(px.x, px.y);
     this.cam.aspect = this.handCam.aspect = w / h; this.handCam.fov = w < h ? 74 : 58; this.cam.updateProjectionMatrix(); this.handCam.updateProjectionMatrix();
   }
-  /** Lowers the resolution on phones that cannot hold a smooth frame rate. */
+  /** Makes the picture simpler on phones that cannot hold a smooth frame rate: first a little less sharp, then without the effects, then less sharp again. */
   pace(dt: number) {
-    this.frames++; if (dt > 1 / 48) this.slow++;
+    if (++this.frames <= 0) return; if (dt > 1 / 48) this.slow++;
     if (this.frames < 90) return;
     const share = this.slow / this.frames; this.frames = this.slow = 0; this.good = share < 0.04 ? this.good + 1 : 0;
-    if (share > 0.35 && this.ratio > 0.5) { this.ratio = Math.max(0.5, this.ratio - 0.12); this.tries++; this.resize(); }
+    if (share > 0.35 && this.post && this.ratio < 0.8) {
+      // Remembered, so the next visit starts at the right level.
+      this.post.dispose(); this.post = null; shineBright(false); this.fx.light?.removeFromParent(); this.fx.light = null; settings.fancy = false; saveSettings(); this.ratio = 0.88; this.resize(); this.cold = this.coldHands = true;
+    } else if (share > 0.35 && this.ratio > 0.5) { this.ratio = Math.max(0.5, this.ratio - 0.12); this.tries++; this.resize(); }
     // Sharpen again after a long smooth stretch, for example once a hot phone has cooled down.
     else if (this.good > 12 * this.tries && this.ratio < 1) { this.ratio = Math.min(1, this.ratio + 0.12); this.good = 0; this.resize(); }
   }
   private good = 0; private tries = 1;
-  /** Simple graphics for older devices: no shadows and at most one pixel per point. */
-  setLite(on: boolean) {
-    if (on === this.lite) return;
-    this.lite = on; this.renderer.shadowMap.enabled = !on; this.renderer.shadowMap.needsUpdate = true;
-    this.scene.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.Material | undefined; if (m) m.needsUpdate = true; }); this.resize();
-  }
   setFog(thick: boolean) { this.fog.near = thick ? 3 : 60; this.fog.far = thick ? 19 : 230; this.fog.color.set(thick ? '#b3b4a8' : this.clear); }
 
   third(x: number, y: number, z: number, yaw: number, pitch: number, zoom: number, dt: number) {
     const back = this.rig.third(this.map, x, y, z, yaw, pitch, zoom, dt);
     this.cam.position.set(this.rig.x, this.rig.camY, this.rig.z); this.look(yaw, pitch, zoom, dt); return back;
   }
-  first(x: number, y: number, z: number, yaw: number, pitch: number, zoom: number, dt: number) { this.cam.position.set(x, this.rig.height(y, dt) + EYE - this.rig.drop, z); this.look(yaw, pitch, zoom, dt); }
+  /** Movement of the head in first person: steps, a lean into sideways runs, and a dip on landing. `side` is the speed to the right. */
+  stepping(side: number, pace: number, ground: boolean, up: number, dt: number) {
+    const e = ease(8, dt); this.tilt += (Math.max(-1, Math.min(1, side / 6)) * -0.014 - this.tilt) * e; this.stride += ((ground ? Math.min(1, pace / 6) : 0) - this.stride) * e; this.steps += dt * (6 + pace * 0.75);
+    if (ground && this.falling < -3) this.dipV -= Math.min(2.2, -this.falling * 0.16); this.falling = ground ? 0 : up;
+    this.dipV += (-190 * this.dip - 21 * this.dipV) * Math.min(dt, 0.03); this.dip += this.dipV * Math.min(dt, 0.03);
+  }
+  private roll = 0; private tilt = 0; private stride = 0; private steps = 0; private falling = 0; private dip = 0; private dipV = 0;
+  first(x: number, y: number, z: number, yaw: number, pitch: number, zoom: number, dt: number) { const c = (this.stride * 0.016) / zoom; this.cam.position.set(x + Math.cos(yaw) * Math.cos(this.steps) * c * 0.6, this.rig.height(y, dt) + EYE - this.rig.drop + (Math.sin(this.steps) ** 2 - 0.5) * c + this.dip, z - Math.sin(yaw) * Math.cos(this.steps) * c * 0.6); this.roll = this.tilt / zoom; this.look(yaw, pitch, zoom, dt); }
   private look(yaw: number, pitch: number, zoom: number, dt: number) {
     // Shake is a smooth wobble rather than a random jump every frame.
     const j = Math.min(1.5, this.shake) ** 2 * 0.016, t = this.time;
-    this.cam.rotation.set(pitch + (Math.sin(t * 41) + Math.sin(t * 27.3)) * j * 0.5, yaw + (Math.sin(t * 35.7 + 1) + Math.sin(t * 23.1)) * j * 0.5, 0, 'YXZ');
+    this.cam.rotation.set(pitch + (Math.sin(t * 41) + Math.sin(t * 27.3)) * j * 0.5, yaw + (Math.sin(t * 35.7 + 1) + Math.sin(t * 23.1)) * j * 0.5, this.roll + (Math.sin(t * 31.3 + 2) + Math.sin(t * 19.7)) * j * 0.4, 'YXZ'); this.roll = 0;
     const base = (this.cam.aspect < 1 ? 82 : 66) + 6 * this.rush, f = (2 * Math.atan(Math.tan((base * Math.PI) / 360) / zoom) * 180) / Math.PI;
     const n = this.cam.fov + (f - this.cam.fov) * ease(16, dt); if (Math.abs(n - this.cam.fov) > 0.01) { this.cam.fov = n; this.cam.updateProjectionMatrix(); }
   }
@@ -116,31 +154,59 @@ export class Stage {
   /** The weapon and both arms as their owner sees them. `work` is the share of planting or disarming that is done, or -1. */
   handsUpdate(role: Role, look: Look, gear: Gear, weapon: number, skin: number, dt: number, motion: Motion, reload: number, ammo: number, zoom: number, work: number) {
     const key = `${role},${weapon},${skin},${look[3]},${gear[2]}`;
-    if (key !== this.handKey) {
-      if (!this.handKey.startsWith(`${role},${weapon},`)) this.drawn = 0;
+    // Another weapon: the old one goes down first.
+    const other = !this.handKey.startsWith(`${role},${weapon},`), gone = other && this.handGun && this.handWeapon >= 0;
+    if (!other) this.lowered = Math.max(0, this.lowered - dt / 0.11);
+    if (gone && this.lowered < 1) { this.lowered = Math.min(1, this.lowered + dt / 0.11); reload = 0; ammo = this.handAmmo; if (zoom > 1) zoom = 1; }
+    else if (key !== this.handKey) {
+      if (other) this.drawn = 0; this.lowered = 0; this.looked = 9; this.handWeapon = weapon;
       this.handKey = key; this.handRoot.clear(); this.handGun?.dispose(); for (const a of this.arms ? [this.arms.L, this.arms.R] : []) this.hands.remove(a.upper, a.fore, a.hand);
       const g = this.handGun = new Gun(WEAPONS[weapon].id, skin); this.handRoot.add(g.mesh); this.arms = makeArms(role, look, gear); for (const a of [this.arms.L, this.arms.R]) this.hands.add(a.upper, a.fore, a.hand);
       g.onShell = (kind) => this.fx.shell(kind, this.handWorld(g.port), new THREE.Vector3(1, 0.1, 0).applyQuaternion(this.cam.quaternion));
       g.onDrop = (clip) => { const m = new THREE.Matrix4().multiplyMatrices(this.cam.matrixWorld, g.mesh.matrixWorld); clip.applyMatrix4(m); clip.userData.size = 1; const s = this.cam.rotation.y; this.fx.drop(clip, -Math.cos(s) * 0.9, -2.2, Math.sin(s) * 0.9, LITTER); };
     }
+    this.handAmmo = ammo;
     const g = this.handGun!, arms = this.arms!, narrow = this.cam.aspect < 1, r = g.update(dt, ammo, reload);
-    const v = this.sway; v.update(motion, dt); this.breath += dt; this.drawn = Math.min(1, this.drawn + dt / 0.32); const kick = v.kick.v, away = 1 - ramp(this.drawn, 0, 1), blow = g.swing;
+    const v = this.sway; v.update(motion, dt); this.breath += dt; this.drawn = Math.min(1, this.drawn + dt / 0.3); const kick = v.kick.v, twist = v.twist.v * this.side, away = Math.max(1 - ramp(this.drawn, 0, 1), this.lowered ** 2), blow = g.swing, way = g.blow, home: P3 = [-0.3, -0.5, -0.2];
+    // Turning the weapon over stops as soon as it is needed.
+    this.looked += dt; if (this.looked < LOOK_OVER - 0.3 && (reload > 0 || zoom > 1 || work >= 0 || this.free < 1 || this.rush > 0.6)) this.looked = LOOK_OVER - 0.3; const over = lookOver(this.looked);
+    this.free = Math.min(1, this.free + dt / (this.casting ? SHOW : THROW)); const act = this.free < 1 ? (this.casting ? showAt : tossAt)(this.free, home) : null, off = act?.on ?? 0, run = Math.min(1.3, this.rush);
     this.aimed += ((zoom > 1 && reload <= 0 ? 1 : 0) - this.aimed) * ease(13, dt);
     // Reload and work bring the hands to the middle of the view. Aiming lines the sights up just below the crosshair.
     const a = this.aimed, busy = r.tilt, on = work >= 0; this.handWork += ((on ? 1 : 0) - this.handWork) * ease(9, dt); this.handWorkT = on ? this.handWorkT + dt : 0;
     const w = this.handWork, calm = 1 - a * 0.8, tall = g.def.exit[1] > 0 ? 1 : 0, base: P3 = [(narrow ? 0.14 : 0.25) * (1 - a), -0.25 + 0.03 * a - tall * (0.045 + 0.15 * busy), -0.56 + 0.06 * a];
-    this.handRoot.position.set(base[0] + v.stepX * 0.011 * calm + v.turn * 0.045 * calm - blow * (narrow ? 0.05 : 0.12) - busy * (narrow ? 0.05 : 0.12), base[1] + busy * 0.035 + r.tap * 0.03 + v.stepY * 0.014 * calm - v.tilt * 0.03 * calm - v.lift * 0.0045 * calm - away * 0.34 + blow * 0.07 - this.rush * 0.06 - w * 0.7 + Math.sin(this.breath * 1.9) * 0.003, base[2] + kick * (0.07 - 0.03 * a) - busy * 0.04 - blow * 0.16);
-    this.handRoot.rotation.set(kick * 0.13 * (1 - a * 0.6) - v.tilt * 0.05 * calm - away * 0.7 - blow * 0.72 + busy * (0.28 - 0.2 * tall) - r.tap * 0.08, 0.05 * (1 - a) - v.turn * 0.06 * calm + busy * 0.42 + this.rush * 0.4, busy * -0.42 + v.turn * 0.07 * calm + blow * 0.5); this.handRoot.updateMatrix();
+    const hit = g.def.melee ? blow : 0, step = 0.011 * calm * (1 + 1.6 * run);
+    this.handRoot.position.set(base[0] + v.stepX * step + v.turn * 0.045 * calm - hit * way.side * (narrow ? 0.12 : 0.26) - busy * (narrow ? 0.05 : 0.12) + twist * 0.012 * calm + off * 0.05 - over.up * (narrow ? 0.02 : 0.13),
+      base[1] + busy * 0.035 + r.tap * 0.03 + v.stepY * 0.014 * calm * (1 + 0.7 * run) - v.tilt * 0.03 * calm - v.lift * 0.0045 * calm - away * 0.34 + hit * (0.13 - way.down * 0.06) - run * 0.05 - w * 0.7 - off * 0.05 + over.up * 0.07 + Math.sin(this.breath * 1.9) * 0.003 * (1 - a * 0.6),
+      base[2] + kick * (0.07 - 0.03 * a) - busy * 0.04 - hit * way.push + run * 0.03);
+    this.handRoot.rotation.set(kick * 0.13 * (1 - a * 0.6) - v.tilt * 0.05 * calm - away * 0.7 - hit * way.down * 0.72 + busy * (0.28 - 0.2 * tall) - r.tap * 0.08 - run * 0.1 + over.up * 0.12,
+      0.05 * (1 - a) - v.turn * 0.06 * calm + busy * 0.42 + run * 0.46 + twist * 0.05 * (1 - a * 0.7) + hit * way.side * 0.75 + over.yaw, busy * -0.42 + v.turn * 0.07 * calm + hit * way.roll - twist * 0.09 * (1 - a * 0.6) + run * 0.14 + v.stepX * 0.05 * run - off * 0.12 + over.roll); this.handRoot.updateMatrix();
     const M = this.handRoot.matrix, turn = new THREE.Quaternion().setFromRotationMatrix(M), grip = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.22, 0, 0)), press = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.95, 0, 0));
     const kind = role === RAIDER, floor = -0.42 - 0.75 * (1 - ramp(w, 0.2, 1)), job = w > 0.02 ? (kind ? plantAt(Math.max(0.38, work), this.handWorkT, floor) : disarmAt(clamp(work), this.handWorkT, [0, floor, -0.62])) : null, from = kind ? 0.8 * (1 - ramp(work, 0.04, 0.34)) : 0, set = (p: P3): THREE.Vector3 => new THREE.Vector3(p[0] - (kind ? PLANT_SIDE : 0), p[1] - from, p[2] - 0.15);
     this.handBox.visible = !!job && w > 0.05; if (job) { this.handBox.position.copy(set(job.box)); this.handBox.rotation.set(0.22, kind ? job.spin : Math.PI, 0); this.handBox.scale.setScalar(0.9); }
     const right = new THREE.Vector3(0, -0.062, 0.03).applyMatrix4(M), qr = turn.clone().multiply(grip), left = new THREE.Vector3(...r.hand).applyMatrix4(M), ql = turn.clone().multiply(g.def.hold[2] < -0.1 ? UNDER.clone().slerp(grip, r.grip) : grip);
+    // The left hand leaves a two-handed weapon to throw or to show something. Only then is it seen without one.
+    if (act) { left.lerp(new THREE.Vector3(...act.hand), off); ql.slerp(this.casting ? grip : press, off * 0.8); }
+    this.item.visible = !!act?.held; if (act?.held) { this.item.scale.setScalar(this.casting ? 1 : this.small); this.item.position.set(act.hand[0], act.hand[1] + 0.045, act.hand[2] - 0.02); this.item.rotation.set(this.casting ? -0.25 : this.free * 5, this.casting ? 0.3 : 0, 0); }
     if (job) { right.lerp(set(job.right), w); left.lerp(set(job.left), w); qr.slerp(press, w); ql.slerp(press, w); }
     place(arms.R, 1, [0.36 - a * 0.16, -0.5, -0.12], right, qr, [0.8, -1, 0.3]); place(arms.L, -1, [-0.12 * (1 - a) - 0.12 * w, -0.52, -0.3 + 0.1 * w], left, ql, [-0.8, -1, 0.1]);
   }
-  private breath = 0; private cold = true;
-  handsKick() { this.sway.kick.shot(); }
-  handsFire(size: number) { if (!this.handGun?.def.melee) this.sway.kick.shot(size); this.handGun?.fire(); }
+  private breath = 0; private cold = true; private coldHands = true;
+  /** Prepares everything that is in the scene by now before it is first drawn, and gives the speed check a fresh start. */
+  warm() { this.cold = this.coldHands = true; this.frames = -60; this.slow = 0; }
+ 
+  /** The weapon that is still being put away, its ammunition, and how far down it is. */
+  private handWeapon = -1; private handAmmo = 1; private lowered = 0; private side = 1; private looked = 9;
+  /** What the left hand throws or shows, and how far along that is. */
+  private item = new THREE.Mesh(undefined, vinyl); private free = 1; private casting = false; private small = 1;
+  private take(geo: THREE.BufferGeometry, show: boolean) { this.item.geometry = geo; this.casting = show; this.free = 0; if (!this.item.parent) this.hands.add(this.item); }
+  handsToss(kind: number) { this.take(nadeGeo(kind), false); this.small = 0.5; }
+  private props = new Map<number, THREE.BufferGeometry>();
+  /** The gesture that goes with the skill of a class. */
+  handsCast(cls: number) { if (cls < 1 || cls > 3) { this.sway.kick.shot(0.7); return; } let g = this.props.get(cls); if (!g) this.props.set(cls, (g = castGeo(cls))); this.take(g, cls === 3); this.small = 1; }
+  /** Turns the weapon over to look at it. */
+  handsLook() { if (this.looked > LOOK_OVER) this.looked = 0; }
+  handsFire(size: number) { this.looked = Math.max(this.looked, LOOK_OVER - 0.2); this.side = Math.random() * 2 - 1; if (!this.handGun?.def.melee) { this.sway.kick.shot(size); this.sway.twist.shot(size); } this.handGun?.fire(); if (this.flare && this.handGun && !this.handGun.def.melee) { this.flare.intensity = 2.2; this.flare.position.set(0, 0.09, this.handGun.muzzle * 0.8).applyMatrix4(this.handRoot.matrix); } }
   /** A point on the first-person weapon, in the world. */
   private handWorld(p: P3) { return new THREE.Vector3(...p).applyMatrix4(this.handRoot.matrixWorld).applyQuaternion(this.cam.quaternion).add(this.cam.position); }
   handMuzzleWorld() { return this.handWorld([0, 0.06, this.handGun?.muzzle ?? -0.5]); }
@@ -160,18 +226,23 @@ export class Stage {
     if (bomb.s === 'menu') this.bomb.rotation.y = Math.PI + 0.35; if (this.bomb.visible) { this.bomb.position.set(bomb.x, bomb.y, bomb.z); const p = bomb.s === 'planted' ? 1 + Math.max(0, Math.sin(this.time * (9 + (28 - bomb.t) * 0.5))) * 0.13 : 1; this.bomb.scale.set(1.2 / Math.sqrt(p), 1.2 * p, 1.2 / Math.sqrt(p)); this.beam.position.copy(this.bomb.position); }
   }
 
-  private zones = new Map<number, THREE.Group>();
+  private burned = 0; private spark = new THREE.Vector3(); private zones = new Map<number, THREE.Group>();
   /** Smoke and burning floor: id, kind, x, y, z, radius, seconds left. */
   patches(list: number[][], total: number[]) {
+    const step = Math.min(0.1, this.time - this.burned); this.burned = roll.value = this.time;
     for (const [id, g] of this.zones) if (!list.some((z) => z[0] === id)) { this.scene.remove(g); this.zones.delete(id); }
     for (const [id, kind, x, y, z, r, left] of list) {
+      if (kind > 1) continue;
       let g = this.zones.get(id);
       if (!g) {
         g = new THREE.Group(); g.position.set(x, y, z);
         if (kind === 0) for (let n = 0; n < 17; n++) { const a = n * 2.4, q = n ? Math.sqrt(n / 17) : 0, m = new THREE.Mesh(PUFF, SMOKE[n % 2]); m.position.set(Math.cos(a) * r * 0.66 * q, (n % 3) * 0.85 - 0.55, Math.sin(a) * r * 0.66 * q); m.userData.s = r * (0.44 + (n % 4) * 0.045); g.add(m); }
-        else { const p = new THREE.Mesh(POOL, SCORCH); p.scale.setScalar(r); p.position.y = 0.035; g.add(p); for (let n = 0; n < 22; n++) { const a = n * 2.4, q = Math.sqrt((n + 0.5) / 22) * r * 0.88, m = new THREE.Mesh(FLAME, FIRE[n % 3]); m.position.set(Math.cos(a) * q, 0, Math.sin(a) * q); m.userData.s = 0.7 + (n % 5) * 0.16; g.add(m); } }
+        else { const p = new THREE.Mesh(POOL, SCORCH); p.scale.setScalar(r); p.position.y = 0.035; g.add(p); if (LITE) for (let n = 0; n < 22; n++) { const a = n * 2.4, q = Math.sqrt((n + 0.5) / 22) * r * 0.88, m = new THREE.Mesh(FLAME, FIRE[n % 3]); m.position.set(Math.cos(a) * q, 0, Math.sin(a) * q); m.userData.s = 0.7 + (n % 5) * 0.16; g.add(m); } }
         this.zones.set(id, g); this.scene.add(g);
       }
+      if (kind === 1 && !LITE && left > 0.5) for (let n = step * 130; n > Math.random(); n--) { const a = Math.random() * 6.28, q = Math.sqrt(Math.random()) * r * 0.85, hot = Math.random() < 0.8; this.fx.puff(x + Math.cos(a) * q, y + (hot ? 0.12 : 0.7), z + Math.sin(a) * q, 0, 0.6, 0, hot ? 0.42 + Math.random() * 0.3 : 0.5, hot ? 0.75 : 1.7, '#2e2825', hot ? 1 : 0, hot ? 0.9 : 0.3, hot ? 0.35 : 1, hot ? 3.4 : 1.6); if (Math.random() < 0.05) this.fx.glint(this.spark.set(x, y + 0.8, z), 16 + Math.random() * 10, 0.16); if (Math.random() < 0.05) this.fx.spray(x + Math.cos(a) * q, y + 0.3, z + Math.sin(a) * q, 0, 1, 0, 1, 3); }
+      // The solid core hides what is behind. Soft puffs around it make it look like smoke.
+      if (kind === 0 && !LITE && left > 1) for (let n = step * 52 * (total[0] - left < 1 ? 1.6 : 1); n > Math.random(); n--) { const a = Math.random() * 6.28, h = Math.random(), q = r * (0.98 - 0.4 * h * h) * Math.min(1, 0.3 + (total[0] - left) * 1.2); this.fx.puff(x + Math.cos(a) * q, y + 0.2 + h * 2.5 * Math.min(1, 0.3 + (total[0] - left) * 1.2), z + Math.sin(a) * q, Math.cos(a + 1) * 0.5, 0.35, Math.sin(a + 1) * 0.5, r * 0.27, 1.8, '#9fa3a1', 0, 0.7, 0.5); }
       const age = total[kind] - left, open = Math.min(1, age / (kind ? 0.35 : 0.7)) * Math.min(1, left / 0.8), k = open * (2 - open), t = this.time;
       g.children.forEach((c, n) => {
         const s = c.userData.s as number | undefined; if (s === undefined) { c.scale.setScalar(r * k); return; }
@@ -197,10 +268,22 @@ export class Stage {
   render(withHands: boolean, dt: number) {
     this.shake = Math.max(0, this.shake - dt * 3); this.fx.update(dt);
     paintTime(this.time);
+    moveSky(this.time); this.air?.update(this.cam.position, dt, this.renderer.getPixelRatio()); if (this.flare) this.flare.intensity *= Math.exp(-dt * 38); if (withHands) this.lightHands(dt);
+    const p = this.post; this.renderer.setRenderTarget(p?.target ?? null);
     // Everything hidden so far, such as flashes and bullet marks, is prepared up front. Otherwise the first shot would stall.
-    if (this.cold && withHands) { this.cold = false; this.renderer.compile(this.scene, this.cam); this.renderer.compile(this.hands, this.handCam); }
+    // Shaders depend on where the picture goes, so this comes after choosing the target. The hands follow when they first show.
+    if (this.cold) { this.cold = false; this.renderer.compile(this.scene, this.cam); }
+    if (this.coldHands && withHands) { this.coldHands = false; this.renderer.compile(this.hands, this.handCam); }
     this.renderer.clear(); this.renderer.render(this.scene, this.cam);
     if (withHands) { this.renderer.clearDepth(); this.renderer.render(this.hands, this.handCam); }
+    if (!p) return;
+    const v = this.sun.copy(SUN).multiplyScalar(200).add(this.cam.position).project(this.cam), ahead = v.z < 1 && this.fog.far > 100;
+    p.finish(ahead ? this.sunAt.set(v.x * 0.5 + 0.5, v.y * 0.5 + 0.5) : null, this.hurt, this.grey, this.time);
+  }
+  /** The weapon in view is drawn in the space of the camera, so sun and sky turn around it. Under a roof or behind a wall it loses the sun. */
+  private lightHands(dt: number) {
+    const c = this.cam.position, q = this.spin.copy(this.cam.quaternion).invert(); this.key.position.copy(SUN).applyQuaternion(q); this.fill.position.set(0, 1, 0).applyQuaternion(q); this.hands.environmentRotation.setFromQuaternion(q);
+    const open = !this.map.raycast(c.x, c.y, c.z, SUN.x, SUN.y, SUN.z, 60); this.lit += ((open ? 1 : 0) - this.lit) * ease(9, dt); this.key.intensity = (LITE ? 0.8 : 0.35) + 2.7 * this.lit;
   }
 }
 
@@ -209,11 +292,11 @@ export class Thumbs {
   private r: THREE.WebGLRenderer | null = null; private scene = new THREE.Scene(); private cam = new THREE.PerspectiveCamera(24, 2, 0.1, 20); private cv = document.createElement('canvas'); private done = new Map<string, string>();
   constructor() {
     this.cv.width = 280; this.cv.height = 140;
-    this.scene.add(new THREE.HemisphereLight('#fff', '#c9a87a', 2.6)); const l = new THREE.DirectionalLight('#fff', 2.4); l.position.set(2, 3, 1); this.scene.add(l);
+    this.scene.add(new THREE.HemisphereLight('#fff', '#c9a87a', LITE ? 2.6 : 0.9)); const l = new THREE.DirectionalLight('#fff', LITE ? 2.4 : 3); l.position.set(2, 3, 1); this.scene.add(l);
   }
   private shoot(key: string, make: () => THREE.Object3D, frame: (box: THREE.Box3) => void) {
     let url = this.done.get(key); if (url) return url;
-    this.r ??= new THREE.WebGLRenderer({ canvas: this.cv, alpha: true, antialias: true, preserveDrawingBuffer: true });
+    if (!this.r) { this.r = new THREE.WebGLRenderer({ canvas: this.cv, alpha: true, antialias: true, preserveDrawingBuffer: true }); if (!LITE) this.scene.environment = reflections(this.r, THEMES.peak).texture; }
     const o = make(); this.scene.add(o); o.updateMatrixWorld(true); frame(new THREE.Box3().setFromObject(o)); this.r.render(this.scene, this.cam); this.scene.remove(o);
     url = this.cv.toDataURL('image/png'); this.done.set(key, url); return url;
   }
@@ -228,19 +311,20 @@ export class Thumbs {
     if (q.kind === 'gun') return this.gun(q.gun, ITEMS.indexOf(q) + 1);
     return this.shoot(q.id, () => {
       const look: Look = [1, q.kind === 'hat' ? q.model! : 7, q.kind === 'face' ? q.model! : 6, 0], p = makeFighter(q.case === 1 ? 0 : 1, look, [0, 0, q.kind === 'suit' ? ITEMS.indexOf(q) + 1 : 0]);
-      if (q.kind !== 'suit') { const g = new THREE.Group(); p.head.position.set(0, 0, 0); g.add(p.head); return g; }
+      if (q.kind !== 'suit') { const g = new THREE.Group(); p.head.position.set(0, 0, 0); p.head.scale.setScalar(1); g.add(p.head); return g; }
       return p.root;
     }, () => {
-      const [y, d] = q.kind === 'suit' ? [0.98, 3.2] : q.kind === 'hat' ? [0.52, 2.75] : [0.32, 1.75];
+      const [y, d] = q.kind === 'suit' ? [1.02, 3.3] : q.kind === 'hat' ? [0.52, 2.75] : [0.32, 1.75];
       this.cam.position.set(d * 0.42, y + d * 0.12, -d * 0.9); this.cam.lookAt(0, y, 0);
     });
   }
   /** Somebody's head, for badges. */
   face(look: Look, role: Role) {
-    return this.shoot(`f${role}${look}`, () => { const p = makeFighter(role, look, []), g = new THREE.Group(); p.head.position.set(0, 0, 0); g.add(p.head); return g; }, () => { this.cam.position.set(0.72, 0.42, -2.35); this.cam.lookAt(0, 0.34, 0); });
+    return this.shoot(`f${role}${look}`, () => { const p = makeFighter(role, look, []), g = new THREE.Group(); p.head.position.set(0, 0, 0); p.head.scale.setScalar(1); g.add(p.head); return g; }, () => { this.cam.position.set(0.72, 0.42, -2.35); this.cam.lookAt(0, 0.34, 0); });
   }
   box(c: number) { return this.shoot(`c${c}`, () => new THREE.Mesh(caseGeo(CASES[c].colors[0], CASES[c].colors[1]), vinyl), () => { this.cam.position.set(1.7, 1.55, -2.75); this.cam.lookAt(0, 0.42, 0); }); }
   nade(kind: number) { return this.shoot(`n${kind}`, () => new THREE.Mesh(nadeGeo(kind), vinyl), () => { this.cam.position.set(0.92, 0.4, -0.66); this.cam.lookAt(0, 0.03, 0); }); }
+  sentry() { return this.shoot('sentry', sentryModel, () => { this.cam.position.set(1.9, 1.3, -2.5); this.cam.lookAt(0, 0.44, -0.08); }); }
   /** Gives the graphics memory back before a match. Finished pictures stay. */
   rest() { this.r?.dispose(); this.r?.forceContextLoss(); this.r = null; this.cv = Object.assign(document.createElement('canvas'), { width: 280, height: 140 }); }
 }

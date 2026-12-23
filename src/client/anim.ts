@@ -31,21 +31,42 @@ export interface Reload { hand: P3; clip: P3; shown: boolean; tilt: number; tap:
 export const LET_GO = 0.2, FETCHED = 0.4, SEATED = 0.64;
 const POUCH: P3 = [-0.3, -0.42, 0.24], NONE: P3 = [0, 0, 0];
 
-export function reloadAt(k: number, h: Handling): Reload {
+/** `dry` is a reload from an empty magazine, which ends with a pull on the handle. Otherwise a round is still in the barrel. */
+export function reloadAt(k: number, h: Handling, dry = true): Reload {
   if (k <= 0 || k >= 1) return { hand: h.hold, clip: NONE, shown: !h.loose, tilt: 0, tap: 0, bolt: 0, grip: 0 };
   const out = plus(h.grab, h.exit, 0.3), back: P3 = [h.handle[0], h.handle[1], h.handle[2] + h.pull];
-  const hand = path(k, [[0, h.hold], [0.1, h.grab], [LET_GO, out], [0.33, POUCH], [FETCHED, POUCH], [0.56, out], [SEATED, h.grab], [0.7, h.grab], [0.78, h.handle], [0.85, back], [0.89, h.handle], [1, h.hold]]);
+  const last: [number, P3][] = dry ? [[0.7, h.grab], [0.78, h.handle], [0.85, back], [0.89, h.handle], [1, h.hold]] : [[0.71, h.grab], [0.9, h.hold]];
+  const hand = path(k, [[0, h.hold], [0.1, h.grab], [LET_GO, out], [0.33, POUCH], [FETCHED, POUCH], [0.56, out], [SEATED, h.grab], ...last]);
   const held = (k > 0.1 && k < LET_GO) || (k >= FETCHED && k < SEATED), loose = !!h.loose;
   return {
     hand, clip: held && !(loose && k < FETCHED) ? plus(hand, h.grab, -1) : NONE,
     shown: loose ? k >= FETCHED && k < 0.7 : k < LET_GO || k >= FETCHED,
-    tilt: ramp(k, 0, 0.12) * (1 - ramp(k, 0.86, 1)), tap: Math.max(0, 1 - Math.abs(k - SEATED - 0.01) / 0.05),
-    bolt: k < 0.85 ? ramp(k, 0.78, 0.85) : 1 - ramp(k, 0.85, 0.88), grip: ramp(k, 0, 0.08) * (1 - ramp(k, 0.92, 1)),
+    tilt: ramp(k, 0, 0.12) * (1 - ramp(k, dry ? 0.86 : 0.74, 1)), tap: Math.max(0, 1 - Math.abs(k - SEATED - 0.01) / 0.05),
+    bolt: !dry ? 0 : k < 0.85 ? ramp(k, 0.78, 0.85) : 1 - ramp(k, 0.85, 0.88), grip: ramp(k, 0, 0.08) * (1 - ramp(k, 0.92, 1)),
   };
 }
 
 /** A blow with a melee weapon, `t` seconds after it began: up for a moment, down hard, then slowly back. From -0.3 to 1. */
 export const swingAt = (t: number) => (t < 0.07 ? -0.3 * ramp(t, 0, 0.07) : t < 0.17 ? -0.3 + 1.3 * ramp(t, 0.07, 0.17) : 1 - ramp(t, 0.2, 0.52));
+
+/** The free hand throws something: back over the shoulder, forward, and home again. `k` from 0 to 1, in the view's space. */
+export const THROW = 0.55, LEAVES = 0.24;
+export function tossAt(k: number, home: P3): { hand: P3; held: boolean; on: number } {
+  return { hand: path(k, [[0, home], [0.09, [-0.36, -0.24, -0.36]], [LEAVES, [-0.2, -0.07, -0.74]], [0.42, [-0.06, -0.24, -0.7]], [1, home]]), held: k > 0.03 && k < LEAVES, on: ramp(k, 0, 0.06) * (1 - ramp(k, 0.6, 1)) };
+}
+/** The free hand lifts something in front of the eyes for a moment. */
+export const SHOW = 0.95;
+export function showAt(k: number, home: P3): { hand: P3; held: boolean; on: number } {
+  const up: P3 = [-0.17, -0.2, -0.54]; return { hand: path(k, [[0, home], [0.24, up], [0.72, up], [1, home]]), held: k > 0.04 && k < 0.9, on: ramp(k, 0, 0.2) * (1 - ramp(k, 0.74, 1)) };
+}
+/** Turning a weapon over to look at it: roll, turn to the side and lift, `t` in seconds. */
+export const LOOK_OVER = 3;
+export function lookOver(t: number): { roll: number; yaw: number; up: number } {
+  const on = ramp(t, 0, 0.45) * (1 - ramp(t, LOOK_OVER - 0.45, LOOK_OVER)), flip = ramp(t, 1.15, 1.7);
+  return { roll: on * (0.55 - 1.15 * flip) + Math.sin(t * 2.2) * 0.03 * on, yaw: on * (0.95 - 1.75 * flip), up: on };
+}
+/** How a blow moves the hand: the size of the sideways arc, the thrust, and how the blade turns. Blows follow each other in this order. */
+export const BLOWS = { heavy: [{ side: 0.4, down: 1, push: 0.16, roll: 0.5 }, { side: -0.9, down: 0.45, push: 0.12, roll: -0.95 }], light: [{ side: 1.15, down: 0.35, push: 0.16, roll: 0.9 }, { side: -0.75, down: 0.3, push: 0.16, roll: -1.1 }, { side: 0.1, down: 0.1, push: 0.34, roll: 0.15 }] };
 
 /** Elbow or knee between two ends. `pole` says which way it points. */
 export function bend(s: P3, t: P3, pole: P3, a: number, b: number): P3 {
@@ -57,7 +78,9 @@ export function bend(s: P3, t: P3, pole: P3, a: number, b: number): P3 {
   return [s[0] + dx * along + px * out, s[1] + dy * along + py * out, s[2] + dz * along + pz * out];
 }
 
-export const THIGH = 0.27, SHIN = 0.24, SOLE = 0.05;
+export const THIGH = 0.38, SHIN = 0.35, SOLE = 0.05;
+/** Height of the hips while standing. */
+export const HIP = THIGH + SHIN + SOLE;
 export interface Leg { thigh: number; knee: number }
 /** One leg of a run or walk. `ph` is the step cycle and `k` how fast it goes, from 0 to 1. Knees bend while the leg swings forward. */
 export const stride = (ph: number, k: number): Leg => ({ thigh: (Math.sin(ph) * (0.42 + 0.4 * k) + 0.1 * k) * Math.min(1, k * 2.5), knee: 0.12 + (0.1 + 1.25 * Math.max(0, Math.cos(ph - 0.25)) * (0.5 + 0.5 * k)) * Math.min(1, k * 2.5) });

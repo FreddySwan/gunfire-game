@@ -1,9 +1,10 @@
 // Choosing a class: the screen with all five, the buttons that open it, and the row before a round.
-import { CLASSES, WEAPONS } from '../sim/config.ts';
+import { CLASSES, SKILLS, WEAPONS } from '../sim/config.ts';
 import { play, wake } from './audio.ts';
 import { $, el } from './hud.ts';
 import { t } from './i18n.ts';
 import { saveSettings, settings } from './input.ts';
+import { skillIcon } from './skill.ts';
 import type { Thumbs } from './view.ts';
 
 /** In the order of CLASSES, in a 24 by 24 square. */
@@ -32,7 +33,8 @@ function grid() {
   $('clsgrid').replaceChildren(...CLASSES.map((c, i) => {
     const on = i === myClass(), b = el('button', `cls${on ? ' on' : ''}`), gun = el('div', 'clsgun'), top = el('div', 'clstop'); b.setAttribute('aria-pressed', String(on));
     top.append(classIcon(i), el('b', '', t(c.name))); gun.append(picture(c.w), el('b', '', t(WEAPONS[c.w].name)), el('span', '', t(WEAPONS[c.w].blurb)));
-    b.append(top, el('p', '', t(c.blurb)), gun); b.onclick = () => { play('click'); pickClass(i); }; return b;
+    const skill = el('div', 'clskill'), second = el('div', 'clssec'); skill.append(skillIcon(i), el('b', '', t(SKILLS[i].name)), el('span', '', t(SKILLS[i].blurb))); second.append(picture(c.p), el('span', '', t(WEAPONS[c.p].name))); gun.append(second);
+    b.append(top, el('p', '', t(c.blurb)), skill, gun); b.onclick = () => { play('click'); pickClass(i); }; return b;
   }));
 }
 export const hideClasses = () => { $('cls').hidden = true; };

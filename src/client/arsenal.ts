@@ -25,8 +25,12 @@ export interface Def extends Handling {
   manual?: boolean;
   /** Barrels that spin while firing, around an axis at this height. */
   turns?: number;
+  /** Cylinder that moves on by this angle with every shot, around an axis at this height. */
+  step?: [height: number, angle: number];
   /** Swung instead of fired: no rounds and no lights. */
   melee?: boolean;
+  /** Held in one hand and swung from the wrist. */
+  light?: boolean;
 }
 
 const screw = (b: Build, x: number, y: number, z: number, r = 0.009) => { for (const s of [-1, 1]) b.tube(r, r, 0.006, '#b9c0c9', [s * x, y, z], { r: ACROSS }, 6); };
@@ -84,17 +88,30 @@ function tin(b: Build, c: string, [x, y, z]: P3, w: number, h: number, d: number
 /** A point `d` metres up the handle of the shovel, `out` in front of it. The handle leans forward. */
 const LEAN = -0.6, shaft = (d: number, out = 0, x = 0): V3 => [x, -0.06 + d * Math.cos(LEAN) + out * Math.sin(LEAN), 0.03 + d * Math.sin(LEAN) - out * Math.cos(LEAN)];
 
+/** Flat tip of a blade. */
+const point = (b: Build, c: string, p: V3, half: number, len: number, lean: number, thin: number) => { b.add(new THREE.CylinderGeometry(0, half * Math.SQRT2, len, 4, 1).rotateY(Math.PI / 4).scale(thin, 1, 1), c, p, { r: [lean, 0, 0] }); };
+/** Flat blade cut out along a line. Points are `out` towards the edge and `d` along the weapon. A bright edge looks out by `rim`. */
+function cut(b: Build, c: string, p: V3, lean: number, line: (s: THREE.Shape, rim: number) => void, thick = 0.009) {
+  for (const [rim, t, col] of [[0, thick, c], [0.008, thick * 0.4, '#e4eaec']] as const) { const s = new THREE.Shape(); line(s, rim); b.add(new THREE.ExtrudeGeometry(s, { depth: t, bevelEnabled: false, curveSegments: 10 }).translate(0, 0, -t / 2).rotateY(H), col, p, { r: [lean, 0, 0] }); }
+}
+type Spot = (d: number, out?: number, x?: number) => V3;
+/** A melee weapon for one hand. The free hand stays up as a guard. `at` is a point `d` metres along it, `out` towards the edge. */
+function blade(body: (b: Build, m: string, t: string, at: Spot, o: { r: V3 }) => void): Def {
+  const lean = -0.95, at: Spot = (d, out = 0, x = 0) => [x, -0.05 + d * Math.cos(lean) + out * Math.sin(lean), 0.02 + d * Math.sin(lean) - out * Math.cos(lean)];
+  return { muzzle: -0.35, hold: [-0.3, -0.03, -0.05], grab: [0, 0, 0], exit: [0, 0, 0], handle: [0, 0, 0], pull: 0, pips: [0, 0, 0], n: 0, melee: true, light: true, body: (b, m, t) => body(b, m, t, at, { r: [lean, 0, 0] }), clip: (b) => b.box(0.004, 0.004, 0.004, INK, at(0)), round: () => {} };
+}
+
 export const DEFS: Record<string, Def> = {
   corker: {
-    muzzle: -0.42, hold: [-0.02, -0.06, -0.02], grab: [0, -0.2, 0], exit: [0, -1, 0.15], handle: [0, 0.13, 0.03], pull: 0.07, pips: [0, 0.135, 0.02], port: [0.05, 0.09, -0.1], shell: 'brass', n: 7,
+    muzzle: -0.42, hold: [-0.02, -0.06, -0.02], grab: [0, -0.2, 0], exit: [0, -1, 0.15], handle: [0, 0.13, 0.03], pull: 0.07, pips: [0, 0.135, 0.02], port: [0.05, 0.09, -0.1], shell: 'brass', n: 11,
     body: (b, m, t) => {
-      b.soft(0.078, 0.06, 0.32, m, [0, 0.022, -0.12], {}, 0.02); b.box(0.05, 0.02, 0.13, DARK, [0, -0.012, -0.21]); b.pipe(0.032, 0.032, 0.1, STEEL, [0, 0.075, -0.33]); b.pipe(0.026, 0.026, 0.03, GUN, [0, 0.075, -0.385]); b.pipe(0.02, 0.02, 0.052, INK, [0, 0.075, -0.387]);
+      b.soft(0.078, 0.06, 0.32, m, [0, 0.022, -0.12], {}, 0.02); b.box(0.05, 0.02, 0.13, DARK, [0, -0.012, -0.21]); b.soft(0.07, 0.075, 0.1, GUN, [0, 0.082, -0.34], {}, 0.014); for (const q of [-0.315, -0.345, -0.375]) b.box(0.074, 0.03, 0.01, INK, [0, 0.095, q]); b.pipe(0.026, 0.026, 0.03, GUN, [0, 0.075, -0.385]); b.pipe(0.02, 0.02, 0.052, INK, [0, 0.075, -0.387]);
       b.soft(0.05, 0.03, 0.05, m, [0, 0.03, 0.06], {}, 0.014); screw(b, 0.041, 0.02, -0.05); screw(b, 0.041, 0.02, -0.2);
       for (const s of [-1, 1]) { b.soft(0.016, 0.17, 0.03, INK, [s * 0.03, -0.085, 0.062], { r: [0.2, 0, 0] }, 0.007); b.soft(0.016, 0.17, 0.024, INK, [s * 0.03, -0.085, -0.018], { r: [0.2, 0, 0] }, 0.007); }
       b.add(new THREE.TorusGeometry(0.042, 0.007, 6, 14, Math.PI), STEEL, [0, -0.03, -0.075], { r: [0, H, Math.PI] }); b.box(0.012, 0.04, 0.01, '#c8ced6', [0, -0.03, -0.065], { r: [0.3, 0, 0] });
     },
     bolt: (b, m, t) => { b.soft(0.084, 0.066, 0.33, m, [0, 0.086, -0.115], {}, 0.018); slots(b, 0.042, 0.086, 0.02, 4, 0.02); b.soft(0.05, 0.03, 0.07, DARK, [0.02, 0.1, -0.11], {}, 0.01); b.box(0.086, 0.012, 0.2, t, [0, 0.062, -0.16]); irons(b, 0.118, -0.25, 0.0); },
-    clip: (b, m, t) => { b.box(0.012, 0.17, 0.05, STEEL, [0, -0.085, 0.022], { r: [0.2, 0, 0] }); b.soft(0.078, 0.026, 0.1, t, [0, -0.182, 0.0], { r: [0.2, 0, 0] }, 0.01); },
+    clip: (b, m, t) => { b.box(0.012, 0.25, 0.05, STEEL, [0, -0.125, 0.014], { r: [0.2, 0, 0] }); for (const s of [-1, 1]) for (const z of [-1, 1]) b.box(0.012, 0.09, 0.01, INK, [s * 0.026, -0.215, -0.004 + z * 0.034], { r: [0.2, 0, 0] }); b.soft(0.07, 0.026, 0.1, t, [0, -0.268, -0.016], { r: [0.2, 0, 0] }, 0.01); },
     round: (b, i) => cart(b, i % 2 ? 0.013 : -0.013, -0.022 - i * 0.021, 0.036 - i * 0.0044, 1.05),
   },
   wrench: {
@@ -362,12 +379,85 @@ export const DEFS: Record<string, Def> = {
     clip: (b, m, t) => { tin(b, OLIVE, [-0.02, -0.105, -0.14], 0.13, 0.15, 0.17); b.box(0.06, 0.03, 0.08, GUN, [0, -0.02, -0.14]); },
     round: (b, i) => { const k = 7 - i, x = -0.085 + (k > 4 ? (k - 4) * 0.013 : 0), y = -0.03 + k * 0.0185; cart(b, x, y, -0.14, 1.25); b.box(0.02, 0.008, 0.02, GUN, [x, y, -0.125]); },
   },
+  // --- Second weapons ---
+  calmer: {
+    muzzle: -0.5, hold: [-0.02, -0.06, -0.02], grab: [-0.07, 0.085, -0.09], exit: [-1, 0.2, 0.1], handle: [0, 0.13, 0.05], pull: 0.06, pips: [0, 0.15, 0.03], n: 7,
+    body: (b, m, t) => {
+      b.soft(0.07, 0.09, 0.26, m, [0, 0.055, -0.06], {}, 0.026); b.box(0.074, 0.01, 0.22, t, [0, 0.035, -0.06]); b.pipe(0.016, 0.016, 0.3, STEEL, [0, 0.085, -0.32], 14); b.pipe(0.024, 0.024, 0.05, GUN, [0, 0.085, -0.47], 14); b.pipe(0.01, 0.01, 0.004, INK, [0, 0.085, -0.497], 10);
+      // Gas bottle under the barrel and a vial that glows on top
+      b.pipe(0.022, 0.022, 0.17, BONE, [0, 0.04, -0.28], 14); b.ball(0.022, BONE, [0, 0.04, -0.365], {}, 12); b.ring(0.023, 0.005, '#3f8f5a', [0, 0.04, -0.24]); b.ring(0.023, 0.005, '#3f8f5a', [0, 0.04, -0.32]); b.box(0.022, 0.05, 0.02, GUN, [0, 0.062, -0.42]);
+      b.pipe(0.015, 0.015, 0.1, '#7be0a0', [0, 0.122, -0.08], 12); for (const z of [-0.135, -0.025]) b.pipe(0.019, 0.019, 0.02, GUN, [0, 0.122, z], 12); for (const s of [-1, 1]) { b.box(0.004, 0.032, 0.011, '#3f8f5a', [s * 0.036, 0.062, 0.02]); b.box(0.004, 0.011, 0.032, '#3f8f5a', [s * 0.036, 0.062, 0.02]); }
+      b.box(0.008, 0.03, 0.012, INK, [0, 0.122, -0.46]); screw(b, 0.036, 0.03, -0.15); grip(b, 0.03);
+    },
+    bolt: (b) => { b.soft(0.05, 0.03, 0.04, GUN, [0, 0.105, 0.06], {}, 0.01); for (const s of [-1, 1]) b.box(0.014, 0.02, 0.026, STEEL, [s * 0.03, 0.105, 0.06]); },
+    // Strip of darts that goes in from the left
+    clip: (b, m, t) => { b.box(0.03, 0.012, 0.19, t, [-0.048, 0.062, -0.075]); b.box(0.03, 0.012, 0.19, t, [-0.048, 0.106, -0.075]); for (const z of [-0.168, 0.018]) b.box(0.03, 0.05, 0.01, GUN, [-0.048, 0.084, z]); },
+    round: (b, i) => { const z = -0.152 + (6 - i) * 0.0255; b.tube(0.009, 0.009, 0.034, '#7be0a0', [-0.052, 0.084, z], { r: ACROSS }, 8); b.add(new THREE.ConeGeometry(0.012, 0.018, 8), RED, [-0.073, 0.084, z], { r: [0, 0, -H] }); },
+  },
+  stub: {
+    muzzle: -0.42, hold: [0, 0.01, -0.21], grab: [0, 0.08, 0.0], exit: [-0.5, 0.4, 0.8], handle: [0.03, 0.12, 0.05], pull: 0.04, loose: true, fixed: true, pips: [0, 0.122, 0.0], port: [0.05, 0.08, -0.02], shell: 'red', n: 2,
+    body: (b, m, t) => {
+      for (const s of [-1, 1]) { b.pipe(0.031, 0.031, 0.36, STEEL, [s * 0.032, 0.075, -0.24], 16); b.pipe(0.034, 0.034, 0.025, GUN, [s * 0.032, 0.075, -0.405], 16); b.pipe(0.024, 0.024, 0.004, INK, [s * 0.032, 0.075, -0.418], 14); }
+      b.box(0.014, 0.012, 0.36, GUN, [0, 0.106, -0.24]); b.ball(0.009, BRASS, [0, 0.118, -0.4], {}, 8); b.soft(0.115, 0.085, 0.14, m, [0, 0.055, -0.0], {}, 0.024); b.box(0.119, 0.012, 0.11, t, [0, 0.03, 0.0]); b.tube(0.014, 0.014, 0.12, STEEL, [0, 0.03, -0.065], { r: ACROSS }, 10);
+      b.soft(0.092, 0.05, 0.17, WOOD, [0, 0.03, -0.2], {}, 0.022); for (let k = 0; k < 6; k++) b.box(0.094, 0.034, 0.005, '#6d4526', [0, 0.028, -0.14 - k * 0.024]);
+      // Cut-down stock wrapped in tape
+      b.soft(0.062, 0.09, 0.09, WOOD, [0, 0.01, 0.06], { r: [0.5, 0, 0] }, 0.028); b.soft(0.058, 0.15, 0.07, WOOD, [0, -0.07, 0.06], { r: [0.3, 0, 0] }, 0.026); for (let k = 0; k < 4; k++) b.soft(0.063, 0.017, 0.076, k % 2 ? INK : DARK, [0, -0.04 - k * 0.022, 0.066 - k * 0.0066], { r: [0.3, 0, 0] }, 0.006); b.add(new THREE.TorusGeometry(0.042, 0.007, 6, 14, Math.PI), STEEL, [0, -0.012, -0.03], { r: [0, H, Math.PI] }); for (const z of [-0.022, 0]) b.box(0.012, 0.034, 0.008, '#c8ced6', [0, -0.012, z - 0.012], { r: [0.3, 0, 0] });
+      hazard(b, 0.059, 0.07, 0.0, 2, 0.026);
+    },
+    bolt: (b) => { for (const s of [-1, 1]) { b.box(0.016, 0.036, 0.016, GUN, [s * 0.03, 0.108, 0.055], { r: [0.5, 0, 0] }); b.ball(0.01, STEEL, [s * 0.03, 0.125, 0.064], {}, 6); } },
+    clip: (b) => { for (const s of [-1, 1]) shotshell(b, s * 0.024, 0.08, 0.02); },
+    // Spare shells on the left show what is loaded
+    round: (b, i) => shotshell(b, -0.074, 0.07, 0.03 - i * 0.045, [0, 0, 0]),
+  },
+  judge: {
+    muzzle: -0.5, hold: [-0.02, -0.06, -0.02], grab: [-0.02, 0.05, 0.02], exit: [-0.6, -0.3, 0.8], handle: [0, 0.13, 0.05], pull: 0.03, loose: true, fixed: true, pips: [0, 0.137, -0.03], step: [0.068, Math.PI / 3], n: 6,
+    body: (b, m, t) => {
+      // Frame around the cylinder, a heavy barrel with a vented rib and a shroud
+      b.soft(0.05, 0.026, 0.19, m, [0, 0.122, -0.08], {}, 0.008); b.soft(0.05, 0.03, 0.19, m, [0, 0.008, -0.08], {}, 0.01); b.soft(0.058, 0.13, 0.05, m, [0, 0.062, 0.035], {}, 0.016); b.soft(0.056, 0.12, 0.03, m, [0, 0.066, -0.17], {}, 0.012);
+      b.soft(0.05, 0.075, 0.28, m, [0, 0.082, -0.32], {}, 0.016); b.pipe(0.026, 0.026, 0.3, STEEL, [0, 0.094, -0.34], 16); b.pipe(0.015, 0.015, 0.004, INK, [0, 0.094, -0.491], 12); b.box(0.02, 0.016, 0.28, t, [0, 0.128, -0.33]); for (let k = 0; k < 5; k++) b.box(0.052, 0.012, 0.03, INK, [0, 0.118, -0.22 - k * 0.05]); b.box(0.01, 0.026, 0.03, RED, [0, 0.146, -0.45]); b.box(0.03, 0.018, 0.012, INK, [0, 0.142, 0.04]);
+      b.soft(0.066, 0.17, 0.085, WOOD, [0, -0.075, 0.05], { r: [0.32, 0, 0] }, 0.028); b.soft(0.07, 0.03, 0.09, GUN, [0, -0.155, 0.022], { r: [0.32, 0, 0] }, 0.01); for (const s of [-1, 1]) b.tube(0.012, 0.012, 0.004, BRASS, [s * 0.034, -0.05, 0.055], { r: ACROSS }, 12); b.add(new THREE.TorusGeometry(0.042, 0.007, 6, 14, Math.PI), STEEL, [0, -0.012, -0.05], { r: [0, H, Math.PI] }); b.box(0.012, 0.038, 0.01, '#c8ced6', [0, -0.012, -0.045], { r: [0.3, 0, 0] });
+    },
+    bolt: (b, m, t) => { b.pipe(0.05, 0.05, 0.13, STEEL, [0, 0.068, -0.08], 24); for (let k = 0; k < 6; k++) { const a = (k + 0.5) * 1.0472; b.pipe(0.012, 0.012, 0.08, GUN, [Math.cos(a) * 0.05, 0.068 + Math.sin(a) * 0.05, -0.11], 8); } b.ring(0.05, 0.003, t, [0, 0.068, -0.03]); },
+    clip: (b) => { for (let k = 0; k < 6; k++) { const a = k * 1.0472; cart(b, Math.cos(a) * 0.03, 0.068 + Math.sin(a) * 0.03, 0.03, 1.1); } b.tube(0.02, 0.02, 0.03, INK, [0, 0.068, 0.06], { r: ALONG }, 10); },
+    round: (b, i) => { const a = i * 1.0472; b.pipe(0.0145, 0.0145, 0.008, BRASS, [Math.cos(a) * 0.032, 0.068 + Math.sin(a) * 0.032, -0.012], 10); b.pipe(0.005, 0.005, 0.002, INK, [Math.cos(a) * 0.032, 0.068 + Math.sin(a) * 0.032, -0.007], 6); },
+  },
+  flare: {
+    muzzle: -0.34, hold: [-0.02, -0.06, -0.02], grab: [-0.01, 0.07, 0.03], exit: [-0.4, 0.2, 1], handle: [0, 0.13, 0.04], pull: 0.04, loose: true, fixed: true, pips: [0, 0.137, -0.05], n: 1,
+    body: (b, m, t) => {
+      b.pipe(0.046, 0.046, 0.27, m, [0, 0.075, -0.185], 20); b.pipe(0.054, 0.05, 0.04, t, [0, 0.075, -0.315], 20); b.pipe(0.036, 0.036, 0.004, INK, [0, 0.075, -0.337], 16); for (let k = 0; k < 4; k++) b.ring(0.046, 0.004, INK, [0, 0.075, -0.13 - k * 0.04]); b.soft(0.084, 0.1, 0.12, GUN, [0, 0.06, 0.0], {}, 0.024); b.box(0.088, 0.012, 0.1, t, [0, 0.04, 0.0]); b.tube(0.013, 0.013, 0.1, STEEL, [0, 0.026, -0.05], { r: ACROSS }, 10); hazard(b, 0.0445, 0.085, 0.0, 3, 0.03); b.box(0.012, 0.03, 0.014, INK, [0, 0.135, -0.29]); b.box(0.03, 0.014, 0.012, INK, [0, 0.118, 0.045]);
+      grip(b, 0.03, -0.08, m); b.ring(0.022, 0.005, STEEL, [0, -0.19, 0.0], { r: [0, H, 0] }); b.soft(0.03, 0.05, 0.1, m, [0, 0.022, -0.12], {}, 0.012);
+    },
+    bolt: (b) => { b.box(0.018, 0.04, 0.018, STEEL, [0, 0.118, 0.055], { r: [0.5, 0, 0] }); },
+    clip: (b) => { b.tube(0.032, 0.032, 0.09, RED, [0, 0.075, 0.03], { r: ALONG }, 14); b.tube(0.034, 0.034, 0.02, BRASS, [0, 0.075, 0.075], { r: ALONG }, 14); },
+    round: (b) => { b.pipe(0.034, 0.034, 0.008, BRASS, [0, 0.075, 0.064], 14); b.pipe(0.008, 0.008, 0.004, INK, [0, 0.075, 0.07], 8); },
+  },
+  // --- Other shapes of the melee weapon, which skins bring along ---
+  knife: blade((b, m, t, at, o) => {
+    b.soft(0.034, 0.13, 0.042, INK, at(0), o, 0.014); for (let k = 0; k < 5; k++) b.soft(0.037, 0.009, 0.045, DARK, at(-0.045 + k * 0.022), o, 0.004); b.soft(0.036, 0.022, 0.05, t, at(-0.07), o, 0.01); b.soft(0.03, 0.018, 0.105, t, at(0.074), o, 0.007);
+    b.box(0.009, 0.19, 0.044, m, at(0.175), o); b.box(0.004, 0.18, 0.016, '#dfe5e8', at(0.17, 0.027), o); for (let k = 0; k < 6; k++) b.box(0.008, 0.012, 0.012, STEEL, at(0.105 + k * 0.02, -0.025), { r: [o.r[0] + 0.5, 0, 0] }); b.box(0.011, 0.12, 0.007, INK, at(0.16, -0.004), o);
+    point(b, m, at(0.299), 0.024, 0.06, o.r[0], 0.19);
+  }),
+  machete: blade((b, m, t, at, o) => {
+    b.soft(0.036, 0.15, 0.046, WOOD, at(0), o, 0.014); for (const d of [-0.04, 0, 0.04]) b.tube(0.008, 0.008, 0.039, BRASS, at(d), { r: ACROSS }, 8); b.soft(0.038, 0.03, 0.062, WOOD, at(-0.078, 0.008), o, 0.012); b.soft(0.034, 0.02, 0.06, t, at(0.08), o, 0.007);
+    cut(b, m, at(0), o.r[0], (q, e) => { q.moveTo(-0.022, 0.085); q.lineTo(0.024 + e, 0.085); q.quadraticCurveTo(0.024 + e, 0.24, 0.042 + e, 0.34); q.quadraticCurveTo(0.05 + e, 0.44, -0.012, 0.5 + e); q.lineTo(-0.03, 0.43); q.lineTo(-0.026, 0.2); q.closePath(); }); for (let k = 0; k < 7; k++) b.box(0.0085, 0.012, 0.012, STEEL, at(0.24 + k * 0.024, -0.028), { r: [o.r[0] + 0.6, 0, 0] }); b.box(0.011, 0.17, 0.006, t, at(0.28, -0.008), o);
+    b.ring(0.03, 0.006, OLIVE, at(-0.12), { r: [0, H, 0] });
+  }),
+  axe: blade((b, m, t, at, o) => {
+    b.tube(0.017, 0.02, 0.42, INK, at(0.08), o, 12); for (let k = 0; k < 6; k++) b.tube(0.022, 0.022, 0.012, t, at(-0.1 + k * 0.026), o, 12); b.soft(0.044, 0.03, 0.05, t, at(-0.135), o, 0.012);
+    // Head: a wide blade in front and a spike behind
+    b.soft(0.036, 0.085, 0.07, GUN, at(0.29), o, 0.012); cut(b, m, at(0.29), o.r[0], (q, e) => { q.moveTo(0.02, -0.032); q.quadraticCurveTo(0.075, -0.04, 0.1, -0.1 - e * 0.5); q.quadraticCurveTo(0.15 + e * 1.6, -0.01, 0.112, 0.085 + e * 0.5); q.quadraticCurveTo(0.075, 0.035, 0.02, 0.034); q.closePath(); }, 0.016); b.add(new THREE.ConeGeometry(0.024, 0.1, 4), m, at(0.29, -0.08), { r: [o.r[0] + H, 0, 0] }); for (const d of [0.27, 0.31]) b.tube(0.008, 0.008, 0.04, BRASS, at(d), { r: ACROSS }, 8); b.box(0.028, 0.03, 0.03, t, at(0.29, 0.055), o);
+  }),
+  talon: blade((b, m, t, at, o) => {
+    b.ring(0.026, 0.009, t, at(-0.092), { r: [0, H, 0] }); b.soft(0.032, 0.12, 0.04, INK, at(-0.005), o, 0.014); for (const d of [-0.03, 0.0, 0.03]) b.tube(0.0075, 0.0075, 0.035, t, at(d), { r: ACROSS }, 8); b.soft(0.034, 0.02, 0.055, GUN, at(0.06), o, 0.008);
+    // Blade that curves forwards to a point
+    cut(b, m, at(0), o.r[0], (q, e) => { q.moveTo(-0.022, 0.066); q.quadraticCurveTo(-0.03, 0.2, 0.05, 0.27); q.quadraticCurveTo(0.09, 0.3, 0.15 + e, 0.305); q.quadraticCurveTo(0.075 + e, 0.255, 0.048 + e, 0.2); q.quadraticCurveTo(0.024 + e, 0.14, 0.022 + e, 0.066); q.closePath(); }); cut(b, INK, at(0), o.r[0], (q) => { q.moveTo(-0.01, 0.09); q.quadraticCurveTo(-0.012, 0.18, 0.03, 0.232); q.quadraticCurveTo(0.0, 0.17, 0.002, 0.09); q.closePath(); }, 0.0105);
+  }),
 };
 
 /** Main colour and trim without a skin. */
 export const PAINT: Record<string, [string, string]> = {
   popper: ['#4b5257', '#c8743a'], rattler: ['#59633f', '#2b2f33'], chugger: ['#3a4043', '#59633f'], knocker: ['#3f4548', '#c8743a'],
   postcard: ['#59633f', '#363d29'], lobber: ['#4a5236', '#2b2f33'], honker: ['#5d666b', '#363d29'], popcorn: ['#8c5a34', '#3a3f42'], woofer: ['#b9a27a', '#5a4c34'], labeler: ['#3f6f94', '#2b3640'], hose: ['#dfe6e8', '#3f6f94'],
-  corker: ['#3a4043', '#59633f'], wrench: ['#4a5236', '#2b2f33'], washer: ['#24282b', '#5f3f78'], organ: ['#4a5236', '#8f7f58'], rocket: ['#59633f', '#363d29'],
+  corker: ['#3a4043', '#c8743a'], calmer: ['#d9ddd6', '#3f8f5a'], stub: ['#5d666b', '#33383b'], judge: ['#8f989c', '#33383b'], flare: ['#d9622b', '#33383b'], wrench: ['#4a5236', '#2b2f33'], washer: ['#24282b', '#5f3f78'], organ: ['#4a5236', '#8f7f58'], rocket: ['#59633f', '#363d29'],
   spearhead: ['#b9a27a', '#e9a92c'], lifeline: ['#d9ddd6', '#3f8f5a'], sapper: ['#8f7f58', '#33383b'], ghost: ['#5b6447', '#2f3527'], bastion: ['#555c4a', '#9c5527'],
 };

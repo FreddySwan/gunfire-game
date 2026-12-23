@@ -2,15 +2,15 @@
 import * as THREE from 'three';
 import { RAIDER, WEAPONS, type Look, type Role } from '../sim/config.ts';
 import type { Gear } from '../sim/items.ts';
-import { THIGH, clamp, plantAt, ramp, reach, squat, stride, disarmAt, type Leg, type P3 } from './anim.ts';
-import { SHOULDER, UNDER, makeFighter, outline, place, type Rigged } from './body.ts';
+import { HIP, THIGH, clamp, plantAt, ramp, reach, squat, stride, disarmAt, type Leg, type P3 } from './anim.ts';
+import { HEAD, SHOULDER, UNDER, makeFighter, outline, place, type Rigged } from './body.ts';
 import { LITTER, type Fx } from './fx.ts';
 import { GOLDEN, Gun } from './guns.ts';
 import { ease } from './rig.ts';
 import { Kick } from './sway.ts';
 
 export interface Pose {
-  x: number; y: number; z: number; yaw: number; pitch: number; alive: boolean; ground: boolean; using: boolean; gold: boolean; carrier: boolean; weapon: number; reloading?: boolean; slide?: boolean; sprint?: boolean; blind?: boolean;
+  x: number; y: number; z: number; yaw: number; pitch: number; alive: boolean; ground: boolean; using: boolean; gold: boolean; carrier: boolean; weapon: number; reloading?: boolean; slide?: boolean; sprint?: boolean; blind?: boolean; guard?: boolean; dash?: boolean;
   /** Seconds that a reload takes. */
   load?: number;
   /** Share of the magazine that is left, and how far along planting or disarming is. */
@@ -34,11 +34,22 @@ const shadowMat = new THREE.ShaderMaterial({
 const tmp = new THREE.Vector3(), hand = new THREE.Vector3(), q0 = new THREE.Quaternion(), q1 = new THREE.Quaternion(), tmpQ = new THREE.Quaternion(), m0 = new THREE.Matrix4(), GRIP = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.22, 0, 0)), LIMP = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.5, 0, 0)), PRESS = new THREE.Quaternion().setFromEuler(new THREE.Euler(-1.15, 0, 0)), AT_REST: Leg = { thigh: 0, knee: 0 };
 const SIZE = 1.15;
 
+/** A joint that is pushed, swings past its rest a little and comes back. */
+class Spring {
+  v = 0; private speed = 0;
+  push(by: number) { this.speed += by; }
+  update(dt: number, stiff = 260, damp = 17) { for (let left = Math.min(dt, 0.1); left > 0; left -= 0.012) { const h = Math.min(left, 0.012); this.speed += (-stiff * this.v - damp * this.speed) * h; this.v += this.speed * h; } return this.v; }
+}
+const around = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
+
 export class FighterView {
   readonly parts: Rigged; readonly group = new THREE.Group(); fx: Fx | null = null; tag: THREE.Sprite | null = null;
   private gun: Gun | null = null; private gunKey = ''; private shadow: THREE.Mesh; private flat: THREE.SkinnedMesh;
   private walk = 0; private speed = 0; private lx = NaN; private lz = 0; private vx = 0; private vz = 0; private legYaw = 0; private back = 1; private time = Math.random() * 9;
-  private kick = new Kick(); private ready = 0; private reload = 0; private slid = 0; private rush = 0; private daze = 0; private air = 0; private land = 0; private stair = 0; private fallV = 0; private wasY = 0; private work = 0; private workT = 0; private workK = 0; private dead = 0; private fell = 0; private way = 1;
+  private kick = new Kick(); private ready = 0; private reload = 0; private slid = 0; private rush = 0; private daze = 0; private air = 0; private land = 0; private stair = 0; private fallV = 0; private wasY = 0; private work = 0; private workT = 0; private workK = 0; private dead = 0; private fell = 0; private way = 1; private twist = 0;
+  private jolt = { x: new Spring(), z: new Spring(), head: new Spring() }; private struck = { from: 0, at: -9 };
+  /** Way the feet point. They stay where they are until the body has turned too far, then step around. */
+  private face = NaN; private stepping = false; private step = 0; private px = 0; private pz = 0; private gain = 0; private sway = 0; private braced = 0; private burst = 0;
 
   constructor(readonly role: Role, look: Look, blob: THREE.Material, readonly gear: Gear = []) {
     this.parts = makeFighter(role, look, gear); this.group.add(this.parts.root); this.parts.root.rotation.order = 'YXZ'; this.parts.head.rotation.order = 'YXZ'; this.parts.aim.rotation.order = 'YXZ'; this.parts.chest.rotation.order = 'YXZ';
@@ -49,9 +60,14 @@ export class FighterView {
     const c = document.createElement('canvas'); c.width = 256; c.height = 56; const g = c.getContext('2d')!;
     g.font = '700 32px Rubik, sans-serif'; g.textAlign = 'center'; g.lineWidth = 7; g.strokeStyle = 'rgba(0,0,0,.6)'; g.strokeText(name, 128, 38); g.fillStyle = color; g.fillText(name, 128, 38);
     this.tag = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), depthTest: false, fog: false, sizeAttenuation: false }));
-    this.tag.scale.set(0.22, 0.048, 1); this.tag.position.y = 2.25; this.tag.renderOrder = 5; this.group.add(this.tag);
+    this.tag.scale.set(0.22, 0.048, 1); this.tag.position.y = 2.2; this.tag.renderOrder = 5; this.group.add(this.tag);
   }
   recoil() { if (!this.gun?.def.melee) this.kick.shot(); this.ready = 2.5; this.gun?.fire(); }
+  /** Hit by a shot that flew in the direction `from`, given as a yaw. */
+  flinch(head: boolean, from?: number) {
+    const a = around((from ?? this.parts.root.rotation.y + Math.PI) - this.parts.root.rotation.y), k = head ? 1.5 : 1;
+    this.jolt.x.push(-Math.cos(a) * 3.4 * k); this.jolt.z.push(Math.sin(a) * 2.6 * k + (Math.random() - 0.5)); this.jolt.head.push(-Math.cos(a) * (head ? 9 : 3)); if (from !== undefined) this.struck = { from, at: this.time };
+  }
   /** Frees what belongs to this figure alone. The models are shared and stay. */
   dispose() { this.group.removeFromParent(); this.shadow.geometry.dispose(); (this.flat.material as THREE.Material).dispose(); this.parts.skin.skeleton.dispose(); this.gun?.dispose(); const m = this.tag?.material; m?.map?.dispose(); m?.dispose(); }
   get pace() { return this.speed; }
@@ -63,7 +79,7 @@ export class FighterView {
   private arm(p: Pose) {
     const key = `${p.weapon}${p.gold}`; if (key === this.gunKey) return;
     this.gunKey = key; this.gun?.dispose(); const g = this.gun = new Gun(WEAPONS[p.weapon].id, p.gold ? GOLDEN : this.gear[3 + p.weapon]);
-    g.mesh.scale.setScalar(SIZE); this.parts.gun.clear(); this.parts.gun.add(g.mesh);
+    g.mesh.scale.setScalar(SIZE); g.mesh.traverse((o) => { o.receiveShadow = true; }); this.parts.gun.clear(); this.parts.gun.add(g.mesh);
     g.onShell = (kind) => { if (!this.fx || !this.group.visible) return; const m = g.mesh; m.updateWorldMatrix(true, false); this.fx.shell(kind, tmp.set(...g.port).applyMatrix4(m.matrixWorld), new THREE.Vector3().setFromMatrixColumn(m.matrixWorld, 0).normalize()); };
     g.onDrop = (clip) => this.toss(clip, -0.3, 0.4, LITTER);
   }
@@ -80,10 +96,11 @@ export class FighterView {
     const rise = p.y - this.wasY; if (p.ground && this.air < 0.3 && Math.abs(rise) > 0.06 && Math.abs(rise) < 0.7) this.stair -= rise; this.stair *= Math.exp(-dt * 14);
     this.group.position.set(p.x, p.y + this.stair, p.z);
     if (Number.isNaN(this.lx)) { this.lx = p.x; this.lz = p.z; }
-    if (dt > 0) { let vx = (p.x - this.lx) / dt, vz = (p.z - this.lz) / dt; const v = Math.hypot(vx, vz), lim = v > 11 ? 0 : 1; vx *= lim; vz *= lim; const e = ease(14, dt); this.vx += (vx - this.vx) * e; this.vz += (vz - this.vz) * e; this.lx = p.x; this.lz = p.z; }
+    if (dt > 0) { let vx = (p.x - this.lx) / dt, vz = (p.z - this.lz) / dt; const v = Math.hypot(vx, vz), lim = v > 21 ? 0 : 1; vx *= lim; vz *= lim; const e = ease(14, dt); this.vx += (vx - this.vx) * e; this.vz += (vz - this.vz) * e; this.lx = p.x; this.lz = p.z; }
     this.speed = Math.hypot(this.vx, this.vz);
     const to = (v: number, on: boolean | undefined, rate: number) => v + ((on ? 1 : 0) - v) * ease(rate, dt), live = p.alive;
-    this.slid = to(this.slid, p.slide && live, 13); this.rush = to(this.rush, p.sprint && live, 8); this.daze = to(this.daze, p.blind && live, 10); this.kick.update(dt); this.ready -= dt;
+    this.slid = to(this.slid, p.slide && live, 13); this.rush = to(this.rush, p.sprint && live, 8); this.daze = to(this.daze, p.blind && live, 10); this.kick.update(dt); this.ready -= dt; this.braced = to(this.braced, p.guard && live, 9); this.burst = to(this.burst, p.dash && live, p.dash ? 24 : 6);
+    const jx = this.jolt.x.update(dt), jz = this.jolt.z.update(dt), jh = this.jolt.head.update(dt, 300, 14);
 
     // Landing bends the knees by as much as the fall was fast.
     if (dt > 0) { const vy = (p.y - this.wasY) / dt; if (p.ground && this.air > 0.5 && this.fallV < -2) this.land = clamp(-this.fallV / 13, 0.15, 1); if (!p.ground) this.fallV = Math.max(-14, Math.min(14, vy)); else this.fallV = 0; this.wasY = p.y; }
@@ -91,7 +108,9 @@ export class FighterView {
 
     // Knocked out: the knees give way, then the body tips over and settles.
     if (live) { this.dead = 0; this.fell = to(this.fell, false, 9); } else {
-      if (!this.dead) { this.way = Math.sin(t * 77) > -0.35 ? 1 : -1; const g = gun.mesh.clone(); g.visible = true; this.toss(g, 0.8, 2.2, 6); }
+      if (!this.dead) { const recent = t - this.struck.at < 0.6, a = around(this.struck.from - p.yaw);
+        // Falls the way the last shot pushed, and turns a little on the way down.
+        this.way = recent ? (Math.cos(a) < 0.25 ? 1 : -1) : Math.sin(t * 77) > -0.35 ? 1 : -1; this.twist = (recent ? -Math.sin(a) * 0.8 : 0) + Math.sin(t * 53) * 0.45; const g = gun.mesh.clone(); g.visible = true; this.toss(g, 0.8, 2.2, 6); }
       this.dead += dt; const k = clamp((this.dead - 0.1) / 0.5); this.fell = k < 1 ? k * k : 1 - Math.sin(clamp((this.dead - 0.6) / 0.28) * Math.PI) * 0.07;
     }
     const f = this.fell; q.gun.visible = live;
@@ -104,37 +123,45 @@ export class FighterView {
     // --- Legs ---
     const sy = Math.sin(p.yaw), cy = Math.cos(p.yaw), ahead = -(this.vx * sy + this.vz * cy), side = this.vx * cy - this.vz * sy, k = clamp(this.speed / 5), go = clamp(this.speed / 1.2);
     let turn = 0, back = 1; if (this.speed > 0.5) { turn = -Math.atan2(side, ahead); if (Math.abs(turn) > (this.back < 0 ? 1.65 : 1.95)) { turn -= Math.sign(turn) * Math.PI; back = -1; } }
-    this.back = back; this.legYaw += (turn - this.legYaw) * ease(11, dt); this.walk += this.speed * dt * (2.75 - 0.35 * this.rush) * back;
-    const ph = this.walk, s = Math.sin(ph), idle = 1 - go, sit = 0.02 + 0.11 * this.land + (live ? 0 : 0.26 * ramp(this.dead, 0, 0.22) * (1 - f)), low = squat(sit);
-    const legs = [stride(ph, k), stride(ph + Math.PI, k)].map((l, n): Leg => {
-      const left = n === 0; let a = l.thigh * go + low.thigh + (left ? 0.2 : -0.16) * idle, b = l.knee * go + low.knee + (left ? 0.12 : 0.1) * idle;
+    this.back = back; this.legYaw += (turn - this.legYaw) * ease(11, dt);
+    // Speeding up leans the body into the movement, braking leans it back.
+    if (dt > 0) { const e = ease(9, dt), ax = (this.vx - this.px) / dt, az = (this.vz - this.pz) / dt; this.gain += (clamp(-(ax * sy + az * cy) / 60, -0.17, 0.2) - this.gain) * e; this.sway += (clamp((ax * cy - az * sy) / 70, -0.14, 0.14) - this.sway) * e; this.px = this.vx; this.pz = this.vz; }
+    // Standing still, the feet keep their place while the body looks around.
+    if (Number.isNaN(this.face)) this.face = p.yaw;
+    let off = around(this.face - p.yaw); const planted = go < 0.35 && p.ground && live && w < 0.05 && this.slid < 0.05;
+    if (!planted) { this.stepping = false; off *= Math.exp(-dt * 13); } else { if (Math.abs(off) > 0.8) this.stepping = true; if (this.stepping) { off -= clamp(off * ease(10, dt), -5 * dt, 5 * dt); if (Math.abs(off) < 0.07) this.stepping = false; } off = clamp(off, -1.25, 1.25); }
+    this.face = p.yaw + off; this.step = to(this.step, this.stepping, 14);
+    this.walk += this.speed * dt * (2.55 - 0.3 * this.rush) * back + this.step * dt * 11;
+    const pace = Math.max(go, this.step * 0.5), ph = this.walk, s = Math.sin(ph), idle = 1 - pace, shift = (Math.sin(t * 0.55) + Math.sin(t * 0.23 + 2)) * 0.5 * idle * (live ? 1 : 0), sit = 0.025 + 0.17 * this.land + 0.09 * this.braced + 0.07 * this.burst + (live ? 0 : 0.26 * ramp(this.dead, 0, 0.22) * (1 - f)), low = squat(sit);
+    const legs = [stride(ph, Math.max(k, this.step * 0.28)), stride(ph + Math.PI, Math.max(k, this.step * 0.28))].map((l, n): Leg => {
+      const left = n === 0; let a = l.thigh * pace + low.thigh + (left ? 0.2 : -0.16) * idle, b = l.knee * pace + low.knee + (left ? 0.12 : 0.1) * idle;
       const blend = (x: number, y: number, m: number) => { a += (x - a) * m; b += (y - b) * m; };
       // In the air one knee comes up. A slide puts one leg out in front.
-      blend(left ? 0.95 : 0.12, left ? 1.35 : 0.75 + (moon ? s * 0.3 : 0), this.air * (1 - f)); blend(left ? 1.5 : 1.25, left ? 0.12 : 1.75, this.slid); blend(left ? 1.52 : -0.02, left ? 1.5 : 1.58, w); blend(left ? 0.45 : 0.06, left ? 0.75 : 0.12, f * 0.9);
+      blend(left ? 0.95 : 0.12, left ? 1.35 : 0.75 + (moon ? s * 0.3 : 0), this.air * (1 - f)); blend(left ? 1.5 : 1.25, left ? 0.12 : 1.75, this.slid); blend(left ? 1.73 : -0.8, left ? 1.73 : 0.8, w); blend(left ? 0.45 : 0.06, left ? 0.75 : 0.12, f * 0.9);
       return { thigh: a, knee: b };
     });
-    const ground = Math.max(reach(legs[0]), reach(legs[1])), up = 0.035 * k * Math.abs(s) * (1 - w);
+    const ground = Math.max(reach(legs[0]), reach(legs[1])), up = 0.04 * k * Math.abs(s) * (1 - w), hipYaw = (this.legYaw * 0.5 + off * 0.8) * (1 - w) + s * 0.13 * k;
     // On one knee the shin lies on the floor, so the hip is a thigh's length above it.
-    q.body.position.y = (ground + (0.56 - ground) * this.air + up) * (1 - w) * (1 - this.slid) + (THIGH + 0.075) * w + 0.27 * this.slid * (1 - w); q.body.position.x = s * 0.012 * k;
+    q.body.position.y = (ground + (HIP - ground) * this.air + up) * (1 - w) * (1 - this.slid) + (THIGH * 0.7 + 0.08) * w + 0.27 * this.slid * (1 - w); q.body.position.x = s * 0.014 * k + shift * 0.026;
     [q.legL, q.legR].forEach((g, n) => {
-      const l = legs[n] ?? AT_REST, yaw = this.legYaw * (1 - w) * (1 - this.slid); g.thigh.rotation.set(l.thigh, yaw * (0.85 + 0.15 * go) + (n ? -0.16 : 0.12) * idle, (n ? 0.055 : -0.055) * (1 + idle + w * 1.5 + f * 3)); g.shin.rotation.x = -l.knee;
+      const l = legs[n] ?? AT_REST, yaw = (this.legYaw + off) * (1 - w) * (1 - this.slid), hx = n ? 0.108 : -0.108; g.thigh.position.set(hx * Math.cos(hipYaw), 0, -hx * Math.sin(hipYaw)); g.thigh.rotation.set(l.thigh, yaw * (0.85 + 0.15 * go) + (n ? -0.16 : 0.12) * idle, (n ? 0.055 : -0.055) * (1 + idle + w * 1.5 + f * 3 + this.braced * 1.6) - shift * 0.036 * idle); g.shin.rotation.x = -l.knee;
       // The sole stays level on the ground and the toes point down behind.
       g.foot.rotation.x = clamp(l.knee - l.thigh - 0.05, -0.5, 0.45) * (1 - this.air * 0.6) - Math.max(0, l.knee - 0.9) * 0.35;
     });
     if (w > 0.5) q.legR.foot.rotation.x = -0.9;
 
     // --- Trunk and head ---
-    const r = gun.update(dt, p.ammo ?? 1, (this.reload = p.reloading && live ? this.reload + dt / (p.load ?? WEAPONS[p.weapon].reload) : 0)), blow = gun.swing * (live ? 1 : 0), breath = Math.sin(t * 1.9) * 0.007, busy = r.tilt, lean = 0.1 * k * Math.sign(ahead) * Math.min(1, Math.abs(ahead) / 3) + 0.2 * this.rush + 0.07 * this.land, still = (1 - w) * (1 - f);
-    q.root.rotation.set(this.way * 1.52 * f + 0.45 * this.slid * (1 - f), p.yaw, 0); q.root.position.y = 0.15 * f;
-    q.hips.rotation.set(-lean * 0.4, this.legYaw * 0.5 * (1 - w) + s * 0.13 * k, s * 0.03 * k);
-    q.chest.position.y = breath * still; q.chest.rotation.set(-lean - 0.3 * w + this.kick.v * 0.05 * still + p.pitch * 0.18 * still, (-0.42 + this.legYaw * 0.16 - s * 0.12 * k - busy * 0.26 + blow * 0.5) * still, (-s * 0.035 * k - side * 0.012) * still);
-    q.head.scale.setScalar(bigHead ? 2 : 1);
-    q.head.rotation.set(p.pitch * 0.6 * still + lean * 0.8 - q.chest.rotation.x * 0.4 - busy * 0.32 - 0.2 * w - 0.35 * this.daze + 0.25 * f * this.way, -q.chest.rotation.y - busy * 0.5 + Math.sin(t * 7) * 0.14 * this.daze + 0.5 * f, -0.09 * still * (1 - busy));
+    const r = gun.update(dt, p.ammo ?? 1, (this.reload = p.reloading && live ? this.reload + dt / (p.load ?? WEAPONS[p.weapon].reload) : 0)), blow = gun.swing * (live ? 1 : 0), breath = Math.sin(t * 1.9) * 0.0095, busy = r.tilt, lean = 0.1 * k * Math.sign(ahead) * Math.min(1, Math.abs(ahead) / 3) + 0.2 * this.rush + 0.2 * this.land + this.gain + 0.12 * this.braced + 0.38 * this.burst, still = (1 - w) * (1 - f);
+    q.root.rotation.set(this.way * 1.52 * f + 0.45 * this.slid * (1 - f), p.yaw + this.twist * f, 0.12 * this.twist * f); q.root.position.y = 0.13 * f;
+    q.hips.rotation.set(-lean * 0.4, hipYaw, s * 0.045 * k + shift * 0.06 - this.sway * 0.4);
+    q.chest.position.y = breath * still; q.chest.rotation.set(-lean - 0.3 * w + this.kick.v * 0.05 * still + p.pitch * 0.18 * still + jx + Math.sin(t * 1.9 + 0.6) * 0.008 * still, (-0.42 + off * 0.22 + this.legYaw * 0.16 - s * 0.12 * k - busy * 0.26 + blow * 0.5) * still, (-s * 0.045 * k - side * 0.012 - this.sway - shift * 0.04) * still + jz);
+    const big = bigHead ? 2 : 1; q.head.scale.set(HEAD[0] * big, HEAD[1] * big, HEAD[2] * big);
+    q.head.rotation.set(p.pitch * 0.6 * still + lean * 0.8 - q.chest.rotation.x * 0.4 - busy * 0.32 - 0.2 * w - 0.35 * this.daze + 0.25 * f * this.way + jh + this.gain * 0.5, -q.chest.rotation.y - busy * 0.5 + Math.sin(t * 7) * 0.14 * this.daze + 0.5 * f, -0.09 * still * (1 - busy) + this.sway * 0.6 - jz * 0.5);
 
     // --- Weapon ---
     const raise = clamp(this.ready * 3) * (1 - this.rush);
-    q.aim.position.set(0, 0.5 + breath * 1.4 + Math.cos(ph * 2) * 0.012 * k, 0);
-    q.aim.rotation.set((p.pitch + 0.08 * busy - 0.4 * this.rush - 0.35 * this.daze) * still, (-busy * 0.72 + 0.62 * this.rush) * still, 0);
+    q.aim.position.set(jz * -0.2, 0.5 + breath * 1.4 + Math.cos(ph * 2) * 0.014 * k - 0.07 * this.land - 0.05 * this.braced, -jx * 0.25 - lean * 0.12);
+    q.aim.rotation.set((p.pitch + jx * 0.5 + 0.08 * busy - 0.4 * this.rush - 0.35 * this.daze) * still, (-busy * 0.72 + 0.62 * this.rush) * still, 0);
     // Swung out to the right while loading, where the third-person camera can see it past the body. Slung on the back while both hands are needed.
     q.gun.position.set(0.15 - 0.1 * busy + Math.sin(w * Math.PI) * 0.35, -0.03 + 0.045 * raise + busy * 0.02 + r.tap * 0.03 + s * 0.008 * k, -0.33 + this.kick.v * 0.065 + 0.03 * raise - blow * 0.14);
     q.gun.rotation.set(this.kick.v * 0.09 - blow * 1.25 + r.tilt * 0.14 - r.tap * 0.06, 0, r.tilt * 0.5 + s * 0.03 * k - (gun.def.melee ? 0.5 * (1 - Math.max(0, blow)) : 0));

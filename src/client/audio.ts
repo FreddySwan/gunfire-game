@@ -69,17 +69,24 @@ const SHOTS: ((o: AudioNode) => void)[] = [
   (o) => { hiss(o, 1300, 1, 0.07, 0.7); tone(o, 'sine', 190, 70, 0.06, 0.6); clack(o, 3300, 0.035, 0.35); },
   (o) => { bang(o, 0.7, 1500, 0.8); clack(o, 1800, 0.05, 0.3); },
   (o) => { hiss(o, 700, 0.4, 0.65, 1.3); tone(o, 'sawtooth', 130, 420, 0.4, 0.3); tone(o, 'sine', 95, 40, 0.25, 1.1); },
-  (o) => { bang(o, 0.3, 3000, 0.45); },
+  (o) => { bang(o, 0.2, 3100, 0.3); clack(o, 3700, 0.03, 0.2); },
   (o) => { hiss(o, 620, 1.1, 0.18, 0.8); tone(o, 'triangle', 2100, 1900, 0.16, 0.1, 0.06); },
   (o) => { bang(o, 0.48, 2700, 0.6); clack(o, 3600, 0.045, 0.25); },
   (o) => { bang(o, 0.17, 3300, 0.25); tone(o, 'sine', 620, 520, 0.03, 0.12); },
   (o) => { bang(o, 0.85, 1250, 0.7); clack(o, 1500, 0.07, 0.5); },
   (o) => { hiss(o, 1050, 0.9, 0.1, 0.85); tone(o, 'sine', 150, 50, 0.1, 0.9); hiss(o, 520, 0.6, 0.4, 0.14, 0.05); clack(o, 2700, 0.06, 0.3); },
   (o) => { bang(o, 0.45, 1750, 0.6); clack(o, 2300, 0.04, 0.3); },
+  (o) => { hiss(o, 2300, 1.4, 0.07, 0.55); tone(o, 'sine', 900, 380, 0.06, 0.35); clack(o, 3000, 0.05, 0.25); },
+  (o) => { bang(o, 1.05, 1350, 1.1); hiss(o, 420, 0.5, 0.25, 0.7, 0.01, 'lowpass'); },
+  (o) => { bang(o, 0.95, 1900, 1.2); clack(o, 2500, 0.16, 0.35); },
+  (o) => { hiss(o, 1500, 0.6, 0.3, 0.8); tone(o, 'sawtooth', 260, 900, 0.3, 0.16); tone(o, 'sine', 160, 60, 0.12, 0.9); },
 ];
 export function shot(w: number, at: At) { const o = out(at ? 0.55 : 0.5, at); if (o) SHOTS[w]?.(o); }
 
-export type Sfx = 'shell' | 'bolt' | 'hit' | 'head' | 'lucky' | 'hurt' | 'ko' | 'boom' | 'finale' | 'jump' | 'reload' | 'crate' | 'dud' | 'plant' | 'click' | 'win' | 'lose' | 'spin' | 'tick' | 'ammo' | 'bonk' | 'empty' | 'live' | 'step' | 'foot' | 'reel' | 'coin' | 'spring' | 'toss' | 'slide' | 'flour' | 'glitter' | 'burn' | 'smash';
+export type Sfx = 'shell' | 'bolt' | 'hit' | 'head' | 'lucky' | 'hurt' | 'ko' | 'boom' | 'finale' | 'jump' | 'reload' | 'crate' | 'dud' | 'plant' | 'click' | 'win' | 'lose' | 'spin' | 'tick' | 'ammo' | 'bonk' | 'empty' | 'live' | 'step' | 'foot' | 'reel' | 'coin' | 'spring' | 'toss' | 'slide' | 'flour' | 'glitter' | 'burn' | 'smash' | 'armor' | 'metal' | 'guard' | 'kill' | 'dash' | 'heal' | 'deploy' | 'scan' | 'shield' | 'sentry' | 'scrap';
+/** So that a burst of hits does not add up to one loud noise. */
+let lastHit = -1;
+const soon = () => { const n = ctx!.currentTime; if (n - lastHit < 0.035) return true; lastHit = n; return false; };
 export function play(s: Sfx, at: At = null) {
   const o = out(0.6, at); if (!o) return;
   const notes = (n: number[], gap: number, type: OscillatorType = 'triangle', v = 0.4) => n.forEach((f, i) => tone(o, type, f, f, gap * 2.2, v, i * gap));
@@ -92,8 +99,20 @@ export function play(s: Sfx, at: At = null) {
     case 'glitter': hiss(o, 3600, 0.4, 0.22, 1.9); tone(o, 'sine', 150, 45, 0.18, 1.3); tone(o, 'sine', 3300, 3250, 0.9, 0.12, 0.05); break;
     case 'smash': hiss(o, 900, 0.7, 0.2, 1.4); for (const d of [0, 0.05, 0.11, 0.19, 0.3]) hiss(o, 1500 - d * 2400, 3, 0.05, 0.9 - d * 1.6, d); tone(o, 'triangle', 170, 60, 0.16, 0.8); break;
     case 'burn': tone(o, 'triangle', 1900, 500, 0.08, 0.5); hiss(o, 900, 0.5, 1.4, 0.9); break;
-    case 'hit': tone(o, 'triangle', 900, 700, 0.05, 0.4); break;
-    case 'head': tone(o, 'triangle', 1400, 1100, 0.09, 0.5); break;
+    // A dull thud with a click for a body, a crack with a ring for a helmet, a clang for armour.
+    case 'hit': if (soon()) break; hiss(o, 1900, 1.6, 0.03, 0.85); tone(o, 'triangle', 760, 420, 0.055, 0.5); tone(o, 'sine', 210, 90, 0.06, 0.45); break;
+    case 'head': hiss(o, 4200, 1.2, 0.03, 0.9); tone(o, 'triangle', 2100, 1750, 0.13, 0.5); tone(o, 'sine', 3150, 2900, 0.2, 0.2, 0.008); tone(o, 'sine', 260, 90, 0.08, 0.7); break;
+    case 'armor': if (soon()) break; hiss(o, 3000, 2.5, 0.035, 0.7); tone(o, 'triangle', 1280, 1190, 0.08, 0.32); tone(o, 'sine', 190, 90, 0.05, 0.4); break;
+    case 'metal': if (soon()) break; tone(o, 'triangle', 640, 610, 0.09, 0.32); tone(o, 'sine', 1730, 1690, 0.07, 0.16); hiss(o, 3600, 3, 0.02, 0.5); break;
+    case 'guard': if (soon()) break; tone(o, 'sine', 540, 480, 0.14, 0.4); tone(o, 'sine', 1080, 990, 0.1, 0.16); break;
+    case 'kill': hiss(o, 2600, 0.9, 0.05, 1); tone(o, 'sine', 170, 48, 0.2, 1.1); tone(o, 'triangle', 1050, 1050, 0.08, 0.35, 0.03); tone(o, 'triangle', 1575, 1575, 0.2, 0.32, 0.1); break;
+    case 'dash': hiss(o, 1100, 0.7, 0.24, 1.3); hiss(o, 3000, 0.8, 0.12, 0.5, 0.02); tone(o, 'sine', 130, 330, 0.16, 0.5); break;
+    case 'heal': notes([523, 659, 784], 0.09, 'sine', 0.42); hiss(o, 2400, 0.6, 0.5, 0.16, 0.05); break;
+    case 'deploy': clack(o, 1500, 0, 1.2); clack(o, 2300, 0.13, 1.1); clack(o, 2900, 0.26, 1.1); tone(o, 'sawtooth', 160, 420, 0.32, 0.16, 0.08); tone(o, 'square', 1320, 1320, 0.05, 0.12, 0.46); break;
+    case 'scan': tone(o, 'sine', 1480, 700, 0.55, 0.45); tone(o, 'sine', 1480, 700, 0.5, 0.18, 0.28); tone(o, 'sine', 90, 50, 0.3, 0.6); break;
+    case 'shield': tone(o, 'sawtooth', 110, 330, 0.3, 0.2); tone(o, 'sine', 330, 660, 0.35, 0.4); hiss(o, 1700, 1, 0.3, 0.35); break;
+    case 'sentry': bang(o, 0.14, 2700, 0.35); clack(o, 2100, 0.03, 0.3); break;
+    case 'scrap': tone(o, 'sine', 140, 38, 0.3, 1.2); hiss(o, 1200, 0.6, 0.3, 1.2); for (const d of [0.08, 0.17, 0.3]) { clack(o, 2600 - d * 3000, d, 1); tone(o, 'triangle', 900 - d * 900, 800 - d * 900, 0.07, 0.25, d); } break;
     case 'lucky': notes([880, 1175, 1568, 2093], 0.05, 'triangle', 0.45); break;
     case 'hurt': tone(o, 'sine', 190, 80, 0.14, 0.9); break;
     case 'ko': tone(o, 'square', 500, 90, 0.25, 0.25); hiss(o, 4200, 1, 0.3, 0.3); break;
