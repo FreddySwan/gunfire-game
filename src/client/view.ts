@@ -11,6 +11,7 @@ import { paintTime } from './paint.ts';
 import { PLANT_SIDE, clamp, plantAt, ramp, unplugAt, type P3 } from './anim.ts';
 import { UNDER, makeArms, makeFighter, place, type Arm } from './body.ts';
 import { Gun } from './guns.ts';
+import { Sway, type Motion } from './sway.ts';
 import { vinyl } from './look.ts';
 import { ammoGeo, boomboxGeo, caseGeo, crateGeo, nadeGeo } from './models.ts';
 
@@ -30,7 +31,7 @@ const blobTex = () => {
 
 export class Stage {
   renderer: THREE.WebGLRenderer; scene = new THREE.Scene(); cam = new THREE.PerspectiveCamera(70, 1, 0.08, 500); fx: Fx;
-  hands = new THREE.Scene(); handCam = new THREE.PerspectiveCamera(58, 1, 0.02, 10); private handRoot = new THREE.Group(); private handKey = ''; private handKick = 0; private handGun: Gun | null = null; private arms: { L: Arm; R: Arm } | null = null; private handBox: THREE.Mesh; private sway = 0; private aimed = 0; private handWork = 0; private handWorkT = 0; private boxes: THREE.Mesh[] = [];
+  hands = new THREE.Scene(); handCam = new THREE.PerspectiveCamera(58, 1, 0.02, 10); private handRoot = new THREE.Group(); private handKey = ''; private handGun: Gun | null = null; private arms: { L: Arm; R: Arm } | null = null; private handBox: THREE.Mesh; private sway = new Sway(); /** Counts up while a weapon is brought into view. */ private drawn = 1; private aimed = 0; private handWork = 0; private handWorkT = 0; private boxes: THREE.Mesh[] = [];
   blob: THREE.Material; bomb: THREE.Mesh; private crates = new Map<number, THREE.Group>(); private jars = new Map<number, THREE.Mesh>(); private fog = new THREE.Fog('#cfe9dc', 60, 230); private beam: THREE.Mesh;
   /** Share of a full sprint or slide, which widens the view a little. */
   rush = 0;
@@ -60,7 +61,7 @@ export class Stage {
     }
     const { group, fog } = buildLevel(m); this.map = m; this.level = group; if (this.fx) { this.fx.map = m; this.fx.clean(); }
     this.boxes = m.ammoSpots.map(([x, z], i) => { const b = new THREE.Mesh(ammoGeo(), vinyl); b.position.set(x, m.floorAt(x, z), z); b.rotation.y = i * 1.3; group.add(b); return b; }); this.clear = fog; this.scene.add(group);
-    this.renderer.shadowMap.needsUpdate = true; this.setFog(false);
+    this.renderer.shadowMap.needsUpdate = true; this.cold = true; this.setFog(false);
   }
   resize() {
     const w = innerWidth, h = innerHeight; this.renderer.setPixelRatio(Math.min(devicePixelRatio, this.lite ? 1 : 2) * this.ratio); this.renderer.setSize(w, h, false);
@@ -108,22 +109,23 @@ export class Stage {
   }
 
   /** The weapon and both arms as their owner sees them. `work` is the share of planting or unplugging that is done, or -1. */
-  handsUpdate(role: Role, look: Look, gear: Gear, weapon: number, skin: number, dt: number, moving: number, reload: number, yawV: number, ammo: number, zoom: number, work: number) {
+  handsUpdate(role: Role, look: Look, gear: Gear, weapon: number, skin: number, dt: number, motion: Motion, reload: number, ammo: number, zoom: number, work: number) {
     const key = `${role},${weapon},${skin},${look[3]},${gear[2]}`;
     if (key !== this.handKey) {
+      if (!this.handKey.startsWith(`${role},${weapon},`)) this.drawn = 0;
       this.handKey = key; this.handRoot.clear(); this.handGun?.dispose(); for (const a of this.arms ? [this.arms.L, this.arms.R] : []) this.hands.remove(a.upper, a.fore, a.hand);
       const g = this.handGun = new Gun(WEAPONS[weapon].id, skin); this.handRoot.add(g.mesh); this.arms = makeArms(role, look, gear); for (const a of [this.arms.L, this.arms.R]) this.hands.add(a.upper, a.fore, a.hand);
       g.onShell = (kind) => this.fx.shell(kind, this.handWorld(g.port), new THREE.Vector3(1, 0.1, 0).applyQuaternion(this.cam.quaternion));
       g.onDrop = (clip) => { const m = new THREE.Matrix4().multiplyMatrices(this.cam.matrixWorld, g.mesh.matrixWorld); clip.applyMatrix4(m); clip.userData.size = 1; const s = this.cam.rotation.y; this.fx.drop(clip, -Math.cos(s) * 0.9, -2.2, Math.sin(s) * 0.9, 5); };
     }
     const g = this.handGun!, arms = this.arms!, narrow = this.cam.aspect < 1, r = g.update(dt, ammo, reload);
-    this.sway += dt * 9 * moving; this.handKick = Math.max(0, this.handKick - dt * 8); this.breath += dt;
+    const v = this.sway; v.update(motion, dt); this.breath += dt; this.drawn = Math.min(1, this.drawn + dt / 0.32); const kick = v.kick.v, away = 1 - ramp(this.drawn, 0, 1), blow = g.swing;
     this.aimed += ((zoom > 1 && reload <= 0 ? 1 : 0) - this.aimed) * ease(13, dt);
     // Reload and work bring the hands to the middle of the view. Aiming lines the sights up just below the crosshair.
     const a = this.aimed, busy = r.tilt, on = work >= 0; this.handWork += ((on ? 1 : 0) - this.handWork) * ease(9, dt); this.handWorkT = on ? this.handWorkT + dt : 0;
-    const w = this.handWork, sway = moving * (1 - a * 0.8), tall = g.def.exit[1] > 0 ? 1 : 0, base: P3 = [(narrow ? 0.14 : 0.25) * (1 - a), -0.25 + 0.03 * a - tall * (0.045 + 0.15 * busy), -0.56 + 0.06 * a];
-    this.handRoot.position.set(base[0] + Math.cos(this.sway) * 0.011 * sway - clamp(yawV * 0.02, -0.05, 0.05) - busy * (narrow ? 0.05 : 0.12), base[1] + busy * 0.035 + r.tap * 0.03 + Math.abs(Math.sin(this.sway)) * 0.014 * sway - this.rush * 0.06 - w * 0.7 + Math.sin(this.breath * 1.9) * 0.003, base[2] + this.handKick * (0.075 - 0.03 * a) - busy * 0.04);
-    this.handRoot.rotation.set(this.handKick * 0.13 * (1 - a * 0.6) + busy * (0.28 - 0.2 * tall) - r.tap * 0.08, 0.05 * (1 - a) + busy * 0.42 + this.rush * 0.4, busy * -0.42 - clamp(yawV * 0.03, -0.08, 0.08)); this.handRoot.updateMatrix();
+    const w = this.handWork, calm = 1 - a * 0.8, tall = g.def.exit[1] > 0 ? 1 : 0, base: P3 = [(narrow ? 0.14 : 0.25) * (1 - a), -0.25 + 0.03 * a - tall * (0.045 + 0.15 * busy), -0.56 + 0.06 * a];
+    this.handRoot.position.set(base[0] + v.stepX * 0.011 * calm + v.turn * 0.045 * calm - blow * (narrow ? 0.05 : 0.12) - busy * (narrow ? 0.05 : 0.12), base[1] + busy * 0.035 + r.tap * 0.03 + v.stepY * 0.014 * calm - v.tilt * 0.03 * calm - v.lift * 0.0045 * calm - away * 0.34 + blow * 0.07 - this.rush * 0.06 - w * 0.7 + Math.sin(this.breath * 1.9) * 0.003, base[2] + kick * (0.07 - 0.03 * a) - busy * 0.04 - blow * 0.16);
+    this.handRoot.rotation.set(kick * 0.13 * (1 - a * 0.6) - v.tilt * 0.05 * calm - away * 0.7 - blow * 0.72 + busy * (0.28 - 0.2 * tall) - r.tap * 0.08, 0.05 * (1 - a) - v.turn * 0.06 * calm + busy * 0.42 + this.rush * 0.4, busy * -0.42 + v.turn * 0.07 * calm + blow * 0.5); this.handRoot.updateMatrix();
     const M = this.handRoot.matrix, turn = new THREE.Quaternion().setFromRotationMatrix(M), grip = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.22, 0, 0)), press = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.95, 0, 0));
     const kind = role === RAIDER, floor = -0.42 - 0.75 * (1 - ramp(w, 0.2, 1)), job = w > 0.02 ? (kind ? plantAt(Math.max(0.38, work), this.handWorkT, floor) : unplugAt(clamp(work), this.handWorkT, [0, floor, -0.62])) : null, from = kind ? 0.8 * (1 - ramp(work, 0.04, 0.34)) : 0, set = (p: P3): THREE.Vector3 => new THREE.Vector3(p[0] - (kind ? PLANT_SIDE : 0), p[1] - from, p[2] - 0.15);
     this.handBox.visible = !!job && w > 0.05; if (job) { this.handBox.position.copy(set(job.box)); this.handBox.rotation.set(0.22, kind ? job.spin : Math.PI, 0); this.handBox.scale.setScalar(0.9); }
@@ -131,9 +133,9 @@ export class Stage {
     if (job) { right.lerp(set(job.right), w); left.lerp(set(job.left), w); qr.slerp(press, w); ql.slerp(press, w); }
     place(arms.R, 1, [0.36 - a * 0.16, -0.5, -0.12], right, qr, [0.8, -1, 0.3]); place(arms.L, -1, [-0.12 * (1 - a) - 0.12 * w, -0.52, -0.3 + 0.1 * w], left, ql, [-0.8, -1, 0.1]);
   }
-  private breath = 0;
-  handsKick() { this.handKick = 1; }
-  handsFire() { this.handKick = 1; this.handGun?.fire(); }
+  private breath = 0; private cold = true;
+  handsKick() { this.sway.kick.shot(); }
+  handsFire(size: number) { if (!this.handGun?.def.melee) this.sway.kick.shot(size); this.handGun?.fire(); }
   /** A point on the first-person weapon, in the world. */
   private handWorld(p: P3) { return new THREE.Vector3(...p).applyMatrix4(this.handRoot.matrixWorld).applyQuaternion(this.cam.quaternion).add(this.cam.position); }
   handMuzzleWorld() { return this.handWorld([0, 0.06, this.handGun?.muzzle ?? -0.5]); }
@@ -190,6 +192,8 @@ export class Stage {
   render(withHands: boolean, dt: number) {
     this.shake = Math.max(0, this.shake - dt * 3); this.fx.update(dt);
     paintTime(this.time);
+    // Everything hidden so far, such as flashes and bullet marks, is prepared up front. Otherwise the first shot would stall.
+    if (this.cold && withHands) { this.cold = false; this.renderer.compile(this.scene, this.cam); this.renderer.compile(this.hands, this.handCam); }
     this.renderer.clear(); this.renderer.render(this.scene, this.cam);
     if (withHands) { this.renderer.clearDepth(); this.renderer.render(this.hands, this.handCam); }
   }

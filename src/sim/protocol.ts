@@ -44,4 +44,6 @@ export interface Self {
   ammo: number; spare: number; mag: number; reload: number; nades: number[]; blind: number; perk: number; luck: number; use: number; can: string; cards: Card[]; picked: number;
   /** Match points, and the offer chosen for this round or -1. */
   pts: number; buy: number;
+  /** Main weapon, pistol, melee: weapon, rounds loaded or -1 when it needs none, spare rounds. `slot` is the one in the hands. */
+  slots: number[][]; slot: number;
 }

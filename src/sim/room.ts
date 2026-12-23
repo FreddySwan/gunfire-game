@@ -1,6 +1,6 @@
 // One game room: lobby, seats and the running match. The server uses it with
 // WebSockets and solo play uses it directly inside the page.
-import { OFFERS, PLANT_TIME, PERKS, SQUAD_SIZE, TICK, UNPLUG_TIME, RAIDER, cleanLook, type Look } from './config.ts';
+import { OFFERS, PLANT_TIME, PERKS, SQUAD_SIZE, TICK, UNPLUG_TIME, RAIDER, WEAPONS, cleanLook, type Look } from './config.ts';
 import { NO_GEAR, dress, type Gear, type Profile, type Reward, type Tally } from './items.ts';
 import { BOT_NAMES, botPerson, cleanBadge, nobody, type Person } from './people.ts';
 import { LARGE, MAPS, RANDOM_MAP } from './map.ts';
@@ -84,7 +84,7 @@ export class Room {
     const seq = num(c.seq, 0, 1e9);
     const last = f.queue.length ? f.queue[f.queue.length - 1].seq : f.ack;
     if (seq <= last) return;
-    f.queue.push({ seq, mx: num(c.mx, -1, 1), mz: num(c.mz, -1, 1), yaw: num(c.yaw, -1e4, 1e4), pitch: num(c.pitch, -1.5, 1.5), ay: num(c.ay, -1e4, 1e4), ap: num(c.ap, -1.5, 1.5), b: num(c.b, 0, 511) | 0, rt: num(c.rt, 0, 1e9) });
+    f.queue.push({ seq, mx: num(c.mx, -1, 1), mz: num(c.mz, -1, 1), yaw: num(c.yaw, -1e4, 1e4), pitch: num(c.pitch, -1.5, 1.5), ay: num(c.ay, -1e4, 1e4), ap: num(c.ap, -1.5, 1.5), b: num(c.b, 0, 2047) | 0, rt: num(c.rt, 0, 1e9) });
     if (f.queue.length > BACKLOG) f.queue.splice(0, f.queue.length - BACKLOG);
   }
 
@@ -200,7 +200,7 @@ export class Room {
       ack: f.ack, x: f.x, y: f.y, z: f.z, vx: f.vx, vy: f.vy, vz: f.vz, ground: f.ground, jumps: f.jumps, held: f.held, slide: f.slide, run: f.run,
       speed: e.speed, gravity: e.gravity, mj: e.jumps, frozen: e.frozen,
       ammo: f.ammo, spare: f.spare, mag: w.magOf(f), reload: r2(f.reloadT), nades: f.nades, blind: r2(f.blindT), perk: f.perk, luck: r2(w.luckOf(f)),
-      use: r2(f.using / need), can: can ?? '', cards: f.cards, picked: f.picked, pts: f.points, buy: f.buy,
+      use: r2(f.using / need), can: can ?? '', cards: f.cards, picked: f.picked, pts: f.points, buy: f.buy, slot: f.slot, slots: w.carried(f).map((p) => [p.w, WEAPONS[p.w].kind === 'melee' ? -1 : p.ammo, p.spare]),
     };
   }
 }

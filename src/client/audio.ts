@@ -64,6 +64,8 @@ const SHOTS: ((o: AudioNode) => void)[] = [
   (o) => { hiss(o, 4200, 0.9, 0.08, 0.75); tone(o, 'triangle', 480, 160, 0.06, 0.55); },
   (o) => { const f = [262, 330, 392, 523][Math.floor(Math.random() * 4)]; tone(o, 'square', f, f, 0.09, 0.22); tone(o, 'sine', 130, 60, 0.08, 0.7); hiss(o, 1200, 0.8, 0.06, 0.5); },
   (o) => { tone(o, 'sine', 300, 1500, 0.35, 0.45); hiss(o, 1600, 0.5, 0.35, 1.1); },
+  (o) => { tone(o, 'sine', 420, 980, 0.05, 0.9); hiss(o, 1500, 1.4, 0.05, 0.7); },
+  (o) => { hiss(o, 520, 1.1, 0.2, 0.9); hiss(o, 1300, 1.6, 0.11, 0.5, 0.05); },
 ];
 export function shot(w: number, at: At) { const o = out(at ? 0.55 : 0.5, at); if (o) SHOTS[w]?.(o); }
 

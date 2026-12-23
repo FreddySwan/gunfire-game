@@ -9,7 +9,7 @@ import './style.css';
 import './menu.css';
 import './hud.css';
 import * as THREE from 'three';
-import { BTN, EYE, HEAD_R, NADES, NADE_BITS, HEAD_Y, LOOK, RAIDER, TICK, WALK, WEAPONS, cleanLook, lookSize, ZONES, type Look, type Role } from '../sim/config.ts';
+import { BTN, EYE, HEAD_R, NADES, NADE_BITS, SLOT_BITS, SWITCH_TIME, HEAD_Y, LOOK, RAIDER, TICK, WALK, WEAPONS, cleanLook, lookSize, ZONES, type Look, type Role } from '../sim/config.ts';
 import { dress, ITEMS, readProfile, type Gear, type Profile, type Reward, type Tally } from '../sim/items.ts';
 import { LARGE, MAPS, RANDOM_MAP, type GameMap } from '../sim/map.ts';
 import { moveBody, sprintOf, type Body, type Cmd } from '../sim/move.ts';
@@ -17,13 +17,14 @@ import { FLAG, type FighterRow, type ServerMsg, type Snap } from '../sim/protoco
 import { angDiff, dirOf, lowOf, rampOf, spreadOf, tossFrom, veiled, type GameEvent } from '../sim/world.ts';
 import { me as account, setupAccount } from './account.ts';
 import * as audio from './audio.ts';
-import { $, Hud, drawMap, toast } from './hud.ts';
+import { $, Hud, drawMap, nextSlot, toast } from './hud.ts';
 import { collect, detect, getLang, setLang, t as tr, type Lang } from './i18n.ts';
 import { Input, saveSettings, settings } from './input.ts';
 import { setMood, setMusic, sting } from './music.ts';
 import { onlineLink, soloLink, type Link } from './net.ts';
 import { drawMe, drawProfile, hideLevelUp, myPerson, openCard, setupProfile } from './profile.ts';
 import { ease } from './rig.ts';
+import { heft } from './sway.ts';
 import { drawWallet, setupVault, showReward } from './vault.ts';
 import { SEATED } from './anim.ts';
 import { FighterView, Stage, Thumbs, type Pose } from './view.ts';
@@ -42,7 +43,7 @@ let yawTo = 0, pitchTo = 0, softYaw = 0, softPitch = 0;
 const kick = { y: 0, p: 0, toY: 0, toP: 0, rest: 9 };
 const steps: number[] = Array(8).fill(0); let gap = 4;
 const face = (y: number, p: number) => { yaw = yawTo = softYaw = spYaw = y; pitch = pitchTo = softPitch = spPitch = p; Object.assign(kick, { y: 0, p: 0, toY: 0, toP: 0 }); };
-let yaw = 0, pitch = 0, aimYaw = 0, aimPitch = 0, fireT = 0, fireHeld = false, heat = 0, reloadLeft = 0, onFoe = 0, camBack = 3, watch = -1, stepD = 0, lastRound = 0, showScore = false, wasAlive = true;
+let yaw = 0, pitch = 0, aimYaw = 0, aimPitch = 0, fireT = 0, fireHeld = false, heat = 0, reloadLeft = 0, reloadOf = -1, onFoe = 0, camBack = 3, watch = -1, stepD = 0, lastRound = 0, showScore = false, wasAlive = true;
 const now = () => performance.now() / 1000;
 const muzzleTmp = new THREE.Vector3();
 
@@ -133,7 +134,7 @@ function onEvent(e: GameEvent, s: Snap) {
     case 'plant': stage.bomb.rotation.y = s.f[n('i')][4] + Math.PI; hud.banner(tr('Boombox planted'), tr('Site {s}', { s: n('site') ? 'B' : 'A' }), 2.4); audio.play('plant'); break;
     case 'ammo': if (mine) { toast(tr('Ammo refilled')); audio.play('ammo'); } else audio.play('ammo', at(n('i'))); break;
     case 'points': if (mine) { hud.gain(n('n')); if (s.ph === 'live') audio.play('coin'); } break;
-    case 'bonk': audio.play('bonk', mine ? null : at(n('i'))); views[n('i')]?.recoil(); if (mine) stage.handsKick(); break;
+    case 'bonk': if (!mine) { audio.shot(s.f[n('i')][9], at(n('i'))); views[n('i')]?.recoil(); } break;
     case 'pickup': if (mine) hud.banner(tr('You carry the Boombox!'), tr('Take it to A or B, then hold Plant'), 3); break;
     case 'dropped': if (s.roles[you < 4 ? 0 : 1] === RAIDER) toast(tr('The Boombox was dropped')); break;
     case 'reload': if (mine) { audio.play('reload'); const long = WEAPONS[s.f[you][9]].reload * 1000, later = (k: number, sound: audio.Sfx) => setTimeout(() => { if (playing && snap && snap.me.reload > 0) audio.play(sound); }, long * k); later(SEATED, 'ammo'); later(0.83, 'bolt'); } break;
@@ -186,7 +187,7 @@ function pump(rt: number, fire: boolean) {
   const s = snap!, d = input.down, alive = (s.f[you][8] & FLAG.alive) !== 0;
   const c: Cmd = {
     seq: ++seq, mx: +input.mx.toFixed(2), mz: +input.mz.toFixed(2), yaw: +yaw.toFixed(4), pitch: +pitch.toFixed(4), ay: +aimYaw.toFixed(4), ap: +aimPitch.toFixed(4), rt: +rt.toFixed(3),
-    b: (fire ? BTN.fire : 0) | (d.jump ? BTN.jump : 0) | (d.reload ? BTN.reload : 0) | (d.use ? BTN.use : 0) | (input.toss ? BTN.jar | (input.nade << NADE_BITS) : 0) | (d.slide ? BTN.slide : 0) | (input.zoom ? BTN.zoom : 0),
+    b: (fire ? BTN.fire : 0) | (d.jump ? BTN.jump : 0) | (d.reload ? BTN.reload : 0) | (d.use ? BTN.use : 0) | (input.toss ? BTN.jar | (input.nade << NADE_BITS) : 0) | (d.slide ? BTN.slide : 0) | (input.zoom ? BTN.zoom : 0) | ((input.slot + 1) << SLOT_BITS),
   };
   if (alive) {
     prev = { x: body.x, y: body.y, z: body.z }; const g = body.ground, was = body.slide;
@@ -199,7 +200,7 @@ function pump(rt: number, fire: boolean) {
     // Own shots look and sound immediately; the server decides what they hit.
     const w = WEAPONS[s.f[you][9]]; fireT = Math.max(0, fireT - TICK);
     if (fire && fireT <= 0 && s.me.ammo > 0 && s.me.reload <= 0 && s.me.use <= 0 && s.ph !== 'draw') {
-      fireT = 1 / (w.rate * rampOf(w, heat)); audio.shot(s.f[you][9], null); views[you]?.recoil(); stage.handsFire(); stage.fx.flash(firstPerson() ? stage.handMuzzleWorld() : views[you]!.muzzleAt());
+      fireT = 1 / (w.rate * rampOf(w, heat)); audio.shot(s.f[you][9], null); views[you]?.recoil(); stage.handsFire(heft(w.kick)); if (w.kind !== 'melee') stage.fx.flash(firstPerson() ? stage.handMuzzleWorld() : views[you]!.muzzleAt());
       // Thumbs correct slower than a mouse, so touch gets a little less.
       const k = (input.zoom ? 0.7 : 1) * (input.touch ? 0.8 : 1) * (Math.hypot(body.vx, body.vz) > 3 ? 1.2 : 1);
       kick.toP = Math.min(0.32, kick.toP + w.kick * k); kick.toY += (Math.random() * 2 - 1) * w.sway * k; kick.rest = 0;
@@ -208,7 +209,7 @@ function pump(rt: number, fire: boolean) {
     if (fire && !fireHeld && s.me.ammo <= 0 && s.me.spare <= 0 && s.ph === 'live') audio.play('empty');
     fireHeld = fire;
   }
-  input.toss = false;
+  input.toss = false; input.slot = -1;
   link!.send({ t: 'cmd', c: [c] }); link!.tick();
 }
 
@@ -260,7 +261,10 @@ function frame(ts = performance.now()) {
   kick.p += (kick.toP - kick.p) * ease(26, dt); kick.y += (kick.toY - kick.y) * ease(26, dt);
   yaw = softYaw + kick.y; pitch = Math.min(1.45, softPitch + kick.p);
 
-  reloadLeft = s.me.reload <= 0 ? 0 : Math.abs(reloadLeft - dt - s.me.reload) > 0.15 ? s.me.reload : Math.max(0.01, reloadLeft - dt);
+  // Runs on its own and is only nudged towards the server's, whose updates arrive unevenly. The last moment plays to its end.
+  const w0 = WEAPONS[s.f[you][9]]; if (s.f[you][9] !== reloadOf) { reloadOf = s.f[you][9]; reloadLeft = 0; fireT = SWITCH_TIME; heat = 0; if (w0.kind === 'melee') input.zoom = false; }
+  if (s.me.reload <= 0) reloadLeft = reloadLeft > 0.3 ? 0 : Math.max(0, reloadLeft - dt);
+  else { const gone = reloadLeft - dt; reloadLeft = reloadLeft <= 0 || Math.abs(gone - s.me.reload) > 0.4 ? s.me.reload : Math.max(0.01, gone + (s.me.reload - gone) * ease(3, dt)); }
   const w = WEAPONS[s.f[you][9]], loaded = alive && reloadLeft > 0 ? 1 - reloadLeft / w.reload : 0, reach = w.kind === 'honk' ? 8 : w.range * 0.8;
   onFoe = assist && settings.auto && lastAim && lastAim.foe >= 0 && lastAim.dist < reach && w.kind !== 'lob' && s.me.ammo > 0 ? onFoe + dt : 0;
   const fire = input.down.fire || onFoe > 0.13;
@@ -301,7 +305,7 @@ function frame(ts = performance.now()) {
   stage.aimArc(aiming ? tossFrom({ x: f[1], y: f[2], z: f[3], vx: body.vx, vz: body.vz, slide: body.slide }, aimYaw, aimPitch, toss.speed) : null, toss.fuse, !!toss.splat, s.tw === 1);
   audio.setEar(f[1], f[3], yaw); audio.groove(s.b.s === 'planted' && s.ph === 'live', s.b.t, { x: s.b.x, z: s.b.z });
   const showHands = alive && firstPerson() && zoom < 2;
-  if (showHands) stage.handsUpdate(roleOf(you), looks[you], gears[you] ?? [], s.f[you][9], s.f[you][8] & FLAG.gold ? -1 : gears[you]?.[3 + s.f[you][9]] ?? 0, dt, Math.min(1, Math.hypot(body.vx, body.vz) / 5) * (body.ground ? 1 : 0), loaded, turn / Math.max(dt, 0.001), s.me.ammo / s.me.mag, zoom, s.me.use > 0 ? s.me.use : -1);
+  if (showHands) stage.handsUpdate(roleOf(you), looks[you], gears[you] ?? [], s.f[you][9], s.f[you][8] & FLAG.gold ? -1 : gears[you]?.[3 + s.f[you][9]] ?? 0, dt, { yaw: softYaw, pitch: softPitch, pace: Math.min(1, Math.hypot(body.vx, body.vz) / 5), ground: body.ground, up: body.vy }, loaded, s.me.ammo / s.me.mag, zoom, s.me.use > 0 ? s.me.use : -1);
   stage.render(showHands, dt);
   hud.frame(s, dt, focus === you ? yaw : f[4], { x: f[1], z: f[3] }, you);
   hud.ring(s.ph === 'draw' ? 0 : loaded, reloadLeft);
@@ -355,7 +359,7 @@ function show(id: string) { for (const s of ['menu', 'lobby', 'board', 'pause', 
 let covered = false;
 function startPlay() {
   dressing = false; undress(); $('detail').hidden = true;
-  WEAPONS.forEach((_, i) => { thumbs.gun(i, hud.skinOf(i)); thumbs.gun(i, -1); }); thumbs.rest();
+  WEAPONS.forEach((_, i) => { thumbs.gun(i); thumbs.gun(i, hud.skinOf(i)); thumbs.gun(i, -1); }); thumbs.rest();
   playing = true; snap = null; snaps = []; offset = -Infinity; late = 0.02; paying = false; hud.ping(0); pending = []; seq = 0; acc = 0; lastRound = 0; wasAlive = true; lastAim = null; gap = 4; crossWas = ''; dropViews();
   for (const c of cast) stage.scene.remove(c.v.group); castIn = false;
   hideLevelUp(); hud.outBy(-1); hud.watching(-1);
@@ -449,7 +453,7 @@ const sound = () => { audio.setVolume(settings.sfx, settings.mute); setMusic(set
 musicV.value = String(settings.music); sfxV.value = String(settings.sfx); musicV.oninput = () => { settings.music = +musicV.value; saveSettings(); audio.wake(); sound(); }; sfxV.oninput = () => { settings.sfx = +sfxV.value; saveSettings(); sound(); }; sfxV.onchange = () => { audio.wake(); audio.play('coin'); };
 sens.value = String(settings.sens); auto.checked = settings.auto; mute.checked = settings.mute; const lite = $<HTMLInputElement>('lite'); lite.checked = settings.lite; lite.onchange = () => { settings.lite = lite.checked; saveSettings(); stage.setLite(lite.checked); }; sound();
 sens.oninput = () => { settings.sens = +sens.value; saveSettings(); }; auto.onchange = () => { settings.auto = auto.checked; saveSettings(); }; mute.onchange = () => { settings.mute = mute.checked; saveSettings(); sound(); };
-hud.onCard = (i) => link?.send({ t: 'card', i }); hud.onBuy = (i) => link?.send({ t: 'buy', i }); input.onCard = (i) => { if (snap?.ph === 'draw') hud.choose(i); else hud.pickNade(i); }; input.onNade = (i) => hud.pickNade(i); hud.onNade = (i) => { input.nade = i; };
+hud.onCard = (i) => link?.send({ t: 'card', i }); hud.onBuy = (i) => link?.send({ t: 'buy', i }); input.onCard = (i) => { if (snap?.ph === 'draw') hud.choose(i); else if (i < 3) input.slot = i; else hud.pickNade(i - 3); }; input.onSwap = () => { if (snap) input.slot = nextSlot(snap.me); }; input.onNade = (i) => hud.pickNade(i); hud.onNade = (i) => { input.nade = i; }; hud.onSlot = (i) => { input.slot = i; };
 input.onView = () => { settings.first = !settings.first; saveSettings(); viewLabel(); };
 input.onScore = (on) => { showScore = on; if (!on && playing && snap?.ph !== 'done') $('board').hidden = true; };
 document.addEventListener('visibilitychange', () => { if (document.hidden) input.clear(); audio.rest(document.hidden); });
@@ -473,4 +477,4 @@ $('lang').onclick = () => { settings.lang = getLang() === 'uk' ? 'en' : 'uk'; sa
 const invited = new URLSearchParams(location.search).get('g');
 if (invited && !__SOLO__) { $<HTMLInputElement>('code').value = invited.slice(0, 5).toUpperCase(); pickMode(1); $('create').hidden = true; $('orjoin').hidden = true; $('joinform').querySelector('button')!.classList.add('big'); $('err').textContent = tr('You were invited. Enter a name and tap Join.'); }
 void document.fonts?.ready.then(() => frame()); if (!document.fonts) frame();
-if (import.meta.env.DEV || new URLSearchParams(location.search).has('debug')) Object.assign(window, { dbg: { stage, input, get link() { return link; }, get snap() { return snap; }, get aim() { return lastAim; }, look: face, kick, wallet, hud, showReward, get gap() { return gap; }, get late() { return late; }, get lead() { return clock - (snap?.t ?? 0); } } });
+if (import.meta.env.DEV || new URLSearchParams(location.search).has('debug')) Object.assign(window, { dbg: { stage, input, views: () => views, you: () => you, get link() { return link; }, get snap() { return snap; }, get aim() { return lastAim; }, look: face, kick, wallet, hud, showReward, get gap() { return gap; }, get late() { return late; }, get lead() { return clock - (snap?.t ?? 0); } } });

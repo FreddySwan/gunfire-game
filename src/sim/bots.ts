@@ -75,12 +75,13 @@ export class Brain {
       wantYaw = Math.atan2(-dx, -dz) + this.ex;
       wantPitch = Math.atan2(foe.y + 1 - lowOf(foe) * 0.6 - f.y - EYE + lowOf(f), d) + this.ey + drop;
       const off = Math.abs(angDiff(wantYaw, this.yaw));
-      const empty = f.ammo + f.spare <= 0, reach = empty ? 2 : gun.kind === 'honk' ? gun.range * 0.8 : gun.range;
+      const close = gun.kind === 'melee', reach = close ? 2.2 : gun.kind === 'honk' ? gun.range * 0.8 : gun.range;
       if (this.seenT > sk.react && off < 0.12 && d < reach && w.rand() < sk.burst) c.b |= BTN.fire;
       // Keep a comfortable distance while side-stepping.
-      const like = empty ? 0 : gun.kind === 'honk' ? 4 : gun.range < 20 ? 6 : gun.pellets > 1 ? 5 : gun.zoom > 2 ? 24 : 12;
+      const like = close ? 0 : gun.kind === 'honk' ? 4 : gun.range < 20 ? 6 : gun.pellets > 1 ? 5 : gun.zoom > 2 ? 24 : 12;
       if ((this.strafeT -= dt) <= 0) { this.strafeT = 0.5 + w.rand() * 0.9; this.strafe = this.pickSide(w); const r = w.rand(); if (r < 0.08) c.b |= BTN.jump; else if (r < 0.2 && d > 5) c.b |= BTN.slide; }
-      c.mx = this.strafe * 0.75; c.mz = d > like + 3 ? 0.7 : d < like - 4 ? -0.6 : 0;
+      // With only the wrench left there is one way to win: run up to them.
+      if (close) { c.mx = d > 4 ? this.strafe * 0.35 : 0; c.mz = d > 1.4 ? 1 : 0; } else { c.mx = this.strafe * 0.75; c.mz = d > like + 3 ? 0.7 : d < like - 4 ? -0.6 : 0; }
     } else {
       const target = this.objective(w, f, dt);
       if (target >= 0 && target !== w.map.cellAt(f.x, f.z)) { [gx, gz] = w.map.nextStep(f.x, f.z, target); moving = true; }
@@ -184,7 +185,7 @@ export class Brain {
     if (b.by !== f.id) for (const c of w.crates) if (c.y < 3 && (c.id + f.id) % 2 === 0 && w.pathLength(f, c.x, c.z) < 6) return w.map.cellAt(c.x, c.z);
 
     // Nearly out: fetch an ammo box unless carrying the Boombox.
-    if (b.by !== f.id && f.ammo + f.spare < w.magOf(f)) {
+    if (b.by !== f.id && (f.slot > 0 || f.ammo + f.spare < w.magOf(f))) {
       let best = -1, bd = 22;
       w.map.ammoSpots.forEach(([x, z], i) => { const d = w.boxes[i] > 0 ? 99 : w.pathLength(f, x, z); if (d < bd) { bd = d; best = i; } });
       if (best >= 0) return w.map.cellAt(...w.map.ammoSpots[best]);
