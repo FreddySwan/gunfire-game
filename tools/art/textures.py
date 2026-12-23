@@ -52,6 +52,26 @@ def atlas(name):
         y, x = (k // 2) * 512, (k % 2) * 512; D[y:y + 512, x:x + 512] = d; N[y:y + 512, x:x + 512] = n
     save(name, D, N)
 
+# Cloth, leather and wood of soldiers and weapons: name in the game -> texture. All but the wood are neutral, so that the game can dye them.
+GEAR = {'cloth': 'terlenka', 'cordura': 'rough_linen', 'knit': 'knitted_fleece', 'leather': 'fabric_leather_02', 'walnut': 'dark_wood'}
+
+def gear(name):
+    p = f'{SRC}/tex/{GEAR[name]}_'; d, n = pack(read(p + 'diff.jpg'), read(p + 'nor.jpg'), read(p + 'arm.jpg'), name != 'walnut')
+    if name == 'leather': d = np.clip((d.astype(np.float32) - 165) * .55 + 165, 0, 255).astype(np.uint8)
+    save(name, d, n)
+
+def made(name):
+    """Gun metal and plastic: even finishes with wear, drawn here."""
+    g = np.random.default_rng(4); S = 1024
+    def cloud(s, r=g):  # Soft noise that repeats at the edges
+        a = np.fft.ifft2(np.fft.fft2(r.standard_normal((S, S))) * np.exp(-(np.hypot(*np.meshgrid(np.fft.fftfreq(S), np.fft.fftfreq(S))) * s) ** 2 * 20)).real; return ((a - a.mean()) / a.std()).astype(np.float32)
+    marks = np.zeros((S, S), np.float32)
+    for _ in range(520 if name == 'steel' else 90):
+        x, y = g.integers(0, S, 2); a = g.normal(0, .5) + (0 if g.random() < .7 else 1.2); l = g.exponential(45) + 6; cv2.line(marks, (int(x), int(y)), (int(x + l * np.cos(a)), int(y + l * np.sin(a))), float(g.uniform(.2, 1)), 1, cv2.LINE_AA)
+    if name == 'steel': tone = 160 + cloud(2.2) * 2.2 + cloud(60) * 5 + marks * 34; rough = .40 + cloud(34) * .045 + cloud(3) * .018 - marks * .1; high = cloud(1.6) * .35 + marks * -1.1
+    else: tone = 160 + cloud(3) * 2.4 + cloud(70) * 4 + marks * 16; rough = .62 + cloud(44) * .05 - marks * .06; high = np.clip(cloud(3.2), -1, 1.4) * 1.7
+    n = np.dstack([rough.clip(.1, 1), .5 + cv2.Sobel(high, -1, 0, 1) * .03, .5 - cv2.Sobel(high, -1, 1, 0) * .03]); save(name, np.repeat(tone[..., None], 3, 2).clip(0, 255).astype(np.uint8), (n * 255).clip(0, 255).astype(np.uint8))
+
 def sky(name):
     h = cv2.imread(f'{SRC}/hdr/{SKIES[name]}_puresky_4k.hdr', -1).astype(np.float32); H = h.shape[0] // 2; up = h[:H]
     k = 0.9 / np.median(up.mean(2)); l = cv2.GaussianBlur(up.mean(2), (0, 0), 6); y, x = np.unravel_index(np.argmax(l), l.shape)
@@ -61,5 +81,8 @@ def sky(name):
         os.makedirs(f'{OUT}/sky/{tag}', exist_ok=True)
         cv2.imwrite(f'{OUT}/sky/{tag}/{name}.webp', np.clip(cv2.resize(v, (w, w // 4), interpolation=cv2.INTER_AREA) * 255 + 0.5, 0, 255).astype(np.uint8), [cv2.IMWRITE_WEBP_QUALITY, 93])
 
+ONLY = sys.argv[3:]  # 'gear' leaves the maps alone
 with ThreadPoolExecutor(4) as ex:
-    for r in [ex.submit(tile, t) for t in TILES] + [ex.submit(atlas, a) for a in ATLAS] + [ex.submit(sky, s) for s in SKIES]: r.result()
+    jobs = [ex.submit(gear, g) for g in GEAR] + [ex.submit(made, m) for m in ('steel', 'polymer')]
+    if 'gear' not in ONLY: jobs += [ex.submit(tile, t) for t in TILES] + [ex.submit(atlas, a) for a in ATLAS] + [ex.submit(sky, s) for s in SKIES]
+    for r in jobs: r.result()

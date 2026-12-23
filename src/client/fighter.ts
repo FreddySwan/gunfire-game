@@ -1,16 +1,21 @@
-// Moves one fighter: legs that match the direction of travel, hands that follow the weapon, and everything they do with them.
+// Moves one fighter: recorded steps, falls and turns for the body, hands that reach for the weapon, and everything they do with them.
 import * as THREE from 'three';
 import { RAIDER, WEAPONS, type Look, type Role } from '../sim/config.ts';
 import type { Gear } from '../sim/items.ts';
-import { HIP, THIGH, clamp, plantAt, ramp, reach, squat, stride, disarmAt, type Leg, type P3 } from './anim.ts';
-import { HEAD, SHOULDER, UNDER, makeFighter, outline, place, type Rigged } from './body.ts';
+import { clamp, plantAt, ramp, disarmAt, type P3 } from './anim.ts';
+import { bonesOf, clips, gripAt, limb, makeFighter, reachFor, type Limb, type Rigged } from './body.ts';
 import { LITTER, type Fx } from './fx.ts';
 import { GOLDEN, Gun } from './guns.ts';
+import { shapeOfBeacon } from './models.ts';
+import { COUNT, J, Mix, UP } from './motion.ts';
+import { SUN } from './look.ts';
 import { ease } from './rig.ts';
 import { Kick } from './sway.ts';
 
 export interface Pose {
   x: number; y: number; z: number; yaw: number; pitch: number; alive: boolean; ground: boolean; using: boolean; gold: boolean; carrier: boolean; weapon: number; reloading?: boolean; slide?: boolean; sprint?: boolean; blind?: boolean; guard?: boolean; dash?: boolean;
+  /** Standing around with the weapon lowered, as in the menu. */
+  calm?: boolean;
   /** Seconds that a reload takes. */
   load?: number;
   /** Share of the magazine that is left, and how far along planting or disarming is. */
@@ -28,11 +33,17 @@ void main(){ vec3 transformed = position;
 vec4 w = modelMatrix * vec4(transformed, 1.); float h = max(0., w.y - low); w.xz -= lean * h; w.y = low + .025; gl_Position = projectionMatrix * viewMatrix * w; }`;
 /** The figure pressed flat onto the floor, away from the sun. The stencil keeps overlapping parts from getting darker. */
 const shadowMat = new THREE.ShaderMaterial({
-  uniforms: { low: { value: 0 }, lean: { value: new THREE.Vector2(0.65, 0.42) } }, vertexShader: SHADOW, fragmentShader: 'void main(){ gl_FragColor = vec4(.09, .06, .14, .34); }', transparent: true, depthWrite: false,
+  uniforms: { low: { value: 0 }, lean: { value: new THREE.Vector2(0.65, 0.42) } }, vertexShader: SHADOW, fragmentShader: 'void main(){ gl_FragColor = vec4(.025, .03, .04, .46); }', transparent: true, depthWrite: false,
   stencilWrite: true, stencilRef: 1, stencilFunc: THREE.NotEqualStencilFunc, stencilZPass: THREE.ReplaceStencilOp, polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -5,
 });
-const tmp = new THREE.Vector3(), hand = new THREE.Vector3(), q0 = new THREE.Quaternion(), q1 = new THREE.Quaternion(), tmpQ = new THREE.Quaternion(), m0 = new THREE.Matrix4(), GRIP = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.22, 0, 0)), LIMP = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.5, 0, 0)), PRESS = new THREE.Quaternion().setFromEuler(new THREE.Euler(-1.15, 0, 0)), AT_REST: Leg = { thigh: 0, knee: 0 };
-const SIZE = 1.15;
+/** Weapons are drawn a little larger than life, so they can be told apart from afar. */
+const SIZE = 1.06;
+/** Metres that one round of a clip covers. */
+const STRIDE = { walk: 1.45, run: 2.75, sprint: 3.5 };
+const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0), Z = new THREE.Vector3(0, 0, 1);
+const tmp = new THREE.Vector3(), v0 = new THREE.Vector3(), v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), wrist = new THREE.Vector3(), q0 = new THREE.Quaternion(), q1 = new THREE.Quaternion(), q2 = new THREE.Quaternion(), q3 = new THREE.Quaternion(), qa = new THREE.Quaternion(), qb = new THREE.Quaternion(), e0 = new THREE.Euler(0, 0, 0, 'YXZ');
+const turnOf = (x: number, y: number, z = 0) => q3.setFromEuler(e0.set(x, y, z));
+const mix = new Mix(), PRESS = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.9, 0, 0));
 
 /** A joint that is pushed, swings past its rest a little and comes back. */
 class Spring {
@@ -44,17 +55,21 @@ const around = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
 export class FighterView {
   readonly parts: Rigged; readonly group = new THREE.Group(); fx: Fx | null = null; tag: THREE.Sprite | null = null;
-  private gun: Gun | null = null; private gunKey = ''; private shadow: THREE.Mesh; private flat: THREE.SkinnedMesh;
-  private walk = 0; private speed = 0; private lx = NaN; private lz = 0; private vx = 0; private vz = 0; private legYaw = 0; private back = 1; private time = Math.random() * 9;
-  private kick = new Kick(); private ready = 0; private reload = 0; private slid = 0; private rush = 0; private daze = 0; private air = 0; private land = 0; private stair = 0; private fallV = 0; private wasY = 0; private work = 0; private workT = 0; private workK = 0; private dead = 0; private fell = 0; private way = 1; private twist = 0;
-  private jolt = { x: new Spring(), z: new Spring(), head: new Spring() }; private struck = { from: 0, at: -9 };
+  private gun: Gun | null = null; private gunKey = ''; private shadow: THREE.Mesh; private flat: THREE.SkinnedMesh; private pack: THREE.Mesh | null = null; private limbs: { R: Limb; L: Limb };
+  private walk = Math.random(); private speed = 0; private lx = NaN; private lz = 0; private vx = 0; private vz = 0; private legYaw = 0; private back = 1; private time = Math.random() * 9;
+  private kick = new Kick(); private ready = 0; private reload = 0; private slid = 0; private rush = 0; private daze = 0; private air = 0; private land = 0; private stair = 0; private fallV = 0; private wasY = 0; private work = 0; private workT = 0; private workK = 0; private dead = 0; private death = ''; private twist = 0; private slideT = 0;
+  private jolt = { x: new Spring(), z: new Spring(), head: new Spring() }; private struck = { from: 0, at: -9, head: false };
   /** Way the feet point. They stay where they are until the body has turned too far, then step around. */
   private face = NaN; private stepping = false; private step = 0; private px = 0; private pz = 0; private gain = 0; private sway = 0; private braced = 0; private burst = 0;
+  /** Turns and places of all joints in the space of the figure. */
+  private g = Array.from({ length: COUNT }, () => new THREE.Quaternion()); private p = Array.from({ length: COUNT }, () => new THREE.Vector3()); private off: THREE.Vector3[]; private rested = 0; private level = 0;
 
   constructor(readonly role: Role, look: Look, blob: THREE.Material, readonly gear: Gear = []) {
-    this.parts = makeFighter(role, look, gear); this.group.add(this.parts.root); this.parts.root.rotation.order = 'YXZ'; this.parts.head.rotation.order = 'YXZ'; this.parts.aim.rotation.order = 'YXZ'; this.parts.chest.rotation.order = 'YXZ';
+    this.parts = makeFighter(role, look, gear); this.group.add(this.parts.root); this.parts.root.rotation.order = 'YXZ'; const rest = bonesOf(role);
+    this.limbs = { R: limb(rest, 1), L: limb(rest, -1) }; this.off = rest.map((q, i) => { const u = UP[i]; return u < 0 ? new THREE.Vector3(...q) : new THREE.Vector3(q[0] - rest[u][0], q[1] - rest[u][1], q[2] - rest[u][2]); }); this.rested = rest[J.LeftFoot][1];
     this.shadow = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 1.1).rotateX(-Math.PI / 2), blob); this.shadow.position.y = 0.03; this.group.add(this.shadow);
-    const { skin } = this.parts, mat = shadowMat.clone(); this.flat = new THREE.SkinnedMesh(outline(), mat); this.flat.bind(skin.skeleton, new THREE.Matrix4()); this.flat.boundingSphere = skin.boundingSphere; this.flat.boundingBox = skin.boundingBox; this.flat.renderOrder = 1; this.parts.root.add(this.flat);
+    const { skin, lods } = this.parts; this.flat = new THREE.SkinnedMesh(lods[2], shadowMat.clone()); this.flat.bind(skin.skeleton, new THREE.Matrix4()); this.flat.boundingSphere = skin.boundingSphere; this.flat.boundingBox = skin.boundingBox; this.flat.renderOrder = 1; this.parts.root.add(this.flat);
+    (this.flat.material as THREE.ShaderMaterial).uniforms.lean.value.set(SUN.x / SUN.y, SUN.z / SUN.y).clampLength(0, 2.2);
   }
   setTag(name: string, color: string) {
     const c = document.createElement('canvas'); c.width = 256; c.height = 56; const g = c.getContext('2d')!;
@@ -66,13 +81,14 @@ export class FighterView {
   /** Hit by a shot that flew in the direction `from`, given as a yaw. */
   flinch(head: boolean, from?: number) {
     const a = around((from ?? this.parts.root.rotation.y + Math.PI) - this.parts.root.rotation.y), k = head ? 1.5 : 1;
-    this.jolt.x.push(-Math.cos(a) * 3.4 * k); this.jolt.z.push(Math.sin(a) * 2.6 * k + (Math.random() - 0.5)); this.jolt.head.push(-Math.cos(a) * (head ? 9 : 3)); if (from !== undefined) this.struck = { from, at: this.time };
+    this.jolt.x.push(-Math.cos(a) * 3.4 * k); this.jolt.z.push(Math.sin(a) * 2.6 * k + (Math.random() - 0.5)); this.jolt.head.push(-Math.cos(a) * (head ? 9 : 3)); if (from !== undefined) this.struck = { from, at: this.time, head };
   }
   /** Frees what belongs to this figure alone. The models are shared and stay. */
-  dispose() { this.group.removeFromParent(); this.shadow.geometry.dispose(); (this.flat.material as THREE.Material).dispose(); this.parts.skin.skeleton.dispose(); this.gun?.dispose(); const m = this.tag?.material; m?.map?.dispose(); m?.dispose(); }
+  dispose() { this.group.removeFromParent(); this.shadow.geometry.dispose(); (this.flat.material as THREE.Material).dispose(); this.parts.dispose(); this.gun?.dispose(); const m = this.tag?.material; m?.map?.dispose(); m?.dispose(); }
   get pace() { return this.speed; }
-  /** Whoever is far away is drawn with fewer details. */
-  set far(on: boolean) { const q = this.parts, [body, head] = on ? q.far : q.near; q.skin.geometry = body; q.head.geometry = head; if (this.gun) this.gun.far = on; }
+  /** Whoever is far away is drawn with fewer corners: 0 close up, 1 at some distance, 2 far away. */
+  set detail(n: number) { if (n === this.level) return; this.level = n; this.parts.skin.geometry = this.parts.lods[n]; if (this.gun) this.gun.far = n > 0; }
+  get detail() { return this.level; }
   /** Behind a wall only the name shows. */
   set hidden(on: boolean) { this.parts.root.visible = !on; }
   /** Simple graphics leave out the cast shadow. */
@@ -81,7 +97,7 @@ export class FighterView {
   private arm(p: Pose) {
     const key = `${p.weapon}${p.gold}`; if (key === this.gunKey) return;
     this.gunKey = key; this.gun?.dispose(); const g = this.gun = new Gun(WEAPONS[p.weapon].id, p.gold ? GOLDEN : this.gear[3 + p.weapon]);
-    g.mesh.scale.setScalar(SIZE); g.mesh.traverse((o) => { o.receiveShadow = true; }); this.parts.gun.clear(); this.parts.gun.add(g.mesh);
+    g.mesh.scale.setScalar(SIZE); g.mesh.traverse((o) => { o.receiveShadow = true; }); g.far = this.level > 0; this.parts.gun.clear(); this.parts.gun.add(g.mesh);
     g.onShell = (kind) => { if (!this.fx || !this.group.visible) return; const m = g.mesh; m.updateWorldMatrix(true, false); this.fx.shell(kind, tmp.set(...g.port).applyMatrix4(m.matrixWorld), new THREE.Vector3().setFromMatrixColumn(m.matrixWorld, 0).normalize()); };
     g.onDrop = (clip) => this.toss(clip, -0.3, 0.4, LITTER);
   }
@@ -92,8 +108,23 @@ export class FighterView {
     const s = Math.sin(this.parts.root.rotation.y), c = Math.cos(this.parts.root.rotation.y); this.fx.drop(o, c * side + this.vx * 0.5, up, -s * side + this.vz * 0.5, life);
   }
 
+  /** The posture that the clips give, mixed from what the legs and the body are doing. */
+  private posture(live: boolean, t: number, run: number, go: number, low: number, w: number, hold: number) {
+    const c = clips, ph = this.walk, m = mix.start();
+    if (!live) { const d = c.get(this.death), k = this.dead / d.sec * 1.15; m.add(d, k, 1, false); return m.end(); }
+    const move = Math.max(go, this.step * 0.55), slow = 1 - ramp(this.speed, 1.6, 3.2) , fast = this.rush * ramp(this.speed, 3.5, 5.5), legs = (1 - this.air) * (1 - this.slid) * (1 - w), up = 4;
+    // The trunk swings along with running steps, but stays calm behind sights
+    const calm = 0.55 * (1 - fast);
+    const on = (n: string, k: number, s: number) => { m.add(c.get(n), k, s * (1 - calm), true, 1, up); m.add(c.get(n), k, s, true, 0, 1); m.add(c.get(n), k, s, true, 10, 14); m.add(c.get(n), k, s, true, 18, 22); m.add(c.get(n), k, s, true, 4, 10); m.add(c.get(n), k, s, true, 14, 18); };
+    const aim = c.get('Rifle aim idle'), crouch = c.get('Crouch aim idle'), idle = legs * (1 - move);
+    m.add(aim, t / aim.sec, idle * (1 - low) * (1 - hold)); m.add(c.get('Rifle idle (low ready)'), t / 3, idle * (1 - low) * hold); m.add(crouch, t / crouch.sec, idle * low);
+    on('Rifle walk (aiming)', ph, legs * move * slow * (1 - low)); on('Crouch walk (aiming)', ph, legs * move * low); on('Rifle run', ph, legs * move * (1 - slow) * (1 - fast) * (1 - low)); on('Rifle sprint', ph, legs * move * (1 - slow) * fast * (1 - low));
+    m.add(aim, t / aim.sec, legs * move * calm, true, 1, up); m.add(c.get('Jump (in air)'), t / 0.8, this.air * (1 - this.slid)); m.add(c.get('Running slide'), 0.25 + 0.3 * clamp(this.slideT * 3), this.slid, false); m.add(c.get('Crouch idle'), t / 3, w * (1 - this.slid));
+    void run; return m.end();
+  }
+
   update(p: Pose, dt: number, bigHead: boolean, moon: boolean) {
-    const q = this.parts, t = (this.time += dt); this.arm(p); const gun = this.gun!;
+    const q = this.parts, t = (this.time += dt), { g, p: at, off: bone } = this; this.arm(p); const gun = this.gun!;
     // On stairs the feet jump from step to step. The figure glides over them.
     const rise = p.y - this.wasY; if (p.ground && this.air < 0.3 && Math.abs(rise) > 0.06 && Math.abs(rise) < 0.7) this.stair -= rise; this.stair *= Math.exp(-dt * 14);
     this.group.position.set(p.x, p.y + this.stair, p.z);
@@ -101,101 +132,115 @@ export class FighterView {
     if (dt > 0) { let vx = (p.x - this.lx) / dt, vz = (p.z - this.lz) / dt; const v = Math.hypot(vx, vz), lim = v > 21 ? 0 : 1; vx *= lim; vz *= lim; const e = ease(14, dt); this.vx += (vx - this.vx) * e; this.vz += (vz - this.vz) * e; this.lx = p.x; this.lz = p.z; }
     this.speed = Math.hypot(this.vx, this.vz);
     const to = (v: number, on: boolean | undefined, rate: number) => v + ((on ? 1 : 0) - v) * ease(rate, dt), live = p.alive;
-    this.slid = to(this.slid, p.slide && live, 13); this.rush = to(this.rush, p.sprint && live, 8); this.daze = to(this.daze, p.blind && live, 10); this.kick.update(dt); this.ready -= dt; this.braced = to(this.braced, p.guard && live, 9); this.burst = to(this.burst, p.dash && live, p.dash ? 24 : 6);
+    this.slideT = p.slide ? this.slideT + dt : 0; this.slid = to(this.slid, p.slide && live, 13); this.rush = to(this.rush, p.sprint && live, 8); this.daze = to(this.daze, p.blind && live, 10); this.kick.update(dt); this.ready -= dt; this.braced = to(this.braced, p.guard && live, 9); this.burst = to(this.burst, p.dash && live, p.dash ? 24 : 6);
     const jx = this.jolt.x.update(dt), jz = this.jolt.z.update(dt), jh = this.jolt.head.update(dt, 300, 14);
 
     // Landing bends the knees by as much as the fall was fast.
     if (dt > 0) { const vy = (p.y - this.wasY) / dt; if (p.ground && this.air > 0.5 && this.fallV < -2) this.land = clamp(-this.fallV / 13, 0.15, 1); if (!p.ground) this.fallV = Math.max(-14, Math.min(14, vy)); else this.fallV = 0; this.wasY = p.y; }
-    this.air = to(this.air, !p.ground, 14); this.land *= Math.exp(-dt * 8);
+    this.air = to(this.air, !p.ground && live, 11); this.land *= Math.exp(-dt * 7);
 
-    // Knocked out: the knees give way, then the body tips over and settles.
-    if (live) { this.dead = 0; this.fell = to(this.fell, false, 9); } else {
-      if (!this.dead) { const recent = t - this.struck.at < 0.6, a = around(this.struck.from - p.yaw);
-        // Falls the way the last shot pushed, and turns a little on the way down.
-        this.way = recent ? (Math.cos(a) < 0.25 ? 1 : -1) : Math.sin(t * 77) > -0.35 ? 1 : -1; this.twist = (recent ? -Math.sin(a) * 0.8 : 0) + Math.sin(t * 53) * 0.45; const g = gun.mesh.clone(); g.visible = true; this.toss(g, 0.8, 2.2, 6); }
-      this.dead += dt; const k = clamp((this.dead - 0.1) / 0.5); this.fell = k < 1 ? k * k : 1 - Math.sin(clamp((this.dead - 0.6) / 0.28) * Math.PI) * 0.07;
+    // Knocked out: falls the way the last shot pushed, and turns a little on the way down.
+    if (live) this.dead = 0; else {
+      if (!this.dead) { const recent = t - this.struck.at < 0.6, a = around(this.struck.from - p.yaw), ahead = recent ? Math.cos(a) > -0.25 : Math.sin(t * 77) > 0.35;
+        this.death = recent && this.struck.head ? 'Shot in the head' : ahead ? 'Rifle death (fall forward)' : 'Rifle death (fall backward)'; this.twist = (recent ? -Math.sin(a) * 0.8 : 0) + Math.sin(t * 53) * 0.45; const m = gun.mesh.clone(); m.visible = true; this.toss(m, 0.8, 2.2, 6); }
+      this.dead += dt;
     }
-    const f = this.fell; q.gun.visible = live;
+    const f = live ? 0 : ramp(this.dead, 0, 0.18); q.gun.visible = live;
 
     // Planting and disarming.
-    const plant = this.role === RAIDER; this.work = to(this.work, p.using && live, 9);
+    const plant = this.role === RAIDER; this.work = to(this.work, p.using && live, 7);
     if (p.using) { this.workT += dt; const k = p.work ?? 0; this.workK = this.workT < 0.1 ? k : Math.max(this.workK, this.workK + (k - this.workK) * ease(18, dt)); } else if (this.work < 0.03) this.workT = this.workK = 0;
     const w = this.work;
 
-    // --- Legs ---
-    const sy = Math.sin(p.yaw), cy = Math.cos(p.yaw), ahead = -(this.vx * sy + this.vz * cy), side = this.vx * cy - this.vz * sy, k = clamp(this.speed / 5), go = clamp(this.speed / 1.2);
+    // --- Legs: they run where the body goes, and backwards when that is closer ---
+    const sy = Math.sin(p.yaw), cy = Math.cos(p.yaw), ahead = -(this.vx * sy + this.vz * cy), side = this.vx * cy - this.vz * sy, k = clamp(this.speed / 5), go = ramp(this.speed, 0.15, 1.1);
     let turn = 0, back = 1; if (this.speed > 0.5) { turn = -Math.atan2(side, ahead); if (Math.abs(turn) > (this.back < 0 ? 1.65 : 1.95)) { turn -= Math.sign(turn) * Math.PI; back = -1; } }
     this.back = back; this.legYaw += (turn - this.legYaw) * ease(11, dt);
-    // Speeding up leans the body into the movement, braking leans it back.
     if (dt > 0) { const e = ease(9, dt), ax = (this.vx - this.px) / dt, az = (this.vz - this.pz) / dt; this.gain += (clamp(-(ax * sy + az * cy) / 60, -0.17, 0.2) - this.gain) * e; this.sway += (clamp((ax * cy - az * sy) / 70, -0.14, 0.14) - this.sway) * e; this.px = this.vx; this.pz = this.vz; }
     // Standing still, the feet keep their place while the body looks around.
     if (Number.isNaN(this.face)) this.face = p.yaw;
     let off = around(this.face - p.yaw); const planted = go < 0.35 && p.ground && live && w < 0.05 && this.slid < 0.05;
     if (!planted) { this.stepping = false; off *= Math.exp(-dt * 13); } else { if (Math.abs(off) > 0.8) this.stepping = true; if (this.stepping) { off -= clamp(off * ease(10, dt), -5 * dt, 5 * dt); if (Math.abs(off) < 0.07) this.stepping = false; } off = clamp(off, -1.25, 1.25); }
     this.face = p.yaw + off; this.step = to(this.step, this.stepping, 14);
-    this.walk += this.speed * dt * (2.55 - 0.3 * this.rush) * back + this.step * dt * 11;
-    const pace = Math.max(go, this.step * 0.5), ph = this.walk, s = Math.sin(ph), idle = 1 - pace, shift = (Math.sin(t * 0.55) + Math.sin(t * 0.23 + 2)) * 0.5 * idle * (live ? 1 : 0), sit = 0.025 + 0.17 * this.land + 0.09 * this.braced + 0.07 * this.burst + (live ? 0 : 0.26 * ramp(this.dead, 0, 0.22) * (1 - f)), low = squat(sit);
-    const legs = [stride(ph, Math.max(k, this.step * 0.28)), stride(ph + Math.PI, Math.max(k, this.step * 0.28))].map((l, n): Leg => {
-      const left = n === 0; let a = l.thigh * pace + low.thigh + (left ? 0.2 : -0.16) * idle, b = l.knee * pace + low.knee + (left ? 0.12 : 0.1) * idle;
-      const blend = (x: number, y: number, m: number) => { a += (x - a) * m; b += (y - b) * m; };
-      // In the air one knee comes up. A slide puts one leg out in front.
-      blend(left ? 0.95 : 0.12, left ? 1.35 : 0.75 + (moon ? s * 0.3 : 0), this.air * (1 - f)); blend(left ? 1.5 : 1.25, left ? 0.12 : 1.75, this.slid); blend(left ? 1.73 : -0.8, left ? 1.73 : 0.8, w); blend(left ? 0.45 : 0.06, left ? 0.75 : 0.12, f * 0.9);
-      return { thigh: a, knee: b };
-    });
-    const ground = Math.max(reach(legs[0]), reach(legs[1])), up = 0.04 * k * Math.abs(s) * (1 - w), hipYaw = (this.legYaw * 0.5 + off * 0.8) * (1 - w) + s * 0.13 * k;
-    // On one knee the shin lies on the floor, so the hip is a thigh's length above it.
-    q.body.position.y = (ground + (HIP - ground) * this.air + up) * (1 - w) * (1 - this.slid) + (THIGH * 0.7 + 0.08) * w + 0.27 * this.slid * (1 - w); q.body.position.x = s * 0.014 * k + shift * 0.026;
-    [q.legL, q.legR].forEach((g, n) => {
-      const l = legs[n] ?? AT_REST, yaw = (this.legYaw + off) * (1 - w) * (1 - this.slid), hx = n ? 0.108 : -0.108; g.thigh.position.set(hx * Math.cos(hipYaw), 0, -hx * Math.sin(hipYaw)); g.thigh.rotation.set(l.thigh, yaw * (0.85 + 0.15 * go) + (n ? -0.16 : 0.12) * idle, (n ? 0.055 : -0.055) * (1 + idle + w * 1.5 + f * 3 + this.braced * 1.6) - shift * 0.036 * idle); g.shin.rotation.x = -l.knee;
-      // The sole stays level on the ground and the toes point down behind.
-      g.foot.rotation.x = clamp(l.knee - l.thigh - 0.05, -0.5, 0.45) * (1 - this.air * 0.6) - Math.max(0, l.knee - 0.9) * 0.35;
-    });
-    if (w > 0.5) q.legR.foot.rotation.x = -0.9;
+    const slow = 1 - ramp(this.speed, 1.6, 3.2), fast = this.rush * ramp(this.speed, 3.5, 5.5), stride = STRIDE.walk * slow + (1 - slow) * (STRIDE.run + (STRIDE.sprint - STRIDE.run) * fast);
+    this.walk += (this.speed * dt / stride) * back + this.step * dt * 1.1; this.walk -= Math.floor(this.walk);
+    const low = clamp(0.62 * this.land + 0.4 * this.braced + 0.25 * this.burst), relaxed = p.calm ? 1 : 0;
+    const m = this.posture(live, t, k, go, low, w, relaxed);
+    for (let j = 0; j < COUNT; j++) g[j].fromArray(m.q, j * 4);
 
-    // --- Trunk and head ---
-    const r = gun.update(dt, p.ammo ?? 1, (this.reload = p.reloading && live ? this.reload + dt / (p.load ?? WEAPONS[p.weapon].reload) : 0)), blow = gun.swing * (live ? 1 : 0), breath = Math.sin(t * 1.9) * 0.0095, busy = r.tilt, lean = 0.1 * k * Math.sign(ahead) * Math.min(1, Math.abs(ahead) / 3) + 0.2 * this.rush + 0.2 * this.land + this.gain + 0.12 * this.braced + 0.38 * this.burst, still = (1 - w) * (1 - f);
-    q.root.rotation.set(this.way * 1.52 * f + 0.45 * this.slid * (1 - f), p.yaw + this.twist * f, 0.12 * this.twist * f); q.root.position.y = 0.13 * f;
-    q.hips.rotation.set(-lean * 0.4, hipYaw, s * 0.045 * k + shift * 0.06 - this.sway * 0.4);
-    q.chest.position.y = breath * still; q.chest.rotation.set(-lean - 0.3 * w + this.kick.v * 0.05 * still + p.pitch * 0.18 * still + jx + Math.sin(t * 1.9 + 0.6) * 0.008 * still, (-0.42 + off * 0.22 + this.legYaw * 0.16 - s * 0.12 * k - busy * 0.26 + blow * 0.5) * still, (-s * 0.045 * k - side * 0.012 - this.sway - shift * 0.04) * still + jz);
-    const big = bigHead ? 2 : 1; q.head.scale.set(HEAD[0] * big, HEAD[1] * big, HEAD[2] * big);
-    q.head.rotation.set(p.pitch * 0.6 * still + lean * 0.8 - q.chest.rotation.x * 0.4 - busy * 0.32 - 0.2 * w - 0.35 * this.daze + 0.25 * f * this.way + jh + this.gain * 0.5, -q.chest.rotation.y - busy * 0.5 + Math.sin(t * 7) * 0.14 * this.daze + 0.5 * f, -0.09 * still * (1 - busy) + this.sway * 0.6 - jz * 0.5);
+    // --- Trunk: hips follow the legs, the chest looks where the weapon points ---
+    const r = gun.update(dt, p.ammo ?? 1, (this.reload = p.reloading && live ? this.reload + dt / (p.load ?? WEAPONS[p.weapon].reload) : 0)), blow = gun.swing * (live ? 1 : 0), breath = Math.sin(t * 1.9), busy = r.tilt, still = (1 - w) * (1 - f), hipYaw = (this.legYaw + off) * still * (1 - this.slid);
+    g[0].premultiply(turnOf(0, hipYaw));
+    const lean = -0.05 * k * Math.sign(ahead) * Math.min(1, Math.abs(ahead) / 3) - 0.1 * this.rush - this.gain - 0.25 * this.burst, bow = (p.pitch * 0.62 + jx + breath * 0.006 + this.kick.v * 0.045) * still + lean * still, bend = -0.16 * w;
+    const spin = (-hipYaw - busy * 0.18 + blow * 0.45) * still, roll = (-side * 0.008 - this.sway) * still + jz;
+    // Each of the three joints of the back takes a third
+    for (const j of [1, 2, 3]) g[j].premultiply(turnOf((bow + bend) / 3, spin / 3, roll / 3));
+    // From here on turns are given in the space of the figure
+    for (let j = 1; j < COUNT; j++) g[j].premultiply(g[UP[j]]);
+    // The legs keep to the ground under hips that turned
+    at[0].copy(bone[0]).add(tmp.set(m.hips[0], m.hips[1], m.hips[2]).applyQuaternion(turnOf(0, hipYaw))); if (moon && this.air > 0.5) at[0].y += 0.02 * Math.sin(t * 5);
+    const chain = (from: number, end: number) => { for (let j = from; j < end; j++) at[j].copy(bone[j]).applyQuaternion(g[UP[j]]).add(at[UP[j]]); };
+    chain(1, COUNT);
+    if (live) { const sole = (n: number, toe: number) => Math.min(at[n].y - this.rested, at[toe].y - bonesOf(this.role)[toe][1]), lift = Math.min(sole(J.LeftFoot, J.LeftToeBase), sole(J.RightFoot, J.RightToeBase)) * (1 - this.air) * (1 - this.slid * 0.6); for (const v of at) v.y -= lift; }
 
-    // --- Weapon ---
-    const raise = clamp(this.ready * 3) * (1 - this.rush);
-    q.aim.position.set(jz * -0.2, 0.5 + breath * 1.4 + Math.cos(ph * 2) * 0.014 * k - 0.07 * this.land - 0.05 * this.braced, -jx * 0.25 - lean * 0.12);
-    q.aim.rotation.set((p.pitch + jx * 0.5 + 0.08 * busy - 0.4 * this.rush - 0.35 * this.daze) * still, (-busy * 0.72 + 0.62 * this.rush) * still, 0);
-    // Swung out to the right while loading, where the third-person camera can see it past the body. Slung on the back while both hands are needed.
-    q.gun.position.set(0.15 - 0.1 * busy + Math.sin(w * Math.PI) * 0.35, -0.03 + 0.045 * raise + busy * 0.02 + r.tap * 0.03 + s * 0.008 * k, -0.33 + this.kick.v * 0.065 + 0.03 * raise - blow * 0.14);
-    q.gun.rotation.set(this.kick.v * 0.09 - blow * 1.25 + r.tilt * 0.14 - r.tap * 0.06, 0, r.tilt * 0.5 + s * 0.03 * k - (gun.def.melee ? 0.5 * (1 - Math.max(0, blow)) : 0));
-    if (w > 0.01) { q.gun.position.lerp(tmp.set(0.05, -0.12, 0.3), w); q.gun.quaternion.slerp(q0.setFromEuler(new THREE.Euler(1.35, 0, 0.75, 'ZXY')), w); }
+    // --- Head: eyes on the target, cheek towards the sights ---
+    const raise = clamp(this.ready * 3) * (1 - this.rush), sight = still * (1 - busy) * (1 - relaxed), headTurn = turnOf(p.pitch * 0.85 * still - 0.10 * sight * raise + jh - busy * 0.3 - 0.35 * w - 0.35 * this.daze, -busy * 0.28 + Math.sin(t * 7) * 0.14 * this.daze, -0.10 * sight * (0.4 + 0.6 * raise) - jz * 0.5);
+    if (live) { g[J.Head].slerp(headTurn, 0.88); qa.copy(g[J.Spine2]).slerp(g[J.Head], 0.5); g[J.Neck].copy(qa); chain(J.Neck, J.Head + 1); }
 
-    // --- Hands ---
-    for (const o of [q.chest, q.aim, q.gun]) o.updateMatrix();
-    m0.multiplyMatrices(q.aim.matrix, q.gun.matrix); q0.setFromRotationMatrix(m0);
-    const floor = -q.body.position.y, job = w > 0.01 ? (plant ? plantAt(this.workK, this.workT, floor) : disarmAt(this.workK, this.workT, this.near(p))) : null;
-    const shoulder = (x: number): P3 => { tmp.set(SHOULDER[0] * x, SHOULDER[1], SHOULDER[2]).applyMatrix4(q.chest.matrix); return [tmp.x, tmp.y, tmp.z]; };
-    const finish = (h: THREE.Vector3, turn: THREE.Quaternion, x: number, at: P3 | null) => {
-      if (at) { h.lerp(tmp.set(...at), w); turn.slerp(PRESS, w); }
-      const sh = shoulder(x); if (f > 0.01) { const swing = Math.max(0, 1 - this.dead * 1.2); h.lerp(tmp.set(sh[0] + x * (0.34 + swing * 0.1), sh[1] + (x > 0 ? 0.22 : -0.18) + swing * 0.3, sh[2] + this.way * 0.12 - swing * 0.2), f); turn.slerp(LIMP, f); }
-      place(x > 0 ? q.armR : q.armL, x, sh, h, turn, [x * (x > 0 ? 0.75 : 0.55), -1, x > 0 ? 0.45 : 0.1]);
-    };
-    hand.set(0, -0.062, 0.03).multiplyScalar(SIZE).applyMatrix4(m0); q1.copy(q0).multiply(GRIP); finish(hand, q1, 1, job?.right ?? null);
-    hand.set(...r.hand).multiplyScalar(SIZE).applyMatrix4(m0); q1.copy(q0); if (gun.def.hold[2] < -0.1) q1.multiply(tmpQ.copy(UNDER).slerp(GRIP, r.grip)); else q1.multiply(GRIP);
-    // Dazzled: an arm over the eyes.
-    if (this.daze > 0.01) { hand.lerp(tmp.set(-0.06, 0.8, -0.36), this.daze); q1.slerp(LIMP, this.daze); }
-    finish(hand, q1, -1, job?.left ?? null);
+    // --- Weapon: between the right shoulder and the eyes ---
+    if (live) {
+      const pistol = gun.def.hold[2] > -0.1 && !gun.def.melee, melee = gun.def.melee, aimed = raise * (1 - busy);
+      // Collar bones come forward with the arms
+      for (const [c, s] of [[J.RightShoulder, 1], [J.LeftShoulder, -1]] as const) { g[c].premultiply(turnOf(0, s * (s > 0 ? 0.12 : -0.3) * still * (1 - relaxed), 0)); }
+      chain(J.LeftShoulder, J.LeftShoulder + 2); chain(J.RightShoulder, J.RightShoulder + 2);
+      const chest = v0.copy(at[J.Neck]).lerp(at[J.Spine2], 0.28), swing = Math.sin(this.walk * Math.PI * 4) * k;
+      qa.copy(turnOf((p.pitch + jx * 0.5 + 0.08 * busy - 0.5 * this.rush * (1 - busy) - 0.35 * this.daze - 0.55 * relaxed) * still, (-busy * 0.55 + 0.75 * this.rush * (1 - busy) + 0.55 * relaxed) * still, 0));
+      // Swung out to the right while loading, where it can be seen past the body. Slung on the back while both hands are needed.
+      v1.set((pistol ? 0.03 : 0.115) + 0.05 * busy + Math.sin(w * Math.PI) * 0.3 - 0.07 * relaxed, (pistol ? 0.02 : -0.035) + 0.05 * aimed + r.tap * 0.03 - 0.10 * this.rush - 0.16 * relaxed + swing * 0.008, (pistol ? -0.50 : melee ? -0.36 : -0.33) + this.kick.v * 0.055 - blow * 0.14 + 0.08 * this.rush);
+      q.gun.position.copy(chest).add(v1.applyQuaternion(qa));
+      q.gun.quaternion.copy(qa).multiply(turnOf(this.kick.v * 0.075 - blow * 1.25 + r.tilt * 0.14 - r.tap * 0.06, 0, r.tilt * 0.5 - 0.06 * aimed - (melee ? 0.5 * (1 - Math.max(0, blow)) : 0) + swing * 0.01));
+      if (w > 0.01) { q.gun.position.lerp(tmp.set(0.05, 0.1, 0.2).applyQuaternion(g[J.Spine2]).add(at[J.Spine2]), w); q.gun.quaternion.slerp(q0.copy(g[J.Spine2]).multiply(q1.setFromEuler(new THREE.Euler(1.35, 0, 0.75, 'ZXY'))), w); }
 
-    // --- Beacon ---
-    const carried = job && plant; q.pack.visible = p.carrier || (!!carried && p.using);
-    if (carried) { q.pack.position.set(...job.box); q.pack.rotation.set(0, job.spin, 0); q.pack.scale.setScalar(0.85 + 0.35 * ramp(this.workK, 0.12, 0.36)); } else { q.pack.position.set(0, 0.24 + breath, 0.33); q.pack.rotation.set(lean * 0.6, Math.PI - 0.1 * still + s * 0.03 * k, 0); q.pack.scale.setScalar(0.85); }
+      // --- Hands ---
+      const floor = 0, hipAt: P3 = [0, at[0].y, 0], job = w > 0.01 ? (plant ? plantAt(this.workK, this.workT, floor - hipAt[1]) : disarmAt(this.workK, this.workT, this.near(p, hipAt[1]))) : null;
+      const hand = (s: 1 | -1, spot: THREE.Vector3, like: THREE.Quaternion, pole: P3, down: P3 | undefined) => {
+        const l = s > 0 ? this.limbs.R : this.limbs.L; if (down) { spot.lerp(tmp.set(down[0], down[1] + hipAt[1], down[2]), w); like.slerp(PRESS, w); }
+        gripAt(s, like, spot, q1, wrist); const reach = (l.a + l.b) * 0.995, d = at[l.upper].distanceTo(wrist);
+        // What is just out of reach pulls the shoulder along, up to a hand's width
+        if (d > reach) at[l.upper].lerp(wrist, Math.min(1 - reach / d, 0.09 / d));
+        const elbow = reachFor(l, at[l.upper], wrist, q1, pole, g[l.upper], g[l.fore]); at[l.fore].copy(elbow); g[l.hand].copy(q1); at[l.hand].copy(d > reach + 0.09 ? tmp.copy(wrist).sub(elbow).setLength(l.b).add(elbow) : wrist);
+      };
+      hand(1, v1.set(0, -0.062, 0.03).multiplyScalar(SIZE).applyQuaternion(q.gun.quaternion).add(q.gun.position), q0.copy(q.gun.quaternion), [0.75 - 0.4 * relaxed, -1, 0.45], job?.right);
+      v2.set(...r.hand).multiplyScalar(SIZE).applyQuaternion(q.gun.quaternion).add(q.gun.position); q0.copy(q.gun.quaternion);
+      // Dazzled: an arm over the eyes.
+      if (this.daze > 0.01) v2.lerp(tmp.set(-0.02, 0.02, -0.2).applyQuaternion(g[J.Head]).add(at[J.Head]), this.daze);
+      hand(-1, v2, q0, [-0.5, -1, 0.05], job?.left);
+
+      // --- Beacon ---
+      const carried = job && plant; const show = p.carrier || (!!carried && p.using);
+      if (show && !this.pack) { this.pack = shapeOfBeacon(); this.parts.root.add(this.pack); }
+      if (this.pack) {
+        this.pack.visible = show;
+        if (carried) { this.pack.position.set(job.box[0], job.box[1] + hipAt[1], job.box[2]); this.pack.rotation.set(0, job.spin, 0); this.pack.scale.setScalar(0.85 + 0.35 * ramp(this.workK, 0.12, 0.36)); }
+        else { this.pack.position.set(0, -0.02, 0.34).applyQuaternion(g[J.Spine2]).add(at[J.Spine2]); this.pack.quaternion.copy(g[J.Spine2]).multiply(turnOf(0, Math.PI)); this.pack.scale.setScalar(0.8); }
+      }
+    } else if (this.pack) this.pack.visible = false;
+
+    // --- Into the bones, which hang on each other ---
+    q.root.rotation.set(0, p.yaw + this.twist * f, 0);
+    for (let j = 0; j < COUNT; j++) {
+      const u = UP[j], b = q.joints[j]; if (u < 0) { b.position.copy(at[j]); b.quaternion.copy(g[j]); continue; }
+      qb.copy(g[u]).invert(); b.position.copy(at[j]).sub(at[u]).applyQuaternion(qb); b.quaternion.copy(qb).multiply(g[j]);
+    }
+    q.joints[J.Head].scale.setScalar(bigHead ? 1.9 : 1);
     this.shadow.visible = live && p.ground; if (this.tag) this.tag.visible = live;
     const u = (this.flat.material as THREE.ShaderMaterial).uniforms; u.low.value = p.floor ?? p.y;
   }
   /** Where the planted beacon is for somebody kneeling, or a spot in front when it is not known. */
-  private near(p: Pose): P3 {
-    if (!p.bomb) return [0, -this.parts.body.position.y, -0.55];
+  private near(p: Pose, hip: number): P3 {
+    if (!p.bomb) return [0, -hip, -0.55];
     const dx = p.bomb[0] - p.x, dz = p.bomb[2] - p.z, s = Math.sin(p.yaw), c = Math.cos(p.yaw), x = dx * c - dz * s, z = dx * s + dz * c, d = Math.hypot(x, z) || 1, m = Math.min(d, 0.75);
-    return [(x / d) * m, p.bomb[1] - p.y - this.parts.body.position.y, Math.min(-0.35, (z / d) * m)];
+    return [(x / d) * m, p.bomb[1] - p.y - hip, Math.min(-0.35, (z / d) * m)];
   }
   muzzleAt() { const g = this.gun; if (!g) return this.group.position.clone().setY(this.group.position.y + 1); g.mesh.updateWorldMatrix(true, false); return new THREE.Vector3(0, 0.07, g.muzzle).applyMatrix4(g.mesh.matrixWorld); }
 }

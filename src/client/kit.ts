@@ -19,20 +19,23 @@ export async function unpack(url: string) {
 }
 
 /** Corners of one model: place in metres, normal, picture position, and `mat`: surface, metal, light that reaches it, glow. `tint` is a colour times 100 and dirt. */
-export interface Shape { position: Float32Array; normal: Int8Array; uv: Float32Array; mat: Uint8Array; tint: Uint8Array; index: Uint16Array | Uint32Array }
+export interface Shape { position: Float32Array; normal: Int8Array; uv: Float32Array; mat: Uint8Array; tint: Uint8Array; index: Uint16Array | Uint32Array;
+  /** Figures only: four joints per corner and how much each moves it. */
+  joints?: Uint8Array; shares?: Uint8Array }
 export interface Pack { surfaces: string[]; models: Record<string, Shape[]> }
 /** Reads a file written by tools/art/mesh.py. */
-export async function readPack(url: string): Promise<Pack> {
-  const buf = await unpack(url), dv = new DataView(buf), n = dv.getUint32(0, true), head = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, n))) as { surfaces: string[]; models: Record<string, number[][]> }, at = 4 + n, models: Pack['models'] = {};
+export async function readPack<T = object>(url: string): Promise<Pack & T> {
+  const buf = await unpack(url), dv = new DataView(buf), n = dv.getUint32(0, true), head = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, n))) as { surfaces: string[]; stride?: number; models: Record<string, number[][]> } & T, at = 4 + n, models: Pack['models'] = {};
   for (const [name, lods] of Object.entries(head.models)) models[name] = lods.map(([v, count, ix, corners]) => {
-    const S = 24, position = new Float32Array(count * 3), normal = new Int8Array(count * 4), uv = new Float32Array(count * 2), mat = new Uint8Array(count * 4), tint = new Uint8Array(count * 4), i16 = new Int16Array(buf.slice(at + v, at + v + count * S)), u8 = new Uint8Array(i16.buffer), i8 = new Int8Array(i16.buffer);
+    const S = head.stride ?? 24, position = new Float32Array(count * 3), normal = new Int8Array(count * 4), uv = new Float32Array(count * 2), mat = new Uint8Array(count * 4), tint = new Uint8Array(count * 4), joints = S > 24 ? new Uint8Array(count * 4) : undefined, shares = S > 24 ? new Uint8Array(count * 4) : undefined, i16 = new Int16Array(buf.slice(at + v, at + v + count * S)), u8 = new Uint8Array(i16.buffer), i8 = new Int8Array(i16.buffer);
     for (let i = 0; i < count; i++) {
       const a = i * S, h = a >> 1; for (let k = 0; k < 3; k++) { position[i * 3 + k] = i16[h + k] / 2000; normal[i * 4 + k] = i8[a + 6 + k]; tint[i * 4 + k] = u8[a + 18 + k]; }
-      mat[i * 4] = u8[a + 9]; uv[i * 2] = i16[h + 5] / 2048; uv[i * 2 + 1] = i16[h + 6] / 2048; mat[i * 4 + 1] = u8[a + 14]; mat[i * 4 + 2] = u8[a + 15]; mat[i * 4 + 3] = u8[a + 16];
+      mat[i * 4] = u8[a + 9]; uv[i * 2] = i16[h + 5] / 2048; uv[i * 2 + 1] = i16[h + 6] / 2048; mat[i * 4 + 1] = u8[a + 14]; mat[i * 4 + 2] = u8[a + 15]; mat[i * 4 + 3] = u8[a + 16]; tint[i * 4 + 3] = u8[a + 21];
+      if (joints && shares) for (let k = 0; k < 4; k++) { joints[i * 4 + k] = u8[a + 24 + k]; shares[i * 4 + k] = u8[a + 28 + k]; }
     }
-    return { position, normal, uv, mat, tint, index: new Uint16Array(buf.slice(at + ix, at + ix + corners * 2)) };
+    return { position, normal, uv, mat, tint, joints, shares, index: new Uint16Array(buf.slice(at + ix, at + ix + corners * 2)) };
   });
-  return { surfaces: head.surfaces, models };
+  return { ...head, models };
 }
 
 /** Surfaces of a map in one stack each for colour and for bumps with roughness. Grey until the pictures arrive. */

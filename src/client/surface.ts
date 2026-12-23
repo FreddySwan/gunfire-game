@@ -7,12 +7,12 @@ export const NOISE = /* glsl */ `
 float hash2(vec2 p){ vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 float noise2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(hash2(i), hash2(i + vec2(1,0)), f.x), mix(hash2(i + vec2(0,1)), hash2(i + vec2(1,1)), f.x), f.y); }`;
 /** Turns the bump of a picture into a direction in space, without stored tangents. */
-const BUMP = /* glsl */ `
+export const BUMP = /* glsl */ `
 vec3 bump(vec3 N, vec2 st, vec2 b){ vec3 p = -vViewPosition, dx = dFdx(p), dy = dFdy(p); vec2 u = dFdx(st), v = dFdy(st); vec3 X = cross(dy, N), Y = cross(N, dx), T = X * u.x + Y * v.x, B = X * u.y + Y * v.y;
   float k = inversesqrt(max(max(dot(T, T), dot(B, B)), 1e-20)); return normalize(N * sqrt(max(.05, 1. - min(.95, dot(b, b)))) + (T * b.x - B * b.y) * k); }`;
 
 /** Light from all around reaches corners less. */
-const INDOORS = /* glsl */ `
+export const INDOORS = /* glsl */ `
   { float open_ = AO; reflectedLight.indirectDiffuse *= open_;
   #if defined( USE_ENVMAP ) && defined( STANDARD )
     float nv = saturate(dot(geometryNormal, geometryViewDir)); reflectedLight.indirectSpecular *= saturate(pow(nv + open_, exp2(-16. * material.roughness - 1.)) - 1. + open_);

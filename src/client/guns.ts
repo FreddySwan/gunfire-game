@@ -3,7 +3,6 @@ import * as THREE from 'three';
 import { ITEMS, type Paint } from '../sim/items.ts';
 import { Build } from './build.ts';
 import { glow, vinyl } from './look.ts';
-import { paintMaterial } from './paint.ts';
 import { BLOWS, reloadAt, swingAt, type P3, type Reload } from './anim.ts';
 import { DEFS, INK, PAINT, type Def, type Shell } from './arsenal.ts';
 
@@ -22,7 +21,7 @@ interface Model { body: THREE.BufferGeometry; far: THREE.BufferGeometry; clip: T
 const models = new Map<string, Model>();
 function model(id: string): Model {
   let q = models.get(id); if (q) return q;
-  const d = DEFS[id], make = (f: (b: Build, m: string, t: string) => void, coarse = false) => { const b = new Build(); b.coarse = coarse; b.main = '#fffffe'; b.trims = ['#fffffd']; f(b, b.main, b.trims[0]); return b.geo(); }, [x, y, z] = d.pips;
+  const d = DEFS[id], make = (f: (b: Build, m: string, t: string) => void, coarse = false) => { const b = new Build(); b.coarse = coarse; b.main = '#3b3e41'; b.trims = ['#26282a']; f(b, b.main, b.trims[0]); return b.geo(); }, [x, y, z] = d.pips;
   q = {
     body: make((b, m, t) => { d.body(b, m, t); if (!d.melee) b.soft(0.04, 0.02, PIPS * 0.019 + 0.012, INK, [x, y - 0.008, z], {}, 0.006); }), far: make((b, m, t) => { d.body(b, m, t); d.bolt?.(b, m, t); }, true), clip: make(d.clip), bolt: d.bolt ? make(d.bolt) : null, rounds: steps(d.n || 1, d.melee ? (b) => b.box(0.004, 0.004, 0.004, INK, [0, 0, 0]) : d.round),
     pips: steps(PIPS, (b, i) => b.box(0.026, 0.008, 0.013, PIP[i], [x, y + 0.003, z + ((PIPS - 1) / 2 - i) * 0.019])),
@@ -43,7 +42,7 @@ export class Gun {
   constructor(id: string, skin = 0) {
     // Some skins of the melee weapon change its shape.
     id = ITEMS[skin - 1]?.shape ?? id; this.def = DEFS[id]; this.m = model(id); this.muzzle = this.def.muzzle;
-    const [a, t] = PAINT[id] ?? PAINT.wrench, paint = paintMaterial((skin === GOLDEN ? GOLD : ITEMS[skin - 1]?.paint ?? { p: 'solid', c: [a, t, a] }) as Paint);
+    const [a, t] = PAINT[id] ?? PAINT.wrench, paint = vinyl; void a; void t; void GOLD;
     this.rounds = new THREE.Mesh(own(this.m.rounds.geo), vinyl); this.pips = new THREE.Mesh(own(this.m.pips.geo), glow);
     this.clip.add(new THREE.Mesh(this.m.clip, paint)); (this.def.fixed ? this.mesh : this.clip).add(this.rounds); this.clip.visible = !this.def.loose;
     this.mesh.add(this.body = new THREE.Mesh(this.m.body, paint), this.clip, this.pips);

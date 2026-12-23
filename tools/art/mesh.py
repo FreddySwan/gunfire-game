@@ -9,7 +9,9 @@ class Part:
     def __init__(s, p, n, uv, surf, col=(1, 1, 1), metal=0.0, glow=0.0):
         k = len(p); s.p, s.n, s.uv = np.asarray(p, np.float32), np.asarray(n, np.float32), np.asarray(uv, np.float32)
         s.surf = np.asarray(surf) if not isinstance(surf, str) else np.array([surf] * k, dtype='U40')
-        s.col = np.broadcast_to(np.asarray(col, np.float32), (k, 3)).copy(); s.metal = np.full(k, metal, np.float32); s.glow = np.full(k, glow, np.float32); s.ao = np.ones(k, np.float32)
+        s.col = np.broadcast_to(np.asarray(col, np.float32), (k, 3)).copy(); s.metal = np.full(k, metal, np.float32); s.glow = np.full(k, glow, np.float32); s.ao = np.ones(k, np.float32); s.paint = np.zeros(k, np.uint8)
+        # Bones that move a corner, and how much each does
+        s.j = np.zeros((k, 4), np.uint8); s.w = np.tile(np.array([1, 0, 0, 0], np.float32), (k, 1))
     def at(s, x=0, y=0, z=0, turn=0, tilt=(0, 0), scale=1, col=None):
         m = np.array(Euler((tilt[0], tilt[1], turn)).to_matrix(), np.float32); q = Part.__new__(Part); q.__dict__ = {k: v.copy() for k, v in s.__dict__.items()}
         q.p = (s.p * np.asarray(scale, np.float32)) @ m.T + np.array([x, y, z], np.float32); q.n = s.n @ m.T
@@ -22,7 +24,7 @@ Part.pick = pick
 
 def join(parts):
     q = Part.__new__(Part)
-    for k in ('p', 'n', 'uv', 'surf', 'col', 'metal', 'glow', 'ao'): setattr(q, k, np.concatenate([getattr(a, k) for a in parts]))
+    for k in ('p', 'n', 'uv', 'surf', 'col', 'metal', 'glow', 'ao', 'paint', 'j', 'w'): setattr(q, k, np.concatenate([getattr(a, k) for a in parts]))
     return q
 
 def from_mesh(me, surf, uvmap=None, col=(1, 1, 1), metal=0.0, keep=None):
@@ -113,25 +115,61 @@ def shade(q, rays=40, reach=1.0, floor=True, low=0.12, others=(), hide=0.0):
         q = q.pick(np.repeat(seen, 3))
     return q
 
+def weights(w):
+    """Shares of 255 that add up exactly."""
+    k = np.round(w / np.maximum(w.sum(1, keepdims=True), 1e-6) * 255).astype(np.int32); k[:, 0] += 255 - k.sum(1); return k
+
+def fewer(q, share, least=10, keep=14, angle=50):
+    """The same part with a share of its triangles. Pieces that hang together shrink one by one, and tiny ones go."""
+    from mathutils.kdtree import KDTree
+    me = bpy.data.meshes.new('f'); me.from_pydata(q.p.tolist(), [], np.arange(len(q.p)).reshape(-1, 3).tolist()); bm = bmesh.new(); bm.from_mesh(me)
+    tag = bm.faces.layers.int.new('t'); kinds, ids = {}, [kinds_ for kinds_ in zip(q.surf[::3].tolist(), map(tuple, np.round(q.col[::3], 2).tolist()), q.paint[::3].tolist())]
+    bm.faces.ensure_lookup_table()
+    for f, k in zip(bm.faces, ids): f[tag] = kinds.setdefault(k, len(kinds))
+    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-4); seen, groups = set(), []
+    for f in bm.faces:
+        if f.index in seen: continue
+        stack, g = [f], []; seen.add(f.index)
+        while stack:
+            a = stack.pop(); g.append(a)
+            for e in a.edges:
+                for b in e.link_faces:
+                    if b.index not in seen and b[tag] == f[tag]: seen.add(b.index); stack.append(b)
+        groups.append([tuple(v.index for v in a.verts) for a in g])
+    co = np.array([v.co[:] for v in bm.verts]); bm.free(); kd = KDTree(len(q.p)); [kd.insert(c, i) for i, c in enumerate(q.p.tolist())]; kd.balance(); out = []
+    owner = {}
+    for i, t in enumerate(q.p.reshape(-1, 3, 3).mean(1).round(4).tolist()): owner.setdefault(tuple(t), i)
+    for g in groups:
+        if len(g) <= keep * (share < .2): continue
+        ix = sorted({i for t in g for i in t}); to = {a: b for b, a in enumerate(ix)}; m = bpy.data.meshes.new('g'); m.from_pydata(co[ix].tolist(), [], [[to[i] for i in t] for t in g]); o = bpy.data.objects.new('g', m); bpy.context.scene.collection.objects.link(o)
+        thin(o, max(least, int(len(g) * share)), angle); r = from_mesh(m, ''); bpy.data.objects.remove(o)
+        if not len(r.p): continue
+        # Colour, picture and joints come from the nearest corner of the same piece
+        first = owner.get(tuple(np.round(co[list(g[0])].mean(0), 4).tolist()), None); own = np.nonzero((q.surf == q.surf[first * 3]) & (np.abs(q.col - q.col[first * 3]).max(1) < .02) & (q.paint == q.paint[first * 3]))[0] if first is not None else np.arange(len(q.p))
+        k = KDTree(len(own)); [k.insert(q.p[i].tolist(), int(i)) for i in own]; k.balance(); k = np.array([k.find(c)[1] for c in r.p.tolist()], int)
+        r.surf, r.col, r.uv, r.metal, r.paint, r.glow, r.ao, r.j, r.w = q.surf[k], q.col[k], q.uv[k], q.metal[k], q.paint[k], q.glow[k], q.ao[k], q.j[k], q.w[k]; out.append(r)
+    return join(out) if out else q
+
 def index(q, names):
     """Joins equal corners. Returns whole numbers ready to write."""
     p = np.round(q.p[:, [0, 2, 1]] * np.array([1, 1, -1]) * 2000).astype(np.int32); assert np.abs(p).max() < 32767, np.abs(p).max()
     n = np.clip(np.round(q.n[:, [0, 2, 1]] * np.array([1, 1, -1]) * 127), -127, 127).astype(np.int32); lay = np.array([names.setdefault(s, len(names)) for s in q.surf.tolist()], np.int32)
     uv = np.round(q.uv * 2048).astype(np.int32); uv -= (np.repeat(uv.reshape(-1, 3, 2).min(1), 3, 0) // 2048) * 2048 if (uv.max() > 32767 or uv.min() < -32767) else 0
-    a = np.concatenate([p, n, uv, lay[:, None], np.round(q.metal * 255).astype(np.int32)[:, None], np.round(q.ao * 63).astype(np.int32)[:, None] * 4, np.round(q.glow * 255).astype(np.int32)[:, None], np.clip(np.round(q.col * 100), 0, 255).astype(np.int32)], 1)
+    a = np.concatenate([p, n, uv, lay[:, None], np.round(q.metal * 255).astype(np.int32)[:, None], np.round(q.ao * 63).astype(np.int32)[:, None] * 4, np.round(q.glow * 255).astype(np.int32)[:, None], np.clip(np.round(q.col * 100), 0, 255).astype(np.int32), q.paint.astype(np.int32)[:, None], q.j.astype(np.int32), weights(q.w)], 1)
     u, inv = np.unique(a, axis=0, return_inverse=True); return u, inv.reshape(-1)
 
-def write(path, models, extra=None):
-    """models: name -> list of parts, finest first. Layout per corner: pos i16x3, normal i8x3, surface u8, uv i16x2, metal, ao, glow, 0, colour u8x3, 0 = 24 bytes."""
+def write(path, models, extra=None, skin=False):
+    """models: name -> list of parts, finest first. Layout per corner: pos i16x3, normal i8x3, surface u8, uv i16x2, metal, ao, glow, 0, colour u8x3, paint = 24 bytes, and for figures joints u8x4, shares u8x4."""
     names, head, blob = {}, {}, b''
     for name, lods in models.items():
         head[name] = []
         for q in lods:
-            u, ix = index(q, names); b = np.zeros(len(u), np.dtype([('p', '<i2', 3), ('n', 'i1', 3), ('s', 'u1'), ('uv', '<i2', 2), ('m', 'u1', 4), ('c', 'u1', 4), ('x', '<u2')]))
-            b['p'] = u[:, :3]; b['n'] = u[:, 3:6]; b['uv'] = u[:, 6:8]; b['s'] = u[:, 8]; b['m'][:, 0] = u[:, 9]; b['m'][:, 1] = u[:, 10]; b['m'][:, 2] = u[:, 11]; b['c'][:, :3] = u[:, 12:15]
+            u, ix = index(q, names); b = np.zeros(len(u), np.dtype([('p', '<i2', 3), ('n', 'i1', 3), ('s', 'u1'), ('uv', '<i2', 2), ('m', 'u1', 4), ('c', 'u1', 4), ('x', '<u2')] + ([('j', 'u1', 4), ('k', 'u1', 4)] if skin else [])))
+            b['p'] = u[:, :3]; b['n'] = u[:, 3:6]; b['uv'] = u[:, 6:8]; b['s'] = u[:, 8]; b['m'][:, 0] = u[:, 9]; b['m'][:, 1] = u[:, 10]; b['m'][:, 2] = u[:, 11]; b['c'] = u[:, 12:16]
+            if skin: b['j'] = u[:, 16:20]; b['k'] = u[:, 20:24]
             assert len(u) < 65536; ib = ix.astype('<u2').tobytes(); ib += b'\0' * (-len(ib) % 4); vb = b.tobytes(); vb += b'\0' * (-len(vb) % 4)
             head[name].append([len(blob), len(u), len(blob) + len(vb), len(ix)]); blob += vb + ib
-    j = json.dumps({'surfaces': list(names), 'models': head, **(extra or {})}, separators=(',', ':')).encode(); j += b' ' * (-(len(j) + 4) % 4)
+    j = json.dumps({'surfaces': list(names), 'models': head, 'stride': 32 if skin else 24, **(extra or {})}, separators=(',', ':')).encode(); j += b' ' * (-(len(j) + 4) % 4)
     open(path, 'wb').write(gzip.compress(struct.pack('<I', len(j)) + j + blob, 9, mtime=0)); print(path, round((len(j) + len(blob)) / 1024), 'KB', {k: [x[3] // 3 for x in v] for k, v in head.items()})
 
 def proxy(w, d, h, surf, tile, rect):

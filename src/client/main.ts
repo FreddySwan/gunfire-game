@@ -12,6 +12,7 @@ import './hits.css';
 import './progress.css';
 import './skill.css';
 import { drawSkill } from './skill.ts';
+import { loadMen } from './body.ts';
 import { loadScenery } from './level.ts';
 import * as THREE from 'three';
 import logo from './logo.svg?raw';
@@ -41,7 +42,7 @@ import { Gadgets } from './skills.ts';
 import { FighterView, STAND, Stage, Thumbs, type Pose } from './view.ts';
 import { beginBots, doAct, endBots, myGear, owned, setWallet, wallet } from './wallet.ts';
 
-await loadScenery();
+await Promise.all([loadScenery(), loadMen()]);
 const stage = new Stage($<HTMLCanvasElement>('view')), hud = new Hud(), input = new Input($('view')), hits = new Hits(), gadgets = new Gadgets(stage.scene, stage.fx);
 let link: Link | null = null, you = -1, humans: boolean[] = [], looks: Look[] = [], gears: Gear[] = [], pay: { r: Reward | null; p: Profile | null } | null = null, every = 2, playing = false, isHost = false;
 let snaps: { at: number; s: Snap }[] = [], snap: Snap | null = null, offset = -Infinity, late = 0.02, paying = false;
@@ -357,7 +358,7 @@ function frame(ts = performance.now()) {
     if (!v) { v = views[i] = new FighterView(roleOf(i), looks[i], stage.blob, gears[i]); v.fx = stage.fx; v.simple = LITE; stage.scene.add(v.group); if ((i < SQUAD_SIZE) === mine && i !== you) v.setTag(hud.names[i], humans[i] ? '#ffe27a' : '#b9ffd0'); }
     v.update(pose(r), dt, s.tw === 2 && s.ph !== 'draw', s.tw === 1);
     // Zooming in brings the details back.
-    v.far = Math.hypot(r[1] - stage.cam.position.x, r[3] - stage.cam.position.z) > (LITE ? 7 : 17) * zoom;
+    const away = Math.hypot(r[1] - stage.cam.position.x, r[3] - stage.cam.position.z) / zoom; v.detail = away > (LITE ? 14 : 30) ? 2 : away > (LITE ? 5 : 9) ? 1 : 0;
     v.group.visible = !(i === you && alive && firstPerson());
     v.hidden = i !== you && stage.covered(r[1], r[2], r[3]);
     // Running can be heard. Walking slowly cannot.
@@ -410,7 +411,7 @@ let lastAim: ReturnType<typeof aim> | null = null;
 // --- Menu scene ---------------------------------------------------------------
 
 const CAST_LOOKS: Look[] = [[0, 0, 0, 0], [2, 0, 0, 0], [4, 2, 1, 4], [1, 5, 3, 7]];
-const cast = [[-1.4, -0.6, 0, 0, 2, -0.35], [0.5, -1, 1, 1, 6, 0.3], [-3, -2.3, 0, 1, 3, -0.6], [2.3, -2.2, 1, 0, 5, 0.55]].map(([x, z, role, v, weapon, turn]) => ({ v: new FighterView(role as Role, CAST_LOOKS[role ? v + 1 : v ? 3 : 0], stage.blob), p: { x: STAND.x + x, y: 0, z: STAND.z + z, yaw: Math.PI + turn, pitch: 0, alive: true, ground: true, using: false, gold: false, carrier: false, weapon } }));
+const cast = [[-1.4, -0.6, 0, 0, 2, -0.35], [0.5, -1, 1, 1, 6, 0.3], [-3, -2.3, 0, 1, 3, -0.6], [2.3, -2.2, 1, 0, 5, 0.55]].map(([x, z, role, v, weapon, turn]) => ({ v: new FighterView(role as Role, CAST_LOOKS[role ? v + 1 : v ? 3 : 0], stage.blob), p: { x: STAND.x + x, y: 0, z: STAND.z + z, yaw: Math.PI + turn, pitch: 0, alive: true, ground: true, using: false, gold: false, carrier: false, weapon, calm: true } }));
 let castIn = false, dressing = false, dressSide: Role = 0, model: FighterView | null = null, modelKey = '';
 function undress() { model?.dispose(); model = null; modelKey = ''; for (const c of cast) c.v.group.visible = true; }
 function menuScene(t: number, dt: number) {
@@ -422,7 +423,7 @@ function menuScene(t: number, dt: number) {
     const gear = myGear(), key = `${dressSide}${settings.look}${gear}`;
     if (key !== modelKey) { undress(); modelKey = key; model = new FighterView(dressSide, dress(settings.look, gear), stage.blob, gear); stage.scene.add(model.group); }
     for (const c of cast) c.v.group.visible = false;
-    model!.update({ x: STAND.x, y: 0, z: STAND.z, yaw: Math.PI + Math.sin(t * 0.7) * 0.9, pitch: 0, alive: true, ground: true, using: false, gold: false, carrier: false, weapon: dressSide ? 9 : 7 }, dt, false, false);
+    model!.update({ x: STAND.x, y: 0, z: STAND.z, yaw: Math.PI + Math.sin(t * 0.7) * 0.9, pitch: 0, alive: true, ground: true, using: false, gold: false, carrier: false, weapon: dressSide ? 9 : 7, calm: true }, dt, false, false);
     stage.items([], [], [], { s: 'none', x: 0, y: 0, z: 0, t: 0 }, dt); stage.mirror(); stage.render(false, dt); return;
   }
   if (model) undress();
