@@ -4,7 +4,9 @@ import { MAPS, type GameMap } from '../sim/map.ts';
 import { BOOM_TIME, EYE, NADE_GRAVITY, RAIDER, TICK, WEAPONS, type Look, type Role } from '../sim/config.ts';
 import type { Cover } from './cover.ts';
 import { Fx, LITTER } from './fx.ts';
-import { THEMES, buildLevel, moveSky, reflections } from './level.ts';
+import { THEMES, aimSun, buildLevel, reflections } from './level.ts';
+import type { Props } from './props.ts';
+import type { Surfaces } from './kit.ts';
 import { Rig, ease } from './rig.ts';
 import { fly } from '../sim/world.ts';
 import { CASES, ITEMS, type Gear, type Item } from '../sim/items.ts';
@@ -67,7 +69,7 @@ export class Stage {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: !lite && !fancy, stencil: true, powerPreference: 'high-performance' });
     if (fancy && Post.can(this.renderer)) this.post = new Post(this.renderer, TOUCH ? 2 : 4);
     // The same curve as in Post, for pictures drawn straight to the screen.
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping; this.renderer.toneMappingExposure = lite ? 0.78 : 0.62; shineBright(!!this.post);
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping; this.renderer.toneMappingExposure = lite ? 0.95 : 0.78; shineBright(!!this.post);
     this.renderer.shadowMap.enabled = !lite; this.renderer.shadowMap.type = THREE.PCFShadowMap; this.renderer.shadowMap.autoUpdate = false; this.renderer.autoClear = false;
     this.scene.fog = this.fog;
     this.setMap(MAPS[0]);
@@ -82,29 +84,33 @@ export class Stage {
     // Every match has its own copy of the map, which looks the same until something breaks.
     if (this.level && this.map.id === m.id) { this.map = this.fx.map = m; this.breakage(); return; }
     if (this.level) {
-      this.scene.remove(this.level);
+      this.scene.remove(this.level); this.props.dispose(); this.surfaces.dispose();
       this.level.traverse((o) => {
-        const q = o as THREE.Mesh; q.geometry?.dispose(); if (q instanceof THREE.InstancedMesh) q.dispose();
-        if (q.material) { const mat = q.material as THREE.MeshLambertMaterial; mat.map?.dispose(); mat.normalMap?.dispose(); mat.dispose(); }
+        const q = o as THREE.Mesh; if (q === this.props.mesh) return; q.geometry?.dispose();
+        if (q.material) { const mat = q.material as THREE.MeshLambertMaterial; mat.map?.dispose(); mat.dispose(); }
         if ((o as THREE.DirectionalLight).isDirectionalLight) (o as THREE.DirectionalLight).dispose();
       });
     }
-    const { group, fog, cover, sun, sky, details } = buildLevel(m); this.map = m; this.sunLight = sun; this.sky = sky; this.details = details; this.shadowsAt(m.w, m.h, true); this.cover = cover; cover.sync(m); this.level = group; if (this.fx) { this.fx.map = m; this.fx.clean(); }
+    const { group, fog, cover, sun, sky, details, props, surfaces } = buildLevel(m, this.renderer); this.map = m; this.props = props; this.surfaces = surfaces; this.sunLight = sun; this.sky = sky; this.details = details; this.shadowsAt(m.w, m.h, true); this.cover = cover; cover.sync(m); this.level = group; if (this.fx) { this.fx.map = m; this.fx.clean(); }
     this.boxes = m.ammoSpots.map(([x, z], i) => { const b = new THREE.Mesh(ammoGeo(), vinyl); b.position.set(x, m.floorAt(x, z), z); b.rotation.y = i * 1.3; group.add(b); return b; }); this.clear = fog; this.scene.add(group);
     this.renderer.shadowMap.needsUpdate = true; this.cold = true; this.setFog(false); this.dress();
   }
   /** Light of the map on everything that stands in it, and on the weapon in the player's hands. */
   private dress() {
     if (!this.key) return;
-    const theme = THEMES[this.map.id]; this.sunColor.set(theme.sun[0]); this.key.color.copy(this.sunColor); this.post?.tint(this.sunColor); this.air?.weather(theme.kind === 'snow', this.sunColor);
+    const theme = THEMES[this.map.id]; aimSun(this.map.id); this.sunColor.set(theme.sun[2]); this.key.color.copy(this.sunColor); this.post?.tint(this.sunColor); this.air?.weather(theme.kind === 'snow', this.sunColor);
     if (LITE) return;
-    this.env?.dispose(); this.env = reflections(this.renderer, theme); this.scene.environment = this.hands.environment = this.env.texture; this.scene.environmentIntensity = 0.8; this.hands.environmentIntensity = 0.95;
+    const wear = (t: THREE.WebGLRenderTarget) => { this.env?.dispose(); this.env = t; this.scene.environment = this.hands.environment = t.texture; }, stage = this;
+    this.unwatch?.(); const r = reflections(this.renderer, this.map.id, function (this: THREE.WebGLRenderTarget) { wear(this); void stage; }); this.unwatch = r.stop; wear(r.first); this.scene.environmentIntensity = 1.45; this.hands.environmentIntensity = 1.45;
   }
+  private unwatch: (() => void) | null = null; private props!: Props; private surfaces!: Surfaces;
+  /** Done when the pictures of the map have arrived. */
+  get ready() { return this.surfaces.ready; }
   private sunLight!: THREE.DirectionalLight; private sky!: THREE.Mesh; private details: THREE.Mesh[] = [];
   /** Keeps the shadows around a place. They are drawn again only after a longer way, in whole steps of the shadow map so that edges do not crawl. */
   private shadowsAt(x: number, z: number, now = false) {
     const l = this.sunLight, t = l.target.position; if (!now && Math.hypot(x - t.x, z - t.z) < 12) return;
-    t.set(x, 0, z); l.position.copy(SUN).multiplyScalar(65.9).add(t); const c = l.shadow.camera, step = (c.right - c.left) / l.shadow.mapSize.x; l.updateMatrixWorld(); l.target.updateMatrixWorld();
+    t.set(x, 0, z); l.position.copy(SUN).multiplyScalar(75).add(t); const c = l.shadow.camera, step = (c.right - c.left) / l.shadow.mapSize.x; l.updateMatrixWorld(); l.target.updateMatrixWorld();
     const view = new THREE.Matrix4().lookAt(l.position, t, new THREE.Vector3(0, 1, 0)), right = new THREE.Vector3().setFromMatrixColumn(view, 0), up = new THREE.Vector3().setFromMatrixColumn(view, 1), fix = new THREE.Vector3().addScaledVector(right, Math.round(t.dot(right) / step) * step - t.dot(right)).addScaledVector(up, Math.round(t.dot(up) / step) * step - t.dot(up));
     t.add(fix); l.position.add(fix); l.updateMatrixWorld(); l.target.updateMatrixWorld(); this.renderer.shadowMap.needsUpdate = true;
   }
@@ -117,6 +123,7 @@ export class Stage {
   /** Shadows, sky and small things follow the camera. */
   private follow() {
     const p = this.cam.position, reach = (LITE || TOUCH ? 42 : 85) * (Math.tan(0.6) / Math.tan((this.cam.fov * Math.PI) / 360)); this.shadowsAt(p.x, p.z); this.sky.position.set(p.x, 0, p.z);
+    this.props.update(p.x, p.z, Math.tan(0.6) / Math.tan((this.cam.fov * Math.PI) / 360));
     for (const m of this.details) { const s = m.geometry.boundingSphere!; m.visible = Math.hypot(s.center.x - p.x, s.center.z - p.z) < reach + s.radius; }
   }
   private cover!: Cover;
@@ -139,7 +146,7 @@ export class Stage {
     else if (this.good > 12 * this.tries && this.ratio < 1) { this.ratio = Math.min(1, this.ratio + 0.12); this.good = 0; this.resize(); }
   }
   private good = 0; private tries = 1;
-  setFog(thick: boolean) { this.fog.near = thick ? 3 : 80; this.fog.far = thick ? 19 : 420; this.fog.color.set(thick ? '#b3b4a8' : this.clear); }
+  setFog(thick: boolean) { const [a, b] = THEMES[this.map.id].haze; this.fog.near = thick ? 3 : a; this.fog.far = thick ? 19 : b; this.fog.color.set(thick ? '#b3b4a8' : this.clear); }
 
   third(x: number, y: number, z: number, yaw: number, pitch: number, zoom: number, dt: number) {
     const back = this.rig.third(this.map, x, y, z, yaw, pitch, zoom, dt);
@@ -221,9 +228,9 @@ export class Stage {
   private item = new THREE.Mesh(undefined, vinyl); private free = 1; private casting = false; private small = 1;
   private take(geo: THREE.BufferGeometry, show: boolean) { this.item.geometry = geo; this.casting = show; this.free = 0; if (!this.item.parent) this.hands.add(this.item); }
   handsToss(kind: number) { this.take(nadeGeo(kind), false); this.small = 0.5; }
-  private props = new Map<number, THREE.BufferGeometry>();
+  private shown = new Map<number, THREE.BufferGeometry>();
   /** The gesture that goes with the skill of a class. */
-  handsCast(cls: number) { if (cls < 1 || cls > 3) { this.sway.kick.shot(0.7); return; } let g = this.props.get(cls); if (!g) this.props.set(cls, (g = castGeo(cls))); this.take(g, cls === 3); this.small = 1; }
+  handsCast(cls: number) { if (cls < 1 || cls > 3) { this.sway.kick.shot(0.7); return; } let g = this.shown.get(cls); if (!g) this.shown.set(cls, (g = castGeo(cls))); this.take(g, cls === 3); this.small = 1; }
   /** Turns the weapon over to look at it. */
   handsLook() { if (this.looked > LOOK_OVER) this.looked = 0; }
   handsFire(size: number) { this.looked = Math.max(this.looked, LOOK_OVER - 0.2); this.side = Math.random() * 2 - 1; if (!this.handGun?.def.melee) { this.sway.kick.shot(size); this.sway.twist.shot(size); } this.handGun?.fire(); if (this.flare && this.handGun && !this.handGun.def.melee) { this.flare.intensity = 2.2; this.flare.position.set(0, 0.09, this.handGun.muzzle * 0.8).applyMatrix4(this.handRoot.matrix); } }
@@ -288,7 +295,7 @@ export class Stage {
   render(withHands: boolean, dt: number) {
     this.shake = Math.max(0, this.shake - dt * 3); this.fx.update(dt);
     paintTime(this.time);
-    moveSky(this.time); this.air?.update(this.cam.position, dt, this.renderer.getPixelRatio()); if (this.flare) this.flare.intensity *= Math.exp(-dt * 38); if (withHands) this.lightHands(dt);
+    this.air?.update(this.cam.position, dt, this.renderer.getPixelRatio()); if (this.flare) this.flare.intensity *= Math.exp(-dt * 38); if (withHands) this.lightHands(dt);
     const p = this.post; this.renderer.setRenderTarget(p?.target ?? null);
     // Everything hidden so far, such as flashes and bullet marks, is prepared up front. Otherwise the first shot would stall.
     // Shaders depend on where the picture goes, so this comes after choosing the target. The hands follow when they first show.
@@ -316,7 +323,7 @@ export class Thumbs {
   }
   private shoot(key: string, make: () => THREE.Object3D, frame: (box: THREE.Box3) => void) {
     let url = this.done.get(key); if (url) return url;
-    if (!this.r) { this.r = new THREE.WebGLRenderer({ canvas: this.cv, alpha: true, antialias: true, preserveDrawingBuffer: true }); if (!LITE) this.scene.environment = reflections(this.r, THEMES.peak).texture; }
+    if (!this.r) { this.r = new THREE.WebGLRenderer({ canvas: this.cv, alpha: true, antialias: true, preserveDrawingBuffer: true }); if (!LITE) { const r = reflections(this.r, 'peak', () => {}); r.stop(); this.scene.environment = r.first.texture; } }
     const o = make(); this.scene.add(o); o.updateMatrixWorld(true); frame(new THREE.Box3().setFromObject(o)); this.r.render(this.scene, this.cam); this.scene.remove(o);
     url = this.cv.toDataURL('image/png'); this.done.set(key, url); return url;
   }

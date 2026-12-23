@@ -12,6 +12,7 @@ import './hits.css';
 import './progress.css';
 import './skill.css';
 import { drawSkill } from './skill.ts';
+import { loadScenery } from './level.ts';
 import * as THREE from 'three';
 import logo from './logo.svg?raw';
 import { LITE } from './look.ts';
@@ -40,6 +41,7 @@ import { Gadgets } from './skills.ts';
 import { FighterView, STAND, Stage, Thumbs, type Pose } from './view.ts';
 import { beginBots, doAct, endBots, myGear, owned, setWallet, wallet } from './wallet.ts';
 
+await loadScenery();
 const stage = new Stage($<HTMLCanvasElement>('view')), hud = new Hud(), input = new Input($('view')), hits = new Hits(), gadgets = new Gadgets(stage.scene, stage.fx);
 let link: Link | null = null, you = -1, humans: boolean[] = [], looks: Look[] = [], gears: Gear[] = [], pay: { r: Reward | null; p: Profile | null } | null = null, every = 2, playing = false, isHost = false;
 let snaps: { at: number; s: Snap }[] = [], snap: Snap | null = null, offset = -Infinity, late = 0.02, paying = false;
