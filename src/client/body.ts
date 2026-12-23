@@ -95,10 +95,10 @@ export const fist = (side: number): Part => (b, role, _t, glove) => {
 const JOINTS = ['chest', 'hips', 'thighL', 'shinL', 'footL', 'thighR', 'shinR', 'footR', 'upperL', 'foreL', 'handL', 'upperR', 'foreR', 'handR'] as const;
 type Joint = (typeof JOINTS)[number];
 const PARTS: Record<Joint, Part> = { chest, hips, thighL: thigh(-1), shinL: shin, footL: foot, thighR: thigh(1), shinR: shin, footR: foot, upperL: upper, foreL: fore, handL: fist(-1), upperR: upper, foreR: fore, handR: fist(1) };
-const partGeo = (j: Joint, role: Role, accent: string) => { const b = wearable(role, accent); PARTS[j](b, role, accent || TROUSERS[role], accent || (role === RAIDER ? '#5a3a66' : BRASS)); return b.geo(); };
+const partGeo = (j: Joint, role: Role, accent: string, coarse = false) => { const b = wearable(role, accent); b.coarse = coarse; PARTS[j](b, role, accent || TROUSERS[role], accent || (role === RAIDER ? '#5a3a66' : BRASS)); return b.geo(); };
 
 /** The whole figure in one geometry. Each vertex follows exactly one joint and is stored around it. */
-const figure = (role: Role, accent: string) => memo(`fig${role}${accent}`, () => joined((j) => partGeo(j, role, accent)));
+const figure = (role: Role, accent: string, coarse = false) => memo(`fig${role}${accent}${coarse}`, () => joined((j) => partGeo(j, role, accent, coarse)));
 const joined = (make: (j: Joint) => THREE.BufferGeometry) => mergeGeometries(JOINTS.map((j, n) => {
   const g = make(j), c = g.attributes.position.count, at = new Uint16Array(c * 4), w = new Float32Array(c * 4);
   for (let i = 0; i < c; i++) { at[i * 4] = n; w[i * 4] = 1; }
@@ -127,6 +127,8 @@ export function place(arm: Arm, side: number, shoulder: P3, hand: THREE.Vector3,
 
 export interface Rigged {
   root: THREE.Group; body: THREE.Group; chest: THREE.Object3D; hips: THREE.Object3D; head: THREE.Mesh; aim: THREE.Group; gun: THREE.Group; pack: THREE.Mesh; skin: THREE.SkinnedMesh;
+  /** Body and head, close up and from far away. */
+  near: [THREE.BufferGeometry, THREE.BufferGeometry]; far: [THREE.BufferGeometry, THREE.BufferGeometry];
   legL: { thigh: THREE.Object3D; shin: THREE.Object3D; foot: THREE.Object3D }; legR: { thigh: THREE.Object3D; shin: THREE.Object3D; foot: THREE.Object3D }; armL: Arm; armR: Arm;
 }
 const SUIT = (role: Role, gear: Gear) => { const p = ITEMS[(gear[2] || 0) - 1]?.paint; return p ? paintMaterial(p, CLOTH[role]) : paintMaterial({ p: 'solid', c: [CLOTH[role], '', ''] }, CLOTH[role], true); };
@@ -135,7 +137,7 @@ export function makeFighter(role: Role, look: Look, gear: Gear = []): Rigged {
   for (const n of JOINTS) j[n] = new THREE.Bone();
   body.position.y = 0.56; body.add(j.chest, j.hips, aim); aim.position.y = 0.5; aim.add(gun);
   for (const s of ['L', 'R'] as const) { body.add(j[`thigh${s}`], j[`upper${s}`], j[`fore${s}`], j[`hand${s}`]); j[`thigh${s}`].add(j[`shin${s}`]); j[`shin${s}`].add(j[`foot${s}`]); j[`thigh${s}`].position.set(s === 'L' ? -0.115 : 0.115, 0, 0); j[`thigh${s}`].rotation.order = 'YXZ'; j[`shin${s}`].position.y = -THIGH; j[`foot${s}`].position.y = -SHIN; }
-  const head = new THREE.Mesh(memo(`h${role}${look.slice(0, 3)}`, () => headGeo(role, look)), vinyl); head.position.y = 0.63; j.chest.add(head);
+  const face = (coarse: boolean) => memo(`h${role}${look.slice(0, 3)}${coarse}`, () => headGeo(role, look, coarse)), head = new THREE.Mesh(face(false), vinyl); head.position.y = 0.63; j.chest.add(head);
   const skin = new THREE.SkinnedMesh(figure(role, accent), SUIT(role, gear));
   skin.bind(new THREE.Skeleton(JOINTS.map((n) => j[n]), JOINTS.map(() => new THREE.Matrix4())), new THREE.Matrix4());
   // Generous, so a figure is not hidden while one of its hands is still in view.
@@ -143,7 +145,7 @@ export function makeFighter(role: Role, look: Look, gear: Gear = []): Rigged {
   const pack = new THREE.Mesh(boomboxGeo(), vinyl); pack.scale.setScalar(0.85); pack.visible = false; body.add(pack);
   root.add(body, skin);
   const leg = (s: 'L' | 'R') => ({ thigh: j[`thigh${s}`], shin: j[`shin${s}`], foot: j[`foot${s}`] }), arm = (s: 'L' | 'R'): Arm => ({ upper: j[`upper${s}`], fore: j[`fore${s}`], hand: j[`hand${s}`] });
-  return { root, body, chest: j.chest, hips: j.hips, head, aim, gun, pack, skin, legL: leg('L'), legR: leg('R'), armL: arm('L'), armR: arm('R') };
+  return { root, body, chest: j.chest, hips: j.hips, head, aim, gun, pack, skin, near: [skin.geometry, head.geometry], far: [figure(role, accent, true), face(true)], legL: leg('L'), legR: leg('R'), armL: arm('L'), armR: arm('R') };
 }
 
 /** Both arms for the first-person view, with the same sleeves and gloves. */

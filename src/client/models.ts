@@ -11,8 +11,8 @@ export const memo = (k: string, f: () => THREE.BufferGeometry) => { let g = cach
 const HAIR = ['#4a2c1a', '#d9d4c8', '#1f1a1c', '#b5552a'];
 
 /** Head from its parts: skin, face item and hat. "Classic" is what the side normally wears. */
-export function headGeo(role: Role, [skinN, hat, face]: Look) {
-  const b = new Build(), raider = role === RAIDER, skin = LOOK.skin[skinN], hood = '#e8553a', hair = HAIR[(skinN + hat) % 4];
+export function headGeo(role: Role, [skinN, hat, face]: Look, coarse = false) {
+  const b = new Build(); b.coarse = coarse; const raider = role === RAIDER, skin = LOOK.skin[skinN], hood = '#e8553a', hair = HAIR[(skinN + hat) % 4];
   b.soft(0.51, 0.49, 0.47, skin, [0, 0.245, 0], {}, 0.16);
   for (const s of [-1, 1]) if (!raider || hat) b.ball(0.07, skin, [s * 0.265, 0.24, 0]);
 

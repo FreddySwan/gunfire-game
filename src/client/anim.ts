@@ -65,9 +65,11 @@ export const reach = (l: Leg) => THIGH * Math.cos(l.thigh) + SHIN * Math.cos(l.t
 
 /** Setting the Boombox down or taking its plug out, `k` from 0 to 1. The space is the kneeling person's: the floor in front is at `floor`. */
 export interface Work { kneel: number; box: P3; spin: number; right: P3; left: P3; onBack: boolean }
+/** The box goes down a little to the right, where the third-person camera sees it past the body. */
+export const PLANT_SIDE = 0.26;
 const BACK: P3 = [0, 0.33, 0.34];
 export function plantAt(k: number, t: number, floor: number): Work {
-  const front: P3 = [0, floor, -0.6], kneel = ramp(k, 0, 0.1);
+  const front: P3 = [PLANT_SIDE, floor, -0.55], kneel = ramp(k, 0, 0.1);
   const box = path(k, [[0, BACK], [0.1, BACK], [0.2, [0.62, 0.3, 0.1]], [0.31, [0.3, 0.12, -0.55]], [0.38, front], [1, front]]);
   const tap = Math.max(0, Math.sin(t * 13)) * ramp(k, 0.46, 0.5), side = Math.sin(Math.floor((t * 13) / (Math.PI * 2)) * 2.3) * 0.15;
   const onBox = (x: number, y: number, z = 0): P3 => [box[0] + x, box[1] + y, box[2] + z];

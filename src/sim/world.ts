@@ -519,7 +519,7 @@ export class World {
 
   /** The Boombox goes on the floor in front of whoever plants it, or at their feet when something is in the way. */
   private bombSpot(f: Fighter): [number, number] {
-    const x = f.x - Math.sin(f.yaw) * 0.6, z = f.z - Math.cos(f.yaw) * 0.6, c = this.map.cellAt(x, z);
+    const s = Math.sin(f.yaw), k = Math.cos(f.yaw), x = f.x - s * 0.55 + k * 0.26, z = f.z - k * 0.55 - s * 0.26, c = this.map.cellAt(x, z);
     return this.map.open(c) && this.map.floor[c] === this.map.floorAt(f.x, f.z) && this.map.siteAt(x, z) === this.map.siteAt(f.x, f.z) ? [x, z] : [f.x, f.z];
   }
 

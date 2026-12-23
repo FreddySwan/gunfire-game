@@ -52,6 +52,8 @@ export class FighterView {
   /** Frees what belongs to this figure alone. The models are shared and stay. */
   dispose() { this.group.removeFromParent(); this.shadow.geometry.dispose(); (this.flat.material as THREE.Material).dispose(); this.parts.skin.skeleton.dispose(); this.gun?.dispose(); const m = this.tag?.material; m?.map?.dispose(); m?.dispose(); }
   get pace() { return this.speed; }
+  /** Whoever is far away is drawn with fewer details. */
+  set far(on: boolean) { const q = this.parts, [body, head] = on ? q.far : q.near; q.skin.geometry = body; q.head.geometry = head; if (this.gun) this.gun.far = on; }
   /** Simple graphics leave out the cast shadow. */
   set simple(on: boolean) { this.flat.visible = !on; }
 

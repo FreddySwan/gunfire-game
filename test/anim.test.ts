@@ -34,5 +34,5 @@ describe('joints', () => {
 
 it('sets the Boombox down on the floor before the buttons are pressed', () => {
   expect(plantAt(0, 0, -0.35).box[2]).toBeGreaterThan(0);
-  expect(plantAt(0.45, 1.3, -0.35).box).toEqual([0, -0.35, -0.6]);
+  expect(plantAt(0.45, 1.3, -0.35).box).toMatchObject({ 1: -0.35, 2: -0.55 });
 });

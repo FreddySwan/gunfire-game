@@ -277,6 +277,8 @@ function frame(ts = performance.now()) {
     const i = r[0]; let v = views[i];
     if (!v) { v = views[i] = new FighterView(roleOf(i), looks[i], stage.blob, gears[i]); v.fx = stage.fx; v.simple = settings.lite; stage.scene.add(v.group); if ((i < 4) === mine && i !== you) v.setTag(hud.names[i], humans[i] ? '#ffe27a' : '#b9ffd0'); }
     v.update(pose(r), dt, s.tw === 2 && s.ph !== 'draw', s.tw === 1);
+    // Zooming in brings the details back.
+    v.far = Math.hypot(r[1] - stage.cam.position.x, r[3] - stage.cam.position.z) > (settings.lite ? 7 : 17) * zoom;
     v.group.visible = !(i === you && alive && firstPerson());
     // Running can be heard. Walking slowly cannot.
     if (i !== you && r[8] & FLAG.alive && r[8] & FLAG.ground && s.ph === 'live') { const v2 = v.pace; if (v2 > 3.4 && (steps[i] += v2 * dt) > 2.4) { steps[i] = 0; audio.play('foot', at(i)); } }

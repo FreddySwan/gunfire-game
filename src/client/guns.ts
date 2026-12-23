@@ -258,13 +258,13 @@ function steps(n: number, make: (b: Build, i: number) => void): Steps {
   const b = new Build(), cut = [0]; for (let i = 0; i < n; i++) { make(b, i); cut.push(b.count); }
   return { geo: b.geo(), cut };
 }
-interface Model { body: THREE.BufferGeometry; clip: THREE.BufferGeometry; bolt: THREE.BufferGeometry | null; rounds: Steps; pips: Steps }
+interface Model { body: THREE.BufferGeometry; far: THREE.BufferGeometry; clip: THREE.BufferGeometry; bolt: THREE.BufferGeometry | null; rounds: Steps; pips: Steps }
 const models = new Map<string, Model>();
 function model(id: string): Model {
   let q = models.get(id); if (q) return q;
-  const d = DEFS[id], make = (f: (b: Build, m: string, t: string) => void) => { const b = new Build(); b.main = '#fffffe'; b.trims = ['#fffffd']; f(b, b.main, b.trims[0]); return b.geo(); }, [x, y, z] = d.pips;
+  const d = DEFS[id], make = (f: (b: Build, m: string, t: string) => void, coarse = false) => { const b = new Build(); b.coarse = coarse; b.main = '#fffffe'; b.trims = ['#fffffd']; f(b, b.main, b.trims[0]); return b.geo(); }, [x, y, z] = d.pips;
   q = {
-    body: make((b, m, t) => { d.body(b, m, t); b.soft(0.04, 0.02, PIPS * 0.019 + 0.012, INK, [x, y - 0.008, z], {}, 0.006); }), clip: make(d.clip), bolt: d.bolt ? make(d.bolt) : null, rounds: steps(d.n, d.round),
+    body: make((b, m, t) => { d.body(b, m, t); b.soft(0.04, 0.02, PIPS * 0.019 + 0.012, INK, [x, y - 0.008, z], {}, 0.006); }), far: make((b, m, t) => { d.body(b, m, t); d.bolt?.(b, m, t); }, true), clip: make(d.clip), bolt: d.bolt ? make(d.bolt) : null, rounds: steps(d.n, d.round),
     pips: steps(PIPS, (b, i) => b.box(0.026, 0.008, 0.013, PIP[i], [x, y + 0.003, z + ((PIPS - 1) / 2 - i) * 0.019])),
   };
   models.set(id, q); return q;
@@ -275,7 +275,7 @@ const own = (g: THREE.BufferGeometry) => { const q = new THREE.BufferGeometry();
 /** One weapon in somebody's hands. */
 export class Gun {
   readonly mesh = new THREE.Group(); readonly muzzle: number; readonly def: Def;
-  private clip = new THREE.Group(); private bolt: THREE.Mesh | null = null; private rounds: THREE.Mesh; private pips: THREE.Mesh; private m: Model;
+  private clip = new THREE.Group(); private body: THREE.Mesh; private bolt: THREE.Mesh | null = null; private away = false; private rounds: THREE.Mesh; private pips: THREE.Mesh; private m: Model;
   private cycle = 9; private turn = 0; private shown = -1; private lit = -1; private was = 0; private thrown = true;
   /** Called when an empty case flies out, and when the old magazine drops. */
   onShell: ((kind: Shell) => void) | null = null; onDrop: ((clip: THREE.Object3D) => void) | null = null;
@@ -285,7 +285,7 @@ export class Gun {
     const [a, t] = PAINT[id], paint = paintMaterial((skin === GOLDEN ? GOLD : ITEMS[skin - 1]?.paint ?? { p: 'solid', c: [a, t, a] }) as Paint);
     this.rounds = new THREE.Mesh(own(this.m.rounds.geo), vinyl); this.pips = new THREE.Mesh(own(this.m.pips.geo), glow);
     this.clip.add(new THREE.Mesh(this.m.clip, paint)); (this.def.fixed ? this.mesh : this.clip).add(this.rounds); this.clip.visible = !this.def.loose;
-    this.mesh.add(new THREE.Mesh(this.m.body, paint), this.clip, this.pips);
+    this.mesh.add(this.body = new THREE.Mesh(this.m.body, paint), this.clip, this.pips);
     if (this.m.bolt) this.mesh.add(this.bolt = new THREE.Mesh(this.m.bolt, paint));
     this.fill(1);
   }
@@ -293,8 +293,10 @@ export class Gun {
   fill(share: number) {
     const n = Math.min(this.def.n, Math.ceil(share * this.def.n - 1e-6)), l = Math.min(PIPS, Math.ceil(share * PIPS - 1e-6));
     if (n !== this.shown) { this.shown = n; this.rounds.geometry.setDrawRange(0, this.m.rounds.cut[n]); this.rounds.visible = n > 0; }
-    if (l !== this.lit) { this.lit = l; this.pips.geometry.setDrawRange(0, this.m.pips.cut[l]); this.pips.visible = l > 0; }
+    if (l !== this.lit) { this.lit = l; this.pips.geometry.setDrawRange(0, this.m.pips.cut[l]); this.pips.visible = l > 0 && !this.away; }
   }
+  /** Far away the small parts are left out. */
+  set far(on: boolean) { if (on === this.away) return; this.away = on; this.body.geometry = on ? this.m.far : this.m.body; if (this.bolt) this.bolt.visible = !on; this.pips.visible = !on && this.lit > 0; }
   fire() { this.cycle = 0; this.thrown = false; }
   /** Moves the parts. `reload` runs from 0 to 1. Returns where the left hand goes and how the weapon tilts. */
   update(dt: number, share: number, reload: number): Reload {
