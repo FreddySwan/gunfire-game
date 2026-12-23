@@ -1,8 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- Launchers crop this to the middle 72 of 108 units, in a shape of their choice. -->
-<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-  <path android:strokeColor="#ffd23f" android:strokeWidth="4" android:strokeLineJoin="round" android:pathData="M37,45 V35 H71 V45" />
-  <path android:fillColor="#ff6b3d" android:pathData="M30,42 H78 A4,4 0 0 1 82,46 V70 A4,4 0 0 1 78,74 H30 A4,4 0 0 1 26,70 V46 A4,4 0 0 1 30,42 Z" />
-  <path android:fillColor="#0a3038" android:pathData="M30,60 A9,9 0 1 0 48,60 A9,9 0 1 0 30,60 Z M60,60 A9,9 0 1 0 78,60 A9,9 0 1 0 60,60 Z M50,55 H58 V65 H50 Z" />
-  <path android:fillColor="#ffd23f" android:pathData="M35.5,60 A3.5,3.5 0 1 0 42.5,60 A3.5,3.5 0 1 0 35.5,60 Z M65.5,60 A3.5,3.5 0 1 0 72.5,60 A3.5,3.5 0 1 0 65.5,60 Z M46,45.5 H62 V48.5 H46 Z" />
-</vector>

@@ -47,7 +47,7 @@ public final class MainActivity extends Activity {
     useCutout();
     if ((getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0) WebView.setWebContentsDebuggingEnabled(true);
 
-    web = new WebView(this); web.setBackgroundColor(Color.rgb(15, 76, 85)); web.setOverScrollMode(View.OVER_SCROLL_NEVER);
+    web = new WebView(this); web.setBackgroundColor(Color.rgb(32, 37, 26)); web.setOverScrollMode(View.OVER_SCROLL_NEVER);
     web.setVerticalScrollBarEnabled(false); web.setHorizontalScrollBarEnabled(false); web.setHapticFeedbackEnabled(false);
     WebSettings s = web.getSettings();
     s.setJavaScriptEnabled(true); s.setDomStorageEnabled(true); s.setMediaPlaybackRequiresUserGesture(false);
