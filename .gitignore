@@ -4,3 +4,4 @@ dist-solo
 *.log
 .env
 data/
+android/build/

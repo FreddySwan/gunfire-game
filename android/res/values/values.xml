@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="app_name">Gunfire</string>
+  <!-- The game server. Online rooms and accounts live there. -->
+  <string name="server_host">gunfire-game-production.up.railway.app</string>
+  <color name="deep">#0f4c55</color>
+  <style name="Game" parent="@android:style/Theme.Material.NoActionBar.Fullscreen">
+    <item name="android:windowBackground">@color/deep</item>
+  </style>
+</resources>

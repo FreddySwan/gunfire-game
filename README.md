@@ -33,6 +33,21 @@ Keep the service at **one replica**. Rooms live in memory, so a second replica w
 
 Optional variables: `MAX_ROOMS` (default 80) and `DATA_DIR` (where accounts are kept, `data/` when run locally).
 
+## Android app
+
+`android/` wraps the game in a full-screen Android app for Android 8 and later. The package needs no Gradle or Android Studio:
+
+```
+sudo apt install aapt apksigner zipalign dalvik-exchange android-sdk-platform-23 default-jdk
+npm install
+android/build.sh        # writes android/build/gunfire.apk
+```
+
+- The game is inside the APK, so bot matches work without internet. When the server answers within 4 seconds, the app shows the server's version of the page instead. A new deploy therefore reaches players without a new APK.
+- The page runs under the server's address, so rooms, accounts and invite links work as on the site. The address is `server_host` in `android/res/values/values.xml`.
+- Set `ANDROID_KEYSTORE` and `ANDROID_KEYSTORE_PASS` to sign a release. Android installs an update only when it has the same key as the installed app, so keep the key safe and out of this repository. Without them the script signs with a throwaway key.
+- The phone's back button presses the visible screen's own back button. The list of those buttons is `BACK` in `MainActivity.java`.
+
 ## Accounts
 
 An account is a name, a password, an outfit and an inventory in one SQLite file (`src/server/accounts.ts`). Passwords are stored as salted scrypt hashes. A device stays logged in through a cookie that scripts cannot read, for 400 days after its last visit. Guests can play too, but not under a name that has an account. There is no password recovery.
@@ -74,6 +89,7 @@ How far the stick is pushed sets the walking speed. On a keyboard, hold Shift to
 
 - `src/sim` is the whole game without graphics: balance (`config.ts`), map, movement, rules (`world.ts`), bots and rooms. The server and solo play run the same code.
 - `src/server` serves the client and hosts rooms over WebSocket.
+- `android` is the Android app around the client.
 - `src/client` holds rendering, models, input, sound and screens.
 
 The server decides hits, damage and luck. Clients predict only their own movement, and shots are checked against where targets were on the shooter's screen, up to 400 ms back.
