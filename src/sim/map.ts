@@ -34,7 +34,7 @@ interface MapDef {
 }
 
 export class GameMap {
-  readonly id: string; readonly name: string; readonly blurb: string;
+  readonly id: string; readonly name: string; readonly blurb: string; private readonly def: MapDef;
   /** Size in cells. */
   readonly w: number; readonly h: number;
   /** Top of whatever stands in a cell: the floor itself, a prop on it, or a wall. */
@@ -48,9 +48,15 @@ export class GameMap {
   readonly pads: Cell[]; readonly ice: Rect[];
   readonly siteCells: number[][]; readonly midCells: number[];
   private fields = new Map<number, Uint16Array>();
+  /** The same while props are missing. The ones above stay valid for every room. */
+  private detours = new Map<number, Uint16Array>();
+  /** Prop in a cell, as a number in `props`. */
+  private propIn = new Map<number, number>();
+  /** Props that are gone, one digit for four of them. Only copies made with fork() change. */
+  broken = '';
 
   constructor(d: MapDef) {
-    this.id = d.id; this.name = d.name; this.blurb = d.blurb; this.pads = d.pads ?? []; this.ice = d.ice ?? [];
+    this.def = d; this.id = d.id; this.name = d.name; this.blurb = d.blurb; this.pads = d.pads ?? []; this.ice = d.ice ?? [];
     const W = this.w = d.size[0], H = this.h = d.size[1];
     this.heights = new Float32Array(W * H).fill(WALL); this.floor = new Float32Array(W * H); this.ground = new Uint8Array(W * H);
     const lay = ([x, y, w, h]: Rect, v: (i: number, j: number) => number) => { for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) this.heights[j * W + i] = this.floor[j * W + i] = v(i, j); };
@@ -60,13 +66,32 @@ export class GameMap {
       const [x, y, w, h] = q, n = way === 'n' || way === 's' ? h : w;
       lay(q, (i, j) => (top * (way === 'n' ? y + h - j : way === 's' ? j - y + 1 : way === 'e' ? i - x + 1 : x + w - i)) / (n + 1));
     }
-    for (const [prop, cells] of Object.entries(d.props) as [Prop, Cell[]][]) for (const [x, y] of cells) { const base = this.floor[y * W + x]; this.heights[y * W + x] = base + PROP_H[prop]; this.props.push({ x, y, prop, base }); }
+    for (const [prop, cells] of Object.entries(d.props) as [Prop, Cell[]][]) for (const [x, y] of cells) { const base = this.floor[y * W + x]; this.heights[y * W + x] = base + PROP_H[prop]; this.propIn.set(y * W + x, this.props.length); this.props.push({ x, y, prop, base }); }
     for (const [x, y, w, h] of this.ice) for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) this.ground[j * W + i] = 1;
     for (const [x, y] of this.pads) this.ground[y * W + x] = 2;
     this.sites = d.sites.map(([x, y, w, h], i) => ({ name: 'AB'[i], x0: x * CELL, z0: y * CELL, x1: (x + w) * CELL, z1: (y + h) * CELL }));
     this.spawns = d.spawns.map((s) => s.map(mid)); this.crateSpots = d.crates.map(mid); this.ammoSpots = d.ammo.map(mid);
     this.siteCells = this.sites.map((s) => this.openCells(s.x0, s.z0, s.x1, s.z1));
     const [mx, my, mw, mh] = d.middle; this.midCells = this.openCells(mx * CELL, my * CELL, (mx + mw) * CELL, (my + mh) * CELL);
+  }
+
+  /** A copy whose props can break. The paths of the intact map are shared. */
+  fork() { const m = new GameMap(this.def); m.fields = this.fields; return m; }
+  /** The prop standing in a cell, or -1. */
+  propAt(c: number) { const n = this.propIn.get(c) ?? -1; return n >= 0 && this.standing(n) ? n : -1; }
+  standing(n: number) { return !((parseInt(this.broken[n >> 2] ?? '0', 16) >> (n & 3)) & 1); }
+  /** Removes exactly the props in the list and puts all others back. */
+  setBroken(mask: string) {
+    if (mask === this.broken) return;
+    this.broken = mask;
+    this.props.forEach((p, n) => { const c = p.y * this.w + p.x; this.heights[c] = this.standing(n) ? p.base + PROP_H[p.prop] : p.base; });
+    this.detours.clear();
+  }
+  breakProp(n: number) { const d = Array.from({ length: Math.ceil(this.props.length / 4) }, (_, i) => parseInt(this.broken[i] ?? '0', 16)); d[n >> 2] |= 1 << (n & 3); this.setBroken(d.map((v) => v.toString(16)).join('')); }
+  /** How far a ray that enters a prop at `t` travels until it comes out again. */
+  through(n: number, ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, t: number) {
+    const p = this.props[n], x = p.x * CELL, z = p.y * CELL, out = (o: number, d: number, a: number, b: number) => (d > 1e-9 ? (b - o) / d : d < -1e-9 ? (a - o) / d : Infinity);
+    return Math.max(t, Math.min(out(ox, dx, x, x + CELL), out(oz, dz, z, z + CELL), out(oy, dy, p.base, p.base + PROP_H[p.prop])));
   }
 
   cellAt(x: number, z: number) {
@@ -126,7 +151,7 @@ export class GameMap {
 
   /** Steps from every walkable cell to `target`, cached per target. Raised floors can be dropped off, but only climbed by stairs. */
   distanceField(target: number): Uint16Array {
-    let f = this.fields.get(target);
+    const known = this.broken ? this.detours : this.fields; let f = known.get(target);
     if (f) return f;
     const W = this.w, H = this.h;
     f = new Uint16Array(W * H).fill(65535);
@@ -138,7 +163,7 @@ export class GameMap {
         if (ok && this.open(c + d) && f[c + d] === 65535 && this.floor[c] - this.floor[c + d] <= STEP) { f[c + d] = f[c] + 1; q.push(c + d); }
       }
     }
-    this.fields.set(target, f);
+    known.set(target, f);
     return f;
   }
 

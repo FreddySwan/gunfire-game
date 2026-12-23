@@ -15,6 +15,7 @@ export type ClientMsg =
   | { t: 'cmd'; c: Cmd[] }
   | { t: 'card'; i: number }
   | { t: 'buy'; i: number }
+  | { t: 'class'; i: number }
   | { t: 'ping'; n: number }
   | { t: 'leave' };
 
@@ -27,7 +28,7 @@ export type ServerMsg =
   | { t: 'pong'; n: number }
   | { t: 'error'; m: string };
 
-/** id, x, y, z, yaw, pitch, hp, armor, flags, weapon, kills, deaths, assists, magazine in tenths, percent planted or unplugged */
+/** id, x, y, z, yaw, pitch, hp, armor, flags, weapon, kills, deaths, assists, magazine in tenths, percent planted or unplugged, class */
 export type FighterRow = number[];
 export const FLAG = { alive: 1, ground: 2, using: 4, reloading: 8, gold: 16, carrier: 32, rush: 64, slow: 128, marked: 256, slide: 512, sprint: 1024, blind: 2048 } as const;
 
@@ -35,6 +36,8 @@ export interface Snap {
   n: number; t: number; ph: Phase; pt: number; r: number; sc: [number, number]; tw: number; win: number; why: string;
   /** Grenades: id, x, y, z, kind. Patches: id, kind (0 flour, 1 sauce), x, y, z, radius, seconds left. */
   f: FighterRow[]; j: number[][]; z: number[][]; c: number[][]; bx: number[]; rv: number[];
+  /** Props that are gone, as in GameMap.broken. */
+  bk: string;
   b: { s: string; x: number; y: number; z: number; t: number; site: number; by: number };
   me: Self; ev: GameEvent[]; roles: [number, number];
 }
@@ -46,4 +49,6 @@ export interface Self {
   pts: number; buy: number;
   /** Main weapon, pistol, melee: weapon, rounds loaded or -1 when it needs none, spare rounds. `slot` is the one in the hands. */
   slots: number[][]; slot: number;
+  /** Number in CLASSES. `next` takes over at the next round. */
+  cls: number; next: number;
 }

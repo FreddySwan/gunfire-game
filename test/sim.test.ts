@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BTN, NADE_BITS, SLOT_BITS, OFFERS, TICK, WEAPONS, WIN_ROUNDS } from '../src/sim/config.ts';
+import { BTN, CLASSES, NADE_BITS, SLOT_BITS, OFFERS, TICK, WEAPONS, WIN_ROUNDS, loadTime, workTime } from '../src/sim/config.ts';
 import { MAPS, WALL } from '../src/sim/map.ts';
 import { moveBody, type Body } from '../src/sim/move.ts';
 import { World, veiled } from '../src/sim/world.ts';
@@ -35,7 +35,7 @@ describe.each(MAPS.map((m) => [m.name, m] as const))('%s', (_, map) => {
         for (const e of w.events) if (e.e === 'over') { rounds++; wins[w.roleOf(e.squad as number)]++; reasons[e.reason as string] = (reasons[e.reason as string] ?? 0) + 1; }
         w.events = [];
         for (const f of w.fighters) if (f.alive) {
-          const h = map.heights[cellAt(f.x, f.z)];
+          const h = w.map.heights[cellAt(f.x, f.z)];
           if (!Number.isFinite(f.y) || h === WALL || f.y < h - 0.4) throw new Error(`inside a block at ${f.x},${f.z}`);
         }
       }
@@ -217,4 +217,53 @@ it('puts the Boombox on open floor within the site, right next to whoever plante
     }
   }
   expect(seen).toBeGreaterThan(0);
+});
+
+describe('classes', () => {
+  const at = (id: string) => CLASSES.findIndex((q) => q.id === id), weapon = (s: string) => WEAPONS.findIndex((g) => g.id === s);
+  it('has one weapon for each class that nobody else is ever dealt', () => {
+    expect(new Set(CLASSES.map((q) => q.w)).size).toBe(CLASSES.length); for (const q of CLASSES) expect(WEAPONS[q.w]).toBeDefined();
+    const own = new Set(CLASSES.map((q) => q.w));
+    for (let n = 0; n < 40; n++) for (const f of new World(names, 1, rng(n + 1)).fighters) { expect(f.cards[0].w).toBe(CLASSES[f.cls].w); for (const q of f.cards.slice(1)) expect(own.has(q.w)).toBe(false); }
+  });
+  it('counts at once before the round and from the next round after that', () => {
+    const w = new World(names, 1, rng(3)), f = w.fighters[0]; f.human = true; w.chooseClass(f, at('medic')); w.chooseCard(f, 0); expect(f.weapon).toBe(weapon('lifeline'));
+    w.chooseClass(f, at('heavy')); expect(f.weapon).toBe(weapon('bastion')); expect(f.armor).toBeGreaterThanOrEqual(40);
+    while (w.phase !== 'live') w.step(); w.chooseClass(f, at('sniper')); expect(f.cls).toBe(at('heavy')); expect(f.nextCls).toBe(at('sniper'));
+    w.chooseClass(f, 99); w.chooseClass(f, -1); expect(f.nextCls).toBe(at('sniper'));
+    do w.step(); while (!['draw', 'done'].includes(w.phase)); expect(f.cls).toBe(at('sniper')); expect(f.cards[0].w).toBe(weapon('ghost'));
+  });
+  it('gives each class its advantage', () => {
+    expect(loadTime(2, at('assault'))).toBeLessThan(loadTime(2, at('medic'))); expect(workTime(0, 0, at('engineer'))).toBeLessThan(workTime(0, 0, at('heavy')));
+    const w = new World(names, 1, rng(5)); while (w.phase !== 'live') w.step(); w.crates = []; for (const f of w.fighters) { f.human = true; f.queue = []; f.cls = at('heavy'); }
+    const [a, b] = w.fighters; a.cls = at('medic'); b.hp = 70; b.perk = 0; Object.assign(b, { x: a.x + 1, z: a.z }); const far = w.fighters[5]; far.hp = 70; for (let n = 0; n < 60; n++) w.step(); expect(b.hp).toBeGreaterThan(77); expect(far.hp).toBe(70);
+  });
+});
+
+describe('cover that breaks', () => {
+  const cmd = (o = {}) => ({ seq: 0, mx: 0, mz: 0, yaw: 0, pitch: 0, ay: 0, ap: 0, b: 0, rt: 1e9, ...o }), weapon = (s: string) => WEAPONS.findIndex((g) => g.id === s);
+  /** Somebody two metres south of a prop with open floor on both sides, and an enemy two metres north of it. */
+  const across = (kind: string) => {
+    for (const map of MAPS) for (let n = 0; n < map.props.length; n++) {
+      const p = map.props[n], c = p.y * map.w + p.x; if (p.prop !== kind || p.base || ![1, 2].every((k) => map.open(c + map.w * k) && map.open(c - map.w * k) && !map.floor[c + map.w * k] && !map.floor[c - map.w * k])) continue;
+      const w = new World(names, 1, rng(5), map); while (w.phase !== 'live') w.step(); w.twist = 0; w.crates = []; for (const f of w.fighters) { f.human = true; f.queue = []; f.trail = []; f.armor = 0; f.perk = 0; f.x = f.z = -50; f.cls = 0; }
+      const [x, z] = map.cellCenter(c), a = w.fighters[0], b = w.fighters[4]; Object.assign(a, { x, z: z + 3, y: 0 }); Object.assign(b, { x, z: z - 3, y: 0, hp: 100 }); return { w, a, b, n, c, map };
+    }
+    throw new Error(`no ${kind} in the open`);
+  };
+  const fire = (w: World, f: (typeof w.fighters)[0], id: string, times: number, ap = -0.12) => { for (let n = 0; n < times; n++) { w.arm(f, weapon(id), false); f.fireT = 0; f.queue = [cmd({ b: BTN.fire, ap })] as never; w.step(); f.queue = [cmd({ ap })] as never; w.step(); } };
+  it('lets bullets through wood with less force, and with all of it for the marksman rifle', () => {
+    const one = across('crate'); fire(one.w, one.a, 'chugger', 1); const weak = 100 - one.b.hp; const two = across('crate'); fire(two.w, two.a, 'ghost', 1); const full = 100 - two.b.hp;
+    expect(weak).toBeGreaterThan(5); expect(weak).toBeLessThan(WEAPONS[weapon('chugger')].dmg * 0.7); expect(full).toBeGreaterThanOrEqual(WEAPONS[weapon('ghost')].dmg * 0.95);
+  });
+  it('breaks a crate after enough hits, opens the way, and puts it back next round', () => {
+    const { w, a, b, n, c, map } = across('crate'); b.x = -50; fire(w, a, 'chugger', 3); expect(w.map.standing(n)).toBe(true); fire(w, a, 'chugger', 9);
+    expect(w.map.standing(n)).toBe(false); expect(w.map.open(c)).toBe(true); expect(map.open(c)).toBe(false); expect(map.broken).toBe('');
+    const client = map.fork(); client.setBroken(w.map.broken); expect([...client.heights]).toEqual([...w.map.heights]);
+    while (w.phase !== 'draw') w.step(); expect(w.map.standing(n)).toBe(true); expect(w.map.open(c)).toBe(false);
+  });
+  it('sets off a barrel that hurts whoever stands next to it', () => {
+    const { w, a, b, n } = across('barrel'); b.z += 1; a.z += 3; fire(w, a, 'chugger', 3, -0.17); expect(w.map.standing(n)).toBe(false); expect(b.hp).toBeLessThan(90);
+  });
+  it('is stopped by sandbags and walls', () => { const { w, a, b, n } = across('counter'); fire(w, a, 'ghost', 6, -0.2); expect(b.hp).toBe(100); expect(w.map.standing(n)).toBe(true); });
 });
