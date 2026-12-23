@@ -42,7 +42,7 @@ export function botPerson(name: string): Person & { look: Look; gear: Gear } {
   const r = dice(name), level = 1 + Math.floor(r() ** 2 * 44), open = ICONS.map((_, i) => i).filter((i) => ICONS[i].level <= level);
   const badge: Badge = [r() < 0.45 ? 0 : open[Math.floor(r() * open.length)], Math.floor(r() * COLORS.length)];
   // About as many matches as that level takes, with a believable record.
-  const played = Math.max(1, Math.round(level * (1.2 + level * 0.19) * (0.8 + r() * 0.5))), won = Math.min(played, Math.round(played * (0.36 + r() * 0.26))), each = 4 + r() * 6, ko = Math.round(played * each), out = Math.round(ko / (0.65 + r() * 0.9)), best = Math.round(each + Math.min(9, Math.sqrt(played)) * (0.7 + r() * 0.6));
+  const played = Math.max(1, Math.round(level * (1.2 + level * 0.19) * (0.8 + r() * 0.5))), won = Math.min(played, Math.round(played * (0.36 + r() * 0.26))), each = 4 + r() * 6, ko = Math.round(played * each), out = Math.round(ko / (0.65 + r() * 0.9)), best = Math.min(ko, Math.round(each + Math.min(9, Math.sqrt(played)) * (0.7 + r() * 0.6)));
   const gear = randomGear(r), look = cleanLook([Math.floor(r() * LOOK.skin.length), Math.floor(r() * LOOK.hat.length), r() < 0.4 ? 0 : Math.floor(r() * LOOK.face.length), r() < 0.4 ? 0 : Math.floor(r() * LOOK.accent.length)]);
   return { badge, level, played, won, ko, out, best, gear, look: dress(look, gear) };
 }

@@ -302,7 +302,7 @@ export class Hud {
     for (const q of [0, 1]) {
       const tb = $(`tb${q}`), cap = el('caption', s.roles[q] ? 'ward' : '', roleName(s.roles[q])), head = el('tr'); cap.append(el('span', '', String(s.sc[q]))); head.append(el('th', '', t('Player')), el('th', '', t('KO')), el('th', '', t('Help')), el('th', '', t('Out')));
       const rows = s.f.slice(q * 4, q * 4 + 4).sort((a, b) => score(b) - score(a)).map((f) => {
-        const r = el('tr', `${f[0] === this.you ? 'me' : ''}${final || f[8] & FLAG.alive ? '' : ' x'}`), name = el('td'), row = el('button', 'pl'); row.append(this.badge(f[0], true), el('span', '', this.names[f[0]])); if (final && f === top) row.append(el('em', 'mvp', 'MVP'));
+        const r = el('tr', `${f[0] === this.you ? 'me' : ''}${final || f[8] & FLAG.alive ? '' : ' x'}`), name = el('td'), row = el('button', 'pl'); row.append(this.badge(f[0], true), el('span', '', this.names[f[0]])); if (final && f === top) row.append(el('em', 'mvp', '★'));
         row.onclick = () => this.onPerson(f[0]); name.append(row); r.append(name, el('td', '', String(f[10])), el('td', '', String(f[12] ?? 0)), el('td', '', String(f[11]))); return r;
       });
       tb.replaceChildren(cap, head, ...rows);

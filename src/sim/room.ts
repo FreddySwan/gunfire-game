@@ -123,7 +123,9 @@ export class Room {
     const w = this.world;
     // A bot that fills in for somebody who may come back keeps their place and their badge.
     const people = w?.fighters.map((f) => this.players.find((o) => o.seat === f.id)?.person ?? botPerson(f.name)).map(({ badge, level, played, won, ko, out, best }) => ({ badge, level, played, won, ko, out, best }));
-    if (w && people) for (const p of this.players) if (p.seat >= 0) p.send?.({ t: 'go', you: p.seat, every: this.every, map: this.playing, names: w.fighters.map((f) => f.name), humans: w.fighters.map((f) => f.human), looks: w.fighters.map((f) => f.look), gear: w.fighters.map((f) => f.gear), people });
+    if (w && people) for (const p of this.players) if (p.seat >= 0) p.send?.({ t: 'go', you: p.seat, every: this.every, map: this.playing, names: w.fighters.map((f) => f.name), humans: w.fighters.map((f) => f.human), looks: w.fighters.map((f) => f.look), gear: w.fighters.map((f) => f.gear), people,
+      // Copies of the game from before profiles still read this.
+      levels: people.map((q) => q.level) });
   }
 
   private lobby() {

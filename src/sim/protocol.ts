@@ -21,7 +21,7 @@ export type ClientMsg =
 export interface LobbyPlayer { id: number; name: string; squad: number; on: boolean; look: Look; person: Person }
 export type ServerMsg =
   | { t: 'lobby'; code: string; you: number; host: number; players: LobbyPlayer[]; level: number; map: number; playing: boolean }
-  | { t: 'go'; you: number; every: number; map: number; names: string[]; humans: boolean[]; looks: Look[]; gear: Gear[]; people: Person[] }
+  | { t: 'go'; you: number; every: number; map: number; names: string[]; humans: boolean[]; looks: Look[]; gear: Gear[]; people: Person[]; levels?: number[] }
   | { t: 'reward'; r: Reward | null; p: Profile | null }
   | { t: 'snap'; s: Snap }
   | { t: 'pong'; n: number }
