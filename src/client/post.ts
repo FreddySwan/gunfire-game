@@ -40,9 +40,9 @@ export class Post {
   /** Phones without colour buffers that hold more than white cannot use this. */
   static can(r: THREE.WebGLRenderer) { return r.extensions.has('EXT_color_buffer_float') || r.extensions.has('EXT_color_buffer_half_float'); }
 
-  constructor(private r: THREE.WebGLRenderer) {
+  constructor(private r: THREE.WebGLRenderer, smooth = 4) {
     const rt = (o: THREE.RenderTargetOptions = {}) => new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false, ...o });
-    this.main = rt({ depthBuffer: true, stencilBuffer: true, samples: 4 }); for (let i = 0; i < STEPS; i++) this.down.push(rt()); this.rays = rt();
+    this.main = rt({ depthBuffer: true, stencilBuffer: true, samples: smooth }); for (let i = 0; i < STEPS; i++) this.down.push(rt()); this.rays = rt();
     this.quad.frustumCulled = false; this.scene.add(this.quad);
   }
   get target() { return this.main; }

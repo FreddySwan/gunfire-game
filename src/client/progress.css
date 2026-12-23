@@ -14,3 +14,4 @@
 @media(orientation:portrait){#extras{grid-template-columns:repeat(6,minmax(0,1fr))!important}#extras button{font-size:10.5px!important}}
 #reward{flex-wrap:wrap}.steps{flex:1 0 100%}
 @media(max-height:430px),(max-width:480px){.steps{gap:5px;grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}.steps .mission{padding:4px 8px;gap:2px 7px}.steps b{font-size:12px}.steps .av,.steps .mission>.clsi{--s:20px;width:20px;height:20px}#board .panel{max-height:100dvh;overflow-y:auto}}
+@media(max-height:430px){#boardrow{position:sticky;bottom:-8px;z-index:2;padding:6px 0 8px;background:linear-gradient(transparent,#20251b 30%)}}

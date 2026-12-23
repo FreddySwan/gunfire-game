@@ -44,6 +44,8 @@ const blobTex = () => {
   g.fillStyle = r; g.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c);
 };
 
+/** The glow and the smoothing of edges cost phones a lot, and their pixels are tiny. */
+const TOUCH = matchMedia('(pointer: coarse)').matches;
 export class Stage {
   renderer: THREE.WebGLRenderer; scene = new THREE.Scene(); cam = new THREE.PerspectiveCamera(70, 1, 0.08, 500); fx: Fx;
   hands = new THREE.Scene(); handCam = new THREE.PerspectiveCamera(58, 1, 0.02, 10); private handRoot = new THREE.Group(); private handKey = ''; private handGun: Gun | null = null; private arms: { L: Arm; R: Arm } | null = null; private handBox: THREE.Mesh; private sway = new Sway(); /** Counts up while a weapon is brought into view. */ private drawn = 1; private aimed = 0; private handWork = 0; private handWorkT = 0; private boxes: THREE.Mesh[] = [];
@@ -62,7 +64,7 @@ export class Stage {
   constructor(canvas: HTMLCanvasElement) {
     const lite = LITE, fancy = !lite && settings.fancy;
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: !lite && !fancy, stencil: true, powerPreference: 'high-performance' });
-    if (fancy && Post.can(this.renderer)) this.post = new Post(this.renderer);
+    if (fancy && Post.can(this.renderer)) this.post = new Post(this.renderer, TOUCH ? 2 : 4);
     // The same curve as in Post, for pictures drawn straight to the screen.
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping; this.renderer.toneMappingExposure = lite ? 0.78 : 0.62; shineBright(!!this.post);
     this.renderer.shadowMap.enabled = !lite; this.renderer.shadowMap.type = THREE.PCFShadowMap; this.renderer.shadowMap.autoUpdate = false; this.renderer.autoClear = false;
@@ -101,17 +103,17 @@ export class Stage {
   /** Shows which crates and barrels still stand. */
   breakage() { if (!this.cover.sync(this.map)) return false; this.renderer.shadowMap.needsUpdate = true; return true; }
   resize() {
-    const w = innerWidth, h = innerHeight; this.renderer.setPixelRatio(Math.min(devicePixelRatio, LITE ? 1 : 2) * this.ratio); this.renderer.setSize(w, h, false); const px = this.renderer.getDrawingBufferSize(new THREE.Vector2()); this.post?.size(px.x, px.y);
+    const w = innerWidth, h = innerHeight; this.renderer.setPixelRatio(Math.min(devicePixelRatio, LITE ? 1 : this.post && TOUCH ? 1.6 : 2) * this.ratio); this.renderer.setSize(w, h, false); const px = this.renderer.getDrawingBufferSize(new THREE.Vector2()); this.post?.size(px.x, px.y);
     this.cam.aspect = this.handCam.aspect = w / h; this.handCam.fov = w < h ? 74 : 58; this.cam.updateProjectionMatrix(); this.handCam.updateProjectionMatrix();
   }
   /** Makes the picture simpler on phones that cannot hold a smooth frame rate: first a little less sharp, then without the effects, then less sharp again. */
   pace(dt: number) {
-    this.frames++; if (dt > 1 / 48) this.slow++;
+    if (++this.frames <= 0) return; if (dt > 1 / 48) this.slow++;
     if (this.frames < 90) return;
     const share = this.slow / this.frames; this.frames = this.slow = 0; this.good = share < 0.04 ? this.good + 1 : 0;
     if (share > 0.35 && this.post && this.ratio < 0.8) {
       // Remembered, so the next visit starts at the right level.
-      this.post.dispose(); this.post = null; shineBright(false); this.fx.light?.removeFromParent(); this.fx.light = null; settings.fancy = false; saveSettings(); this.ratio = 0.88; this.resize(); this.cold = true;
+      this.post.dispose(); this.post = null; shineBright(false); this.fx.light?.removeFromParent(); this.fx.light = null; settings.fancy = false; saveSettings(); this.ratio = 0.88; this.resize(); this.cold = this.coldHands = true;
     } else if (share > 0.35 && this.ratio > 0.5) { this.ratio = Math.max(0.5, this.ratio - 0.12); this.tries++; this.resize(); }
     // Sharpen again after a long smooth stretch, for example once a hot phone has cooled down.
     else if (this.good > 12 * this.tries && this.ratio < 1) { this.ratio = Math.min(1, this.ratio + 0.12); this.good = 0; this.resize(); }
@@ -189,7 +191,10 @@ export class Stage {
     if (job) { right.lerp(set(job.right), w); left.lerp(set(job.left), w); qr.slerp(press, w); ql.slerp(press, w); }
     place(arms.R, 1, [0.36 - a * 0.16, -0.5, -0.12], right, qr, [0.8, -1, 0.3]); place(arms.L, -1, [-0.12 * (1 - a) - 0.12 * w, -0.52, -0.3 + 0.1 * w], left, ql, [-0.8, -1, 0.1]);
   }
-  private breath = 0; private cold = true;
+  private breath = 0; private cold = true; private coldHands = true;
+  /** Prepares everything that is in the scene by now before it is first drawn, and gives the speed check a fresh start. */
+  warm() { this.cold = this.coldHands = true; this.frames = -60; this.slow = 0; }
+ 
   /** The weapon that is still being put away, its ammunition, and how far down it is. */
   private handWeapon = -1; private handAmmo = 1; private lowered = 0; private side = 1; private looked = 9;
   /** What the left hand throws or shows, and how far along that is. */
@@ -263,10 +268,12 @@ export class Stage {
   render(withHands: boolean, dt: number) {
     this.shake = Math.max(0, this.shake - dt * 3); this.fx.update(dt);
     paintTime(this.time);
-    // Everything hidden so far, such as flashes and bullet marks, is prepared up front. Otherwise the first shot would stall.
-    if (this.cold && withHands) { this.cold = false; this.renderer.compile(this.scene, this.cam); this.renderer.compile(this.hands, this.handCam); }
     moveSky(this.time); this.air?.update(this.cam.position, dt, this.renderer.getPixelRatio()); if (this.flare) this.flare.intensity *= Math.exp(-dt * 38); if (withHands) this.lightHands(dt);
     const p = this.post; this.renderer.setRenderTarget(p?.target ?? null);
+    // Everything hidden so far, such as flashes and bullet marks, is prepared up front. Otherwise the first shot would stall.
+    // Shaders depend on where the picture goes, so this comes after choosing the target. The hands follow when they first show.
+    if (this.cold) { this.cold = false; this.renderer.compile(this.scene, this.cam); }
+    if (this.coldHands && withHands) { this.coldHands = false; this.renderer.compile(this.hands, this.handCam); }
     this.renderer.clear(); this.renderer.render(this.scene, this.cam);
     if (withHands) { this.renderer.clearDepth(); this.renderer.render(this.hands, this.handCam); }
     if (!p) return;

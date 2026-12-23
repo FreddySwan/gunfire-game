@@ -135,7 +135,7 @@ export class Fx {
       size = t.look.size * 1.4 * (0.85 + Math.random() * 0.35) * Math.min(3, 1 + Math.max(0, t.far - 5) / 11);
     o.position.set(x + nx * 0.012, y + h.ny * 0.012, z + nz * 0.012); o.quaternion.setFromUnitVectors(AXIS, new THREE.Vector3(nx, h.ny, nz)); if (t.look.mark === 'hole' || h.ny) o.rotateZ(Math.random() * 6.28); else o.rotateZ(Math.random() * 6.28);
     o.scale.set(size, size, 1); o.updateMatrix(); k.at[k.n % MARKS].copy(o.position); k.m.setMatrixAt(k.n++ % MARKS, o.matrix); k.m.visible = true; k.m.instanceMatrix.needsUpdate = true; k.m.count = Math.min(MARKS, k.n);
-    const dust = t.look.dust, far = 1 + Math.min(1.2, t.far / 30); this.smoke.add(x + nx * 0.08, y + h.ny * 0.08, z + nz * 0.08, nx * 1.5, h.ny * 1.3 + 0.35, nz * 1.5, (0.07 + size * 0.42) * far, 0.75, dust, 0, 0.62, 1.2); this.smoke.add(x + nx * 0.05, y + h.ny * 0.05, z + nz * 0.05, nx * 3.4 + (Math.random() - 0.5), h.ny * 3 + 0.5, nz * 3.4 + (Math.random() - 0.5), (0.04 + size * 0.2) * far, 0.4, dust, 0, 0.8, 1.4);
+    const dust = t.look.dust, far = 1 + Math.min(1.2, t.far / 30); this.smoke.add(x + nx * 0.08, y + h.ny * 0.08, z + nz * 0.08, nx * 1.5, h.ny * 1.3 + 0.35, nz * 1.5, (0.05 + size * 0.34) * far, 0.55, dust, 0, 0.34, 1.1); this.smoke.add(x + nx * 0.05, y + h.ny * 0.05, z + nz * 0.05, nx * 3.4 + (Math.random() - 0.5), h.ny * 3 + 0.5, nz * 3.4 + (Math.random() - 0.5), (0.03 + size * 0.16) * far, 0.34, dust, 0, 0.55, 1.2);
     if (t.look.mark === 'hole') this.spray(x, y, z, nx, h.ny, nz, 3, 4.5); this.bitsOf(x + nx * 0.08, y, z + nz * 0.08, 2, 1.6, [dust, '#8d8272'], 0.28, 0.03);
   }
   /** `heat`, `dense`, `grow` and `rise` as in Smoke. */
@@ -175,7 +175,7 @@ export class Fx {
   }
   flash(p: THREE.Vector3, s = 1) {
     const f = this.flashes.find((q) => q.t > 0.06) ?? this.flashes[0]; f.t = 0; f.s = (0.42 + Math.random() * 0.2) * s; f.m.position.copy(p); f.m.material.rotation = Math.random() * 6.28; f.m.visible = true;
-    this.smoke.add(p.x, p.y, p.z, (Math.random() - 0.5) * 0.3, 0.45, (Math.random() - 0.5) * 0.3, 0.05 * s, 0.6, '#d9d5cd', 0, 0.26, 1.4); this.glint(p, 9 * s, 0.05);
+    this.smoke.add(p.x, p.y, p.z, (Math.random() - 0.5) * 0.3, 0.45, (Math.random() - 0.5) * 0.3, 0.05 * s, 0.45, '#d9d5cd', 0, 0.16, 1.4); this.glint(p, 9 * s, 0.05);
   }
   /** Lights up the surroundings for a moment. */
   glint(p: THREE.Vector3, power: number, time: number) { if (!this.light || power < this.light.intensity) return; this.light.position.copy(p); this.light.position.y += 0.15; this.light.intensity = this.glare = power; this.glareFor = time; this.light.distance = 6 + power * 0.25; }

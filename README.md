@@ -116,6 +116,16 @@ In online rooms the ping is shown next to the buttons at the top. Pick a Railway
 
 How far the stick is pushed sets the walking speed. On a keyboard, hold Shift to walk. Standing still or walking makes shots tighter, and each weapon has its own recoil (`src/sim/config.ts`).
 
+## Progress
+
+Three missions a day, the same for everybody, are drawn in `missionsOf` in `src/sim/progress.ts`. Playing a class raises its mastery up to level 10, which pays coins and unlocks skins at levels 3, 6 and 10. Those skins carry `earn` in `src/sim/items.ts` and never come from cases, the shop or drops. The server works all of it out at the end of a match; the screen is `src/client/progress.ts`.
+
+## Graphics
+
+There are three levels. The full one draws into a target that holds more than white and finishes it in `src/client/post.ts`: glow, sun rays, film colours, sharpening. If the frame rate stays low, `Stage.pace` lowers the resolution first, then drops that step and remembers it. "Simple graphics" in the settings uses cheap materials without shadows (`LITE` in `src/client/look.ts`).
+
+Surfaces reflect the sky of their map (`reflections` in `src/client/level.ts`). Models use `finish()`, anything that shines by itself uses `lamp()`. Smoke, dust and fire are one draw call in `src/client/smoke.ts`. The scene keeps a fixed number of lights, because adding one makes the picture stall.
+
 ## Layout
 
 - `src/sim` is the whole game without graphics: balance (`config.ts`), map, movement, rules (`world.ts`), bots and rooms. The server and solo play run the same code.
