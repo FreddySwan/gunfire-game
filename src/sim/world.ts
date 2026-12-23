@@ -1,8 +1,8 @@
 // The authoritative match. No rendering, no networking, no timers of its own:
 // call step() at TICK and read the state back.
 import {
-  AMMO_RESPAWN, ASSIST_TIME, AURA, BARREL, BODY_R, BOOM_TIME, BTN, CHAIN_TIME, CLASSES, CRATE_LOOT, DAZZLE, DRAW_TIME, EYE, GRAVITY, HEAD_R, HEAD_Y, HEAVY, LIVE_TIME, MEDIC, MELEE, NADES, NADE_BITS, NADE_GRAVITY, OVER_TIME,
-  OFFERS, PERKS, PISTOL, POINTS, RAIDER, REST, SLIDE, SLOT_BITS, SNIPER, SQUAD_SIZE, SWAP_AFTER, SWITCH_TIME, TICK, TOUGH, TWISTS, WARDEN, WEAPONS, WIN_ROUNDS, ZONES, loadTime, lookSize, workTime,
+  AMMO_RESPAWN, ASSAULT, ASSIST_TIME, AURA, BARREL, BODY_R, BOOM_TIME, BTN, BY_NADE, BY_SENTRY, CHAIN_TIME, CLASSES, CRATE_LOOT, DAZZLE, DRAW_TIME, ENGINEER, EYE, GRAVITY, GUARD, HEAD_R, HEAD_Y, HEAL_RATE, HEAVY, LIVE_TIME, MEDIC, MELEE, NADES, NADE_BITS, NADE_GRAVITY, OVER_TIME,
+  OFFERS, PERKS, POINTS, RAIDER, REST, SCAN_RANGE, SENTRY, SKILLS, SLIDE, SLOT_BITS, SNIPER, SQUAD_SIZE, SWAP_AFTER, SWITCH_TIME, TICK, TOUGH, TWISTS, WARDEN, WEAPONS, WIN_ROUNDS, ZONES, loadTime, lookSize, workTime,
   type Card, type Look, type Role,
 } from './config.ts';
 import { CELL, MAPS, type GameMap } from './map.ts';
@@ -28,15 +28,21 @@ export interface Fighter extends Body {
   nades: number[]; blindT: number; hitBy: Map<number, number>; chain: number; chainT: number; assists: number;
   jarT: number; rushT: number; wobbled: boolean; using: number; badLuck: number;
   cards: Card[]; picked: number; points: number; buy: number; kills: number; deaths: number; hurtT: number;
+  /** Seconds that the skill of the class still works. */
+  actT: number;
   trail: { t: number; x: number; y: number; z: number; low: number }[];
   queue: Cmd[]; ack: number; credit: number;
 }
 
-interface Jar { id: number; by: number; kind: number; x: number; y: number; z: number; vx: number; vy: number; vz: number; fuse: number; dmg: number; contact: boolean; blast: number }
+interface Jar { id: number; by: number; kind: number; x: number; y: number; z: number; vx: number; vy: number; vz: number; fuse: number; dmg: number; contact: boolean; blast: number;
+  /** What it is called when it knocks somebody out, and whether it leaves a fire. */
+  w: number; burn?: boolean }
+/** Placed by an engineer. */
+export interface Sentry { id: number; by: number; x: number; y: number; z: number; yaw: number; hp: number; t: number; fireT: number }
 /** `y` is the height above the floor while it falls. */
 export interface Crate { id: number; x: number; z: number; y: number }
-/** What a flour bag or a bottle of hot sauce leaves behind. */
-export interface Zone { id: number; kind: 'flour' | 'sauce'; by: number; x: number; y: number; z: number; r: number; t: number }
+/** What a smoke grenade, a fire or a medic leaves behind. */
+export interface Zone { id: number; kind: 'flour' | 'sauce' | 'care'; by: number; x: number; y: number; z: number; r: number; t: number }
 export interface Beacon { state: 'none' | 'held' | 'dropped' | 'planted' | 'done'; x: number; y: number; z: number; by: number; t: number; site: number; prog: number }
 
 const PI2 = Math.PI * 2;
@@ -81,7 +87,7 @@ export class World {
   t = 0; phase: Phase = 'draw'; phaseT = DRAW_TIME; round = 0; score: [number, number] = [0, 0];
   twist = 0; winner = -1; reason = '';
   fighters: Fighter[] = [];
-  jars: Jar[] = []; zones: Zone[] = []; crates: Crate[] = [];
+  jars: Jar[] = []; zones: Zone[] = []; sentries: Sentry[] = []; crates: Crate[] = [];
   /** Ammo boxes: seconds until each one is back. 0 means it is there. */
   boxes: number[] = [];
   bomb: Beacon = { state: 'none', x: 0, y: 0, z: 0, by: -1, t: 0, site: -1, prog: 0 };
@@ -98,7 +104,7 @@ export class World {
     for (let i = 0; i < SQUAD_SIZE * 2; i++) {
       this.fighters.push({
         id: i, squad: (i < SQUAD_SIZE ? 0 : 1), name: names[i], human: false, brain: new Brain(),
-        x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, ground: true, jumps: 0, held: false, slide: 0, run: 0,
+        x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, ground: true, jumps: 0, held: false, slide: 0, run: 0, cool: 0, dash: 0, actT: 0,
         yaw: 0, pitch: 0, hp: 100, armor: 0, alive: true, weapon: 0, gold: false, perk: 0, look: [0, 0, 0, 0], gear: [], ammo: 0, spare: 0, heat: 0, slowT: 0, markT: 0, reloadT: 0, fireT: 0, packs: [], slot: 0, forced: false, cls: 0, nextCls: 0,
         nades: NADES.map(() => 1), blindT: 0, hitBy: new Map(), chain: 0, chainT: 0, assists: 0, jarT: 0, rushT: 0, wobbled: false, using: 0, badLuck: 0, cards: [], picked: -1, points: 0, buy: -1, kills: 0, deaths: 0, hurtT: 9,
         trail: [], queue: [], ack: 0, credit: 0,
@@ -124,14 +130,14 @@ export class World {
   private startRound() {
     this.round++;
     this.phase = 'draw'; this.phaseT = DRAW_TIME; this.reason = ''; this.winner = -1;
-    this.jars = []; this.zones = []; this.crates = []; this.boxes = this.map.ammoSpots.map(() => 0); this.reveal = [0, 0];
+    this.jars = []; this.zones = []; this.sentries = []; this.crates = []; this.boxes = this.map.ammoSpots.map(() => 0); this.reveal = [0, 0];
     this.twist = this.round === 1 ? 0 : 1 + Math.floor(this.rand() * (TWISTS.length - 1));
     this.crateT = 8; this.map.setBroken(''); this.tough = this.map.props.map((p) => TOUGH[p.prop]?.hp ?? 0);
     const seat = [0, 0];
     for (const f of this.fighters) {
       const role = this.roleOf(f.squad), [x, z] = this.map.spawns[role][seat[f.squad]++];
       Object.assign(f, {
-        x, z, y: this.map.floorAt(x, z), vx: 0, vy: 0, vz: 0, ground: true, jumps: 0, slide: 0, run: 0, yaw: this.map.spawnYaw(x, z), pitch: 0,
+        x, z, y: this.map.floorAt(x, z), vx: 0, vy: 0, vz: 0, ground: true, jumps: 0, slide: 0, run: 0, cool: 0, dash: 0, actT: 0, yaw: this.map.spawnYaw(x, z), pitch: 0,
         hp: 100, armor: 0, alive: true, nades: NADES.map(() => 1), blindT: 0, chain: 0, chainT: 0, jarT: 0, rushT: 0, wobbled: false, using: 0, reloadT: 0, fireT: 0, hurtT: 9, picked: -1, buy: -1, trail: [], heat: 0, slowT: 0, markT: 0,
       });
       f.cls = f.nextCls; f.hitBy.clear(); f.cards = this.drawCards(f);
@@ -189,7 +195,7 @@ export class World {
   private earn(f: Fighter, n: number) { f.points += n; this.emit('points', { i: f.id, n }); }
 
   arm(f: Fighter, w: number, gold: boolean) {
-    f.packs = [w, PISTOL, MELEE].map((q, i) => { const p = { w: q, gold: !i && gold, ammo: 0, spare: 0 }; p.ammo = this.magOf(p); p.spare = p.ammo * WEAPONS[q].spare; return p; });
+    f.packs = [w, CLASSES[f.cls].p, MELEE].map((q, i) => { const p = { w: q, gold: !i && gold, ammo: 0, spare: 0 }; p.ammo = this.magOf(p); p.spare = p.ammo * WEAPONS[q].spare; return p; });
     f.forced = false; this.hold(f, 0); f.fireT = 0.25;
   }
   private hold(f: Fighter, slot: number) { const p = f.packs[slot]; f.slot = slot; f.weapon = p.w; f.gold = p.gold; f.ammo = p.ammo; f.spare = p.spare; f.reloadT = 0; f.heat = 0; f.fireT = SWITCH_TIME; }
@@ -225,10 +231,11 @@ export class World {
 
   envOf(f: Fighter): MoveEnv {
     return {
-      speed: WEAPONS[f.weapon].speed * (perkIs(f, 'slippers') ? 1.15 : 1) * (f.rushT > 0 ? 1.35 : 1) * (this.twistIs('sugar') ? 1.3 : 1) * (f.slowT > 0 ? 0.6 : 1) * (f.cls === HEAVY ? 0.94 : 1),
+      speed: WEAPONS[f.weapon].speed * (perkIs(f, 'slippers') ? 1.15 : 1) * (f.rushT > 0 ? 1.35 : 1) * (this.twistIs('sugar') ? 1.3 : 1) * (f.slowT > 0 && !this.guarded(f) ? 0.6 : 1) * (f.cls === HEAVY ? 0.94 : 1),
       gravity: this.twistIs('moon') ? GRAVITY * 0.35 : GRAVITY,
       jumps: perkIs(f, 'springy') ? 2 : 1,
       frozen: this.phase === 'draw' || this.phase === 'done' || !f.alive || f.using > 0,
+      dash: f.cls === ASSAULT,
     };
   }
 
@@ -251,12 +258,12 @@ export class World {
       } else this.apply(f, f.brain.think(this, f, dt), dt);
       f.trail.push({ t: this.t, x: f.x, y: f.y, z: f.z, low: lowOf(f) });
       if (f.trail.length > 20) f.trail.shift();
-      f.rushT = Math.max(0, f.rushT - dt); f.slowT = Math.max(0, f.slowT - dt); f.markT = Math.max(0, f.markT - dt); f.hurtT += dt; f.blindT = Math.max(0, f.blindT - dt); f.chainT = Math.max(0, f.chainT - dt);
+      f.rushT = Math.max(0, f.rushT - dt); f.slowT = Math.max(0, f.slowT - dt); f.markT = Math.max(0, f.markT - dt); f.hurtT += dt; f.actT = Math.max(0, f.actT - dt); f.blindT = Math.max(0, f.blindT - dt); f.chainT = Math.max(0, f.chainT - dt);
       if (f.alive && this.phase === 'live' && f.hurtT > REST.after && f.hp < REST.upTo) f.hp = Math.min(REST.upTo, f.hp + REST.rate * dt);
       if (f.cls === MEDIC && f.alive && this.phase === 'live') for (const o of this.fighters) if (o !== f && o.alive && o.squad === f.squad && o.hp < 100 && Math.hypot(o.x - f.x, o.y - f.y, o.z - f.z) < AURA.range) o.hp = Math.min(100, o.hp + AURA.rate * dt);
     }
     this.stepJars(dt);
-    if (this.phase === 'live') { this.stepBomb(dt); this.stepCrates(dt); this.stepZones(dt); this.checkEnd(); }
+    if (this.phase === 'live') { this.stepBomb(dt); this.stepCrates(dt); this.stepZones(dt); this.stepSentries(dt); this.checkEnd(); }
     this.reveal = this.reveal.map((r) => Math.max(0, r - dt));
   }
 
@@ -281,9 +288,10 @@ export class World {
     f.yaw = c.yaw; f.pitch = Math.max(-1.45, Math.min(1.45, c.pitch));
     f.jarT = Math.max(0, f.jarT - dt); f.fireT = Math.max(0, f.fireT - dt);
     this.useBomb(f, (c.b & BTN.use) !== 0, dt);
-    moveBody(this.map, f, c, this.envOf(f), dt);
+    const dash = f.dash; moveBody(this.map, f, c, this.envOf(f), dt); if (f.dash > dash) { f.actT = f.dash; this.emit('skill', { i: f.id, k: ASSAULT }); }
     if (this.phase !== 'live' && this.phase !== 'over') return;
 
+    if ((c.b & BTN.skill) && f.cls !== ASSAULT && f.cool <= 0 && f.using <= 0 && this.phase === 'live') this.useSkill(f);
     const slot = (c.b >> SLOT_BITS) & 3; if (slot) this.swap(f, slot - 1);
     // With nothing left the next best weapon comes out by itself.
     if (f.ammo + f.spare <= 0 && f.fireT <= 0) { const n = this.carried(f).findIndex((p) => p.ammo + p.spare > 0); if (this.swap(f, n)) f.forced = true; }
@@ -304,7 +312,7 @@ export class World {
     const kind = (c.b >> NADE_BITS) & 3;
     if ((c.b & BTN.jar) && f.nades[kind] > 0 && f.jarT <= 0 && f.using <= 0) {
       f.nades[kind]--; f.jarT = 0.8; const n = NADES[kind];
-      this.jars.push({ id: this.nextId++, by: f.id, kind, ...tossFrom(f, c.ay, c.ap, n.speed), fuse: n.fuse, dmg: 60, contact: false, blast: 4.2 });
+      this.jars.push({ id: this.nextId++, by: f.id, kind, ...tossFrom(f, c.ay, c.ap, n.speed), fuse: n.fuse, dmg: 60, contact: false, blast: 4.2, w: BY_NADE + kind });
       this.emit('throw', { i: f.id, k: kind });
     }
   }
@@ -312,9 +320,9 @@ export class World {
   // --- Weapons ------------------------------------------------------------
 
   /** Shells of the weapons that fire in an arc. */
-  private launch(f: Fighter, c: Cmd, speed: number, dmg: number, fuse: number, contact: boolean, blast = 4.2) {
+  private launch(f: Fighter, c: Cmd, speed: number, dmg: number, fuse: number, contact: boolean, blast = 4.2, burn = false) {
     const [dx, dy, dz] = dirOf(c.ay, Math.min(1.4, c.ap + (speed > 30 ? 0.02 : 0.12)));
-    this.jars.push({ id: this.nextId++, by: f.id, kind: 0, x: f.x + dx * 0.5, y: f.y + EYE - lowOf(f) + dy * 0.3, z: f.z + dz * 0.5, vx: dx * speed + f.vx * 0.4, vy: dy * speed + (speed > 30 ? 0 : 1.5), vz: dz * speed + f.vz * 0.4, fuse, dmg, contact, blast });
+    this.jars.push({ id: this.nextId++, by: f.id, kind: 0, x: f.x + dx * 0.5, y: f.y + EYE - lowOf(f) + dy * 0.3, z: f.z + dz * 0.5, vx: dx * speed + f.vx * 0.4, vy: dy * speed + (speed > 30 ? 0 : 1.5), vz: dz * speed + f.vz * 0.4, fuse, dmg, contact, blast, burn, w: f.weapon });
     this.emit('throw', { i: f.id });
   }
 
@@ -327,13 +335,13 @@ export class World {
       const back = Math.abs(angDiff(hit.f.yaw, c.ay)) < 0.9; hit.f.vx += dx * 5; hit.f.vz += dz * 5;
       this.hurt(hit.f, f, dmg * (back ? 2 : 1), back, hit.f.x, hit.f.y + 1.2, hit.f.z); return;
     }
-    const [dx, dy, dz] = dirOf(c.ay, c.ap), h = this.map.raycast(f.x, y, f.z, dx, dy, dz, range); if (h) this.chip(this.propHit(f.x, y, f.z, dx, dy, dz, h.t), dmg, f);
+    const [dx, dy, dz] = dirOf(c.ay, c.ap), h = this.map.raycast(f.x, y, f.z, dx, dy, dz, range), gun = this.sentryHit(f, f.x, y, f.z, dx, dy, dz, h ? h.t : range); if (gun) { this.wear(gun.s, dmg * 1.5, f); return; } if (h) this.chip(this.propHit(f.x, y, f.z, dx, dy, dz, h.t), dmg, f);
   }
 
   private shoot(f: Fighter, c: Cmd) {
     const w = WEAPONS[f.weapon], power = f.gold ? 1.25 : 1;
     const spread = spreadOf(w, Math.hypot(f.vx, f.vz), f.ground, (c.b & BTN.zoom) !== 0, f.heat);
-    if (w.kind === 'lob') { this.emit('shot', { i: f.id, w: f.weapon, p: [] }); this.launch(f, { ...c, ay: c.ay + (this.rand() - 0.5) * 2 * spread, ap: c.ap + (this.rand() - 0.5) * 2 * spread }, w.shell ?? 21, w.dmg * power, 2.2, true, w.blast); return; }
+    if (w.kind === 'lob') { this.emit('shot', { i: f.id, w: f.weapon, p: [] }); this.launch(f, { ...c, ay: c.ay + (this.rand() - 0.5) * 2 * spread, ap: c.ap + (this.rand() - 0.5) * 2 * spread }, w.shell ?? 21, w.dmg * power, 2.2, true, w.blast, w.burn); return; }
     if (w.kind === 'honk') { this.honk(f, c, w.dmg * power, w.range); return; }
     const p: number[] = [];
     const dealt = new Map<number, { d: number; head: boolean; x: number; y: number; z: number }>();
@@ -343,7 +351,7 @@ export class World {
       let ox = f.x, oy = f.y + EYE - lowOf(f), oz = f.z, left = w.range, force = 1, holes = 0;
       for (let bounce = 0; bounce < (this.twistIs('bouncy') ? 4 : 1); bounce++) {
         const wall = this.map.raycast(ox, oy, oz, dx, dy, dz, left);
-        const far = wall ? wall.t : left;
+        const post = this.sentryHit(f, ox, oy, oz, dx, dy, dz, wall ? wall.t : left), far = post ? post.t : wall ? wall.t : left;
         if (w.pierce) {
           // The note keeps going: hurt everyone on the line, then draw it to the wall.
           const seen = new Set<number>();
@@ -362,6 +370,7 @@ export class World {
           dealt.set(hit.f.id, o);
           break;
         }
+        if (post) { this.wear(post.s, w.dmg * power * force * (w.wreck ?? 1), f); break; }
         if (!wall) break;
         // Wood takes some of the force and lets the rest through. Everything else stops the bullet.
         const prop = this.propHit(ox, oy, oz, dx, dy, dz, t);
@@ -376,7 +385,7 @@ export class World {
     this.emit('shot', { i: f.id, w: f.weapon, p });
     for (const [id, o] of dealt) {
       const q = this.fighters[id]; this.hurt(q, f, o.d, o.head, o.x, o.y, o.z);
-      if (w.slow) q.slowT = w.slow; if (w.mark) q.markT = w.mark; else if (f.cls === SNIPER) q.markT = Math.max(q.markT, 2.5);
+      if (w.slow && !this.guarded(q)) q.slowT = w.slow; if (w.mark) q.markT = w.mark; else if (f.cls === SNIPER) q.markT = Math.max(q.markT, 2.5);
       if (w.rush) f.rushT = Math.max(f.rushT, w.rush); if (w.heal && f.alive) f.hp = Math.min(100, f.hp + o.d * w.heal);
     }
   }
@@ -388,7 +397,7 @@ export class World {
     if (n < 0 || !(this.tough[n] > 0) || (this.tough[n] -= dmg) > 0) return;
     const p = this.map.props[n], [x, z] = this.map.cellCenter(p.y * this.map.w + p.x), b = this.bomb; this.tough[n] = 0; this.map.breakProp(n); this.emit('break', { n });
     if (b.state !== 'held' && this.map.cellAt(b.x, b.z) === p.y * this.map.w + p.x) b.y = Math.min(b.y, p.base);
-    if (TOUGH[p.prop]!.boom) this.explode(x, p.base + 0.6, z, BARREL.r, BARREL.dmg, by);
+    if (TOUGH[p.prop]!.boom) this.explode(x, p.base + 0.6, z, BARREL.r, BARREL.dmg, by, BY_NADE);
   }
 
   private hitFighter(by: Fighter, ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, max: number, rt: number, skip?: Set<number>) {
@@ -435,18 +444,19 @@ export class World {
       const wall = this.map.raycast(f.x, f.y + EYE, f.z, lx / d, ly / d, lz / d, d);
       if (wall) continue;
       const k = 1 - (d / range) * 0.6;
-      o.vx += (lx / d) * 19 * k; o.vz += (lz / d) * 19 * k; o.vy = 5; o.ground = false; o.using = 0;
+      if (!this.guarded(o)) { o.vx += (lx / d) * 19 * k; o.vz += (lz / d) * 19 * k; o.vy = 5; o.ground = false; o.using = 0; }
       this.hurt(o, f, dmg * k, false, o.x, o.y + 1, o.z);
     }
   }
 
-  hurt(to: Fighter, by: Fighter | null, dmg: number, head: boolean, x: number, y: number, z: number) {
+  /** `w` is what did it, when it was not the weapon in the hands. */
+  hurt(to: Fighter, by: Fighter | null, dmg: number, head: boolean, x: number, y: number, z: number, w = by?.weapon ?? -1) {
     if (!to.alive || this.phase !== 'live') return;
     const lucky = !!by && by !== to && this.rand() < this.luckOf(by);
-    let d = Math.round(dmg * (lucky ? 2 : 1));
+    const guard = this.guarded(to); let d = Math.max(1, Math.round(dmg * (lucky ? 2 : 1) * (guard ? GUARD : 1)));
     const soak = Math.min(to.armor, Math.round(d * 0.7));
     to.armor -= soak; d -= soak; to.hp -= d; to.hurtT = 0;
-    this.emit('hit', { by: by?.id ?? -1, to: to.id, d: d + soak, l: lucky, h: head, x: +x.toFixed(1), y: +y.toFixed(1), z: +z.toFixed(1) });
+    this.emit('hit', { by: by?.id ?? -1, to: to.id, d: d + soak, a: soak, g: guard, l: lucky, h: head, x: +x.toFixed(1), y: +y.toFixed(1), z: +z.toFixed(1) });
     if (by && by !== to) { to.brain.onHurt(by); if (by.squad !== to.squad) to.hitBy.set(by.id, this.t); }
     if (to.hp > 0) return;
     if (perkIs(to, 'wobble') && !to.wobbled) {
@@ -455,13 +465,13 @@ export class World {
     }
     to.hp = 0; to.alive = false; to.deaths++; to.using = 0;
     if (by && by !== to) { by.kills++; if (perkIs(by, 'snack')) by.hp = Math.min(100, by.hp + 40); }
-    this.emit('ko', { by: by?.id ?? -1, to: to.id, w: by?.weapon ?? -1, l: lucky, h: head });
+    this.emit('ko', { by: by?.id ?? -1, to: to.id, w, l: lucky, h: head });
     if (by && by !== to) this.credit(by, to);
     if (this.bomb.state === 'held' && this.bomb.by === to.id) {
       Object.assign(this.bomb, { state: 'dropped', x: to.x, y: Math.max(0, this.map.heightAt(to.x, to.z)), z: to.z, by: -1 });
       this.emit('dropped');
     }
-    if (perkIs(to, 'party')) this.explode(to.x, to.y + 0.8, to.z, 4.5, 75, to);
+    if (perkIs(to, 'party')) this.explode(to.x, to.y + 0.8, to.z, 4.5, 75, to, BY_NADE);
   }
 
   /** Points for a knockout, for a quick row of them and for whoever helped. */
@@ -472,7 +482,7 @@ export class World {
     for (const [id, t] of to.hitBy) if (id !== by.id && this.t - t < ASSIST_TIME && this.fighters[id].squad === by.squad) { this.fighters[id].assists++; this.earn(this.fighters[id], POINTS.assist); this.emit('assist', { i: id, to: to.id }); }
   }
 
-  private explode(x: number, y: number, z: number, r: number, dmg: number, by: Fighter) {
+  private explode(x: number, y: number, z: number, r: number, dmg: number, by: Fighter, w = by.weapon) {
     this.emit('boom', { x: +x.toFixed(1), y: +y.toFixed(1), z: +z.toFixed(1), r });
     for (const f of this.fighters) {
       if (!f.alive || (f.squad === by.squad && f !== by)) continue;
@@ -481,8 +491,9 @@ export class World {
       if (d > 0.6 && this.map.raycast(x, y + 0.2, z, dx / d, dy / d, dz / d, d - 0.3)) continue;
       const k = 1 - (d / r) * 0.75;
       f.vx += (dx / d) * 8 * k; f.vz += (dz / d) * 8 * k; f.vy = Math.max(f.vy, 4 * k); f.ground = false;
-      this.hurt(f, by, dmg * k * (f === by ? 0.5 : 1), false, f.x, f.y + 1, f.z);
+      this.hurt(f, by, dmg * k * (f === by ? 0.5 : 1), false, f.x, f.y + 1, f.z, w);
     }
+    for (const s of [...this.sentries]) { const d = Math.hypot(s.x - x, s.y + 0.5 - y, s.z - z); if (d < r && this.fighters[s.by].squad !== by.squad) this.wear(s, dmg * (1 - (d / r) * 0.5), by); }
     // Cover in the open takes twice as much, but a wall in between protects it.
     this.map.props.forEach((p, n) => {
       if (!(this.tough[n] > 0)) return;
@@ -507,7 +518,7 @@ export class World {
 
   private pop(j: Jar, by: Fighter) {
     const kind = NADES[j.kind].id, floor = this.map.floorAt(j.x, j.z), at = { x: +j.x.toFixed(1), y: +j.y.toFixed(1), z: +j.z.toFixed(1) };
-    if (kind === 'jar') { this.explode(j.x, Math.max(0.1, j.y), j.z, j.blast, j.dmg, by); return; }
+    if (kind === 'jar') { this.explode(j.x, Math.max(0.1, j.y), j.z, j.blast, j.dmg, by, j.w); if (j.burn) this.zones.push({ id: this.nextId++, kind: 'sauce', by: j.by, x: at.x, y: floor, z: at.z, r: 1.7, t: 3.5 }); return; }
     this.emit('pop', { ...at, k: j.kind });
     if (kind === 'glitter') { this.dazzle(j); return; }
     const z = ZONES[kind as 'flour' | 'sauce'];
@@ -537,11 +548,66 @@ export class World {
     this.zones = this.zones.filter((z) => z.t > 0);
     if ((this.zoneT -= dt) > 0) return;
     this.zoneT = 0.25;
+    for (const z of this.zones) if (z.kind === 'care') for (const f of this.fighters) if (f.alive && f.hp < 100 && f.squad === this.fighters[z.by].squad && Math.abs(f.y - z.y) < 1.5 && Math.hypot(f.x - z.x, f.z - z.z) < z.r) f.hp = Math.min(100, f.hp + HEAL_RATE * this.zoneT);
     for (const z of this.zones) if (z.kind === 'sauce') for (const f of this.fighters) {
       const own = f.id === z.by;
       if (!f.alive || (!own && f.squad === this.fighters[z.by].squad) || f.y > z.y + 0.9 || f.y < z.y - 0.9 || Math.hypot(f.x - z.x, f.z - z.z) > z.r) continue;
-      this.hurt(f, this.fighters[z.by], ZONES.sauce.dps * this.zoneT, false, f.x, f.y + 0.6, f.z);
+      this.hurt(f, this.fighters[z.by], ZONES.sauce.dps * this.zoneT, false, f.x, f.y + 0.6, f.z, BY_NADE + 3);
     }
+  }
+
+  // --- Skills -------------------------------------------------------------
+
+  guarded(f: Fighter) { return f.cls === HEAVY && f.actT > 0 && f.alive; }
+
+  /** Everything but the dash, which is part of the movement. */
+  private useSkill(f: Fighter) {
+    const s = SKILLS[f.cls], more: Record<string, unknown> = {}; f.cool = s.cool; f.actT = s.time;
+    if (f.cls === MEDIC) this.zones.push({ id: this.nextId++, kind: 'care', by: f.id, x: +f.x.toFixed(1), y: this.map.floorAt(f.x, f.z), z: +f.z.toFixed(1), r: ZONES.care.r, t: s.time });
+    if (f.cls === ENGINEER) {
+      // In front of the feet, or right there when something is in the way.
+      const [dx, , dz] = dirOf(f.yaw, 0), wall = this.map.raycast(f.x, f.y + 0.4, f.z, dx, 0, dz, 1.6), d = wall ? Math.max(0, wall.t - 0.5) : 1.1, x = f.x + dx * d, z = f.z + dz * d, ok = Math.abs(this.map.heightAt(x, z) - f.y) < 0.6;
+      this.sentries = this.sentries.filter((q) => q.by !== f.id); const at = ok ? { x, z } : { x: f.x, z: f.z };
+      this.sentries.push({ id: this.nextId++, by: f.id, ...at, y: Math.max(0, this.map.heightAt(at.x, at.z)), yaw: f.yaw, hp: SENTRY.hp, t: s.time, fireT: 0.7 });
+    }
+    if (f.cls === SNIPER) {
+      const hit = this.foes(f).filter((o) => Math.hypot(o.x - f.x, o.z - f.z) < SCAN_RANGE); for (const o of hit) o.markT = Math.max(o.markT, s.time);
+      more.hit = hit.map((o) => o.id);
+    }
+    this.emit('skill', { i: f.id, k: f.cls, ...more });
+  }
+
+  private stepSentries(dt: number) {
+    for (const s of [...this.sentries]) {
+      const by = this.fighters[s.by]; s.fireT -= dt;
+      if ((s.t -= dt) <= 0) { this.sentries.splice(this.sentries.indexOf(s), 1); continue; }
+      let foe: Fighter | null = null, best = this.twistIs('brine') ? 12 : SENTRY.range; const y = s.y + SENTRY.eye, clouds = this.clouds();
+      for (const o of this.foes(by)) { const d = Math.hypot(o.x - s.x, o.z - s.z); if (d < best && this.map.canSee(s.x, y, s.z, o.x, o.y + 1 - lowOf(o), o.z) && !veiled(clouds, s.x, y, s.z, o.x, o.y + 1, o.z)) { best = d; foe = o; } }
+      if (!foe) continue;
+      const off = angDiff(Math.atan2(-(foe.x - s.x), -(foe.z - s.z)), s.yaw), turn = SENTRY.turn * dt; s.yaw += Math.max(-turn, Math.min(turn, off));
+      if (Math.abs(off) > 0.2 || s.fireT > 0) continue;
+      s.fireT = SENTRY.gap;
+      // Close targets are hit most of the time, far and fast ones less often.
+      const hit = this.rand() < 0.85 - (best / SENTRY.range) * 0.3 - Math.min(0.25, Math.hypot(foe.vx, foe.vz) * 0.03), miss = () => (hit ? 0 : (this.rand() - 0.5) * 1.6), ty = foe.y + 1 - lowOf(foe);
+      const p = [s.x, y, s.z, foe.x + miss(), ty + miss(), foe.z + miss()].map((v) => +v.toFixed(2)); this.emit('sentry', { i: s.id, p });
+      if (hit) this.hurt(foe, by, SENTRY.dmg, false, foe.x, ty, foe.z, BY_SENTRY);
+    }
+  }
+  /** The first sentry gun of the other side on a line. */
+  private sentryHit(by: Fighter, ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, max: number) {
+    let best: { s: Sentry; t: number } | null = null;
+    for (const s of this.sentries) {
+      if (this.fighters[s.by].squad === by.squad) continue;
+      const lx = s.x - ox, lz = s.z - oz, a = dx * dx + dz * dz, b = lx * dx + lz * dz, q = b * b - a * (lx * lx + lz * lz - SENTRY.r ** 2); if (a < 1e-6 || q < 0) continue;
+      const t = (b - Math.sqrt(q)) / a, y = oy + dy * t; if (t > 0 && t < (best?.t ?? max) && y > s.y && y < s.y + SENTRY.tall) best = { s, t };
+    }
+    return best;
+  }
+  /** Damages a sentry gun. */
+  private wear(s: Sentry, dmg: number, by: Fighter) {
+    if (!(s.hp > 0)) return; const d = Math.round(dmg); s.hp -= d; const at = { x: +s.x.toFixed(1), y: +(s.y + 0.6).toFixed(1), z: +s.z.toFixed(1) };
+    this.emit('clank', { by: by.id, i: s.id, d, ...at }); if (s.hp > 0) return;
+    this.sentries.splice(this.sentries.indexOf(s), 1); this.emit('scrap', { by: by.id, of: s.by, ...at }); this.earn(by, POINTS.assist);
   }
 
   // --- Beacon ------------------------------------------------------------
@@ -628,8 +694,8 @@ export class World {
     let any = false;
     for (const p of this.carried(f)) {
       const mag = this.magOf(p), max = mag * Math.max(2, WEAPONS[p.w].spare) * 1.5;
-      if (p.w === MELEE || p.spare >= max) continue;
-      p.spare = Math.min(max, p.spare + mag * mags); any = true;
+      if (p.w === MELEE || p.spare >= Math.floor(max)) continue;
+      p.spare = Math.floor(Math.min(max, p.spare + mag * mags)); any = true;
     }
     f.spare = f.packs[f.slot].spare;
     // Whoever only had the spare weapon out because the main one was empty gets the main one back.

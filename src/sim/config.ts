@@ -37,7 +37,7 @@ export type Role = 0 | 1;
 export const RAIDER = 0;
 export const WARDEN = 1;
 
-export const BTN = { fire: 1, jump: 2, reload: 4, use: 8, jar: 16, zoom: 32, slide: 64 } as const;
+export const BTN = { fire: 1, jump: 2, reload: 4, use: 8, jar: 16, zoom: 32, slide: 64, skill: 2048 } as const;
 /** The kind of grenade travels in the bits above the buttons. */
 export const NADE_BITS = 7;
 /** Above those, the weapon to take out: 1 main, 2 pistol, 3 melee, 0 to keep the current one. */
@@ -74,7 +74,11 @@ export interface Weapon {
   cls?: number;
   /** Seconds of speed after a hit, share of the damage that comes back as health, damage to props, and full force behind wood. */
   rush?: number; heal?: number; wreck?: number; punch?: boolean;
-  /** Everybody carries it as a second or third weapon. It never shows up on a card. */
+  /** The second weapon of this class. */
+  holster?: number;
+  /** Leaves a burning patch where it goes off. */
+  burn?: boolean;
+  /** Carried as a second or third weapon. It never shows up on a card. */
   carried?: boolean;
   /** Match points it costs. Such a weapon never shows up on a card. */
   price?: number;
@@ -100,7 +104,7 @@ export const WEAPONS: Weapon[] = [
   w({ id: 'washer', name: 'Phantom', blurb: 'Fast, exact, easy to hold', dmg: 25, rate: 10, mag: 40, reload: 1.6, zoom: 1.6, range: 80, weight: 0, price: 300, spread: 0.007, run: 2.2, bloom: 0.8, kick: 0.006, sway: 0.003, about: 'Suppressed rifle for special jobs. Officially it does not exist.' }),
   w({ id: 'organ', name: 'Warhammer', blurb: 'Never stops firing', dmg: 32, rate: 9, mag: 90, spare: 1, reload: 3.4, speed: 0.9, weight: 0, price: 500, ramp: true, spread: 0.014, run: 1.8, bloom: 0.4, kick: 0.005, sway: 0.005, about: 'Belt-fed heavy machine gun. It needs a moment to get going, and you walk slower while carrying it.' }),
   w({ id: 'rocket', name: 'Bulldog', blurb: 'One shot clears a room', dmg: 150, rate: 1.1, mag: 4, spare: 3, reload: 2.6, speed: 1, weight: 0, price: 700, kind: 'lob', shell: 38, blast: 5.5, spread: 0.004, run: 2, bloom: 0, kick: 0.06, sway: 0.01, about: 'Rocket launcher. Flies almost straight and goes off on whatever it touches.' }),
-  w({ id: 'corker', name: 'Service Pistol', blurb: 'Everybody has one in the holster', dmg: 22, rate: 4.5, mag: 10, spare: 2, reload: 1.1, speed: 1.08, range: 60, weight: 0, carried: true, spread: 0.01, run: 2.2, bloom: 0.5, kick: 0.012, sway: 0.004, about: 'Plain, reliable, always there. It comes out by itself once your main weapon is empty.' }),
+  w({ id: 'corker', name: 'Viper', blurb: 'Automatic pistol', dmg: 13, rate: 12, mag: 18, spare: 3, reload: 1.2, speed: 1.08, range: 45, weight: 0, carried: true, holster: 0, spread: 0.018, run: 1.8, bloom: 0.9, kick: 0.01, sway: 0.006, about: 'Empties its magazine in a second and a half. For finishing what the rifle started.' }),
   w({ id: 'wrench', name: 'Trench Shovel', blurb: 'Never runs out', dmg: 50, rate: 1.7, mag: 1, spare: 0, reload: 1, speed: 1.14, range: 2.5, zoom: 1, weight: 0, carried: true, kind: 'melee', spread: 0, run: 1, bloom: 0, kick: 0, sway: 0, about: 'Digs holes and settles close fights. A hit from behind counts double. You run fastest with it.' }),
   // One for each class, in the order of CLASSES
   w({ id: 'spearhead', name: 'Spearhead', blurb: 'Every hit makes you faster', dmg: 25, rate: 9, mag: 30, reload: 1.9, spare: 3, weight: 0, cls: 0, zoom: 1.5, rush: 0.7, spread: 0.011, run: 2, bloom: 0.8, kick: 0.0095, sway: 0.0045, about: 'Assault rifle made for the first one through the door. A hit gives you a short burst of speed.' }),
@@ -108,19 +112,38 @@ export const WEAPONS: Weapon[] = [
   w({ id: 'sapper', name: 'Sapper', blurb: 'Tears cover apart', dmg: 10, rate: 2.6, mag: 8, spare: 3, reload: 2.4, pellets: 7, range: 24, weight: 0, cls: 2, wreck: 3, spread: 0.065, run: 1.25, bloom: 0, kick: 0.034, sway: 0.01, about: 'Automatic shotgun. It does three times the damage to crates and barrels.' }),
   w({ id: 'ghost', name: 'Ghost', blurb: 'Shoots through wood without losing force', dmg: 46, rate: 2.6, mag: 10, spare: 3, reload: 2.1, speed: 0.98, zoom: 2.6, weight: 0, cls: 3, punch: true, spread: 0.003, run: 9, bloom: 0.3, kick: 0.03, sway: 0.006, about: 'Quiet marksman rifle. A wooden crate is no cover from it.' }),
   w({ id: 'bastion', name: 'Bastion', blurb: 'Pins people down', dmg: 21, rate: 10, mag: 80, spare: 2, reload: 3.4, speed: 0.92, range: 80, weight: 0, cls: 4, slow: 0.5, spread: 0.017, run: 2, bloom: 0.35, kick: 0.007, sway: 0.006, about: 'Light machine gun with a box of 80. Whoever is hit moves slower for half a second.' }),
+  // Second weapons. The first one is further up.
+  w({ id: 'calmer', name: 'Sedative', blurb: 'Quiet darts that slow people down', dmg: 27, rate: 3, mag: 7, spare: 4, reload: 1.4, speed: 1.1, range: 50, weight: 0, carried: true, holster: 1, slow: 1.4, spread: 0.007, run: 2, bloom: 0.3, kick: 0.01, sway: 0.003, about: 'Dart pistol from the medical kit. Whoever it hits can barely run for a moment.' }),
+  w({ id: 'stub', name: 'Stubby', blurb: 'Two barrels, very close', dmg: 11, rate: 2.6, mag: 2, spare: 8, reload: 1.6, pellets: 9, speed: 1.08, range: 15, weight: 0, carried: true, holster: 2, wreck: 2, spread: 0.095, run: 1.2, bloom: 0, kick: 0.06, sway: 0.016, about: 'Sawn-off shotgun. Two shells, one doorway, no discussion.' }),
+  w({ id: 'judge', name: 'Marshal', blurb: 'Heavy revolver', dmg: 47, rate: 2, mag: 6, spare: 3, reload: 2, speed: 1.06, range: 75, zoom: 1.6, weight: 0, carried: true, holster: 3, spread: 0.005, run: 4, bloom: 0.6, kick: 0.045, sway: 0.01, about: 'Six rounds with the force of a rifle. For when somebody finds the sniper.' }),
+  w({ id: 'flare', name: 'Flare Gun', blurb: 'Sets fire to whatever it hits', dmg: 38, rate: 1.2, mag: 1, spare: 5, reload: 1.3, speed: 1.02, weight: 0, carried: true, holster: 4, kind: 'lob', shell: 34, blast: 2.4, burn: true, spread: 0.006, run: 2, bloom: 0, kick: 0.035, sway: 0.008, about: 'Signal pistol with one flare at a time. It burns where it lands, so nobody stays there.' }),
 ];
 
-/** Chosen by the player. `w` is the weapon only this class gets: its first card, every round. */
-export interface Class { id: string; name: string; blurb: string; w: number }
+/** Chosen by the player. `w` is the weapon only this class gets: its first card, every round. `p` is its second weapon. */
+export interface Class { id: string; name: string; blurb: string; w: number; p: number }
+const second = (n: number) => WEAPONS.findIndex((q) => q.holster === n);
 const signature = (n: number) => WEAPONS.findIndex((q) => q.cls === n);
 export const CLASSES: Class[] = [
-  { id: 'assault', name: 'Assault', blurb: 'Reloads 25% faster', w: signature(0) },
-  { id: 'medic', name: 'Medic', blurb: 'Heals team-mates within 6 metres', w: signature(1) },
-  { id: 'engineer', name: 'Engineer', blurb: 'Plants and switches off 35% faster', w: signature(2) },
-  { id: 'sniper', name: 'Sniper', blurb: 'Shows whoever they hit to the team', w: signature(3) },
-  { id: 'heavy', name: 'Heavy', blurb: 'Starts with 40 armor, moves 6% slower', w: signature(4) },
+  { id: 'assault', name: 'Assault', blurb: 'Reloads 25% faster', w: signature(0), p: second(0) },
+  { id: 'medic', name: 'Medic', blurb: 'Heals team-mates within 6 metres', w: signature(1), p: second(1) },
+  { id: 'engineer', name: 'Engineer', blurb: 'Plants and switches off 35% faster', w: signature(2), p: second(2) },
+  { id: 'sniper', name: 'Sniper', blurb: 'Shows whoever they hit to the team', w: signature(3), p: second(3) },
+  { id: 'heavy', name: 'Heavy', blurb: 'Starts with 40 armor, moves 6% slower', w: signature(4), p: second(4) },
 ];
 export const ASSAULT = 0, MEDIC = 1, ENGINEER = 2, SNIPER = 3, HEAVY = 4;
+/** What each class can do on a button, in the order of CLASSES. `cool` is seconds until it is ready again, `time` how long it lasts. */
+export interface Skill { id: 'dash' | 'heal' | 'sentry' | 'scan' | 'guard'; name: string; blurb: string; cool: number; time: number }
+export const SKILLS: Skill[] = [
+  { id: 'dash', name: 'Breakthrough', blurb: 'A quick dash in the direction you move', cool: 7, time: 0.2 },
+  { id: 'heal', name: 'Field hospital', blurb: 'A zone that heals you and your team', cool: 26, time: 8 },
+  { id: 'sentry', name: 'Sentry gun', blurb: 'A turret that fires at enemies by itself', cool: 32, time: 18 },
+  { id: 'scan', name: 'Recon pulse', blurb: 'Shows every enemy within 30 metres to the team', cool: 24, time: 4 },
+  { id: 'guard', name: 'Steel wall', blurb: 'You take 60% less damage and cannot be slowed', cool: 24, time: 5 },
+];
+export const DASH = 17, HEAL_RATE = 14, SCAN_RANGE = 30, GUARD = 0.4;
+export const SENTRY = { hp: 110, range: 18, dmg: 7, gap: 0.2, turn: 4.5, r: 0.34, tall: 0.95, eye: 0.72 };
+/** What a knockout was made with, when it was no weapon: a sentry gun, or a grenade by its number in NADES. */
+export const BY_SENTRY = 99, BY_NADE = 100;
 export const AURA = { range: 6, rate: 5 };
 /** Seconds that a class needs to load a weapon. */
 export const loadTime = (w: number, cls: number) => WEAPONS[w].reload * (cls === ASSAULT ? 0.75 : 1);
@@ -130,8 +153,8 @@ export const workTime = (role: Role, perk: number, cls: number) => (role === RAI
 export const TOUGH: Partial<Record<Prop, { hp: number; left: number; boom?: boolean }>> = { crate: { hp: 170, left: 0.55 }, tall: { hp: 260, left: 0.45 }, barrel: { hp: 45, left: 0, boom: true } };
 export const BARREL = { r: 4.2, dmg: 75 };
 
-/** What everybody carries besides the weapon from the card. */
-export const PISTOL = WEAPONS.findIndex((q) => q.id === 'corker'), MELEE = WEAPONS.findIndex((q) => q.id === 'wrench');
+/** What everybody carries besides the weapon from the card and the second weapon of the class. */
+export const MELEE = WEAPONS.findIndex((q) => q.id === 'wrench');
 /** Seconds before a weapon that was just taken out can fire. */
 export const SWITCH_TIME = 0.35;
 
@@ -155,7 +178,7 @@ export const NADES: Nade[] = [
 ];
 export const NADE_GRAVITY = 16;
 /** Patches that grenades leave behind: radius, seconds, damage per second. */
-export const ZONES = { flour: { r: 3.6, time: 10, dps: 0 }, sauce: { r: 2.7, time: 6, dps: 22 } };
+export const ZONES = { flour: { r: 3.6, time: 10, dps: 0 }, sauce: { r: 2.7, time: 6, dps: 22 }, care: { r: 3.4, time: SKILLS[MEDIC].time, dps: 0 } };
 export const DAZZLE = { range: 24, time: 2.4 };
 
 export interface Perk { id: string; name: string; blurb: string }

@@ -10,7 +10,7 @@ import './hud.css';
 import './classes.css';
 import * as THREE from 'three';
 import logo from './logo.svg?raw';
-import { loadTime, BTN, EYE, HEAD_R, NADES, NADE_BITS, SLOT_BITS, SWITCH_TIME, HEAD_Y, LOOK, RAIDER, TICK, WALK, WEAPONS, cleanLook, lookSize, ZONES, type Look, type Role } from '../sim/config.ts';
+import { ASSAULT, loadTime, BTN, EYE, HEAD_R, NADES, NADE_BITS, SLOT_BITS, SWITCH_TIME, HEAD_Y, LOOK, RAIDER, TICK, WALK, WEAPONS, cleanLook, lookSize, ZONES, type Look, type Role } from '../sim/config.ts';
 import { dress, ITEMS, readProfile, type Gear, type Profile, type Reward, type Tally } from '../sim/items.ts';
 import { CELL, LARGE, MAPS, RANDOM_MAP, type GameMap } from '../sim/map.ts';
 import { moveBody, sprintOf, type Body, type Cmd } from '../sim/move.ts';
@@ -36,7 +36,7 @@ const stage = new Stage($<HTMLCanvasElement>('view'), settings.lite), hud = new 
 let link: Link | null = null, you = -1, humans: boolean[] = [], looks: Look[] = [], gears: Gear[] = [], pay: { r: Reward | null; p: Profile | null } | null = null, every = 2, playing = false, isHost = false;
 let snaps: { at: number; s: Snap }[] = [], snap: Snap | null = null, offset = -Infinity, late = 0.02, paying = false;
 let views: (FighterView | null)[] = Array(8).fill(null);
-const body: Body = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, ground: true, jumps: 0, held: false, slide: 0, run: 0 };
+const body: Body = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, ground: true, jumps: 0, held: false, slide: 0, run: 0, cool: 0, dash: 0 };
 let prev = { x: 0, y: 0, z: 0 }, err = { x: 0, y: 0, z: 0 }, pending: Cmd[] = [], seq = 0, acc = 0;
 let map: GameMap = MAPS[0], clock = 0, assistK = 0, spYaw = 0, spPitch = 0;
 /** `yaw`/`pitch` ease towards these, which follow the thumb or mouse directly. */
@@ -83,9 +83,9 @@ function onSnap(s: Snap) {
   snaps.push({ at, s }); if (snaps.length > 30) snaps.shift();
   snap = s; map.setBroken(s.bk); if (stage.breakage()) hud.setMap(map);
   const ox = body.x, oy = body.y, oz = body.z, me = s.me;
-  Object.assign(body, { x: me.x, y: me.y, z: me.z, vx: me.vx, vy: me.vy, vz: me.vz, ground: me.ground, jumps: me.jumps, held: me.held, slide: me.slide, run: me.run });
+  Object.assign(body, { x: me.x, y: me.y, z: me.z, vx: me.vx, vy: me.vy, vz: me.vz, ground: me.ground, jumps: me.jumps, held: me.held, slide: me.slide, run: me.run, cool: me.cool, dash: me.dash });
   pending = pending.filter((c) => c.seq > me.ack);
-  const env = { speed: me.speed, gravity: me.gravity, jumps: me.mj, frozen: me.frozen };
+  const env = { speed: me.speed, gravity: me.gravity, jumps: me.mj, frozen: me.frozen, dash: me.cls === ASSAULT };
   if (!pending.length) { prev.x += body.x - ox; prev.y += body.y - oy; prev.z += body.z - oz; }
   for (const c of pending) { prev = { x: body.x, y: body.y, z: body.z }; moveBody(map, body, c, env, TICK); }
   if (first || newRound || Math.hypot(ox - body.x, oz - body.z) > 4) {
@@ -197,11 +197,11 @@ function pump(rt: number, fire: boolean) {
   const s = snap!, d = input.down, alive = (s.f[you][8] & FLAG.alive) !== 0;
   const c: Cmd = {
     seq: ++seq, mx: +input.mx.toFixed(2), mz: +input.mz.toFixed(2), yaw: +yaw.toFixed(4), pitch: +pitch.toFixed(4), ay: +aimYaw.toFixed(4), ap: +aimPitch.toFixed(4), rt: +rt.toFixed(3),
-    b: (fire ? BTN.fire : 0) | (d.jump ? BTN.jump : 0) | (d.reload ? BTN.reload : 0) | (d.use ? BTN.use : 0) | (input.toss ? BTN.jar | (input.nade << NADE_BITS) : 0) | (d.slide ? BTN.slide : 0) | (input.zoom ? BTN.zoom : 0) | ((input.slot + 1) << SLOT_BITS),
+    b: (fire ? BTN.fire : 0) | (d.jump ? BTN.jump : 0) | (d.reload ? BTN.reload : 0) | (d.use ? BTN.use : 0) | (input.toss ? BTN.jar | (input.nade << NADE_BITS) : 0) | (d.slide ? BTN.slide : 0) | (d.skill ? BTN.skill : 0) | (input.zoom ? BTN.zoom : 0) | ((input.slot + 1) << SLOT_BITS),
   };
   if (alive) {
     prev = { x: body.x, y: body.y, z: body.z }; const g = body.ground, was = body.slide;
-    moveBody(map, body, c, { speed: s.me.speed, gravity: s.me.gravity, jumps: s.me.mj, frozen: s.me.frozen }, TICK);
+    moveBody(map, body, c, { speed: s.me.speed, gravity: s.me.gravity, jumps: s.me.mj, frozen: s.me.frozen, dash: s.me.cls === ASSAULT }, TICK);
     if (body.slide > 0 && was <= 0) audio.play('slide');
     if (input.toss && s.me.nades[input.nade] > 0 && s.ph === 'live') { audio.play('toss'); stage.handsKick(); }
     if (g && !body.ground && body.vy > 2) audio.play('jump');

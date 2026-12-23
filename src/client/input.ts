@@ -20,7 +20,7 @@ const $ = (id: string) => document.getElementById(id)!;
 
 export class Input {
   mx = 0; mz = 0; lookX = 0; lookY = 0; touch = matchMedia('(pointer: coarse)').matches;
-  down = { fire: false, jump: false, reload: false, use: false, jar: false, slide: false };
+  down = { fire: false, jump: false, reload: false, use: false, jar: false, slide: false, skill: false };
   /** Chosen kind of grenade. Holding its button aims, letting go throws. */
   nade = 0; toss = false;
   /** Weapon to take out with the next command: 0 main, 1 pistol, 2 melee, -1 to keep the current one. */
@@ -69,8 +69,8 @@ export class Input {
     addEventListener('pointerup', up); addEventListener('pointercancel', up);
     addEventListener('contextmenu', (e) => e.preventDefault());
 
-    for (const k of ['fire', 'jump', 'reload', 'use', 'jar', 'slide'] as const) {
-      const b = $(`b-${k}`);
+    for (const k of ['fire', 'jump', 'reload', 'use', 'jar', 'slide', 'skill'] as const) {
+      const b = $(`b-${k}`); if (!b) continue;
       b.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); b.setPointerCapture(e.pointerId); this.down[k] = true; b.classList.add('on'); if (k === 'fire' || k === 'jar') this.looks.set(e.pointerId, [e.clientX, e.clientY]); });
       for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(t, () => { if (k === 'jar' && this.down.jar && t === 'pointerup') this.toss = true; this.down[k] = false; b.classList.remove('on'); });
     }
@@ -98,7 +98,7 @@ export class Input {
     const k = (...c: string[]) => c.some((q) => this.keys.has(q));
     this.mx = +k('KeyD', 'ArrowRight') - +k('KeyA', 'ArrowLeft'); this.mz = +k('KeyW', 'ArrowUp') - +k('KeyS', 'ArrowDown');
     const pace = (k('ShiftLeft', 'ShiftRight') ? STROLL : 1) / Math.max(1, Math.hypot(this.mx, this.mz)); this.mx *= pace; this.mz *= pace;
-    this.down.jump = k('Space'); this.down.reload = k('KeyR'); this.down.use = k('KeyE', 'KeyF'); this.down.slide = k('KeyC'); const jar = k('KeyG'); if (this.down.jar && !jar) this.toss = true; this.down.jar = jar;
+    this.down.jump = k('Space'); this.down.reload = k('KeyR'); this.down.use = k('KeyE'); this.down.skill = k('KeyF'); this.down.slide = k('KeyC'); const jar = k('KeyG'); if (this.down.jar && !jar) this.toss = true; this.down.jar = jar;
   }
   clear() { this.keys.clear(); this.mx = this.mz = 0; for (const k of Object.keys(this.down) as (keyof Input['down'])[]) this.down[k] = false; this.toss = false; this.slot = -1; this.zoom = false; this.move = -1; this.looks.clear(); $('stick').classList.remove('on'); }
   private mode(t: boolean) { this.touch = t; document.body.classList.toggle('touch', t); }

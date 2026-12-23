@@ -19,7 +19,9 @@ export type Pattern = (typeof PATTERNS)[number];
 export interface Paint { p: Pattern; c: [main: string, trim: string, extra: string]; size?: number }
 
 export type Kind = 'gun' | 'hat' | 'face' | 'suit';
-export interface Item { id: string; kind: Kind; name: string; rank: number; case: number; gun: number; paint?: Paint; model?: number }
+export interface Item { id: string; kind: Kind; name: string; rank: number; case: number; gun: number; paint?: Paint; model?: number;
+  /** Another shape of the melee weapon, by its name in the client's weapon models. */
+  shape?: string }
 
 export const CASES = [
   { name: 'Supply Case', colors: ['#59633f', '#e9a92c'] },
@@ -65,6 +67,15 @@ wear('face', 0, 'Diving mask', 'Gas mask', 2, FACE0); wear('face', 1, 'Star glas
 suit(0, 'Polka dots', 'Digital camo', 1, 'checks', '#2c3224', '#2c3224', 0.7); suit(0, 'Factory camo', 'Woodland camo', 2, 'camo', '#363d29', '#363d29', 1.4); suit(0, 'Lava lamp', 'Ember', 4, 'lava', '#ffb257', '#22242e');
 suit(1, 'Ringmaster', 'Tiger stripe', 1, 'stripes', '#2b2f33', '#2b2f33', 1.1); suit(1, 'Harlequin', 'Urban grid', 2, 'checks', '#2b2f33', '#6f777b', 1.6); suit(1, 'Stardust', 'Night sky', 3, 'galaxy', '#ffe066', '#161a33');
 suit(2, 'Knitted jumper', 'Cold front', 0, 'zigzag', '#e6eef2', '#5c7080'); suit(2, 'Winter camo', 'Winter camo', 1, 'camo', '#eaf4fb', '#dfe8ec', 1.4); suit(2, 'Aurora', 'Aurora', 3, 'fade', '#9dffcf', '#1b1f4a');
+
+// Skins for the melee weapon, some with a shape of their own, and for the second weapons. New ones only go to the end: gear is sent as positions in this list.
+const blade = (c: number, shape: string | undefined, name: string, rank: number, p: Pattern, main: string, trim: string, extra: string, size?: number) => list.push({ id: idOf('wrench', name), kind: 'gun', name, rank, case: c, gun: gunAt('wrench'), paint: { p, c: [main, trim, extra], size }, shape });
+blade(0, undefined, 'Trench Rust', 0, 'camo', '#8a4f30', '#2f2b28', '#b87a4a'); blade(0, 'knife', 'Combat Knife', 1, 'solid', '#aeb7bb', '#59633f', '#aeb7bb'); blade(0, 'machete', 'Jungle Machete', 2, 'camo', '#59633f', '#2b2f33', '#8f9a62'); blade(0, 'axe', 'Breaching Axe', 3, 'stripes', '#c8452e', '#1b1e1f', '#8f2a1c', 0.7); blade(0, 'talon', 'Ember Talon', 4, 'lava', '#1d1a1a', '#ff8a2a', '#ff6a1f');
+blade(1, undefined, 'Sand Digger', 0, 'solid', '#c2a675', '#5a4a30', '#c2a675'); blade(1, 'machete', 'Dune Machete', 1, 'fade', '#c2a675', '#5a4a30', '#8f5a34'); blade(1, 'knife', 'Tiger Knife', 2, 'stripes', '#d98a2b', '#1b1e1f', '#1b1e1f', 0.5); blade(1, 'talon', 'Night Talon', 3, 'galaxy', '#161a33', '#e9c25a', '#8f9fe0'); blade(1, 'axe', 'Golden Axe', 4, 'solid', '#ffc928', '#5a1f24', '#ffc928');
+blade(2, undefined, 'Snow Shovel', 0, 'zigzag', '#eaf4fb', '#2f6f98', '#8fb3cc'); blade(2, 'axe', 'Ice Axe', 1, 'solid', '#8fb8c8', '#e8f0f4', '#8fb8c8'); blade(2, 'talon', 'Frost Talon', 2, 'fade', '#ffffff', '#2f6f98', '#7fc0de'); blade(2, 'machete', 'Polar Machete', 3, 'camo', '#eaf4fb', '#2b3a42', '#9fc4d8', 0.7); blade(2, 'knife', 'Aurora Knife', 4, 'fade', '#1b1f4a', '#9dffcf', '#3affb0');
+guns(0, [['corker', 'Pit Viper', 'Pit Viper', 1, 'camo', '#59633f', '#1b1e1f', '#a3ad62', 0.6], ['stub', 'Old Oak', 'Old Oak', 0, 'solid', '#8a6a3f', '#2f2620', '#8a6a3f']]);
+guns(1, [['judge', 'Sheriff', 'Sheriff', 2, 'fade', '#c0c8cc', '#5a1f24', '#d9a13b'], ['flare', 'Sundown', 'Sundown', 1, 'fade', '#3a2440', '#e9a92c', '#e0503a']]);
+guns(2, [['calmer', 'Ice Needle', 'Ice Needle', 1, 'zigzag', '#dff3fa', '#2f6f98', '#7fc0de'], ['judge', 'White Wolf', 'White Wolf', 3, 'camo', '#ffffff', '#1b1e1f', '#a9b8c2', 0.7]]);
 
 export const ITEMS: readonly Item[] = list;
 const index = new Map(ITEMS.map((q, i) => [q.id, i]));

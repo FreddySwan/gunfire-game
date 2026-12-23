@@ -1,5 +1,5 @@
 // Player movement. The server and the client's prediction run this same code.
-import { BODY_R, BTN, JUMP_V, LEDGE, SLIDE, SPRINT, WALK } from './config.ts';
+import { ASSAULT, BODY_R, BTN, DASH, JUMP_V, LEDGE, SKILLS, SLIDE, SPRINT, WALK } from './config.ts';
 import { CELL, STEP, TALL, WALL, type GameMap } from './map.ts';
 
 export interface Cmd {
@@ -16,8 +16,10 @@ export interface Body {
   slide: number;
   /** Seconds of running straight ahead, which build up to a sprint. */
   run: number;
+  /** Seconds until the skill of the class is ready, and seconds of a dash left. They are here because a dash is predicted. */
+  cool: number; dash: number;
 }
-export interface MoveEnv { speed: number; gravity: number; jumps: number; frozen: boolean }
+export interface MoveEnv { speed: number; gravity: number; jumps: number; frozen: boolean; /** Whether the skill button dashes. */ dash?: boolean }
 
 const PAD_V = 10.5;
 
@@ -58,8 +60,16 @@ export function moveBody(map: GameMap, b: Body, c: Cmd, env: MoveEnv, dt: number
     b.slide = SLIDE.time; b.vx = dx * go; b.vz = dz * go;
   }
 
+  // Dash: full speed one way for a moment, then most of it is gone.
+  b.cool = Math.max(0, b.cool - dt);
+  if (b.dash > 0 && ((b.dash -= dt) <= 1e-6 || env.frozen)) { b.dash = 0; b.vx *= 0.4; b.vz *= 0.4; }
+  if (env.dash && (c.b & BTN.skill) && b.cool <= 0 && !env.frozen) {
+    const want = Math.hypot(tx, tz), dx = want > 1 ? tx / want : -s, dz = want > 1 ? tz / want : -k;
+    b.vx = dx * DASH; b.vz = dz * DASH; b.dash = SKILLS[ASSAULT].time; b.cool = SKILLS[ASSAULT].cool; b.slide = Math.min(0, b.slide);
+  }
+
   const floor = map.floorAt(b.x, b.z), g = b.ground && b.y < floor + 0.1 ? map.ground[Math.max(0, map.cellAt(b.x, b.z))] : 0;
-  const a = Math.min(1, dt * (b.slide > 0 ? 1.5 : g === 1 ? 2.6 : b.ground ? 14 : 3.5));
+  const a = b.dash > 0 ? 0 : Math.min(1, dt * (b.slide > 0 ? 1.5 : g === 1 ? 2.6 : b.ground ? 14 : 3.5));
   b.vx += (tx - b.vx) * a;
   b.vz += (tz - b.vz) * a;
 
@@ -79,7 +89,7 @@ export function moveBody(map: GameMap, b: Body, c: Cmd, env: MoveEnv, dt: number
   const rise = wall - b.y;
   if (!b.ground && b.vy < 3.2 && wall && wall - floor <= TALL + 0.01 && wall < WALL - 0.3 && rise > STEP && rise <= LEDGE) b.vy = Math.sqrt(2 * env.gravity * (rise + 0.12));
 
-  b.vy -= env.gravity * dt;
+  if (b.dash > 0 && b.vy <= 0) b.vy = 0; else b.vy -= env.gravity * dt;
   b.y += b.vy * dt;
   const f = Math.max(0, floorUnder(map, b.x, b.z, b.y - b.vy * dt, BODY_R));
   // Going down stairs keeps the feet on the floor instead of hopping from step to step.
