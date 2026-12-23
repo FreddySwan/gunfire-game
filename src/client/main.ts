@@ -9,9 +9,9 @@ import './style.css';
 import './menu.css';
 import './hud.css';
 import * as THREE from 'three';
-import { BTN, EYE, HEAD_R, NADES, NADE_BITS, SLOT_BITS, SWITCH_TIME, HEAD_Y, LOOK, RAIDER, TICK, WALK, WEAPONS, cleanLook, lookSize, ZONES, type Look, type Role } from '../sim/config.ts';
+import { loadTime, BTN, EYE, HEAD_R, NADES, NADE_BITS, SLOT_BITS, SWITCH_TIME, HEAD_Y, LOOK, RAIDER, TICK, WALK, WEAPONS, cleanLook, lookSize, ZONES, type Look, type Role } from '../sim/config.ts';
 import { dress, ITEMS, readProfile, type Gear, type Profile, type Reward, type Tally } from '../sim/items.ts';
-import { LARGE, MAPS, RANDOM_MAP, type GameMap } from '../sim/map.ts';
+import { CELL, LARGE, MAPS, RANDOM_MAP, type GameMap } from '../sim/map.ts';
 import { moveBody, sprintOf, type Body, type Cmd } from '../sim/move.ts';
 import { FLAG, type FighterRow, type ServerMsg, type Snap } from '../sim/protocol.ts';
 import { angDiff, dirOf, lowOf, rampOf, spreadOf, tossFrom, veiled, type GameEvent } from '../sim/world.ts';
@@ -62,7 +62,8 @@ function onMsg(m: ServerMsg) {
     }
   } else if (m.t === 'go') {
     const fresh = !playing || you !== m.you; you = hud.you = m.you; every = m.every; humans = m.humans; looks = m.looks; gears = m.gear; 
-    if (MAPS[m.map] !== map) { map = MAPS[m.map]; stage.setMap(map); hud.setMap(map); }
+    link?.send({ t: 'class', i: settings.cls });
+    map = MAPS[m.map].fork(); stage.setMap(map); hud.setMap(map);
     hud.cast(m.names, m.people, looks.map((l, i) => thumbs.face(l, i < 4 ? 0 : 1)), humans);
     if (fresh) startPlay(); else { thumbs.rest(); dropViews(); }
   } else if (m.t === 'reward') { pay = m; if (m.p) setWallet(readProfile(m.p)); }
@@ -78,7 +79,7 @@ function onSnap(s: Snap) {
   const slip = Math.min(0.25, offset - o); late += (slip - late) * (slip > late ? 0.2 : 0.012);
   const first = !snap, newRound = s.r !== lastRound;
   snaps.push({ at, s }); if (snaps.length > 30) snaps.shift();
-  snap = s;
+  snap = s; map.setBroken(s.bk); if (stage.breakage()) hud.setMap(map);
   const ox = body.x, oy = body.y, oz = body.z, me = s.me;
   Object.assign(body, { x: me.x, y: me.y, z: me.z, vx: me.vx, vy: me.vy, vz: me.vz, ground: me.ground, jumps: me.jumps, held: me.held, slide: me.slide, run: me.run });
   pending = pending.filter((c) => c.seq > me.ack);
@@ -102,9 +103,11 @@ function onEvent(e: GameEvent, s: Snap) {
       const i = n('i'), v = views[i], p = (e.p as number[]) ?? [];
       const m = mine && firstPerson() ? stage.handMuzzleWorld() : v ? v.muzzleAt() : muzzleTmp.set(s.f[i][1], s.f[i][2] + EYE, s.f[i][3]).clone();
       if (!mine) { audio.shot(n('w'), at(i)); v?.recoil(); stage.fx.flash(m); }
+      let flown = 0;
       for (let k = 0; k < p.length; k += 6) {
-        const start = k === 0 || Math.hypot(p[k] - p[0], p[k + 2] - p[2]) < 0.01 ? m : new THREE.Vector3(p[k], p[k + 1], p[k + 2]);
-        stage.fx.bullet(start, new THREE.Vector3(p[k + 3], p[k + 4], p[k + 5]), n('w'));
+        // A piece that starts elsewhere belongs to a bullet that bounced or went through something.
+        const own = k === 0 || Math.hypot(p[k] - p[0], p[k + 2] - p[2]) < 0.01, start = own ? m : new THREE.Vector3(p[k], p[k + 1], p[k + 2]), end = new THREE.Vector3(p[k + 3], p[k + 4], p[k + 5]); if (own) flown = 0;
+        stage.fx.bullet(start, end, n('w'), flown); flown += start.distanceTo(end);
       }
       if (e.e === 'honk') { const d = dirOf(n('yaw'), n('pitch')); for (let k = 1; k < 5; k++) stage.fx.confetti(m.x + d[0] * k * 1.6, m.y + d[1] * k * 1.6, m.z + d[2] * k * 1.6, 5, 2.5); }
       break;
@@ -129,6 +132,11 @@ function onEvent(e: GameEvent, s: Snap) {
     case 'pop': { const x = n('x'), y = n('y'), z = n('z'), k = n('k'); if (k === 2) stage.fx.sparkle(x, y, z); audio.play(k === 1 ? 'flour' : k === 2 ? 'glitter' : 'burn', { x, z }); break; }
     case 'wobble': if (mine) toast(tr('Wobble Toy saved you!')); else toast(tr('{n} wobbled back up', { n: hud.names[n('i')] })); audio.play('spring', at(n('i'))); break;
     case 'boom': stage.fx.boom(n('x'), n('y'), n('z'), n('r')); audio.play('boom', { x: n('x'), z: n('z') }); stage.shake = Math.max(stage.shake, 1.2 - Math.hypot(n('x') - body.x, n('z') - body.z) / 14); break;
+    case 'break': {
+      const q = map.props[n('n')], x = (q.x + 0.5) * CELL, z = (q.y + 0.5) * CELL; stage.fx.release(x, z, q.base);
+      if (q.prop !== 'barrel') { stage.fx.bitsOf(x, q.base + 0.7, z, q.prop === 'tall' ? 70 : 45, 3.4, ['#94794a', '#6f5a35', '#b5986a', '#4f5736'], 2.4); for (let k = 0; k < 7; k++) stage.fx.puff(x + Math.cos(k) * 0.6, q.base + 0.4, z + Math.sin(k) * 0.6, Math.cos(k), 0.9, Math.sin(k), 0.45, 1, '#c9b48c'); audio.play('smash', { x, z }); }
+      break;
+    }
     case 'finale': for (let k = 0; k < 3; k++) stage.fx.boom(n('x'), n('y') + k, n('z'), 6 + k * 4); audio.play('finale', { x: n('x'), z: n('z') }); stage.shake = 2.5; break;
     case 'crate': stage.fx.confetti(n('x'), map.floorAt(n('x'), n('z')) + 0.8, n('z'), 26, 4); audio.play(e.loot === 'dud' ? 'dud' : e.loot === 'spring' ? 'spring' : 'crate', at(n('i'))); if (mine) hud.loot(e.loot as string); break;
     case 'plant': stage.bomb.rotation.y = s.f[n('i')][4] + Math.PI; hud.banner(tr('Boombox planted'), tr('Site {s}', { s: n('site') ? 'B' : 'A' }), 2.4); audio.play('plant'); break;
@@ -137,7 +145,7 @@ function onEvent(e: GameEvent, s: Snap) {
     case 'bonk': if (!mine) { audio.shot(s.f[n('i')][9], at(n('i'))); views[n('i')]?.recoil(); } break;
     case 'pickup': if (mine) hud.banner(tr('You carry the Boombox!'), tr('Take it to A or B, then hold Plant'), 3); break;
     case 'dropped': if (s.roles[you < 4 ? 0 : 1] === RAIDER) toast(tr('The Boombox was dropped')); break;
-    case 'reload': if (mine) { audio.play('reload'); const long = WEAPONS[s.f[you][9]].reload * 1000, later = (k: number, sound: audio.Sfx) => setTimeout(() => { if (playing && snap && snap.me.reload > 0) audio.play(sound); }, long * k); later(SEATED, 'ammo'); later(0.83, 'bolt'); } break;
+    case 'reload': if (mine) { audio.play('reload'); const long = loadTime(s.f[you][9], s.me.cls) * 1000, later = (k: number, sound: audio.Sfx) => setTimeout(() => { if (playing && snap && snap.me.reload > 0) audio.play(sound); }, long * k); later(SEATED, 'ammo'); later(0.83, 'bolt'); } break;
     case 'live': audio.play('live'); sting('go'); {
       const b = s.b.by, raider = s.roles[you < 4 ? 0 : 1] === RAIDER;
       if (raider && b === you) hud.banner(tr('You carry the Boombox!'), tr('Take it to A or B, then hold Plant'), 4); else hud.banner(tr('Go!'), raider && b >= 0 ? tr('{n} carries the Boombox', { n: hud.names[b] }) : '', raider ? 2.4 : 0.9);
@@ -220,7 +228,7 @@ function mood(s: Snap) {
   return s.pt < 25 || Math.min(left(0), left(1)) < 2 ? 'hot' : 'live';
 }
 
-const pose = (r: FighterRow): Pose => ({ x: r[1], y: r[2], z: r[3], yaw: r[4], pitch: r[5], alive: (r[8] & 1) !== 0, ground: (r[8] & 2) !== 0, using: (r[8] & 4) !== 0, gold: (r[8] & 16) !== 0, carrier: (r[8] & 32) !== 0, weapon: r[9], reloading: (r[8] & 8) !== 0, slide: (r[8] & FLAG.slide) !== 0, sprint: (r[8] & FLAG.sprint) !== 0, blind: (r[8] & FLAG.blind) !== 0, ammo: r[0] === you && snap ? snap.me.ammo / snap.me.mag : r[13] / 10, work: r[14] / 100, bomb: snap?.b.s === 'planted' ? [snap.b.x, snap.b.y, snap.b.z] : undefined, floor: groundBelow(r[1], r[2], r[3]) });
+const pose = (r: FighterRow): Pose => ({ x: r[1], y: r[2], z: r[3], yaw: r[4], pitch: r[5], alive: (r[8] & 1) !== 0, ground: (r[8] & 2) !== 0, using: (r[8] & 4) !== 0, gold: (r[8] & 16) !== 0, carrier: (r[8] & 32) !== 0, weapon: r[9], load: loadTime(r[9], r[15]), reloading: (r[8] & 8) !== 0, slide: (r[8] & FLAG.slide) !== 0, sprint: (r[8] & FLAG.sprint) !== 0, blind: (r[8] & FLAG.blind) !== 0, ammo: r[0] === you && snap ? snap.me.ammo / snap.me.mag : r[13] / 10, work: r[14] / 100, bomb: snap?.b.s === 'planted' ? [snap.b.x, snap.b.y, snap.b.z] : undefined, floor: groundBelow(r[1], r[2], r[3]) });
 /** Top of whatever is under somebody: a prop they stand on, or the floor. */
 function groundBelow(x: number, y: number, z: number) { const h = map.heightAt(x, z); return h <= y + 0.3 ? h : map.floorAt(x, z); }
 function dropViews() { stage.fx.clean(); stage.patches([], PATCH); stage.aimArc(null, 0, false, false); for (const v of views) v?.dispose(); views = Array(8).fill(null); }
@@ -265,7 +273,7 @@ function frame(ts = performance.now()) {
   const w0 = WEAPONS[s.f[you][9]]; if (s.f[you][9] !== reloadOf) { reloadOf = s.f[you][9]; reloadLeft = 0; fireT = SWITCH_TIME; heat = 0; if (w0.kind === 'melee') input.zoom = false; }
   if (s.me.reload <= 0) reloadLeft = reloadLeft > 0.3 ? 0 : Math.max(0, reloadLeft - dt);
   else { const gone = reloadLeft - dt; reloadLeft = reloadLeft <= 0 || Math.abs(gone - s.me.reload) > 0.4 ? s.me.reload : Math.max(0.01, gone + (s.me.reload - gone) * ease(3, dt)); }
-  const w = WEAPONS[s.f[you][9]], loaded = alive && reloadLeft > 0 ? 1 - reloadLeft / w.reload : 0, reach = w.kind === 'honk' ? 8 : w.range * 0.8;
+  const w = WEAPONS[s.f[you][9]], loaded = alive && reloadLeft > 0 ? 1 - reloadLeft / loadTime(s.f[you][9], s.me.cls) : 0, reach = w.kind === 'honk' ? 8 : w.range * 0.8;
   onFoe = assist && settings.auto && lastAim && lastAim.foe >= 0 && lastAim.dist < reach && w.kind !== 'lob' && s.me.ammo > 0 ? onFoe + dt : 0;
   const fire = input.down.fire || onFoe > 0.13;
   acc += dt; while (acc >= TICK) { acc -= TICK; pump(rt, fire); if (!playing) return; }
@@ -453,7 +461,7 @@ const sound = () => { audio.setVolume(settings.sfx, settings.mute); setMusic(set
 musicV.value = String(settings.music); sfxV.value = String(settings.sfx); musicV.oninput = () => { settings.music = +musicV.value; saveSettings(); audio.wake(); sound(); }; sfxV.oninput = () => { settings.sfx = +sfxV.value; saveSettings(); sound(); }; sfxV.onchange = () => { audio.wake(); audio.play('coin'); };
 sens.value = String(settings.sens); auto.checked = settings.auto; mute.checked = settings.mute; const lite = $<HTMLInputElement>('lite'); lite.checked = settings.lite; lite.onchange = () => { settings.lite = lite.checked; saveSettings(); stage.setLite(lite.checked); }; sound();
 sens.oninput = () => { settings.sens = +sens.value; saveSettings(); }; auto.onchange = () => { settings.auto = auto.checked; saveSettings(); }; mute.onchange = () => { settings.mute = mute.checked; saveSettings(); sound(); };
-hud.onCard = (i) => link?.send({ t: 'card', i }); hud.onBuy = (i) => link?.send({ t: 'buy', i }); input.onCard = (i) => { if (snap?.ph === 'draw') hud.choose(i); else if (i < 3) input.slot = i; else hud.pickNade(i - 3); }; input.onSwap = () => { if (snap) input.slot = nextSlot(snap.me); }; input.onNade = (i) => hud.pickNade(i); hud.onNade = (i) => { input.nade = i; }; hud.onSlot = (i) => { input.slot = i; };
+hud.onCard = (i) => link?.send({ t: 'card', i }); hud.onClass = (i) => { settings.cls = i; saveSettings(); link?.send({ t: 'class', i }); }; hud.onBuy = (i) => link?.send({ t: 'buy', i }); input.onCard = (i) => { if (snap?.ph === 'draw') hud.choose(i); else if (i < 3) input.slot = i; else hud.pickNade(i - 3); }; input.onSwap = () => { if (snap) input.slot = nextSlot(snap.me); }; input.onNade = (i) => hud.pickNade(i); hud.onNade = (i) => { input.nade = i; }; hud.onSlot = (i) => { input.slot = i; };
 input.onView = () => { settings.first = !settings.first; saveSettings(); viewLabel(); };
 input.onScore = (on) => { showScore = on; if (!on && playing && snap?.ph !== 'done') $('board').hidden = true; };
 document.addEventListener('visibilitychange', () => { if (document.hidden) input.clear(); audio.rest(document.hidden); });

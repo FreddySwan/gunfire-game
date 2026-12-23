@@ -45,6 +45,7 @@ export const UK: Record<string, string> = {
   'Sprays a lot, fast': 'Сипле багато і швидко', 'Steady all-round rifle': 'Надійна на будь-який випадок', 'Huge up close': 'Нищівний зблизька',
   'Blasts people off their feet': 'Збиває з ніг ударною хвилею',
   // Classes, weapons and grenades
+  "One for each class": "Для кожного класу своя",
   "Classes:": "Класи:", "choose one before a round. Each has an advantage and a weapon that nobody else gets. It is always on your first card.": "обери один перед раундом. Кожен має перевагу і зброю, якої немає в інших. Вона завжди на першій картці.",
   "Cover:": "Укриття:", "wooden crates let bullets through and fall apart after enough hits. Red barrels explode. Sandbags, tanks and walls hold.": "дерев'яні ящики прострілюються й розвалюються після кількох влучань. Червоні бочки вибухають. Мішки з піском, цистерни та стіни витримують усе.",
   "Stinger": "Стінгер",

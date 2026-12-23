@@ -2,6 +2,8 @@
 import * as THREE from 'three';
 import { CELL, WALL, type GameMap } from '../sim/map.ts';
 import { Build } from './build.ts';
+import { TOUGH } from '../sim/config.ts';
+import { Cover } from './cover.ts';
 import { SHADES, drawProp } from './props.ts';
 
 const rnd = (i: number) => { const s = Math.sin(i * 127.1 + 11.7) * 43758.5; return s - Math.floor(s); };
@@ -317,7 +319,8 @@ export function buildLevel(map: GameMap) {
 
   // --- Props ---
   const b = new Build();
-  for (const p of props) if (p.prop !== 'ride') drawProp(b, p.prop, theme.kind, rnd(p.x * 31 + p.y) * SHADES, [(p.x + 0.5) * CELL, p.base, (p.y + 0.5) * CELL]);
+  const cover = new Cover(map, theme.kind); scene.add(cover.group);
+  for (const p of props) if (p.prop !== 'ride' && !TOUGH[p.prop]) drawProp(b, p.prop, theme.kind, rnd(p.x * 31 + p.y) * SHADES, [(p.x + 0.5) * CELL, p.base, (p.y + 0.5) * CELL]);
   const rides = props.filter((p) => p.prop === 'ride');
   if (rides.length) {
     const cx = (Math.min(...rides.map((p) => p.x)) + Math.max(...rides.map((p) => p.x)) + 1) * CELL / 2, cz = (Math.min(...rides.map((p) => p.y)) + Math.max(...rides.map((p) => p.y)) + 1) * CELL / 2;
@@ -367,7 +370,7 @@ export function buildLevel(map: GameMap) {
   const cl = new Build();
   for (let n = 0; n < 14; n++) { const a = (n / 14) * 6.28 + rnd(n), r = 130 + rnd(n + 3) * 60, y = 34 + rnd(n + 8) * 40; for (let m = 0; m < 4; m++) cl.ball(7 + rnd(n * 4 + m) * 6, '#ffffff', [W + Math.cos(a) * r + (m - 1.5) * 9 * Math.sin(a), y + rnd(m + n) * 3, H + Math.sin(a) * r - (m - 1.5) * 9 * Math.cos(a)], { s: [1, 0.55, 1] }, 8); }
   scene.add(new THREE.Mesh(cl.geo(), new THREE.MeshBasicMaterial({ color: theme.clouds, fog: false })));
-  return { group: scene, fog: theme.fog };
+  return { group: scene, fog: theme.fog, cover };
 }
 
 function carousel(b: Build, x: number, z: number) {

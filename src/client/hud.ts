@@ -1,5 +1,5 @@
 // Everything drawn with HTML on top of the 3D view.
-import { DRAW_TIME, LOOT_TEXT, NADES, OFFERS, PERKS, RAIDER, TWISTS, WEAPONS, type Card } from '../sim/config.ts';
+import { CLASSES, DRAW_TIME, LOOT_TEXT, NADES, OFFERS, PERKS, RAIDER, TWISTS, WEAPONS, type Card } from '../sim/config.ts';
 import { CELL, MAPS, type GameMap } from '../sim/map.ts';
 import { t } from './i18n.ts';
 import type { Thumbs } from './view.ts';
@@ -43,7 +43,7 @@ export class Hud {
   /** Skin somebody wears on a weapon, as Gun takes it. */
   skinOf: (w: number) => number = () => 0;
   private drawKey = ''; private wheelT = 0; private mapT = 1; private spin = 0; private bannerT = 0; private grid: HTMLCanvasElement; private hurtV = 0; private level: GameMap = MAPS[0]; private want = -1; private lastSec = -1;
-  onCard = (_: number) => {}; onBuy = (_: number) => {};
+  onCard = (_: number) => {}; onClass = (_: number) => {}; onBuy = (_: number) => {};
   private wantBuy = -2;
 
   constructor() { this.grid = document.createElement('canvas'); this.setMap(MAPS[0]); }
@@ -228,6 +228,7 @@ export class Hud {
       $('cards').replaceChildren(...s.me.cards.map((c, i) => this.card(c, i)));
       $('wheel').textContent = '';
     }
+    if (this.classOn !== s.me.cls || !$('classes').childElementCount) { this.classOn = s.me.cls; this.classRow(); }
     // Show a tap at once. The server's answer follows a moment later.
     if (this.want >= 0 && s.me.picked === this.want) this.want = -1;
     const pick = this.want >= 0 ? this.want : s.me.picked;
@@ -250,18 +251,25 @@ export class Hud {
       if (this.wheelT <= 0) { w.textContent = ''; play('crate'); }
     } else if (!w.firstElementChild) w.replaceChildren(t(TWISTS[s.tw].name), el('small', '', t(TWISTS[s.tw].blurb)));
   }
+  private classOn = -1;
+  private classRow() {
+    $('classes').replaceChildren(...CLASSES.map((c, i) => {
+      const b = el('button', i === this.classOn ? 'pick' : ''), img = document.createElement('img'); img.src = this.thumbs.gun(c.w); img.alt = ''; b.setAttribute('aria-pressed', String(i === this.classOn)); b.title = `${t(c.blurb)}. ${t(WEAPONS[c.w].name)}: ${t(WEAPONS[c.w].blurb)}`;
+      b.append(img, el('b', '', t(c.name)), el('span', '', t(c.blurb))); b.onclick = () => { play('click'); this.onClass(i); }; return b;
+    }));
+  }
   /** Ring around the crosshair that fills while reloading. */
   ring(k: number, left: number) { const on = k > 0 && k < 1; $('ring').classList.toggle('on', on); if (on) { $('ringv').setAttribute('stroke-dasharray', `${(k * RING).toFixed(1)} ${RING}`); set('ringt', left.toFixed(1)); } }
 
   arsenal() {
     const list: (Node | string)[] = [], top = (f: (w: (typeof WEAPONS)[0]) => number) => Math.max(...WEAPONS.map(f));
     const dmg = (w: (typeof WEAPONS)[0]) => w.dmg * w.pellets, bars: [string, (w: (typeof WEAPONS)[0]) => number][] = [['Damage', dmg], ['Shots per second', (w) => w.rate * (w.ramp ? 2 : 1)], ['Range', (w) => w.range], ['Magazine', (w) => w.mag], ['Recoil', (w) => +((w.kick * 180) / Math.PI).toFixed(1)], ['Spread, still', (w) => cone(w.spread)], ['Spread, running', (w) => cone(w.spread * w.run)]];
-    for (const [side, title] of [[undefined, 'Both sides'], [0, 'Raiders only'], [1, 'Wardens only'], [2, 'For match points'], [3, 'Everybody carries']] as [number | undefined, string][]) {
+    for (const [side, title] of [[4, 'One for each class'], [undefined, 'Both sides'], [0, 'Raiders only'], [1, 'Wardens only'], [2, 'For match points'], [3, 'Everybody carries']] as [number | undefined, string][]) {
       list.push(el('h3', '', t(title)));
       WEAPONS.forEach((w, i) => {
-        if ((w.carried ? 3 : w.price ? 2 : w.side) !== side) return;
+        if ((w.cls !== undefined ? 4 : w.carried ? 3 : w.price ? 2 : w.side) !== side) return;
         const row = el('div', `gunrow${side === 0 ? ' r' : ''}`), img = document.createElement('img'), text = el('div'); img.src = this.thumbs.gun(i); img.alt = '';
-        text.append(el('b', '', t(w.name)), ...(w.price ? [el('b', 'pts', String(w.price))] : []), el('p', '', t(w.about)));
+        text.append(el('b', '', t(w.name)), ...(w.cls !== undefined ? [el('b', 'pts', t(CLASSES[w.cls].name)), el('p', '', `${t(CLASSES[w.cls].blurb)}.`)] : []), ...(w.price ? [el('b', 'pts', String(w.price))] : []), el('p', '', t(w.about)));
         for (const [name, f] of w.kind === 'melee' ? bars.slice(0, 3) : bars) { const s = el('div', 'stat'), bar = el('i'), fill = el('u'); fill.style.width = `${Math.max(3, (f(w) / top(f)) * 100)}%`; bar.append(fill); s.append(el('span', '', t(name)), bar, el('span', '', String(f(w)))); text.append(s); }
         const sp = el('div', 'stat'); sp.append(el('span', '', t('Spare ammo')), el('span'), el('span', '', w.kind === 'melee' ? '∞' : String(w.mag * w.spare))); text.append(sp);
         row.append(img, text); list.push(row);

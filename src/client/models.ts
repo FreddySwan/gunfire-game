@@ -108,20 +108,17 @@ export const boomboxGeo = () => memo('boombox', () => {
   return b.geo();
 });
 
-export const jarGeo = () => memo('jar', () => {
+/** Lever, pin and head that all hand grenades share. */
+function fuse(b: Build, y: number) { b.tube(0.036, 0.042, 0.05, '#6f777b', [0, y, 0], {}, 12); b.box(0.034, 0.016, 0.075, '#8b9296', [0, y + 0.03, 0.022]); b.box(0.034, 0.19, 0.012, '#8b9296', [0, y - 0.055, 0.075], { r: [-0.22, 0, 0] }); b.ring(0.032, 0.006, '#d9a83c', [0.055, y + 0.012, 0], { r: [0, 0.5, 0] }); }
+/** Grenades by kind: frag, smoke, flash, incendiary. */
+export const nadeGeo = (kind: number) => memo(`nade${kind}`, () => {
   const b = new Build();
-  b.tube(0.13, 0.13, 0.24, '#b4e07a', [0, 0, 0]); b.tube(0.115, 0.115, 0.06, '#e8553a', [0, 0.15, 0]); b.box(0.02, 0.13, 0.17, '#f4ead0', [0.125, 0, 0]);
+  if (kind === 0) { b.ball(0.108, '#59633f', [0, 0, 0], { s: [1, 1.18, 1] }, 16); for (const y of [-0.055, 0, 0.055]) b.ring(Math.sqrt(0.108 ** 2 - (y / 1.18) ** 2), 0.007, '#2c3224', [0, y, 0], { r: [Math.PI / 2, 0, 0] }); for (let n = 0; n < 4; n++) b.ring(0.11, 0.006, '#2c3224', [0, 0, 0], { r: [0, (n * Math.PI) / 4, 0], s: [1, 1.16, 1] }); b.tube(0.05, 0.05, 0.02, '#e9a92c', [0, 0.118, 0], {}, 12); fuse(b, 0.145); }
+  if (kind === 1) { b.tube(0.085, 0.085, 0.25, '#8b9489', [0, -0.02, 0], {}, 18); b.tube(0.087, 0.087, 0.05, '#e6e1d0', [0, 0.02, 0], {}, 18); for (const y of [-0.145, 0.105]) b.tube(0.09, 0.09, 0.018, '#363d29', [0, y, 0], {}, 18); for (let n = 0; n < 4; n++) b.ball(0.012, '#1b1e1f', [Math.cos(n * 1.571) * 0.055, 0.115, Math.sin(n * 1.571) * 0.055], {}, 6); fuse(b, 0.14); }
+  if (kind === 2) { b.tube(0.066, 0.066, 0.25, '#33383b', [0, -0.02, 0], {}, 6); for (const y of [-0.15, 0.11]) b.tube(0.085, 0.085, 0.03, '#6f777b', [0, y, 0], {}, 6); for (let n = 0; n < 6; n++) for (const y of [-0.085, -0.02, 0.045]) b.ball(0.016, '#f4f7f8', [Math.cos(n * 1.047 + 0.52) * 0.056, y, Math.sin(n * 1.047 + 0.52) * 0.056], {}, 7); fuse(b, 0.15); }
+  if (kind === 3) { b.tube(0.085, 0.085, 0.25, '#a33d27', [0, -0.02, 0], {}, 18); b.tube(0.0865, 0.0865, 0.06, '#e9a92c', [0, -0.02, 0], {}, 18); for (let n = 0; n < 12; n++) { const a = n * 0.5236; b.box(0.022, 0.066, 0.006, '#1b1e1f', [Math.sin(a) * 0.087, -0.02, Math.cos(a) * 0.087], { r: [0, a, 0.5] }); } for (const y of [-0.145, 0.105]) b.tube(0.09, 0.09, 0.018, '#2b2f33', [0, y, 0], {}, 18); fuse(b, 0.14); }
   return b.geo();
 });
-
-/** Grenades by kind: pickle jar, flour bag, glitter ball, hot sauce. */
-export const nadeGeo = (kind: number) => (kind === 0 ? jarGeo() : memo(`nade${kind}`, () => {
-  const b = new Build();
-  if (kind === 1) { b.soft(0.26, 0.28, 0.2, '#f4ead0', [0, 0, 0], {}, 0.08); b.soft(0.2, 0.08, 0.12, '#e3d3ac', [0, 0.17, 0], {}, 0.03); b.box(0.14, 0.12, 0.21, '#2f7fb8', [0, -0.01, 0]); }
-  if (kind === 2) { b.ball(0.15, '#dfe6f2', [0, 0, 0], {}, 12); for (let n = 0; n < 18; n++) { const y = 1 - (n / 17) * 2, r = Math.sqrt(1 - y * y), a = n * 2.4; b.box(0.055, 0.055, 0.055, ['#ff6f91', '#f6c945', '#6fd0ff', '#ffffff'][n % 4], [Math.cos(a) * r * 0.14, y * 0.14, Math.sin(a) * r * 0.14], { r: [a, n, 0] }); } b.tube(0.03, 0.03, 0.07, '#f6c945', [0, 0.17, 0], {}, 8); }
-  if (kind === 3) { b.tube(0.09, 0.1, 0.24, '#d8321c', [0, -0.03, 0]); b.tube(0.035, 0.08, 0.1, '#d8321c', [0, 0.13, 0]); b.tube(0.045, 0.045, 0.07, '#2f8a3a', [0, 0.21, 0]); b.box(0.02, 0.1, 0.12, '#ffe27a', [0.095, -0.03, 0]); }
-  return b.geo();
-}));
 
 export const crateGeo = () => memo('mystery', () => {
   const b = new Build();

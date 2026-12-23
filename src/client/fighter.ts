@@ -4,13 +4,15 @@ import { RAIDER, WEAPONS, type Look, type Role } from '../sim/config.ts';
 import type { Gear } from '../sim/items.ts';
 import { THIGH, clamp, plantAt, ramp, reach, squat, stride, unplugAt, type Leg, type P3 } from './anim.ts';
 import { SHOULDER, UNDER, makeFighter, outline, place, type Rigged } from './body.ts';
-import type { Fx } from './fx.ts';
+import { LITTER, type Fx } from './fx.ts';
 import { GOLDEN, Gun } from './guns.ts';
 import { ease } from './rig.ts';
 import { Kick } from './sway.ts';
 
 export interface Pose {
   x: number; y: number; z: number; yaw: number; pitch: number; alive: boolean; ground: boolean; using: boolean; gold: boolean; carrier: boolean; weapon: number; reloading?: boolean; slide?: boolean; sprint?: boolean; blind?: boolean;
+  /** Seconds that a reload takes. */
+  load?: number;
   /** Share of the magazine that is left, and how far along planting or unplugging is. */
   ammo?: number; work?: number;
   /** The planted Boombox, for whoever kneels next to it, and the floor below. */
@@ -63,7 +65,7 @@ export class FighterView {
     this.gunKey = key; this.gun?.dispose(); const g = this.gun = new Gun(WEAPONS[p.weapon].id, p.gold ? GOLDEN : this.gear[3 + p.weapon]);
     g.mesh.scale.setScalar(SIZE); this.parts.gun.clear(); this.parts.gun.add(g.mesh);
     g.onShell = (kind) => { if (!this.fx || !this.group.visible) return; const m = g.mesh; m.updateWorldMatrix(true, false); this.fx.shell(kind, tmp.set(...g.port).applyMatrix4(m.matrixWorld), new THREE.Vector3().setFromMatrixColumn(m.matrixWorld, 0).normalize()); };
-    g.onDrop = (clip) => this.toss(clip, -0.3, 0.4, 5);
+    g.onDrop = (clip) => this.toss(clip, -0.3, 0.4, LITTER);
   }
   /** Something leaves the hands and falls. */
   private toss(o: THREE.Object3D, side: number, up: number, life: number) {
@@ -122,7 +124,7 @@ export class FighterView {
     if (w > 0.5) q.legR.foot.rotation.x = -0.9;
 
     // --- Trunk and head ---
-    const r = gun.update(dt, p.ammo ?? 1, (this.reload = p.reloading && live ? this.reload + dt / WEAPONS[p.weapon].reload : 0)), blow = gun.swing * (live ? 1 : 0), breath = Math.sin(t * 1.9) * 0.007, busy = r.tilt, lean = 0.1 * k * Math.sign(ahead) * Math.min(1, Math.abs(ahead) / 3) + 0.2 * this.rush + 0.07 * this.land, still = (1 - w) * (1 - f);
+    const r = gun.update(dt, p.ammo ?? 1, (this.reload = p.reloading && live ? this.reload + dt / (p.load ?? WEAPONS[p.weapon].reload) : 0)), blow = gun.swing * (live ? 1 : 0), breath = Math.sin(t * 1.9) * 0.007, busy = r.tilt, lean = 0.1 * k * Math.sign(ahead) * Math.min(1, Math.abs(ahead) / 3) + 0.2 * this.rush + 0.07 * this.land, still = (1 - w) * (1 - f);
     q.root.rotation.set(this.way * 1.52 * f + 0.45 * this.slid * (1 - f), p.yaw, 0); q.root.position.y = 0.15 * f;
     q.hips.rotation.set(-lean * 0.4, this.legYaw * 0.5 * (1 - w) + s * 0.13 * k, s * 0.03 * k);
     q.chest.position.y = breath * still; q.chest.rotation.set(-lean - 0.3 * w + this.kick.v * 0.05 * still + p.pitch * 0.18 * still, (-0.42 + this.legYaw * 0.16 - s * 0.12 * k - busy * 0.26 + blow * 0.5) * still, (-s * 0.035 * k - side * 0.012) * still);
