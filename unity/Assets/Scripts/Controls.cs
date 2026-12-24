@@ -35,7 +35,10 @@ namespace Gunfire
         public Vector2 pointer, drag;
         public bool pressed, holding, tapped;
         public float wheel;
-        int pointing = -1, stickId = -1, held;
+        /// No finger. Phones number them as they like, also below zero.
+        const int Nobody = int.MinValue;
+        int pointing = Nobody, stickId = Nobody, held;
+        readonly List<int> lifted = new();
         bool caught;
         float way;
 
@@ -82,7 +85,7 @@ namespace Gunfire
             move = look = Vector2.zero;
             zoom = toss = stickOn = false;
             slot = 0;
-            stickId = -1;
+            stickId = Nobody;
             fingers.Clear();
         }
 
@@ -141,7 +144,7 @@ namespace Gunfire
                 down[(int)f.held] = false;
             }
             if (id != stickId) return;
-            stickId = -1;
+            stickId = Nobody;
             stickOn = false;
             move = Vector2.zero;
         }
@@ -169,11 +172,11 @@ namespace Gunfire
                 var at = Units(t.position);
                 bool begins = t.phase == TouchPhase.Began, ends = t.phase == TouchPhase.Ended || t.phase == TouchPhase.Canceled;
                 touch = true;
-                if (begins && pointing < 0) pointing = t.fingerId;
+                if (begins && pointing == Nobody) pointing = t.fingerId;
                 if (t.fingerId == pointing)
                 {
                     Point(at, begins, !ends);
-                    if (ends) pointing = -1;
+                    if (ends) pointing = Nobody;
                 }
                 if (!active) { if (ends) Release(t.fingerId); continue; }
                 if (begins)
@@ -181,7 +184,7 @@ namespace Gunfire
                     var f = new Finger { at = at };
                     fingers[t.fingerId] = f;
                     if (Press(at, f)) continue;
-                    if (stickId < 0 && at.x < Flat.Size.x * 0.45f) { stickId = t.fingerId; stick = at; knob = Vector2.zero; stickOn = true; }
+                    if (stickId == Nobody && at.x < Flat.Size.x * 0.45f) { stickId = t.fingerId; stick = at; knob = Vector2.zero; stickOn = true; }
                     else f.looks = true;
                 }
                 else if (ends) Release(t.fingerId);
@@ -199,9 +202,17 @@ namespace Gunfire
                     f.at = at;
                 }
             }
+            if (any && fingers.Count > 0)
+            {
+                // A finger that left without a word lets go of what it held
+                lifted.AddRange(fingers.Keys);
+                for (int k = 0; k < Input.touchCount; k++) lifted.Remove(Input.GetTouch(k).fingerId);
+                foreach (int id in lifted) Release(id);
+                lifted.Clear();
+            }
             if (any) return;
             // Nothing stays pressed when the end of a touch was never reported
-            if (pointing >= 0) { pointing = -1; holding = false; }
+            if (pointing != Nobody) { pointing = Nobody; holding = false; }
             if (fingers.Count > 0) Clear();
             Desk();
         }

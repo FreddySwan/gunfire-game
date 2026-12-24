@@ -13,6 +13,8 @@ namespace Gunfire
         public const float LookBack = 1.3f;
 
         readonly Game game;
+        /// The number on the clock.
+        int second;
         readonly Ui ui;
         public bool open;
         /// Who knocked the player out.
@@ -52,7 +54,13 @@ namespace Gunfire
             float edge = 18 + Inset, wide = Size.x - edge * 2, y = 12;
             f.Box(0, 0, Size.x, Size.y, Night);
             float wait = Mathf.Max(0, Match.Respawn - me.down), left = ready ? m.left : wait > 0 ? wait : Match.Auto - me.down;
-            f.Text(Russo, new(edge + 28, y + 38), Mathf.Max(0, Mathf.CeilToInt(left)).ToString(), 34, Amber, Side.Middle, false);
+            int now = Mathf.Max(0, Mathf.CeilToInt(left));
+            if (now != second)
+            {
+                second = now;
+                if ((ready || wait <= 0) && now > 0 && now <= 3) game.Tick();
+            }
+            f.Text(Russo, new(edge + 28, y + 38), now.ToString(), 34, Amber, Side.Middle, false);
             f.Text(Russo, new(edge + 70, y + 26), T(ready ? "Choose your class" : "Back into the fight"), 26, Paper, Side.Left, false);
             f.Tight(Rubik, new(edge + 70, y + 49), ready ? T("Take the points and hold them. The first side with {n} wins.", ("n", Match.Goal)) : by != "" ? T("Knocked out by {n}", ("n", by)) : T("Knocked out"), 16, wide - 260, Paper.With(0.8f));
             f.Text(Rubik, new(edge + wide, y + 34), T("{n} points", ("n", me.points)), 20, Amber, Side.Right, false);

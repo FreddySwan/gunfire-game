@@ -49,6 +49,8 @@ namespace Gunfire
         readonly List<object> names;
         readonly Rig rig = new();
         readonly List<(float at, string step, Gun w)> later = new();
+        /// Where and when empty cases reach the floor.
+        readonly List<(float at, Vector3 on)> clinks = new();
         readonly bool demo;
         /// When somebody of the team last saw an enemy, in steps.
         readonly int[] seenAt = new int[Match.Squad * 2];
@@ -237,6 +239,8 @@ namespace Gunfire
             // Others do not wait for somebody who looks at the menu
             if (paused && net == null) { menu.Draw(); meter.Frame(raw, 0, 0, false); return; }
             clock += dt;
+            for (int k = clinks.Count - 1; k >= 0; k--)
+                if (clinks[k].at <= clock) { sounds.At("shell", clinks[k].on); clinks.RemoveAt(k); }
             for (int k = later.Count - 1; k >= 0; k--)
                 if (later[k].at <= clock) { if (me.reload > 0 && me.hand.w == later[k].w) sounds.Reload(later[k].step, later[k].w); later.RemoveAt(k); }
             Look(dt);
@@ -404,11 +408,15 @@ namespace Gunfire
         {
             prize = m;
             if (m.TryGetValue("p", out var p) && p is Tally now) bag.p = now;
+            if (m.TryGetValue("r", out var o) && o is Tally r && Pack.I(r["level"]) > Bag.LevelOf(Pack.I(r["from"]))) music.Sting("levelup");
         }
 
         static readonly string[] Loots = { "Field kit! +50 health", "Armor plates! +50 armor", "Your weapon turned golden!", "Your team can see everyone", "Adrenaline!", "Grenades! +1 of each kind", "Booby trap!", "The crate was empty." };
         static readonly Color[] Wood = { Num.Hex(0x94794a), Num.Hex(0x6f5a35), Num.Hex(0xb5986a), Num.Hex(0x4f5736) }, Metal = { Num.Hex(0x4f5736), Num.Hex(0x2b2e29), Num.Hex(0x8a8f86), Num.Hex(0xffb45c) },
             Bright = { Num.Hex(0xe9a92c), Num.Hex(0xd0682f), Num.Hex(0x4d8fc6), Num.Hex(0x8fd45a) };
+
+        /// The last seconds before the player is sent back in.
+        public void Tick() => sounds.Own("tick");
 
         void Happened(in Happening e)
         {
@@ -539,7 +547,11 @@ namespace Gunfire
             {
                 effects.Flash(muzzle, (own ? 0.16f : 0.22f) + w.dmg * w.pellets * 0.0009f);
                 var shell = own ? hands.Shell : s.Shell;
-                if (who == focus && !string.IsNullOrEmpty(shell)) effects.Shell(own ? hands.Port : s.Port, camera.transform.right, shell == "shot");
+                if (who == focus && !string.IsNullOrEmpty(shell))
+                {
+                    effects.Shell(own ? hands.Port : s.Port, camera.transform.right, shell == "shot");
+                    clinks.Add((clock + 0.55f, new Vector3(who.x, who.y, who.z) + camera.transform.right));
+                }
             }
             if (e.what == What.Honk) for (int k = 1; k < 5; k++) effects.Pieces(muzzle + e.b * (k * 1.6f), 4, 2.5f, Bright);
         }
