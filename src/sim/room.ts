@@ -1,10 +1,10 @@
 // One game room: lobby, seats and the running match. The server uses it with
 // WebSockets and solo play uses it directly inside the page.
-import { CLASSES, OFFERS, SQUAD_SIZE, TICK, WEAPONS, cleanLook, workTime, type Look } from './config.ts';
+import { AUTO_DEPLOY, CLASSES, RESPAWN_TIME, SQUAD_SIZE, TICK, WEAPONS, cleanLook, type Look } from './config.ts';
 import { noClasses } from './progress.ts';
 import { NO_GEAR, dress, type Gear, type Profile, type Reward, type Tally } from './items.ts';
 import { BOT_NAMES, botPerson, cleanBadge, nobody, type Person } from './people.ts';
-import { MAPS, RANDOM_MAP } from './map.ts';
+import { LARGEST, MAPS, RANDOM_MAP } from './map.ts';
 import { sprintOf, type Cmd } from './move.ts';
 import { FLAG, type ClientMsg, type ServerMsg, type Snap } from './protocol.ts';
 import { BACKLOG, World, type Fighter } from './world.ts';
@@ -13,19 +13,22 @@ export interface Player { id: number; token: string; name: string; look: Look; s
   gear: Gear; person: Person; account: number;
   /** Takes a finished message instead of an object, so the shared part is only written once. */
   raw: ((s: string) => void) | null;
-  tally: Tally; moves: number }
+  tally: Tally; moves: number; ticks: number }
 /** What a logged-in player brings along. */
 export interface Extra { gear?: Gear; person?: Person; badge?: unknown; account?: number; raw?: (s: string) => void }
-const noTally = (): Tally => ({ ko: 0, out: 0, goals: 0, rounds: 0, won: false, cls: noClasses() });
+const noTally = (): Tally => ({ ko: 0, out: 0, goals: 0, mins: 0, won: false, cls: noClasses() });
 
 const num = (v: unknown, lo: number, hi: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : 0);
 const r2 = (v: number) => Math.round(v * 100) / 100;
+const r4 = (v: number) => Math.round(v * 1e4) / 1e4;
+/** Steps in a minute. */
+const MINUTE = Math.round(60 / TICK);
 export const cleanName = (s: unknown) => String(s ?? '').replace(/[^\p{L}\p{N} _.-]/gu, '').trim().slice(0, 14) || 'Player';
 
 export class Room {
   players: Player[] = [];
   world: World | null = null;
-  level = 1; map = RANDOM_MAP; host = 0; emptySince = 0;
+  level = 1; map = LARGEST; host = 0; emptySince = 0;
   /** Called for every player who finished a match. Returns null when the answer comes another way. */
   onReward: ((p: Player, m: Tally) => { r: Reward | null; p: Profile | null } | null) | null = null;
   readonly code: string;
@@ -42,7 +45,7 @@ export class Room {
     if (p) { Object.assign(p, extra); p.look = cleanLook(look); p.send = send; p.events = []; } else {
       if (this.players.length >= SQUAD_SIZE * 2) return 'This game is full.';
       const n = [0, 1].map((s) => this.players.filter((o) => o.squad === s).length);
-      p = { id: this.nextId++, token, name, look: cleanLook(look), squad: n[0] <= n[1] ? 0 : 1, seat: -1, send, events: [], goneAt: 0, ...extra, tally: noTally(), moves: 0 };
+      p = { id: this.nextId++, token, name, look: cleanLook(look), squad: n[0] <= n[1] ? 0 : 1, seat: -1, send, events: [], goneAt: 0, ...extra, tally: noTally(), moves: 0, ticks: 0 };
       this.players.push(p);
     }
     if (!this.players.some((o) => o.id === this.host && o.send)) this.host = p.id;
@@ -72,9 +75,8 @@ export class Room {
       case 'again':
         if (p.id === this.host && this.world?.phase === 'done') { this.world = null; this.players = this.players.filter((o) => o.send); for (const o of this.players) o.seat = -1; this.lobby(); }
         break;
-      case 'card': if (f) this.world!.chooseCard(f, Math.round(num(m.i, 0, 2))); break;
-      case 'buy': if (f) this.world!.chooseOffer(f, Math.round(num(m.i, -1, OFFERS.length - 1))); break;
-      case 'class': if (f) this.world!.chooseClass(f, Math.round(num(m.i, 0, CLASSES.length - 1))); break;
+      case 'class': if (f) this.world!.chooseClass(f, Math.round(num(m.i, 0, CLASSES.length - 1)), Math.round(num(m.arm, 0, 9))); break;
+      case 'deploy': if (f) this.world!.deploy(f, Math.round(num(m.at, -1, 9))); break;
       case 'cmd':
         if (f && Array.isArray(m.c)) for (const c of m.c.slice(0, 4)) if (c && typeof c === 'object') { this.queue(f, c); if (c.mx || c.mz) p.moves++; }
         break;
@@ -103,7 +105,7 @@ export class Room {
     this.world = new World(names, this.level, Math.random, MAPS[this.playing]);
     for (const f of this.world.fighters) { const { look, gear } = botPerson(f.name); f.look = look; f.gear = gear; }
     this.tickN = 0;
-    for (const p of this.players) { p.tally = noTally(); p.moves = 0; }
+    for (const p of this.players) { p.tally = noTally(); p.moves = 0; p.ticks = 0; }
     this.lobby();
     for (const p of this.players) this.sit(p);
   }
@@ -142,6 +144,7 @@ export class Room {
     if (!w) return;
     w.step();
     const ev = w.events; w.events = [];
+    if (w.phase === 'live') for (const p of this.players) if (p.seat >= 0 && w.fighters[p.seat].human && ++p.ticks % MINUTE === 0) { p.tally.mins++; this.asClass(p, w)[0]++; }
     for (const e of ev) this.count(e, w);
     for (const p of this.players) p.events.push(...ev);
     if (++this.tickN % this.every) return;
@@ -154,16 +157,17 @@ export class Room {
     }
   }
 
+  /** What somebody did as the class they are now. A class with a price counts for the free one with the same skill. */
+  private asClass(p: Player, w: World) { return p.tally.cls![CLASSES[w.fighters[p.seat].cls].skill]; }
   /** Keeps score for the reward at the end. Only counts what happened while seated. */
   private count(e: World['events'][0], w: World) {
     if (e.e === 'done') { this.finish(e.squad as number, w); return; }
     for (const p of this.players) {
       if (p.seat < 0 || !w.fighters[p.seat].human) continue;
-      const as = p.tally.cls![w.fighters[p.seat].cls];
+      const as = this.asClass(p, w);
       if (e.e === 'ko' && e.by === p.seat && e.to !== p.seat) { p.tally.ko++; as[1]++; }
       if (e.e === 'ko' && e.to === p.seat) p.tally.out = (p.tally.out ?? 0) + 1;
-      if ((e.e === 'plant' || e.e === 'disarm') && e.i === p.seat) { p.tally.goals++; as[2]++; }
-      if (e.e === 'over') { p.tally.rounds++; as[0]++; }
+      if (e.e === 'take' && (e.who as number[]).includes(p.seat)) { p.tally.goals++; as[2]++; }
     }
   }
   private finish(squad: number, w: World) {
@@ -172,40 +176,36 @@ export class Room {
       if (!p.send || p.seat < 0 || !this.onReward) continue;
       p.tally.won = w.fighters[p.seat].squad === squad;
       // Standing still all match, or a second window on the same account, earns nothing.
-      const idle = p.moves < 60 * p.tally.rounds || !p.tally.rounds, twice = p.account > 0 && paid.has(p.account); paid.add(p.account);
+      const idle = p.moves < 150 * p.tally.mins || !p.tally.mins, twice = p.account > 0 && paid.has(p.account); paid.add(p.account);
       if (idle || twice) continue;
       const got = this.onReward(p, p.tally); if (got) p.send({ t: 'reward', ...got });
     }
   }
 
   private shared(w: World): Omit<Snap, 'me' | 'ev'> {
-    const b = w.bomb;
     return {
-      n: this.tickN, t: +w.t.toFixed(3), ph: w.phase, pt: r2(w.phaseT), r: w.round, sc: w.score, tw: w.twist, win: w.winner, why: w.reason,
+      n: this.tickN, t: +w.t.toFixed(3), ph: w.phase, pt: r2(Math.max(0, w.phaseT)), sc: w.score,
       f: w.fighters.map((f) => [
         f.id, r2(f.x), r2(f.y), r2(f.z), r2(f.yaw), r2(f.pitch), Math.ceil(f.hp), f.armor,
-        (f.alive ? FLAG.alive : 0) | (f.ground ? FLAG.ground : 0) | (f.using > 0 ? FLAG.using : 0) | (f.reloadT > 0 ? FLAG.reloading : 0) | (f.gold ? FLAG.gold : 0) | (b.state === 'held' && b.by === f.id ? FLAG.carrier : 0) | (f.rushT > 0 ? FLAG.rush : 0) | (f.slowT > 0 ? FLAG.slow : 0) | (f.markT > 0 ? FLAG.marked : 0) | (f.slide > 0 ? FLAG.slide : 0) | (sprintOf(f) > 0.5 ? FLAG.sprint : 0) | (f.blindT > 0.5 ? FLAG.blind : 0) | (w.guarded(f) ? FLAG.guard : 0) | (f.dash > 0 ? FLAG.dash : 0) | (f.crouch > 0.5 ? FLAG.crouch : 0) | (f.vault > 0 ? FLAG.vault : 0),
-        f.weapon, f.kills, f.deaths, f.assists, Math.ceil((f.ammo / w.magOf(f)) * 10), Math.round((f.using / this.needOf(w, f)) * 100), f.cls,
+        (f.alive ? FLAG.alive : 0) | (f.ground ? FLAG.ground : 0) | (f.safeT > 0 ? FLAG.safe : 0) | (f.reloadT > 0 ? FLAG.reloading : 0) | (f.gold ? FLAG.gold : 0) | (f.rushT > 0 ? FLAG.rush : 0) | (f.slowT > 0 ? FLAG.slow : 0) | (f.markT > 0 ? FLAG.marked : 0) | (f.slide > 0 ? FLAG.slide : 0) | (sprintOf(f) > 0.5 ? FLAG.sprint : 0) | (f.blindT > 0.5 ? FLAG.blind : 0) | (w.guarded(f) ? FLAG.guard : 0) | (f.dash > 0 ? FLAG.dash : 0) | (f.crouch > 0.5 ? FLAG.crouch : 0) | (f.vault > 0 ? FLAG.vault : 0),
+        f.weapon, f.kills, f.deaths, f.assists, Math.ceil((f.ammo / w.magOf(f)) * 10), f.cls,
       ]),
       j: w.jars.map((j) => [j.id, r2(j.x), r2(j.y), r2(j.z), j.kind]),
       z: w.zones.map((z) => [z.id, z.kind === 'flour' ? 0 : z.kind === 'sauce' ? 1 : 2, z.x, r2(z.y), z.z, z.r, r2(z.t), z.by]),
       c: w.crates.map((c) => [c.id, c.x, c.z, r2(c.y)]),
       bx: w.boxes.map((v) => (v > 0 ? 0 : 1)),
-      b: { s: b.state, x: r2(b.x), y: r2(b.y), z: r2(b.z), t: r2(b.t), site: b.site, by: b.by },
-      rv: w.reveal.map(r2), bk: w.map.broken, tu: w.sentries.map((q) => [q.id, q.by, r2(q.x), r2(q.y), r2(q.z), r2(q.yaw), Math.ceil(q.hp)]), roles: [w.roleOf(0), w.roleOf(1)],
+      p: w.flags.map((q) => [q.owner, r2(q.lean), ...q.n]),
+      rv: w.reveal.map(r2), bk: w.map.broken, tu: w.sentries.map((q) => [q.id, q.by, r2(q.x), r2(q.y), r2(q.z), r2(q.yaw), Math.ceil(q.hp)]),
     };
   }
 
-  /** Seconds that planting or disarming takes somebody. */
-  private needOf(w: World, f: Fighter) { return workTime(w.roleOf(f.squad), f.perk, f.cls); }
-
   private self(w: World, f: Fighter): Snap['me'] {
-    const e = w.envOf(f), can = w.canUse(f), need = this.needOf(w, f);
+    const e = w.envOf(f);
     return {
-      ack: f.ack, x: f.x, y: f.y, z: f.z, vx: f.vx, vy: f.vy, vz: f.vz, ground: f.ground, jumps: f.jumps, held: f.held, slide: f.slide, run: f.run, crouch: f.crouch, vault: f.vault,
-      speed: e.speed, gravity: e.gravity, mj: e.jumps, frozen: e.frozen,
-      ammo: f.ammo, spare: f.spare, mag: w.magOf(f), reload: r2(f.reloadT), nades: f.nades, blind: r2(f.blindT), perk: f.perk, luck: r2(w.luckOf(f)),
-      use: r2(f.using / need), can: can ?? '', cards: f.cards, picked: f.picked, pts: f.points, buy: f.buy, cls: f.cls, next: f.nextCls, cool: +f.cool.toFixed(3), act: r2(f.actT), dash: +f.dash.toFixed(4), slot: f.slot, slots: w.carried(f).map((p) => [p.w, WEAPONS[p.w].kind === 'melee' ? -1 : p.ammo, p.spare]),
+      ack: f.ack, x: r4(f.x), y: r4(f.y), z: r4(f.z), vx: r4(f.vx), vy: r4(f.vy), vz: r4(f.vz), ground: f.ground, jumps: f.jumps, held: f.held, slide: r4(f.slide), run: r4(f.run), crouch: r4(f.crouch), vault: r4(f.vault),
+      speed: e.speed, mj: e.jumps, frozen: e.frozen,
+      ammo: f.ammo, spare: f.spare, mag: w.magOf(f), reload: r2(f.reloadT), nades: f.nades, blind: r2(f.blindT),
+      pts: f.points, cls: f.cls, arm: f.arm, next: f.nextCls, narm: f.nextArm, wait: f.alive ? 0 : r2(Math.max(0, RESPAWN_TIME - f.downT)), auto: f.alive ? 0 : r2(Math.max(0, AUTO_DEPLOY - f.downT)), ready: f.ready, at: f.at, cool: +f.cool.toFixed(3), act: r2(f.actT), dash: +f.dash.toFixed(4), slot: f.slot, slots: w.carried(f).map((p) => [p.w, WEAPONS[p.w].kind === 'melee' ? -1 : p.ammo, p.spare]),
     };
   }
 }

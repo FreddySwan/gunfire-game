@@ -88,7 +88,7 @@ export class Gadgets {
 
 export const sentryModel = () => { const g = new THREE.Group(), h = new THREE.Group(); h.position.y = SENTRY.eye - 0.05; h.add(thing('sentryhead'), thing('sentryguns'), new THREE.Mesh(lampShape(), new THREE.MeshBasicMaterial({ color: OWN }))); g.add(thing('sentrylegs'), h); return g; };
 /** What the left hand holds in first person while a skill starts, by class. */
-export const castThing = (cls: number) => {
-  if (cls === MEDIC) { const m = thing('medkit'); m.geometry = m.geometry.clone().scale(0.55, 0.55, 0.55).translate(0, -0.03, 0); return m; }
-  return thing(cls === ENGINEER ? 'sentrybox' : 'tablet');
+export const castThing = (k: number) => {
+  if (k === MEDIC) { const m = thing('medkit'); m.geometry = m.geometry.clone().scale(0.55, 0.55, 0.55).translate(0, -0.03, 0); return m; }
+  return thing(k === ENGINEER ? 'sentrybox' : 'tablet');
 };

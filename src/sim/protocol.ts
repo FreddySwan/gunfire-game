@@ -1,4 +1,4 @@
-import type { Card, Look } from './config.ts';
+import type { Look } from './config.ts';
 import type { Gear, Profile, Reward } from './items.ts';
 import type { Badge, Person } from './people.ts';
 import type { Cmd } from './move.ts';
@@ -13,9 +13,9 @@ export type ClientMsg =
   | { t: 'start' }
   | { t: 'again' }
   | { t: 'cmd'; c: Cmd[] }
-  | { t: 'card'; i: number }
-  | { t: 'buy'; i: number }
-  | { t: 'class'; i: number }
+  /** The class and its main weapon for the next life, and coming back at a point or, with -1, at the base. */
+  | { t: 'class'; i: number; arm: number }
+  | { t: 'deploy'; at: number }
   | { t: 'ping'; n: number }
   | { t: 'leave' };
 
@@ -28,31 +28,34 @@ export type ServerMsg =
   | { t: 'pong'; n: number }
   | { t: 'error'; m: string };
 
-/** id, x, y, z, yaw, pitch, hp, armor, flags, weapon, kills, deaths, assists, magazine in tenths, percent planted or disarmed, class */
+/** id, x, y, z, yaw, pitch, hp, armor, flags, weapon, kills, deaths, assists, magazine in tenths, class */
 export type FighterRow = number[];
-export const FLAG = { alive: 1, ground: 2, using: 4, reloading: 8, gold: 16, carrier: 32, rush: 64, slow: 128, marked: 256, slide: 512, sprint: 1024, blind: 2048, guard: 4096, dash: 8192, crouch: 16384, vault: 32768 } as const;
+export const FLAG = { alive: 1, ground: 2, safe: 4, reloading: 8, gold: 16, rush: 64, slow: 128, marked: 256, slide: 512, sprint: 1024, blind: 2048, guard: 4096, dash: 8192, crouch: 16384, vault: 32768 } as const;
 
 export interface Snap {
-  n: number; t: number; ph: Phase; pt: number; r: number; sc: [number, number]; tw: number; win: number; why: string;
+  n: number; t: number; ph: Phase; pt: number; sc: [number, number];
   /** Grenades: id, x, y, z, kind. Patches: id, kind (0 smoke, 1 fire, 2 healing), x, y, z, radius, seconds left, owner. */
   f: FighterRow[]; j: number[][]; z: number[][]; c: number[][]; bx: number[]; rv: number[];
   /** Props that are gone, as in GameMap.broken. */
   bk: string;
   /** Sentry guns: id, owner, x, y, z, direction, health. */
   tu: number[][];
-  b: { s: string; x: number; y: number; z: number; t: number; site: number; by: number };
-  me: Self; ev: GameEvent[]; roles: [number, number];
+  /** Capture points: who holds it or -1, how far it leans (-1 Raiders, 1 Wardens), people of each side there. */
+  p: number[][];
+  me: Self; ev: GameEvent[];
 }
 export interface Self {
   ack: number; x: number; y: number; z: number; vx: number; vy: number; vz: number; ground: boolean; jumps: number; held: boolean; slide: number; run: number; crouch: number; vault: number;
-  speed: number; gravity: number; mj: number; frozen: boolean;
-  ammo: number; spare: number; mag: number; reload: number; nades: number[]; blind: number; perk: number; luck: number; use: number; can: string; cards: Card[]; picked: number;
-  /** Match points, and the offer chosen for this round or -1. */
-  pts: number; buy: number;
+  speed: number; mj: number; frozen: boolean;
+  ammo: number; spare: number; mag: number; reload: number; nades: number[]; blind: number;
+  /** Match points. */
+  pts: number;
   /** Main weapon, pistol, melee: weapon, rounds loaded or -1 when it needs none, spare rounds. `slot` is the one in the hands. */
   slots: number[][]; slot: number;
-  /** Number in CLASSES. `next` takes over at the next round. */
-  cls: number; next: number;
+  /** Number in CLASSES and of the main weapon in its `arms`. `next` and `narm` take over with the next life. */
+  cls: number; arm: number; next: number; narm: number;
+  /** Seconds until they may come back and until they do anyway, whether they asked to, and where: a point or -1. */
+  wait: number; auto: number; ready: boolean; at: number;
   /** Skill of the class: seconds until it is ready, and seconds it still works. `dash` belongs to the movement. */
   cool: number; act: number; dash: number;
 }

@@ -2,11 +2,9 @@
 import type { MapDef, Prop, Rect, Cell, Fence } from './map.ts';
 
 /** Fighters per squad that need a place to start. */
-const SPAWNS = 6;
+const SPAWNS = 8;
 /** Nobody should have to walk further than this many cells to an ammo box. */
 const AMMO_REACH = 24;
-/** Sites grow less than the yards around them, so that they can still be held. */
-const SITE_SHARE = 0.72;
 /** How many cells of free floor have to lie between two groups of cover. */
 const APART = 3;
 
@@ -47,6 +45,9 @@ export function grow(plan: MapDef, size: number): MapDef {
   if (rides.length) { const x0 = Math.min(...rides.map((c) => c[0])), y0 = Math.min(...rides.map((c) => c[1])), w = Math.max(...rides.map((c) => c[0])) - x0 + 1, h = Math.max(...rides.map((c) => c[1])) - y0 + 1, x = Math.round((x0 + w / 2) * size - w / 2), y = Math.round((y0 + h / 2) * size - h / 2); for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) put('ride', x + i, y + j); }
   const spots = { crates: plan.crates, ammo: plan.ammo };
   for (const c of plan.pads ?? []) around(middle(c), 2);
+  // Room for the flag, and for a few people around it.
+  const points = plan.points.map((c) => near(middle(c), (x, y) => [-1, 0, 1].every((j) => [-1, 0, 1].every((i) => free(x + i, y + j)))));
+  for (const c of points) { around(c, 1); taken[c[1] * W + c[0]] = 1; }
   for (const q of ice) fill(q, kept, 1);
   const spawns = plan.spawns.map((list) => {
     const out: Cell[] = [];
@@ -57,6 +58,7 @@ export function grow(plan: MapDef, size: number): MapDef {
     if (prop === 'ride') continue;
     for (const c of cells) { const [x, y, w, h] = rect([...c, 1, 1]), [i, j] = middle(c); if (prop === 'vat' || prop === 'counter') for (let n = 0; n < h; n++) for (let m = 0; m < w; m++) { if (prop === 'vat' || !n) put(prop, x + m, y + n); } else if (!kept[j * W + i]) put(prop, i, j); }
   }
+  for (const [x, y] of points) taken[y * W + x] = 0;
   const crates = spots.crates.map((c) => near(middle(c))), ammo = spots.ammo.map((c) => near(middle(c)));
   for (const c of crates) around(c, 1);
 
@@ -97,6 +99,5 @@ export function grow(plan: MapDef, size: number): MapDef {
     const solid = spot() < 0.5; made++; ends.push([x, y]); for (let n = 0; n < long; n++) { const [i, j] = at(n, 0); fences.push({ x: i, y: j, side: wide ? 'n' : 'w', solid }); }
   }
 
-  const sites = plan.sites.map((q): Rect => { const [x, y, w, h] = rect(q), a = Math.round(w * SITE_SHARE), b = Math.round(h * SITE_SHARE); return [x + ((w - a) >> 1), y + ((h - b) >> 1), a, b]; }) as [Rect, Rect];
-  return { ...plan, size: [W, H], grown: size, open, blocks, alleys: [], raised, stairs, ice, props, fences, sites, spawns: spawns as [Cell[], Cell[]], crates, ammo, middle: rect(plan.middle), pads: (plan.pads ?? []).map(middle) };
+  return { ...plan, size: [W, H], grown: size, open, blocks, alleys: [], raised, stairs, ice, props, fences, points, spawns: spawns as [Cell[], Cell[]], crates, ammo, pads: (plan.pads ?? []).map(middle) };
 }

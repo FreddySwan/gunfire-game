@@ -8,7 +8,7 @@ export function thing(name: string, colors?: readonly string[]) {
   const dye = dyeOf({ p: 'solid', c: colors ? [colors[0], colors[1], colors[0]] : ['#ffffff', '#ffffff', '#ffffff'] }); dye.bare = !colors;
   const m = new THREE.Mesh(modelOf(name), gearMaterial(dye)); m.receiveShadow = true; return m;
 }
-/** The strike beacon: a rugged case with a screen, keys, two lamps and an aerial. */
+/** The radio set at the foot of every flag: a rugged case with a screen, keys, two lamps and an aerial. */
 export const beacon = () => thing('beacon');
 /** Grenades by kind: frag, smoke, flash, incendiary. */
 export const nade = (kind: number) => thing(`nade${kind}`);

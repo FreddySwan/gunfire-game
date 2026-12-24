@@ -77,20 +77,21 @@ A skill is on F, or its button on a phone. Cooldowns and durations are `SKILLS` 
 
 Effects are one file, `effects.mp3`, with a table of where each sound starts. Most sounds have several takes, and `src/client/audio.ts` never plays the same take twice in a row. Far shots use their own recordings, and high tones fade with distance. Steps sound different on concrete, sand and snow.
 
-The tunes are original and played with recorded orchestra instruments. During a round, drums and melody join in as the fight heats up (`src/client/music.ts`). Music and effects have their own volume in the settings.
+The tunes are original and played with recorded orchestra instruments. During a match, drums and melody join in as the fight heats up (`src/client/music.ts`). Music and effects have their own volume in the settings.
 
-## How a round works
+## How a match works
 
-- Draw: three cards, each a weapon plus a perk. The first always holds the weapon of your class, the others are random. Keep one.
-- Points: a knockout, a plant and a disarm give 100 each, a won round 50 and a lost one 75. Before a round they buy gold for the picked weapon (200) or a Phantom (300), Warhammer (500) or Bulldog (700), for that round only. Everybody starts a match at zero. Prices and income are `OFFERS` and `POINTS` in `src/sim/config.ts`.
-- Twist: from round 2, one random rule for everyone, such as low gravity or bouncing bullets.
-- Live, 3 minutes: Raiders hold Plant for 3 s at A or B, then guard the beacon for 40 s. Wardens hold Disarm for 5 s.
-- First squad to 7 rounds wins. Sides swap after round 6.
-- Any hit can be critical and do double damage. Squads that are behind, and players who were knocked out in lost rounds, get better odds.
+- Every map has three or five capture points. Stand on one to take it: a neutral point takes 8 seconds, an enemy one has to be freed first. Up to three people make it faster, and the larger group wins a contested point.
+- Each point a squad holds gives it 1 score every 10 seconds, and each knockout gives 1 more. The first squad to 250 wins. After 10 minutes the higher score wins.
+- There are no rounds. After a knockout the class screen opens, and 5 seconds later the player can return at the base or at a point of their squad. A returning player cannot be hurt for 2.5 seconds, unless they attack.
+- Match points pay for better classes: 100 for a knockout, 200 for taking a point, 100 for freeing one, 50 for help, for defending a point and for each knockout in a row. Everybody starts a match at zero. They are separate from shop coins.
+- Free places are filled with bots, which take and defend points and buy better classes too.
+
+The numbers are at the top of `src/sim/config.ts` and in `POINTS`, the rules are in `src/sim/world.ts`, and the class screen is `src/client/deploy.ts`.
 
 ## Maps and languages
 
-There are six maps, each about 140 to 190 metres across, with long lanes, side alleys and several ways to each site: Fuel Depot, Proving Ground (launch pads), Summit Post (slippery pond), Old Harbour, Night Bazaar and Glacier Station. A map is a compact plan in `src/sim/map.ts` plus a look in `src/client/level.ts`. `grow()` in `src/sim/layout.ts` turns the plan into the full size: it moves everything apart, then adds cover, ammo boxes and places to start. The same plan always gives the same map, so server and client agree. The number at the end of a plan sets the size.
+There are seven maps with long lanes, side alleys and several ways to each point. Iron Valley is the largest and has five points. The others are about 140 to 190 metres across: Fuel Depot, Proving Ground (launch pads), Summit Post (slippery pond), Old Harbour, Night Bazaar and Glacier Station. A map is a compact plan in `src/sim/map.ts` plus a look in `src/client/level.ts`. `grow()` in `src/sim/layout.ts` turns the plan into the full size: it moves everything apart, then adds cover, ammo boxes and places to start. The same plan always gives the same map, so server and client agree. The number at the end of a plan sets the size.
 
 ## Moving and grenades
 
@@ -98,7 +99,7 @@ Running straight ahead turns into a sprint, C or the slide button slides under s
 
 Jumping close to a fence vaults it (`VAULT`, and `vault()` in `src/sim/move.ts`). Nobody can shoot during a vault. Fences stand on the edge between two cells. Rails let bullets and looks through, concrete barriers stop both and hide whoever crouches behind them. `grow()` puts them on every map, and a plan can add its own in `fences`. Bots vault too, when that is shorter than the way around.
 
-Everybody starts a round with a frag grenade, a smoke grenade (blocks sight, for bots too), a flashbang (blinds whoever looks at it) and an incendiary (burning floor). Hold the button to see the path, let go to throw. Helping with a knockout and several knockouts in a row give extra match points.
+Everybody starts a life with a frag grenade, a smoke grenade (blocks sight, for bots too), a flashbang (blinds whoever looks at it) and an incendiary (burning floor). Hold the button to see the path, let go to throw. Helping with a knockout and several knockouts in a row give extra match points.
 
 The interface is in English and Ukrainian. It follows the browser's language, and the menu has a switch. Texts are in `src/client/i18n.ts`, and a test fails when one is missing.
 
@@ -108,11 +109,11 @@ A stylised military base with no real armies or flags. Colours shared by props, 
 
 ## After a knockout
 
-The camera stays with a team-mate until the round ends. The arrows next to their name, a click, or A and D pick another one, and V or the button switches between their eyes and a view from behind. Enemies cannot be watched. `src/client/spectate.ts` evens out the movement of whoever is watched.
+The class screen opens after a moment (see above). Until then the camera stays with a team-mate. The arrows next to their name, a click, or A and D pick another one, and V or the button switches between their eyes and a view from behind. Enemies cannot be watched. `src/client/spectate.ts` evens out the movement of whoever is watched.
 
 ## Weapons, ammo and looks
 
-Wooden crates let bullets through with less force and fall apart, red barrels explode, everything else holds (`TOUGH` in `src/sim/config.ts`). Each match plays on its own copy of the map (`GameMap.fork()`), and everything stands again the next round.
+Wooden crates let bullets through with less force and fall apart, red barrels explode, everything else holds (`TOUGH` in `src/sim/config.ts`). Each match plays on its own copy of the map (`GameMap.fork()`), and broken things stand again after 75 seconds, once nobody is close.
 
 Seven weapons are shared, and each side has two of its own: Buzzsaw and Lance for Raiders, Tracker and Cryojet for Wardens. Ammo is limited. Green boxes on the map refill it and return after 18 seconds. All stats and descriptions live in `src/sim/config.ts`, and the Arsenal screen is built from them. Where hands, sights and magazines sit is in `src/client/arsenal.ts`, and the models themselves come from `tools/art/arsenal.py`. Weapon ids are older than the names (`organ` is the Warhammer), because saved skins refer to them.
 

@@ -23,7 +23,9 @@ export interface Theme {
   /** Strength of light from the sky, colour of far things, where haze begins and ends, and the land around. */
   sky: number; fog: string; haze: [number, number]; land: [string, P3];
   /** Hills around the map: height and whether snow lies on them. */
-  hills?: [number, boolean]; extra?: (map: GameMap, big: Grid, small: Grid, things: Thing[]) => void;
+  hills?: [number, boolean];
+  /** Another map whose sky it shares. */
+  photo?: string; extra?: (map: GameMap, big: Grid, small: Grid, things: Thing[]) => void;
 }
 const T = (s: string, size: number, k = 1, c: P3 = [1, 1, 1]): Look => ({ s, size, c: [c[0] * k, c[1] * k, c[2] * k] });
 const edge = (map: GameMap) => (v: number) => Math.round((v / CELL) * map.k) * CELL;
@@ -84,6 +86,12 @@ export const THEMES: Record<string, Theme> = {
     sun: [125, 46, '#fff0d8', 5], sky: 0.62, fog: '#d9ccb4', haze: [40, 560], land: ['coast_sand_01', [1.15, 1.1, 1]], hills: [70, false],
     extra: (map, S, D) => { cloths(map, D, 0.07, [[0.95, 0.86, 0.66], [0.72, 0.62, 0.44], [0.5, 0.52, 0.4]]); wires(map, D, 0.05, null); void S; },
   },
+  valley: {
+    kind: 'works', photo: 'fair', floor: { base: ['asphalt_02', 3.4, 1.1], dirt: ['dry_ground_rocks', 4, 0.85], slab: ['concrete_pavement', 1.8, 0.95], wet: 0.08 },
+    style: { walls: [T('factory_brick', 1.7, 1.1), T('mixed_brick_wall', 1.8, 1.35), T('red_brick_plaster_patch_02', 1.7, 1), CONCRETE, T('plastered_wall_04', 3.2, 1.05), T('worn_corrugated_iron', 1.8, 1.05)], trim: TRIM, base: BASE, roof: ROOF, paints: [[0.24, 0.34, 0.26], [0.46, 0.22, 0.14], [0.52, 0.5, 0.44], [0.24, 0.32, 0.4]], frame: [0.22, 0.21, 0.19], tall: 0.55, lit: 0.04, halls: 0.55, boxes: BOXES },
+    sun: [132, 38, '#ffe9c8', 4.9], sky: 0.66, fog: '#cfcdb9', haze: [50, 620], land: ['dry_ground_rocks', [0.72, 0.76, 0.5]], hills: [85, false],
+    extra: (map, S, D) => { const W = map.w * 2, H = map.h * 2, brick = T('factory_brick', 1.7, 0.95); for (const [x, z, h] of [[-16, W * 0.3, 34], [-18, W * 0.42, 28], [W + 16, H * 0.7, 34], [W + 18, H * 0.58, 28]]) { silo(S, x, z, 1.7, h, brick); silo(S, x, z, 2.3, 7, brick); } for (const [x, z] of [[W * 0.62, -14], [W * 0.38, H + 14]]) silo(S, x, z, 9, 13, T('concrete_wall_008', 2.7, 1.1)); crane(S, -2, H * 0.6, 0, [0.62, 0.3, 0.1]); wires(map, D, 0.05, null); },
+  },
   peak: {
     kind: 'snow', floor: { base: ['snow_02', 2.4, 1.65], dirt: ['asphalt_snow', 2.2, 1.5], slab: ['concrete_pavement', 1.8, 1], wet: 0, snow: true },
     style: { walls: [CONCRETE, T('weathered_planks', 2.2, 2.1), T('red_brick_plaster_patch_02', 1.7, 0.95), GREYWALL, T('plastered_wall_04', 3.2, 1.15)], trim: T('weathered_planks', 2.2, 1.8), base: BASE, roof: T('snow_02', 2.4, 1.2), paints: [[0.44, 0.18, 0.12], [0.2, 0.32, 0.26], [0.36, 0.26, 0.17]], frame: [0.3, 0.27, 0.22], tall: 0.45, lit: 0.12, halls: 0.3, snow: true },
@@ -95,7 +103,7 @@ export const THEMES: Record<string, Theme> = {
 export function skyMaterial(id: string, raw = false) {
   const t = THEMES[id], f = new THREE.Color(t.fog);
   return new THREE.ShaderMaterial({
-    uniforms: { t: { value: skyPicture(id) }, turn: { value: (t.sun[0] - TURNS[id]) / 360 }, k: { value: t.sky }, haze: { value: f }, low: { value: t.hills || raw ? 0.02 : 0.05 } }, side: THREE.BackSide, depthWrite: false, fog: false,
+    uniforms: { t: { value: skyPicture(t.photo ?? id) }, turn: { value: (t.sun[0] - TURNS[t.photo ?? id]) / 360 }, k: { value: t.sky }, haze: { value: f }, low: { value: t.hills || raw ? 0.02 : 0.05 } }, side: THREE.BackSide, depthWrite: false, fog: false,
     vertexShader: 'varying vec3 p; void main(){ p = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
     fragmentShader: `uniform sampler2D t; uniform float turn; uniform float k; uniform vec3 haze; uniform float low; varying vec3 p;
       void main(){ vec3 d = normalize(p); float a = atan(d.z, d.x) / 6.2831853; vec2 u = vec2(a - turn, clamp(asin(d.y) / 1.5707963, .002, .998)); vec3 v = pow(texture2D(t, u).rgb, vec3(2.2)); vec3 c = v / max(1. - v, vec3(.02)) * k;
@@ -129,7 +137,7 @@ function plan(map: GameMap, wide: boolean) {
   for (let y = 0; y < Y; y++) for (let x = 0; x < X; x++) {
     const k = y * X + x, c = Math.floor(y / n) * W + Math.floor(x / n), f = map.floor[c]; if (!far[k]) { d[k * 4 + 3] = 90; continue; }
     let a = 0; if (map.heights[c] !== f || far[k] < 9 || near(c, f)) for (const [i, j, w] of disc) a += w * Math.min(1, Math.max(0, top(x + i, y + j) - f - 0.1) / 1.6);
-    const m = far[k] / n * CELL, site = map.siteAt((x + 0.5) / n * CELL, (y + 0.5) / n * CELL) >= 0; d[k * 4] = 255 * Math.min(1, 0.36 + 0.4 * Math.max(0, 1 - m / (wide ? 1.1 : 0.8)) + (map.heights[c] !== f ? 0.16 : 0)); d[k * 4 + 1] = site || (wide && m < 1.5 && m > 0) ? 255 : 0; d[k * 4 + 2] = 128; d[k * 4 + 3] = 255 * Math.max(0.16, 1 - 1.25 * (a / all));
+    const m = far[k] / n * CELL, post = map.pointAt((x + 0.5) / n * CELL, (y + 0.5) / n * CELL) >= 0; d[k * 4] = 255 * Math.min(1, 0.36 + 0.4 * Math.max(0, 1 - m / (wide ? 1.1 : 0.8)) + (map.heights[c] !== f ? 0.16 : 0)); d[k * 4 + 1] = post || (wide && m < 1.5 && m > 0) ? 255 : 0; d[k * 4 + 2] = 128; d[k * 4 + 3] = 255 * Math.max(0.16, 1 - 1.25 * (a / all));
   }
   function near(c: number, f: number) { for (const q of [-1, 1, -W, W, -W - 1, -W + 1, W - 1, W + 1]) if ((map.heights[c + q] ?? WALL) > f + 0.1) return true; return false; }
   const t = new THREE.DataTexture(d, X, Y); t.magFilter = t.minFilter = THREE.LinearFilter; t.needsUpdate = true; return t;
@@ -193,8 +201,8 @@ export function buildLevel(map: GameMap, renderer: THREE.WebGLRenderer) {
   for (const m of big.meshes(mat)) scene.add(m); const details = small.meshes(mat, !TOUCH); for (const m of details) scene.add(m);
   const props = new Props(kit, S, mat, map, theme.kind, things); scene.add(props.mesh); const cover = new Cover(map, props);
 
-  // Letters of the sites, sprayed on the slabs
-  map.sites.forEach((s) => { const w = s.x1 - s.x0, h = s.z1 - s.z0, l = Math.min(w, h, 9), m = new THREE.Mesh(new THREE.PlaneGeometry(l, l), stencil(s.name)); m.rotation.x = -Math.PI / 2; m.position.set((s.x0 + s.x1) / 2, map.floorAt((s.x0 + s.x1) / 2, (s.z0 + s.z1) / 2) + 0.02, (s.z0 + s.z1) / 2); m.receiveShadow = true; scene.add(m); });
+  // Letters of the points, sprayed on the slabs next to the flags
+  map.points.forEach((p) => { const l = 5, x = p.x, z = p.z + 3.4, m = new THREE.Mesh(new THREE.PlaneGeometry(l, l), stencil(p.name)); m.rotation.x = -Math.PI / 2; m.position.set(x, map.floorAt(p.x, p.z) + 0.02, z); m.receiveShadow = true; scene.add(m); });
 
   const [, , warm, power] = theme.sun; if (LITE) scene.add(new THREE.HemisphereLight('#dfe8f0', '#8a8070', 2.1));
   const sun = new THREE.DirectionalLight(warm, power * (LITE ? 0.8 : 1)); sun.castShadow = true; const span = TOUCH ? 42 : 60, res = TOUCH ? 2048 : 4096; sun.shadow.mapSize.set(res, res);

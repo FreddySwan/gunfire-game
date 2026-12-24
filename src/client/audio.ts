@@ -1,5 +1,4 @@
 // Plays the sound effects. They are cut from recordings by tools/audio/effects.py into one file.
-import { BOOM_TIME } from '../sim/config.ts';
 import url from './assets/sound/effects.mp3?url';
 import table from './assets/sound/effects.json';
 import { bank, type Bank, type Table } from './sound.ts';
@@ -85,22 +84,4 @@ export function play(s: Sfx, at: At = null) {
   if (!ctx) return; if (BURSTS.has(s)) { const n = ctx.currentTime; if (n - lastHit < 0.035) return; lastHit = n; }
   // Other people's steps are louder than one's own, because they matter.
   const step = s === 'foot' || s === 'step', o = out(s === 'step' ? 0.35 : 0.9, at, CARRY[s]); if (o) take(step ? `step${ground}` : s, o, step ? 0.07 : 0.03);
-}
-
-function tone(o: AudioNode, type: OscillatorType, f0: number, f1: number, len: number, vol: number, delay = 0) {
-  const t = ctx!.currentTime + delay, a = ctx!.createOscillator(), g = ctx!.createGain();
-  a.type = type; a.frequency.setValueAtTime(f0, t); a.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + len);
-  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + len);
-  a.connect(g).connect(o); a.start(t); a.stop(t + len);
-}
-// The beacon sends a short double beep over a hum, faster and higher as time runs out.
-let beat = 0, nextBeat = 0;
-export function groove(on: boolean, left: number, at: At) {
-  if (!on || !ctx) { nextBeat = 0; return; }
-  if (ctx.currentTime < nextBeat) return;
-  const k = Math.max(0, Math.min(1, left / BOOM_TIME)), gap = 0.13 + 0.75 * k, f = 1500 - 420 * k;
-  nextBeat = Math.max(ctx.currentTime, nextBeat) + gap;
-  const o = out(0.8, at); if (!o) return; setTimeout(() => o.disconnect(), 900);
-  tone(o, 'square', f, f, 0.055, 0.2); if (k > 0.2) tone(o, 'square', f * 1.26, f * 1.26, 0.05, 0.16, 0.085);
-  if (beat++ % 2 === 0) tone(o, 'sine', 70, 62, Math.min(0.5, gap * 1.6), 0.5);
 }

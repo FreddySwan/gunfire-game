@@ -1,5 +1,5 @@
 // The skill of a class: its icon, the button for thumbs and the box next to the grenades on a computer.
-import { SKILLS } from '../sim/config.ts';
+import { CLASSES, SKILLS } from '../sim/config.ts';
 import type { Self } from '../sim/protocol.ts';
 import { $, el } from './hud.ts';
 import { t } from './i18n.ts';
@@ -12,16 +12,17 @@ const DRAW: Record<string, string> = {
   scan: '<path d="M12 9.500a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5zM7.4 7.400a6.5 6.5 0 0 0 0 9.200L6 18a8.5 8.5 0 0 1 0-12zm9.2 0L18 6a8.5 8.5 0 0 1 0 12l-1.4-1.400a6.5 6.5 0 0 0 0-9.200zM4 4l1.3 1.300a9.5 9.5 0 0 0 0 13.400L4 20A11.3 11.3 0 0 1 4 4zm16 0a11.3 11.3 0 0 1 0 16l-1.3-1.300a9.5 9.5 0 0 0 0-13.400z"/>',
   guard: '<path d="M12 1.500l9 3v7c0 5.8-3.8 9.2-9 11-5.2-1.8-9-5.2-9-11v-7zM7 11v2.500h3.700V18h2.600v-4.500H17V11h-3.700V6.500h-2.600V11z"/>',
 };
-export function skillIcon(cls: number) { const e = el('i', 'clsi'); e.innerHTML = `<svg viewBox="0 0 24 24">${DRAW[SKILLS[cls]?.id] ?? ''}</svg>`; return e; }
+/** By its number in SKILLS. */
+export function skillIcon(k: number) { const e = el('i', 'clsi'); e.innerHTML = `<svg viewBox="0 0 24 24">${DRAW[SKILLS[k]?.id] ?? ''}</svg>`; return e; }
 
 let shown = -1, was = '', full = true;
 /** Shows how long the skill of this fighter still needs. Called every frame. */
 export function drawSkill(me: Self, alive: boolean) {
-  const s = SKILLS[me.cls]; if (!s) return;
+  const n = CLASSES[me.cls].skill, s = SKILLS[n];
   const button = $('b-skill'), box = $('skillbox');
-  if (shown !== me.cls) {
-    shown = me.cls; was = '';
-    for (const o of [button, box]) o.replaceChildren(skillIcon(me.cls), el('b'));
+  if (shown !== n) {
+    shown = n; was = '';
+    for (const o of [button, box]) o.replaceChildren(skillIcon(n), el('b'));
     box.append(el('kbd', '', 'F')); button.setAttribute('aria-label', t(s.name)); $('skname').textContent = t(s.name);
   }
   // While it works the ring runs down, afterwards it fills up again.

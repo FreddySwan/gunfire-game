@@ -1,7 +1,7 @@
 // Skins, cases, levels and coins. Pure rules over a plain profile object, so the
 // server, the offline build and the tests all run the same code. Coins are only
 // earned by playing; nothing here can be bought with money.
-import { CLASSES, LOOK, WEAPONS, type Look } from './config.ts';
+import { BASIC, CLASSES, LOOK, WEAPONS, type Look } from './config.ts';
 import { MASTERY_COINS, XP, advance, classXp, masteryOf, missionsOf, newDaily, type Daily, type Step } from './progress.ts';
 import { ICONS, cleanBadge, type Badge, type Person } from './people.ts';
 
@@ -111,13 +111,13 @@ export function randomGear(rand: () => number): Gear {
 export interface Profile { xp: number; coins: number; cases: number[]; items: Record<string, number>; gear: (string | null)[]; played: number; won: number;
   badge: Badge;
   /** Totals since the profile page exists. `best` is the most knockouts in one match, `row` counts wins in a row. */
-  ko: number; out: number; goals: number; rounds: number; best: number; row: number; bestRow: number; recent: Played[];
-  /** Class experience in the order of CLASSES, and how far today's missions are. */
+  ko: number; out: number; goals: number; mins: number; best: number; row: number; bestRow: number; recent: Played[];
+  /** Class experience of the free classes, and how far today's missions are. */
   mastery: number[]; daily: Daily }
-/** One finished match: won, knockouts, times knocked out, beacons planted or disarmed, day. */
+/** One finished match: won, knockouts, times knocked out, points taken, day. */
 export type Played = [won: 0 | 1, ko: number, out: number, goals: number, day: number];
 export const RECENT = 8;
-export const newProfile = (): Profile => ({ xp: 0, coins: 200, cases: [1, 0, 0], items: {}, gear: Array(SLOTS).fill(null), played: 0, won: 0, badge: [0, 0], ko: 0, out: 0, goals: 0, rounds: 0, best: 0, row: 0, bestRow: 0, recent: [], mastery: CLASSES.map(() => 0), daily: newDaily(0) });
+export const newProfile = (): Profile => ({ xp: 0, coins: 200, cases: [1, 0, 0], items: {}, gear: Array(SLOTS).fill(null), played: 0, won: 0, badge: [0, 0], ko: 0, out: 0, goals: 0, mins: 0, best: 0, row: 0, bestRow: 0, recent: [], mastery: CLASSES.slice(0, BASIC).map(() => 0), daily: newDaily(0) });
 /** The part of a profile that other players see. */
 export const personOf = (p: Profile): Person => ({ badge: p.badge, level: levelOf(p.xp), played: p.played, won: p.won, ko: p.ko, out: p.out, best: p.best });
 
@@ -126,10 +126,11 @@ export function readProfile(v: unknown): Profile {
   const p = newProfile(), o = (v && typeof v === 'object' ? v : {}) as Partial<Profile>, n = (q: unknown, d: number) => (Number.isFinite(q) ? Math.max(0, Math.floor(q as number)) : d);
   if (!('xp' in o)) return p;
   p.xp = n(o.xp, 0); p.coins = n(o.coins, 0); p.cases = CASES.map((_, i) => n(o.cases?.[i], 0)); p.played = n(o.played, 0); p.won = n(o.won, 0);
-  for (const k of ['ko', 'out', 'goals', 'rounds', 'best', 'row', 'bestRow'] as const) p[k] = n(o[k], 0);
+  // Before matches were timed, rounds of about a minute were counted instead.
+  for (const k of ['ko', 'out', 'goals', 'best', 'row', 'bestRow'] as const) p[k] = n(o[k], 0); p.mins = n(o.mins, n((o as { rounds?: number }).rounds, 0));
   p.badge = cleanBadge(o.badge, levelOf(p.xp));
   if (Array.isArray(o.recent)) p.recent = o.recent.filter((m) => Array.isArray(m) && m.length === 5).slice(0, RECENT).map((m) => [m[0] ? 1 : 0, n(m[1], 0), n(m[2], 0), n(m[3], 0), n(m[4], 0)]);
-  p.mastery = CLASSES.map((_, i) => n(o.mastery?.[i], 0)); if (o.daily && Array.isArray(o.daily.have)) p.daily = { day: n(o.daily.day, 0), have: [0, 1, 2].map((i) => n(o.daily!.have[i], 0)) };
+  p.mastery = CLASSES.slice(0, BASIC).map((_, i) => n(o.mastery?.[i], 0)); if (o.daily && Array.isArray(o.daily.have)) p.daily = { day: n(o.daily.day, 0), have: [0, 1, 2].map((i) => n(o.daily!.have[i], 0)) };
   for (const [id, c] of Object.entries(o.items ?? {})) if (itemAt(id) && n(c, 0)) p.items[id] = n(c, 0);
   p.gear = p.gear.map((_, s) => { const id = o.gear?.[s], q = id && p.items[id] ? itemAt(id) : undefined; return q && slotOf(q) === s ? q.id : null; });
   return p;
@@ -153,10 +154,10 @@ export function drawFrom(c: number, rand: () => number) { const rank = roll(rand
 
 // --- After a match --------------------------------------------------------------
 
-export interface Tally { ko: number; goals: number; rounds: number; won: boolean;
+export interface Tally { ko: number; goals: number; mins: number; won: boolean;
   /** Times knocked out. Browsers with an older copy of the game leave it out. */
   out?: number;
-  /** Per class: rounds, knockouts and beacons as that class. */
+  /** Per free class: minutes, knockouts and points taken as that class. */
   cls?: number[][] }
 export interface Reward { xp: number; coins: number; from: number; level: number; item?: string; case?: number; bonus: number[];
   /** Today's missions after this match, new mastery levels as class and level, and skins that came with levels. */
@@ -165,8 +166,8 @@ export interface Reward { xp: number; coins: number; from: number; level: number
 export const MILESTONE = { every: 5, rank: 2 } as const;
 
 export function reward(p: Profile, m: Tally, rand: () => number): Reward {
-  let xp = XP.round * m.rounds + XP.ko * m.ko + XP.goal * m.goals + (m.won ? XP.win : 0);
-  let coins = 8 * m.rounds + 6 * m.ko + 15 * m.goals + (m.won ? 60 : 20);
+  let xp = XP.min * m.mins + XP.ko * m.ko + XP.goal * m.goals + (m.won ? XP.win : 0);
+  let coins = 8 * m.mins + 6 * m.ko + 15 * m.goals + (m.won ? 60 : 20);
   if (p.daily.day !== today()) p.daily = newDaily(today());
   const missions = advance(p.daily, m); missionsOf(p.daily.day).forEach((q, i) => { if (missions[i].done) { xp += q.xp; coins += q.coins; } });
   const from = p.xp, was = levelOf(from), out: Reward = { xp, coins: 0, from, level: 0, bonus: [], missions, mastery: [], earned: [] };
@@ -174,7 +175,7 @@ export function reward(p: Profile, m: Tally, rand: () => number): Reward {
   // Looks at everything reached, so a skin added later still arrives for those who are already past its level.
   for (const q of ITEMS) if (q.earn && !p.items[q.id] && masteryOf(p.mastery[q.earn.cls]) >= q.earn.level) { add(p, q.id); out.earned.push(q.id); }
   p.xp += xp; p.played++; if (m.won) p.won++;
-  const down = m.out ?? 0; p.ko += m.ko; p.out += down; p.goals += m.goals; p.rounds += m.rounds; p.best = Math.max(p.best, m.ko); p.row = m.won ? p.row + 1 : 0; p.bestRow = Math.max(p.bestRow, p.row);
+  const down = m.out ?? 0; p.ko += m.ko; p.out += down; p.goals += m.goals; p.mins += m.mins; p.best = Math.max(p.best, m.ko); p.row = m.won ? p.row + 1 : 0; p.bestRow = Math.max(p.bestRow, p.row);
   p.recent = [[m.won ? 1 : 0, m.ko, down, m.goals, today()] as Played, ...p.recent].slice(0, RECENT);
   out.level = levelOf(p.xp);
   // Every new level brings a case and some coins.
