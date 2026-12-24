@@ -11,10 +11,15 @@ const SURF_HI = short(import.meta.glob('#hi/surf/*.webp', { eager: true, query: 
 /** Phones and simple graphics use pictures of half the size. */
 const SMALL = TOUCH || settings.lite || __SOLO__;
 
+/** How much of the files that are on their way has arrived, from 0 to 1. */
+let onShare: ((share: number) => void) | null = null; const tally = { got: 0, all: 0 };
+export const watchLoading = (f: (share: number) => void) => { onShare = f; };
 /** Unpacks a gzipped file. */
 export async function unpack(url: string) {
   const r = await fetch(url); if (!r.ok || !r.body) throw new Error(`${url}: ${r.status}`);
-  const raw = await r.arrayBuffer(), b = new Uint8Array(raw); if (b[0] !== 0x1f || b[1] !== 0x8b) return raw;
+  const parts: Uint8Array<ArrayBuffer>[] = [], from = r.body.getReader(); tally.all += +(r.headers.get('content-length') ?? 0);
+  for (let q = await from.read(); !q.done; q = await from.read()) { parts.push(q.value); tally.got += q.value.length; if (tally.all) onShare?.(Math.min(1, tally.got / tally.all)); }
+  const raw = await new Blob(parts).arrayBuffer(), b = new Uint8Array(raw); if (b[0] !== 0x1f || b[1] !== 0x8b) return raw;
   return new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
 }
 
@@ -26,14 +31,17 @@ export interface Pack { surfaces: string[]; models: Record<string, Shape[]> }
 /** Reads a file written by tools/art/mesh.py. */
 export async function readPack<T = object>(url: string): Promise<Pack & T> {
   const buf = await unpack(url), dv = new DataView(buf), n = dv.getUint32(0, true), head = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, n))) as { surfaces: string[]; stride?: number; models: Record<string, number[][]> } & T, at = 4 + n, models: Pack['models'] = {};
-  for (const [name, lods] of Object.entries(head.models)) models[name] = lods.map(([v, count, ix, corners]) => {
-    const S = head.stride ?? 24, position = new Float32Array(count * 3), normal = new Int8Array(count * 4), uv = new Float32Array(count * 2), mat = new Uint8Array(count * 4), tint = new Uint8Array(count * 4), joints = S > 24 ? new Uint8Array(count * 4) : undefined, shares = S > 24 ? new Uint8Array(count * 4) : undefined, i16 = new Int16Array(buf.slice(at + v, at + v + count * S)), u8 = new Uint8Array(i16.buffer), i8 = new Int8Array(i16.buffer);
-    for (let i = 0; i < count; i++) {
-      const a = i * S, h = a >> 1; for (let k = 0; k < 3; k++) { position[i * 3 + k] = i16[h + k] / 2000; normal[i * 4 + k] = i8[a + 6 + k]; tint[i * 4 + k] = u8[a + 18 + k]; }
-      mat[i * 4] = u8[a + 9]; uv[i * 2] = i16[h + 5] / 2048; uv[i * 2 + 1] = i16[h + 6] / 2048; mat[i * 4 + 1] = u8[a + 14]; mat[i * 4 + 2] = u8[a + 15]; mat[i * 4 + 3] = u8[a + 16]; tint[i * 4 + 3] = u8[a + 21];
-      if (joints && shares) for (let k = 0; k < 4; k++) { joints[i * 4 + k] = u8[a + 24 + k]; shares[i * 4 + k] = u8[a + 28 + k]; }
-    }
-    return { position, normal, uv, mat, tint, joints, shares, index: new Uint16Array(buf.slice(at + ix, at + ix + corners * 2)) };
+  const all = new Uint8Array(buf);
+  for (const [name, lods] of Object.entries(head.models)) models[name] = lods.map(([from, count, corners]) => {
+    // Every property is a column of its own and holds differences to the row before, see squeeze() in mesh.py.
+    const S = head.stride ?? 24, position = new Float32Array(count * 3), normal = new Int8Array(count * 4), uv = new Float32Array(count * 2), mat = new Uint8Array(count * 4), tint = new Uint8Array(count * 4), joints = S > 24 ? new Uint8Array(count * 4) : undefined, shares = S > 24 ? new Uint8Array(count * 4) : undefined, index = new Uint16Array(corners);
+    let o = at + from; for (let i = 0, next = 0; i < corners; i++) { const v = next - (all[o + i] | (all[o + corners + i] << 8)); index[i] = v; if (v === next) next++; } o += corners * 2;
+    const wide = (to: Float32Array, step: number, k: number, by: number) => { for (let i = 0, v = 0; i < count; i++) { const e = all[o + i] | (all[o + count + i] << 8); v = ((v + (e & 1 ? -((e + 1) >> 1) : e >> 1)) << 16) >> 16; to[i * step + k] = v / by; } o += count * 2; };
+    for (let k = 0; k < 3; k++) wide(position, 3, k, 2000); for (let k = 0; k < 2; k++) wide(uv, 2, k, 2048);
+    const thin = (to?: Uint8Array | Int8Array, k = 0) => { for (let i = 0, v = 0; i < count; i++) { v = (v + all[o + i]) & 255; if (to) to[i * 4 + k] = v; } o += count; };
+    for (let k = 0; k < 3; k++) thin(normal, k); for (let k = 0; k < 4; k++) thin(mat, k); thin(); for (let k = 0; k < 4; k++) thin(tint, k); thin(); thin();
+    if (joints) { for (let k = 0; k < 4; k++) thin(joints, k); for (let k = 0; k < 4; k++) thin(shares, k); }
+    return { position, normal, uv, mat, tint, joints, shares, index };
   });
   return { ...head, models };
 }

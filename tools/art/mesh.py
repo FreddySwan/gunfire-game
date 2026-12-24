@@ -1,5 +1,5 @@
 """Triangle soup helpers for Blender (pip install bpy): loads models, builds boxes and tubes, bakes soft shadows and writes one compact file."""
-import bpy, bmesh, gzip, json, math, struct
+import bpy, bmesh, gzip, json, math, os, struct
 import numpy as np
 from mathutils import Matrix, Vector, Euler
 from mathutils.bvhtree import BVHTree
@@ -135,17 +135,15 @@ def fewer(q, share, least=10, keep=14, angle=50):
             for e in a.edges:
                 for b in e.link_faces:
                     if b.index not in seen and b[tag] == f[tag]: seen.add(b.index); stack.append(b)
-        groups.append([tuple(v.index for v in a.verts) for a in g])
-    co = np.array([v.co[:] for v in bm.verts]); bm.free(); kd = KDTree(len(q.p)); [kd.insert(c, i) for i, c in enumerate(q.p.tolist())]; kd.balance(); out = []
-    owner = {}
-    for i, t in enumerate(q.p.reshape(-1, 3, 3).mean(1).round(4).tolist()): owner.setdefault(tuple(t), i)
-    for g in groups:
+        groups.append((g[0][tag], [tuple(v.index for v in a.verts) for a in g]))
+    co = np.array([v.co[:] for v in bm.verts]); bm.free(); out = []; of = np.repeat([kinds[k] for k in ids], 3)
+    for kind, g in groups:
         if len(g) <= keep * (share < .2): continue
         ix = sorted({i for t in g for i in t}); to = {a: b for b, a in enumerate(ix)}; m = bpy.data.meshes.new('g'); m.from_pydata(co[ix].tolist(), [], [[to[i] for i in t] for t in g]); o = bpy.data.objects.new('g', m); bpy.context.scene.collection.objects.link(o)
         thin(o, max(least, int(len(g) * share)), angle); r = from_mesh(m, ''); bpy.data.objects.remove(o)
         if not len(r.p): continue
-        # Colour, picture and joints come from the nearest corner of the same piece
-        first = owner.get(tuple(np.round(co[list(g[0])].mean(0), 4).tolist()), None); own = np.nonzero((q.surf == q.surf[first * 3]) & (np.abs(q.col - q.col[first * 3]).max(1) < .02) & (q.paint == q.paint[first * 3]))[0] if first is not None else np.arange(len(q.p))
+        # Colour, picture and joints come from the nearest corner of the same kind
+        own = np.nonzero(of == kind)[0]
         k = KDTree(len(own)); [k.insert(q.p[i].tolist(), int(i)) for i in own]; k.balance(); k = np.array([k.find(c)[1] for c in r.p.tolist()], int)
         r.surf, r.col, r.uv, r.metal, r.paint, r.glow, r.ao, r.j, r.w = q.surf[k], q.col[k], q.uv[k], q.metal[k], q.paint[k], q.glow[k], q.ao[k], q.j[k], q.w[k]; out.append(r)
     return join(out) if out else q
@@ -158,8 +156,16 @@ def index(q, names):
     a = np.concatenate([p, n, uv, lay[:, None], np.round(q.metal * 255).astype(np.int32)[:, None], np.round(q.ao * 63).astype(np.int32)[:, None] * 4, np.round(q.glow * 255).astype(np.int32)[:, None], np.clip(np.round(q.col * 100), 0, 255).astype(np.int32), q.paint.astype(np.int32)[:, None], q.j.astype(np.int32), weights(q.w)], 1)
     u, inv = np.unique(a, axis=0, return_inverse=True); return u, inv.reshape(-1)
 
+def squeeze(V, I):
+    """Corners (n rows of bytes) and whole numbers of one model as separate columns of differences, which gzip packs twice as well."""
+    c = len(V); u, first = np.unique(I, return_index=True); o = u[np.argsort(first)]; r = np.zeros(c, np.int64); r[o] = np.arange(len(o)); V, I = V[o], r[I]; c = len(o); w = np.ascontiguousarray(V).view('<u2').reshape(c, -1).astype(np.int64)
+    d = (np.maximum.accumulate(np.concatenate([[-1], I[:-1]])) + 1 - I).astype(np.int64); cols = [d & 255, d >> 8]
+    for k in (0, 1, 2, 5, 6): e = np.diff(w[:, k], prepend=0).astype(np.int16).astype(np.int64); e = np.where(e >= 0, e * 2, -e * 2 - 1); cols += [e & 255, e >> 8]
+    for k in (6, 7, 8, 9, *range(14, V.shape[1])): cols.append(np.diff(V[:, k], prepend=np.uint8(0)))
+    return c, b''.join(x.astype(np.uint8).tobytes() for x in cols)
+
 def write(path, models, extra=None, skin=False):
-    """models: name -> list of parts, finest first. Layout per corner: pos i16x3, normal i8x3, surface u8, uv i16x2, metal, ao, glow, 0, colour u8x3, paint = 24 bytes, and for figures joints u8x4, shares u8x4."""
+    """models: name -> list of parts, finest first. Layout per corner: pos i16x3, normal i8x3, surface u8, uv i16x2, metal, ao, glow, 0, colour u8x3, paint = 24 bytes, and for figures joints u8x4, shares u8x4. See squeeze for the order in the file."""
     names, head, blob = {}, {}, b''
     for name, lods in models.items():
         head[name] = []
@@ -167,10 +173,9 @@ def write(path, models, extra=None, skin=False):
             u, ix = index(q, names); b = np.zeros(len(u), np.dtype([('p', '<i2', 3), ('n', 'i1', 3), ('s', 'u1'), ('uv', '<i2', 2), ('m', 'u1', 4), ('c', 'u1', 4), ('x', '<u2')] + ([('j', 'u1', 4), ('k', 'u1', 4)] if skin else [])))
             b['p'] = u[:, :3]; b['n'] = u[:, 3:6]; b['uv'] = u[:, 6:8]; b['s'] = u[:, 8]; b['m'][:, 0] = u[:, 9]; b['m'][:, 1] = u[:, 10]; b['m'][:, 2] = u[:, 11]; b['c'] = u[:, 12:16]
             if skin: b['j'] = u[:, 16:20]; b['k'] = u[:, 20:24]
-            assert len(u) < 65536; ib = ix.astype('<u2').tobytes(); ib += b'\0' * (-len(ib) % 4); vb = b.tobytes(); vb += b'\0' * (-len(vb) % 4)
-            head[name].append([len(blob), len(u), len(blob) + len(vb), len(ix)]); blob += vb + ib
-    j = json.dumps({'surfaces': list(names), 'models': head, 'stride': 32 if skin else 24, **(extra or {})}, separators=(',', ':')).encode(); j += b' ' * (-(len(j) + 4) % 4)
-    open(path, 'wb').write(gzip.compress(struct.pack('<I', len(j)) + j + blob, 9, mtime=0)); print(path, round((len(j) + len(blob)) / 1024), 'KB', {k: [x[3] // 3 for x in v] for k, v in head.items()})
+            assert len(u) < 65536; c, raw = squeeze(np.frombuffer(b.tobytes(), np.uint8).reshape(len(u), -1), ix.astype(np.int64)); head[name].append([len(blob), c, len(ix)]); blob += raw
+    j = json.dumps({'surfaces': list(names), 'models': head, 'stride': 32 if skin else 24, **(extra or {})}, separators=(',', ':')).encode()
+    open(path, 'wb').write(gzip.compress(struct.pack('<I', len(j)) + j + blob, 9, mtime=0)); print(path, round(os.path.getsize(path) / 1024), 'KB', {k: [x[2] // 3 for x in v] for k, v in head.items()})
 
 def proxy(w, d, h, surf, tile, rect):
     """A plain box that shows one piece of a shared picture on every side, for the far view."""

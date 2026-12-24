@@ -18,7 +18,7 @@ export let stuff: Surfaces;
 export let clips: Clips;
 /** Has to be done before the first figure is made. */
 export async function loadMen() {
-  const [m, c, guns] = await Promise.all([readPack<Men>(menUrl), unpack(clipsUrl), loadGuns()]); men = m; clips = new Clips(c); stuff = new Surfaces([...m.surfaces, ...guns]);
+  const [m, c, guns] = await Promise.all([readPack<Men>(menUrl), unpack(clipsUrl), loadGuns()]); men = m; clips = new Clips(c); stuff = new Surfaces([...m.surfaces, ...guns]); await stuff.ready;
 }
 
 const name = (role: Role) => (role === RAIDER ? 'raider' : 'warden');

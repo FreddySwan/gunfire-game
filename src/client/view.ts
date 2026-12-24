@@ -315,17 +315,30 @@ export class Stage {
 }
 
 /** Small pictures for cards, inventory and shop. Made on demand and kept. */
+/** Light as it was drawn, turned into a picture with see-through edges. The last row comes first. */
+function develop(raw: Uint16Array, out: Uint8ClampedArray, W: number, H: number) {
+  const f = THREE.DataUtils.fromHalfFloat, film = (v: number) => { const c = v * 0.78, q = (c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14); return 255 * Math.min(1, Math.max(0, q)) ** (1 / 2.2); };
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const i = ((H - 1 - y) * W + x) * 4, o = (y * W + x) * 4, a = Math.min(1, f(raw[i + 3])); if (a <= 0) continue;
+    for (let k = 0; k < 3; k++) out[o + k] = film(f(raw[i + k]) / a); out[o + 3] = a * 255;
+  }
+}
+
+/** Pictures of weapons and clothes for the menus. */
 export class Thumbs {
-  private r: THREE.WebGLRenderer | null = null; private scene = new THREE.Scene(); private cam = new THREE.PerspectiveCamera(24, 2, 0.1, 20); private cv = document.createElement('canvas'); private done = new Map<string, string>();
-  constructor() {
-    this.cv.width = 280; this.cv.height = 140;
+  private to: THREE.WebGLRenderTarget | null = null; private scene = new THREE.Scene(); private cam = new THREE.PerspectiveCamera(24, 2, 0.1, 20); private done = new Map<string, string>();
+  /** The stage's renderer, because the surfaces are kept on the graphics card only. */
+  constructor(private r: THREE.WebGLRenderer) {
     this.scene.add(new THREE.HemisphereLight('#fff', '#c9a87a', LITE ? 2.6 : 0.9)); const l = new THREE.DirectionalLight('#fff', LITE ? 2.4 : 3); l.position.set(2, 3, 1); this.scene.add(l);
   }
   private shoot(key: string, make: () => THREE.Object3D, frame: (box: THREE.Box3) => void) {
-    let url = this.done.get(key); if (url) return url;
-    if (!this.r) { this.r = new THREE.WebGLRenderer({ canvas: this.cv, alpha: true, antialias: true, preserveDrawingBuffer: true }); if (!LITE) { const r = reflections(this.r, 'peak', () => {}); r.stop(); this.scene.environment = r.first.texture; } }
-    const o = make(); this.scene.add(o); o.updateMatrixWorld(true); frame(new THREE.Box3().setFromObject(o)); this.r.render(this.scene, this.cam); this.scene.remove(o);
-    url = this.cv.toDataURL('image/png'); this.done.set(key, url); return url;
+    const have = this.done.get(key); if (have) return have;
+    const r = this.r, W = 280, H = 140;
+    if (!this.to) { this.to = new THREE.WebGLRenderTarget(W, H, { type: THREE.HalfFloatType, samples: 4 }); if (!LITE && !this.scene.environment) { const q = reflections(r, 'peak', () => {}); q.stop(); this.scene.environment = q.first.texture; } }
+    const o = make(), was = r.getRenderTarget(), color = r.getClearColor(new THREE.Color()), alpha = r.getClearAlpha(), raw = new Uint16Array(W * H * 4); this.scene.add(o); o.updateMatrixWorld(true); frame(new THREE.Box3().setFromObject(o));
+    r.setRenderTarget(this.to); r.setClearColor(0, 0); r.clear(); r.render(this.scene, this.cam); r.readRenderTargetPixels(this.to, 0, 0, W, H, raw); r.setRenderTarget(was); r.setClearColor(color, alpha); this.scene.remove(o);
+    const cv = document.createElement('canvas'); cv.width = W; cv.height = H; const g = cv.getContext('2d')!, pic = g.createImageData(W, H); develop(raw, pic.data, W, H); g.putImageData(pic, 0, 0);
+    const url = cv.toDataURL('image/png'); this.done.set(key, url); return url;
   }
   /** `skin` as in Gun. */
   gun(weapon: number, skin = 0) {
@@ -353,5 +366,5 @@ export class Thumbs {
   nade(kind: number) { return this.shoot(`n${kind}`, () => nade(kind), () => { this.cam.position.set(0.92, 0.4, -0.66); this.cam.lookAt(0, 0.03, 0); }); }
   sentry() { return this.shoot('sentry', sentryModel, () => { this.cam.position.set(1.9, 1.3, -2.5); this.cam.lookAt(0, 0.44, -0.08); }); }
   /** Gives the graphics memory back before a match. Finished pictures stay. */
-  rest() { this.r?.dispose(); this.r?.forceContextLoss(); this.r = null; this.cv = Object.assign(document.createElement('canvas'), { width: 280, height: 140 }); }
+  rest() { this.to?.dispose(); this.to = null; }
 }

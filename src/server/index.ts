@@ -16,7 +16,7 @@ const PORT = Number(process.env.PORT) || 8080;
 const MAX_ROOMS = Number(process.env.MAX_ROOMS) || 80;
 const here = fileURLToPath(new URL('.', import.meta.url));
 const ROOT = resolve(process.env.STATIC_DIR || (existsSync(join(here, 'client')) ? join(here, 'client') : 'dist/client'));
-const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json', '.webmanifest': 'application/manifest+json' };
+const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json', '.webp': 'image/webp', '.gz': 'application/octet-stream', '.webmanifest': 'application/manifest+json' };
 
 const rooms = new Map<string, Room>(), accounts = openAccounts();
 

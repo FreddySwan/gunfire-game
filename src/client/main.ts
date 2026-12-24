@@ -13,6 +13,7 @@ import './progress.css';
 import './skill.css';
 import { drawSkill } from './skill.ts';
 import { loadMen } from './body.ts';
+import { watchLoading } from './kit.ts';
 import { loadScenery } from './level.ts';
 import * as THREE from 'three';
 import logo from './logo.svg?raw';
@@ -42,7 +43,8 @@ import { Gadgets } from './skills.ts';
 import { FighterView, STAND, Stage, Thumbs, type Pose } from './view.ts';
 import { beginBots, doAct, endBots, myGear, owned, setWallet, wallet } from './wallet.ts';
 
-await Promise.all([loadScenery(), loadMen()]);
+const loading = $('load'); let far = 0; watchLoading((k) => { far = Math.max(far, k); loading.querySelector('i')!.style.width = `${far * 100}%`; });
+try { await Promise.all([loadScenery(), loadMen()]); } catch (e) { loading.querySelector('p')!.textContent = tr('Please reload the page.'); throw e; }
 const stage = new Stage($<HTMLCanvasElement>('view')), hud = new Hud(), input = new Input($('view')), hits = new Hits(), gadgets = new Gadgets(stage.scene, stage.fx);
 let link: Link | null = null, you = -1, humans: boolean[] = [], looks: Look[] = [], gears: Gear[] = [], pay: { r: Reward | null; p: Profile | null } | null = null, every = 2, playing = false, isHost = false;
 let snaps: { at: number; s: Snap }[] = [], snap: Snap | null = null, offset = -Infinity, late = 0.02, paying = false;
@@ -538,7 +540,9 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) input
 for (const k of ['pointerup', 'keydown']) addEventListener(k, () => audio.wake(), { capture: true, passive: true });
 for (const k of ['touchmove', 'gesturestart', 'dblclick']) document.addEventListener(k, (e) => { if (!(e.target as HTMLElement).closest?.('.screen')) e.preventDefault(); }, { passive: false });
 
-const thumbs = hud.thumbs = new Thumbs(); hud.skinOf = (w) => myGear()[3 + w];
+// The surfaces are kept on the graphics card only. When a phone takes them away, they have to be loaded again.
+stage.renderer.domElement.addEventListener('webglcontextrestored', () => location.reload());
+const thumbs = hud.thumbs = new Thumbs(stage.renderer); hud.skinOf = (w) => myGear()[3 + w];
 setupClasses(thumbs, (i) => { if (playing) link?.send({ t: 'class', i }); }, () => playing); setupVault(thumbs, show); setupProgress(thumbs, show); setupProfile(thumbs, () => thumbs.face(dress(settings.look, myGear()), settings.side), show); wallet.changed = () => { drawWallet(); drawMe(); drawMissionCount(); if (!$('progress').hidden) drawProgress(); };
 for (const b of document.querySelectorAll<HTMLElement>('.gate button')) b.onclick = () => login?.open();
 
@@ -563,3 +567,5 @@ Object.assign(window, { gunfireBack: () => {
 } });
 
 if (import.meta.env.DEV || new URLSearchParams(location.search).has('debug')) Object.assign(window, { dbg: { stage, did, input, views: () => views, you: () => you, get link() { return link; }, get snap() { return snap; }, get aim() { return lastAim; }, look: face, kick, wallet, hud, showReward, get gap() { return gap; }, get late() { return late; }, get lead() { return clock - (snap?.t ?? 0); } } });
+// The first picture shows once its surfaces are there, or after a while without them.
+void Promise.race([stage.ready, new Promise((r) => setTimeout(r, 12000))]).catch(() => {}).then(() => { loading.classList.add('off'); setTimeout(() => loading.remove(), 600); });

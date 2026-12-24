@@ -262,9 +262,9 @@ def build(role, glb, npz):
         return out
 
     lods = []
-    for d, (c, g) in enumerate(((11000, 3000), (3600, 700), (900, 160))):
+    for d, (c, g) in enumerate(((11000, 3000), (3600, 700), (1300, 260))):
         parts = clothes(c, d) + boots(d) + gloves(g) + (armour(d) if d < 2 else armour(1)); hard = join(parts)
-        if d == 2: hard = fewer(hard, .3)
+        if d == 2: hard = fewer(hard, .4)
         lods.append(shade(hard, 28 if d == 0 else 16, .35, True, .16)); print(role, d, len(hard.p) // 3, flush=True)
     for q in lods:  # Faces -Z in the game
         q.p[:, :2] *= -1; q.n[:, :2] *= -1
