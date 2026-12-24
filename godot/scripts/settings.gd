@@ -50,6 +50,12 @@ func _slider(name: String, key: String, low: float, high: float, step: float) ->
 	s.value = prefs.get(key)
 	s.custom_minimum_size = Vector2(340, 44)
 	s.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var track := Ui.plate(Ui.DARK, 4, 4)
+	s.add_theme_stylebox_override("slider", track)
+	for k in ["grabber_area", "grabber_area_highlight"]:
+		s.add_theme_stylebox_override(k, Ui.plate(Ui.AMBER, 4, 4))
+	for k in ["grabber", "grabber_highlight", "grabber_disabled"]:
+		s.add_theme_icon_override(k, _knob())
 	var write := func(v: float) -> void: show.text = "%.1f" % v if high > 1.0 else "%d%%" % roundi(v * 100)
 	write.call(s.value)
 	s.value_changed.connect(func(v: float) -> void:
@@ -60,9 +66,26 @@ func _slider(name: String, key: String, low: float, high: float, step: float) ->
 	row.add_child(show)
 
 
-## One button that goes through the possibilities.
+static var _dot: ImageTexture
+
+
+static func _knob() -> Texture2D:
+	if not _dot:
+		var i := Image.new()
+		i.load_svg_from_string("<svg xmlns='http://www.w3.org/2000/svg' width='26' height='26'><circle cx='13' cy='13' r='12' fill='#ece6d3'/><circle cx='13' cy='13' r='5' fill='#1b1e1f'/></svg>")
+		_dot = ImageTexture.create_from_image(i)
+	return _dot
+
+
+## Two or three possibilities lie side by side, more take turns on one button.
 func _choice(name: String, all: Array, now: int, run: Callable) -> void:
 	var row := _line(name)
+	if all.size() < 4:
+		var place := HBoxContainer.new()
+		place.custom_minimum_size.x = 414
+		row.add_child(place)
+		_fill(place, all, clampi(now, 0, all.size() - 1), run)
+		return
 	var at := [clampi(now, 0, all.size() - 1)]
 	var b := Ui.button(tr(all[at[0]]), func() -> void: pass, false, 48)
 	b.custom_minimum_size.x = 414
@@ -73,3 +96,15 @@ func _choice(name: String, all: Array, now: int, run: Callable) -> void:
 		run.call(at[0])
 		Prefs.save())
 	row.add_child(b)
+
+
+func _fill(place: Container, all: Array, now: int, run: Callable) -> void:
+	for q in place.get_children():
+		q.queue_free()
+	var s := Ui.seg(all, now, func(n: int) -> void:
+		run.call(n)
+		Prefs.save()
+		if place.is_inside_tree():
+			_fill(place, all, n, run))
+	s.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	place.add_child(s)

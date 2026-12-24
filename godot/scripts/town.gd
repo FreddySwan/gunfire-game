@@ -4,6 +4,8 @@ class_name Town extends Node3D
 const NEAR := 22.0
 const LOOP := 6.283185
 
+## Direction and light of the sun, and light of the sky.
+var light := {}
 var valley: Valley
 var surface: ShaderMaterial
 var pictures: TextureLayered
@@ -161,9 +163,11 @@ func _light(p: Pack, d: Dictionary) -> void:
 	var sky: Array = skies[d.photo]
 	var first: Array = skies.fair
 	var strong := float(d.sun.sky) / 0.66
-	RenderingServer.global_shader_parameter_set("sky_light", Vector4(clampf(sky[0] / first[0] * strong, 0.9, 1.9), clampf(sky[1] / first[1] * strong, 0.9, 1.7), clampf(sky[2] / first[2] * strong, 0.85, 1.6), 1.9 if d.snow else 1.2))
-	RenderingServer.global_shader_parameter_set("sun_dir", Vector3(to[0], to[1], to[2]))
-	RenderingServer.global_shader_parameter_set("sun_light", Vector3(c[0], c[1], c[2]) * float(d.sun.power) * 0.8 / PI)
+	light.sky_light = Vector4(clampf(sky[0] / first[0] * strong, 0.9, 1.9), clampf(sky[1] / first[1] * strong, 0.9, 1.7), clampf(sky[2] / first[2] * strong, 0.85, 1.6), 1.9 if d.snow else 1.2)
+	light.sun_dir = Vector3(to[0], to[1], to[2])
+	light.sun_light = Vector3(c[0], c[1], c[2]) * float(d.sun.power) * 0.8 / PI
+	for k: String in light:
+		RenderingServer.global_shader_parameter_set(k, light[k])
 	RenderingServer.global_shader_parameter_set("haze_color", Vector3(d.sun.fog[0], d.sun.fog[1], d.sun.fog[2]))
 	# Soft spots, eight points of the picture for each of them
 	var noise := RandomNumberGenerator.new()

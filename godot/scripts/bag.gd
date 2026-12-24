@@ -122,6 +122,17 @@ static func title_of(level: int) -> String:
 	return name
 
 
+## Place in the list of titles, which also gives the frame around a badge.
+static func place_of(level: int) -> int:
+	return rules.titles.reduce(func(n: int, t: Dictionary) -> int: return n + int(level >= t.level), 0) - 1
+
+
+## Picture and background of the player's badge, as places in their lists.
+func badge() -> Array:
+	var b: Array = p.badge if p and p.get("badge") else Prefs.badge
+	return [clampi(int(b[0]), 0, rules.icons.size() - 1), clampi(int(b[1]), 0, rules.colors.size() - 1)]
+
+
 static func mastery_for(level: int) -> int:
 	return (level - 1) * 150 + (level - 1) * (level - 2) / 2 * 90
 

@@ -2,6 +2,7 @@ class_name Words extends RefCounted
 ## Text that the browser game does not have, and icons it draws elsewhere. English is the key.
 
 const UK := {
+	"The code is copied": "Код скопійовано",
 	"Loading": "Завантаження", "Sound": "Звук", "Yes": "Так", "No": "Ні", "Sharpness": "Чіткість", "adapts by itself": "сама підлаштовується", "Language": "Мова", "Easy": "Легко",
 	"View": "Вид", "From the shoulder": "Від плеча", "Through the eyes": "Від першої особи", "Fire by itself on touch": "Автовогонь на сенсорі", "Frames a second": "Кадри за секунду", "Pause": "Пауза",
 	"New match": "Новий матч", "Main menu": "Головне меню", "Victory!": "Перемога!", "Defeat": "Поразка", "fps": "кадрів/с", "On average {a} frames a second, {b} in the hardest moments": "У середньому {a} кадрів/с, у найважчі миті {b}",
@@ -31,4 +32,13 @@ const ICONS := {
 	inf = "<path d='M7 7.500c-2.500 0-4.500 2-4.500 4.500s2 4.500 4.500 4.500c2 0 3.500-1.200 5-3 1.500 1.800 3 3 5 3 2.500 0 4.500-2 4.500-4.500s-2-4.500-4.500-4.500c-2 0-3.500 1.200-5 3-1.500-1.800-3-3-5-3zm0 2.300c1.200 0 2.200.9 3.500 2.200-1.300 1.300-2.300 2.200-3.500 2.200a2.200 2.200 0 0 1 0-4.400zm10 0a2.200 2.200 0 0 1 0 4.400c-1.200 0-2.200-.9-3.500-2.200 1.300-1.300 2.300-2.200 3.500-2.200z'/>",
 	list = "<path d='M3 4h18v3H3zM3 10.500h18v3H3zM3 17h18v3H3z'/>",
 	armor = "<path d='M12 1l9.500 3.300v7.200c0 6-4 9.700-9.500 11.700-5.500-2-9.500-5.700-9.500-11.700V4.300z'/>",
+	progress = "<g fill='none' stroke='#fff' stroke-width='2.200' stroke-linecap='round' stroke-linejoin='round'><path d='M4 20V13M10 20V9M16 20V5M3 20.500h18M14 6.500L16.500 4 19 6.500'/></g>",
+	inventory = "<g fill='none' stroke='#fff' stroke-width='2.200' stroke-linecap='round' stroke-linejoin='round'><path d='M4 8h16v12H4zM8 8V5a4 4 0 0 1 8 0v3M4 13h16'/></g>",
+	shop = "<g fill='none' stroke='#fff' stroke-width='2.200' stroke-linecap='round' stroke-linejoin='round'><path d='M3 4h3l2.500 11h9L20 7H7'/><circle cx='10' cy='19.500' r='1.400'/><circle cx='16.500' cy='19.500' r='1.400'/></g>",
+	arsenal = "<g fill='none' stroke='#fff' stroke-width='2.200' stroke-linecap='round' stroke-linejoin='round'><path d='M2.500 8H21v4h-7l-1 3H9.500l-1.500 5H4l1.500-8h-3z'/></g>",
+	help = "<g fill='none' stroke='#fff' stroke-width='2.200' stroke-linecap='round' stroke-linejoin='round'><circle cx='12' cy='12' r='9'/><path d='M9.300 9.300a2.800 2.800 0 1 1 4 2.600c-.900 .500-1.300 1-1.300 2M12 17.200v.1'/></g>",
+	gear = "<g fill='none' stroke='#fff' stroke-width='2.200' stroke-linecap='round' stroke-linejoin='round'><circle cx='12' cy='12' r='3.200'/><path d='M12 2.500v3M12 18.500v3M2.500 12h3M18.500 12h3M5.300 5.300l2.100 2.100M16.600 16.600l2.100 2.100M18.700 5.300l-2.100 2.100M7.400 16.600l-2.100 2.100'/></g>",
+	left = "<g fill='none' stroke='#fff' stroke-width='2.200' stroke-linecap='round' stroke-linejoin='round'><path d='M15 4l-8 8 8 8'/></g>",
+	right = "<g fill='none' stroke='#fff' stroke-width='2.200' stroke-linecap='round' stroke-linejoin='round'><path d='M9 4l8 8-8 8'/></g>",
+	close = "<g fill='none' stroke='#fff' stroke-width='2.200' stroke-linecap='round' stroke-linejoin='round'><path d='M5 5l14 14M19 5L5 19'/></g>",
 }

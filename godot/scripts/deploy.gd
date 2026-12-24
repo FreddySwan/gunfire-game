@@ -34,7 +34,7 @@ func _init(g: Game) -> void:
 func _ready() -> void:
 	Ui.full(self)
 	var back := ColorRect.new()
-	back.color = Color(0.05, 0.06, 0.04, 0.88)
+	back.color = Color(Ui.PAGE, 0.9)
 	add_child(Ui.full(back))
 	var room := MarginContainer.new()
 	add_child(Ui.full(room))
@@ -181,7 +181,8 @@ func _pick(n: int, a: int) -> void:
 
 ## A button with the icon and the name of a class, and what it costs.
 static func card(c: Rules.Kind, on: bool) -> Button:
-	var b := Ui.button(TranslationServer.translate(c.name), func() -> void: pass, on, 52)
+	var b := Ui.button(TranslationServer.translate(c.name), func() -> void: pass, false, 52)
+	Ui.pick(b, on)
 	b.icon = Ui.icon("class%d" % c.num)
 	b.expand_icon = true
 	b.add_theme_constant_override("icon_max_width", 28)
@@ -192,20 +193,20 @@ static func card(c: Rules.Kind, on: bool) -> Button:
 	if c.price:
 		b.text += "  %d" % c.price
 		if not on:
-			Ui.tint(b, Color(0.27, 0.22, 0.1, 0.95), Ui.PAPER)
+			Ui.tint(b, Color("4a3f17"), Ui.PAPER)
 	return b
 
 
 static func arm(w: Rules.Gun, on: bool) -> Button:
 	var b := Ui.button("", func() -> void: pass, false, 92)
-	Ui.tint(b, Color(0.36, 0.28, 0.1, 0.95) if on else Ui.PLATE, Ui.PAPER, Ui.AMBER if on else Color.TRANSPARENT)
+	Ui.pick(b, on)
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	b.tooltip_text = TranslationServer.translate(w.blurb)
 	b.draw.connect(func() -> void:
 		Ui.gun(b, w.num, Rect2(6, 4, b.size.x - 12, b.size.y - 34))
 		var name := TranslationServer.translate(w.name)
 		var long := Ui.rubik.get_string_size(name, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
-		b.draw_string(Ui.rubik, Vector2(maxf(4.0, (b.size.x - long) / 2.0), b.size.y - 12), name, HORIZONTAL_ALIGNMENT_LEFT, b.size.x - 8, 16, Ui.PAPER))
+		b.draw_string(Ui.rubik, Vector2(maxf(4.0, (b.size.x - long) / 2.0), b.size.y - 12), name, HORIZONTAL_ALIGNMENT_LEFT, b.size.x - 8, 16, Ui.BLACK if on else Ui.PAPER))
 	return b
 
 

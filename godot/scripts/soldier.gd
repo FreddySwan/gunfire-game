@@ -21,6 +21,8 @@ class Kit:
 	## Every weapon, then the shapes that skins give to the melee weapon.
 	var guns: Array[Shape] = []
 	var shapes := {}
+	## The box that skins come in.
+	var crate: ArrayMesh
 	var items: Array
 	var patterns: Array
 	var poses: ImageTexture
@@ -73,6 +75,7 @@ class Kit:
 			guns.append(s)
 			shapes[g.id] = k
 		shapes.machete = shapes.blade
+		crate = p.mesh(d.crate)
 		_raw = PackedByteArray()
 
 	## Place of the weapon in the first row of a movement.
@@ -120,6 +123,12 @@ class Kit:
 			m.set_shader_parameter("gun_size", 1.0 / size)
 			for k in 3:
 				m.set_shader_parameter(["gun_a", "gun_b", "gun_c"][k], light(Color(c[k])))
+
+	## The box of one kind of skins, in its two colours.
+	func dye_crate(m: ShaderMaterial, colors: Array) -> void:
+		m.set_shader_parameter("gun_kind", 0.0)
+		for k in 3:
+			m.set_shader_parameter(["gun_a", "gun_b", "gun_c"][k], light(Color(colors[k % 2])))
 
 	func dye_suit(m: ShaderMaterial, side: int, skin: int) -> void:
 		m.set_shader_parameter("print_layer", 52.0 + side)
@@ -186,6 +195,8 @@ var _walked := 0.0
 var stepped := false
 ## Metres a second.
 var pace := 0.0
+## Stands at ease with the weapon down, on the menu.
+var calm := false
 
 
 func _init(k: Kit, who: Fighter, wears: Array = []) -> void:
@@ -318,6 +329,8 @@ func update(at: Vector3, yaw: float, pitch: float, dt: float, seen: bool, far: f
 				way = kit.reach.back if d > 2 and d < 6 else kit.reach.run
 		elif down:
 			clip = "sit"
+		elif calm:
+			clip = "rest"
 	var c: Dictionary = table[clip]
 	if clip != _clip:
 		_old = _row
@@ -334,7 +347,7 @@ func update(at: Vector3, yaw: float, pitch: float, dt: float, seen: bool, far: f
 	elif way > 0.0:
 		_phase = fposmod(_phase + pace * dt / way, 1.0)
 		k = _phase
-	elif clip == "idle" or clip == "sit":
+	elif clip in ["idle", "sit", "rest"]:
 		_phase = fposmod(_phase + dt / 3.4, 1.0)
 		k = _phase
 	_row = c.at + k * (c.n - 1)

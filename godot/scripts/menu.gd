@@ -13,28 +13,24 @@ func _init(g: Game) -> void:
 func _ready() -> void:
 	Ui.full(self)
 	var back := ColorRect.new()
-	back.color = Color(0.05, 0.06, 0.04, 0.82)
+	back.color = Color(0.075, 0.086, 0.06, 0.62)
 	add_child(Ui.full(back))
 	var middle := MarginContainer.new()
 	add_child(Ui.full(middle))
-	var side := roundi(maxf(24.0, (get_viewport_rect().size.x - 900.0) / 2.0))
+	var side := roundi(maxf(24.0, (get_viewport_rect().size.x - 880.0) / 2.0))
 	for k: String in ["left", "right"]:
 		middle.add_theme_constant_override("margin_" + k, side)
 	for k: String in ["top", "bottom"]:
-		middle.add_theme_constant_override("margin_" + k, 16)
-	middle.add_child(Ui.scroll(_box))
+		middle.add_theme_constant_override("margin_" + k, 12)
+	middle.add_child(Ui.panel(Ui.scroll(_box), 16))
 
 
 func open(title: String, sub: String, over: bool, prize: Control = null) -> void:
 	for q in _box.get_children():
 		_box.remove_child(q)
 		q.queue_free()
-	var head := Ui.label(title, 38, Ui.PAPER, true)
-	head.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_box.add_child(head)
-	var line := Ui.label(sub, 19, Ui.AMBER)
-	line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_box.add_child(line)
+	_box.add_child(Ui.head(title, 32))
+	_box.add_child(Ui.label(sub, 17, Color(Ui.PAPER, 0.85)))
 	var row := Ui.row(12)
 	row.add_child(_wide(Ui.button(tr("Leave game" if game.net else "Main menu"), func() -> void: game.left.emit())))
 	if not game.net:
@@ -75,34 +71,38 @@ func _rate() -> Label:
 ## Both teams with knockouts and points.
 func _board() -> Control:
 	var row := Ui.row(16)
+	var best: Fighter = null
+	for f in game.fight.fighters:
+		if not best or f.points > best.points:
+			best = f
 	for side in 2:
-		var panel := PanelContainer.new()
-		panel.add_theme_stylebox_override("panel", Ui.plate(Ui.INK))
-		panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var grid := GridContainer.new()
-		grid.columns = 5
-		grid.add_theme_constant_override("h_separation", 12)
-		grid.add_theme_constant_override("v_separation", 5)
-		panel.add_child(grid)
-		grid.add_child(Control.new())
-		var name := Ui.label("%s  %d" % [tr("Raiders" if side == 0 else "Wardens"), game.fight.score[side]], 19, Ui.SIDES[side].lightened(0.3), true)
-		name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		grid.add_child(name)
-		for k in ["fire", "badge_skull", "badge_gem"]:
-			grid.add_child(_sign(k, 20))
+		var list := Ui.column(0)
+		list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		list.add_child(_line(36, func(c: Control) -> void:
+			c.draw_rect(Rect2(Vector2.ZERO, c.size), [Color("bb622c"), Color("3f6f94")][side])
+			Ui.words(c, tr("Raiders" if side == 0 else "Wardens"), Rect2(10, 8, c.size.x * 0.5, 24), 19, Color.WHITE, true, HORIZONTAL_ALIGNMENT_LEFT)
+			Ui.words(c, str(game.fight.score[side]), Rect2(c.size.x - 90, 8, 80, 24), 20, Color.WHITE, true, HORIZONTAL_ALIGNMENT_RIGHT)))
+		list.add_child(_line(24, func(c: Control) -> void:
+			for q: Array in [["KO", 126], ["Out", 76], ["Points", 26]]:
+				Ui.words(c, tr(q[0]), Rect2(c.size.x - q[1] - 25, 6, 50, 14), 12, Color(Ui.PAPER, 0.8))))
 		for f: Fighter in Hud.table(game.fight, side):
-			var ink := Ui.AMBER if f == game.me else Ui.PAPER
-			grid.add_child(_sign("class%d" % f.kind.num, 20))
-			var l := Ui.label(f.name, 17, ink)
-			l.clip_text = true
-			l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			grid.add_child(l)
-			for n: int in [f.kills, f.deaths, f.points]:
-				var v := Ui.label(str(n), 17, ink)
-				v.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-				grid.add_child(v)
-		row.add_child(panel)
+			list.add_child(_line(30, func(c: Control) -> void:
+				var ink := Ui.AMBER if f == game.me else Ui.PAPER
+				if f == game.me:
+					c.draw_rect(Rect2(Vector2.ZERO, c.size), Color(Ui.AMBER, 0.13))
+				c.draw_rect(Rect2(0, 0, c.size.x, 1), Color(1, 1, 1, 0.16))
+				Ui.sign(c, "class%d" % f.kind.num, Vector2(17, 15), 19, Color(ink, 0.85))
+				Ui.words(c, f.name, Rect2(34, 7, c.size.x - 210, 20), 16, ink, false, HORIZONTAL_ALIGNMENT_LEFT)
+				if f == best and f.points:
+					Ui.star(c, Vector2(c.size.x - 166, 15), 17, Ui.AMBER)
+				for q: Array in [[f.kills, 126], [f.deaths, 76], [f.points, 26]]:
+					Ui.words(c, str(q[0]), Rect2(c.size.x - q[1] - 25, 7, 50, 20), 16, ink)))
+		row.add_child(list)
 	return row
+
+
+static func _line(tall: float, how: Callable) -> Control:
+	return Ui.drawn(Vector2(0, tall), how)
 
 
 static func _sign(id: String, size: int) -> TextureRect:

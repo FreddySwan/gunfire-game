@@ -20,11 +20,13 @@ static var effects := 0.8
 static var rate := true
 ## Step of the sharpness, or -1 for a picture that adapts by itself.
 static var sharp := -1
+## Picture and colour of the badge, for whoever has no account.
+static var badge := [0, 0]
 static var token := ""
 ## The login of the account. Browsers keep it themselves.
 static var key := ""
 
-const KEYS := ["name", "map", "level", "side", "kind", "arm", "lang", "sens", "auto", "first", "music", "effects", "rate", "sharp", "token", "key"]
+const KEYS := ["name", "map", "level", "side", "kind", "arm", "lang", "sens", "auto", "first", "music", "effects", "rate", "sharp", "badge", "token", "key"]
 
 
 static func read() -> void:

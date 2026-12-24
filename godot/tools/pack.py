@@ -132,6 +132,7 @@ def icons():
     got |= dict(re.findall(r"^  (\w+): '(<path.*>)',", read('skill'), re.M))
     got |= {f'badge_{k}': svg for k, svg in re.findall(r"^  (\w+): '(<.*>)',", read('avatar'), re.M)}
     (OUT / 'icons.json').write_text(json.dumps(got))
+    (OUT / 'logo.json').write_text(json.dumps({'svg': (ROOT / 'src/client/logo.svg').read_text()}))
     print('icons', len(got))
 
 

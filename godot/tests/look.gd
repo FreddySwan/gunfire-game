@@ -1,6 +1,7 @@
 extends SceneTree
 ## Lets bots play and saves pictures: godot --path godot -s res://tests/look.gd -- --demo --touch --map=fair /tmp/out 8 14 20
 ## The numbers are seconds of the match. Between them the match runs as fast as it can. `--first` looks through the eyes,
+## `--screens` saves the class screen, the pause, the note about a mission, the end and the new level instead.
 ## `--who=3` follows the first living fighter of that class. Without --demo the class screen is open before the match.
 
 var game: Game
@@ -38,21 +39,14 @@ func _run() -> void:
 	for a in args:
 		if a.begins_with("/"):
 			out = a
-	if "--home" in args:
-		var net := Net.new()
-		var bag := Bag.new(kit.items)
-		var h := Home.new(kit, rules, meter, net, bag)
-		root.add_child(h)
-		var pages := [h.front, h._pick_map, h._pick_class, h._settings, h._help]
-		for k in pages.size():
-			pages[k].call()
-			await _save("%s%d.png" % [out, k])
-		quit()
-		return
 	game = Game.new(Prefs.map, kit, rules, music, meter)
 	root.add_child(game)
 	await process_frame
 	game.controls.touch = "--touch" in args
+	if "--screens" in args:
+		await _screens(kit, out)
+		quit()
+		return
 	var n := 0
 	for a in args:
 		if not a.is_valid_float():
@@ -74,6 +68,32 @@ func _run() -> void:
 			" flat ", RenderingServer.viewport_get_render_info(port, RenderingServer.VIEWPORT_RENDER_INFO_TYPE_CANVAS, RenderingServer.VIEWPORT_RENDER_INFO_DRAW_CALLS_IN_FRAME),
 			" scripts ", snappedf(game.meter.mine, 0.01), " match ", snappedf(game.meter.sim, 0.01), " ms")
 	quit()
+
+
+func _screens(kit: Soldier.Kit, out: String) -> void:
+	var bag := Bag.new(kit.items)
+	bag.p = {xp = 480.0, coins = 340, cases = [1, 0, 0], items = {}, gear = [], daily = {day = bag.day, have = [0, 0, 0]}, badge = [5, 1]}
+	game.bag = bag
+	await _save(out + "deploy.png")
+	while game.fight.phase == "ready":
+		game._step()
+	game.pause(true)
+	await _save(out + "pause.png")
+	game.pause(false)
+	game.missions._told = [0, 0, 0]
+	game.missions.look({ko = 3, goals = 2, mins = 2, cls = [[2, 0, 0], [2, 0, 0], [2, 0, 0], [2, 0, 0], [2, 0, 0]]})
+	await create_timer(1.2).timeout
+	await _save(out + "note.png", 1)
+	game.fight.winner = game.me.squad
+	game.fight.phase = "done"
+	game._ended = true
+	bag.who = "Kartoplya"
+	bag.p.xp = 740.0
+	game._prize = {p = bag.p, r = {xp = 260, coins = 60, from = 180.0, level = Bag.level_of(740.0), bonus = [1], case = 0, missions = [{from = 0, to = 3}, {from = 2, to = 2}, {from = 0, to = 2}], mastery = [[0, 2]], earned = []}}
+	game._finish()
+	await _save(out + "end.png")
+	await create_timer(4.0).timeout
+	await _save(out + "level.png")
 
 
 func _save(name: String, frames := 6) -> void:

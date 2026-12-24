@@ -106,7 +106,13 @@ console.log('small soup', [...(small as unknown as { cells: Map<string, { ix: { 
 each(big, (k, g) => squares[k].walls.add(g)); each(small, (k, g) => squares[k].near.add(g)); each(afar, (_, g) => outside.add(g));
 
 const shape = (s: Shape) => { const g = new THREE.BufferGeometry(), m = s.mat.slice(); for (let k = 0; k < m.length; k += 4) m[k] = S.layer(kit.surfaces[m[k]]); g.setAttribute('position', new THREE.BufferAttribute(s.position, 3)); g.setAttribute('normal', new THREE.BufferAttribute(s.normal, 4, true)); g.setAttribute('uv', new THREE.BufferAttribute(s.uv, 2)); g.setAttribute('mat', new THREE.BufferAttribute(m, 4)); g.setAttribute('tint', new THREE.BufferAttribute(s.tint, 4)); g.setIndex(new THREE.BufferAttribute(s.index, 1)); return g; };
-const models = new Map<string, [THREE.BufferGeometry, THREE.BufferGeometry]>(), model = (n: string) => { let q = models.get(n); if (!q) { const b = kit.models[n][1] ?? kit.models[n][0]; models.set(n, (q = b.index.length / 3 > 800 ? [shape(crude(b, 750)), shape(crude(b, 220))] : [shape(b), shape(b)])); } return q; };
+/** The same model with about as many triangles as asked for. Edges of single bags and boards stay, unlike in a crude copy. */
+const fewer = (g: THREE.BufferGeometry, most: number) => {
+  const p = g.getAttribute('position').array as Float32Array, n = p.length / 3, side = g.getAttribute('normal'), more = new Float32Array(n * 3); for (let i = 0; i < n; i++) more.set([side.getX(i), side.getY(i), side.getZ(i)], i * 3);
+  const ix = Uint32Array.from(g.index!.array); if (ix.length / 3 <= most) return g; const out = MeshoptSimplifier.simplifyWithAttributes(ix, p, 3, more, 3, [0.05, 0.05, 0.05], null, most * 3, 0.06, ['ErrorAbsolute', 'Permissive', 'Prune'])[0];
+  g.setIndex(new THREE.BufferAttribute(out, 1)); return g;
+};
+const models = new Map<string, [THREE.BufferGeometry, THREE.BufferGeometry]>(), model = (n: string) => { let q = models.get(n); if (!q) { const b = kit.models[n][1] ?? kit.models[n][0]; models.set(n, (q = b.index.length / 3 > 800 ? [fewer(shape(b), n.startsWith('counter') ? 1100 : 760), shape(crude(b, 220))] : [shape(b), shape(b)])); } return q; };
 const placed: { model: string; x: number; y: number; z: number; turn: number; size?: Thing['size']; big: boolean; n?: number }[] = things.map((t) => ({ ...t, big: t.model === 'barrier' }));
 map.props.forEach((p, n) => {
   if (p.prop === 'ride') return;
@@ -250,6 +256,9 @@ const CLOSE = [0, 1, 2];
 function gun(id: string, level: number) {
   const m = new Mesh();
   for (const g of gunParts(id)) m.add(simple(g, [0.0002, 0.0015, 0.003][level]), new THREE.Matrix4().makeScale(1.06, 1.06, 1.06));
+  return held(m);
+}
+function held(m: Mesh) {
   // Painted corners stay marked, because skins dye them
   for (let i = 0; i < m.pos.length / 3; i++) { const o = i * 4; const metal = m.b[o + 1]; m.b[o + 1] = lift(m.b[o], m.b[o + 2] > 0); /* Nothing pulls at a weapon but the hand, so the last number is free for how much of a metal it is */ m.bones.push(COUNT, COUNT, 255, metal); }
   return m;
@@ -291,7 +300,7 @@ function record(weapon: number, n: number, dt: number, o: { v?: [number, number]
 GUNS.forEach((id) => {
   const w = WEAPONS.findIndex((q) => q.id === id), t: Record<string, Clip> = {}, aim = clips.get('Rifle aim idle').sec, sit = clips.get('Crouch aim idle').sec;
   // Loops have one row more, the same as the first, so that a place between two rows always has both
-  t.idle = record(w, 25, aim / 24, {}); t.sit = record(w, 21, sit / 20, { pose: { crouch: true } });
+  t.idle = record(w, 25, aim / 24, {}); t.rest = record(w, 25, aim / 24, { pose: { calm: true }, warm: 3 }); t.sit = record(w, 21, sit / 20, { pose: { crouch: true } });
   for (let d = 0; d < DIRS; d++) {
     const a = (d / DIRS) * Math.PI * 2, back = Math.cos(a) < -0.35, cyc = strideOf(5.4, back) / 5.4; t[`run${d}`] = record(w, 25, cyc / 24, { v: [Math.sin(a) * 5.4, -Math.cos(a) * 5.4], warm: Math.ceil(2 / cyc) * cyc });
     const slow = 1.45 / 2.6; t[`creep${d}`] = record(w, 17, slow / 16, { v: [Math.sin(a) * 2.6, -Math.cos(a) * 2.6], pose: { crouch: true }, warm: Math.ceil(2 / slow) * slow });
@@ -336,13 +345,14 @@ Object.assign(men.head, {
   bones: BONES, spine: J.Spine2, columns: COLS, rows: TALL, poses: men.put(half), clips: table, dirs: DIRS, reach: { run: strideOf(5.4), back: strideOf(5.4, true), sprint: strideOf(6.75), creep: 1.45 },
   men: people(), things: Object.fromEntries(['nade0', 'nade1', 'nade2', 'nade3', 'supply', 'sentrylegs', 'sentryhead', 'sentryguns', 'medkit', 'sentrybox', 'tablet', 'case'].map((n) => [n, thing(n)])), items: ITEMS, patterns: PATTERNS,
   guns: [...GUNS, ...SHAPES].map((id) => ({ id, dye: dyes(id), melee: !!def(id).melee, muzzle: def(id).muzzle, bore: def(id).bore, sight: def(id).sight, shell: def(id).shell, port: def(id).port, lods: CLOSE.map((k) => { const m = gun(id, k); console.log(id, k, m.tris); return m.save(men); }) })),
-  ...prizes(),
+  // The box that skins come in, dyed and drawn like a weapon
+  crate: (() => { const m = new Mesh(); m.add(simple(fine('case'), 0.0005)); return held(m).save(men); })(), ...prizes(),
   suits: [RAIDER, WARDEN].map((r) => { const s = suitOf(undefined, r, ''); return [s.a, s.b, s.c, s.d]; }),
   weapons: WEAPONS, classes: CLASSES, skills: SKILLS, nades: NADES, basic: BASIC,
 });
 // The Ukrainian text of the browser game, and what the menus need to know about the maps before one is loaded
 writeFileSync(resolve(OUT, 'uk.json'), JSON.stringify(UK));
-writeFileSync(resolve(OUT, 'maps.json'), JSON.stringify(MAPS.map((m) => ({ id: m.id, name: m.name, w: m.w, h: m.h, points: m.points.length }))));
+writeFileSync(resolve(OUT, 'maps.json'), JSON.stringify(MAPS.map((m) => ({ id: m.id, name: m.name, blurb: m.blurb, w: m.w, h: m.h, points: m.points.length }))));
 // Prices, levels and missions. The days at the end let a test compare the choices of the day
 const DAYS = [20000, 20446, 20447, 20500, 21777];
 writeFileSync(resolve(OUT, 'wealth.json'), JSON.stringify({ ranks: RANKS, cases: CASES, price: CASE_PRICE, icons: ICONS, colors: COLORS, titles: TITLES, pool: POOL, mastery: MASTERY_MAX, days: DAYS.map((d) => ({ day: d, shop: shopOf(d).map((q) => q.id), missions: missionsOf(d).map((q, n) => POOL[n].indexOf(q)) })) }));

@@ -25,6 +25,7 @@ var hands: Hands
 var meter: Meter
 var hud: Hud
 var deploy: Deploy
+var missions: Missions
 var menu: Menu
 var yaw := 0.0
 var pitch := 0.0
@@ -67,6 +68,8 @@ var _ended := false
 ## When somebody of the team last saw an enemy, in steps.
 var _seen_at := PackedInt32Array()
 var _over := 0.0
+## A new level is shown once.
+var _risen := false
 var _empty_t := 0.0
 var _sim_ms := 0.0
 var _auto := false
@@ -87,6 +90,7 @@ func _init(map: String, kit: Soldier.Kit, r: Rules, m: Music, meter_: Meter, onl
 
 
 func _ready() -> void:
+	get_viewport().msaa_3d = Viewport.MSAA_DISABLED
 	var p := Pack.new("res://baked/%s.bin" % _map)
 	_names = p.head.names
 	valley = Valley.new(p)
@@ -119,8 +123,10 @@ func _ready() -> void:
 	hud = Hud.new(self)
 	deploy = Deploy.new(self)
 	menu = Menu.new(self)
+	missions = Missions.new(self)
 	_start()
 	flat.add_child(hud)
+	flat.add_child(missions)
 	flat.add_child(deploy)
 	flat.add_child(menu)
 
@@ -144,6 +150,8 @@ func _start() -> void:
 	_live = 0
 	_moved = 0
 	_prize = {}
+	_risen = false
+	missions.start()
 	if bag and not net:
 		bag.begin()
 	_ended = false
@@ -270,6 +278,19 @@ func _finish() -> void:
 	controls.active = false
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	menu.open(tr("Your squad wins!" if won else "The other squad wins."), tr("Knocked out {a}, was out {b} times").format({a = me.kills, b = me.deaths}), true, Vault.reward(_prize, bag, rules) if bag else null)
+	var r: Dictionary = _prize.get("r", {})
+	if bag and r and int(r.level) > Bag.level_of(r.from) and not _risen:
+		_risen = true
+		_rise(r)
+
+
+## The new level comes up shortly after the result of the match.
+func _rise(r: Dictionary) -> void:
+	await Thumbs.skins(self, _kit, rules)
+	var face := await Thumbs.face(self, _kit, rules, Prefs.kind, me.squad, gear)
+	await get_tree().create_timer(1.7).timeout
+	if menu.visible and _risen:
+		LevelUp.show_on(menu, r, bag, face, music)
 
 
 func _mood() -> String:
@@ -342,8 +363,7 @@ func _step() -> void:
 		_cast()
 	for e in fight.events:
 		_event(e)
-	if not net:
-		_note()
+	_note()
 	_plan_t += 1
 	if net and net.broken and _plan_t % 60 == 0:
 		hud.toast(tr("Connection lost. Reconnecting"))
@@ -386,35 +406,44 @@ func _scout() -> void:
 			spotted[f.id] = true
 
 
-## Counts what the player did, as the server does it in matches online.
+## Counts what the player did, as the server does it in matches online. Without the server it is what gets paid.
 func _note() -> void:
 	var mine: Array = _tally.cls[me.kind.kin]
+	var more := false
 	if fight.phase == "live":
 		_live += 1
 		_moved += int(me.mx != 0.0 or me.mz != 0.0)
 		if _live % 1800 == 0:
 			_tally.mins += 1
 			mine[0] += 1
+			more = true
 	for e in fight.events:
 		if e.e == "ko" and e.by == me.id and e.to != me.id:
 			_tally.ko += 1
 			mine[1] += 1
+			more = true
 		elif e.e == "ko" and e.to == me.id:
 			_tally.out += 1
 		elif e.e == "take" and me.id in e.who:
 			_tally.goals += 1
 			mine[2] += 1
-		elif e.e == "done":
+			more = true
+		elif e.e == "done" and not net:
 			_tally.won = e.squad == me.squad
 			# Whoever only stood around has not earned anything
 			if bag and _tally.mins and _moved >= 150 * _tally.mins:
 				paid(await bag.finish(_tally))
 			else:
 				paid({})
+	if more:
+		missions.look(_tally)
 
 
 ## The reward can come after the last screen has opened.
 func paid(m: Dictionary) -> void:
+	# Its pictures are made on first use
+	if m.get("r"):
+		await Thumbs.skins(self, _kit, rules)
 	_prize = m
 	if _prize.get("p"):
 		bag.p = _prize.p

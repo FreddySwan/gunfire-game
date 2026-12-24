@@ -138,7 +138,7 @@ func _process(dt: float) -> void:
 			_open = true
 			_tries = 0
 			broken = false
-			var me := {t = "join" if _code else "create", name = Prefs.name if Prefs.name else tr("Player"), token = token, look = [0, 0, 0, 0], badge = [0, 0]}
+			var me := {t = "join" if _code else "create", name = Prefs.name if Prefs.name else tr("Player"), token = token, look = [0, 0, 0, 0], badge = Prefs.badge}
 			if _code:
 				me.code = _code
 			say(me)

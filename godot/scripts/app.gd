@@ -11,6 +11,9 @@ var bag: Bag
 var _now: Node
 var _cover := CanvasLayer.new()
 var _text: Label
+var _photo := TextureRect.new()
+var _line := Control.new()
+var _part := 0.0
 var _loads := false
 
 
@@ -22,20 +25,16 @@ func _ready() -> void:
 	get_window().size_changed.connect(func() -> void: Ui.fit(get_window()))
 	_cover.layer = 50
 	add_child(_cover)
-	var back := ColorRect.new()
-	back.color = Color(0.078, 0.094, 0.066)
-	_cover.add_child(Ui.full(back))
-	_text = Ui.label("", 28)
-	_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_text.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_cover.add_child(Ui.full(_text))
+	_curtain()
 	await _wait(tr("Loading") + "…")
 	var began := Time.get_ticks_msec()
 	var p := Pack.new("res://baked/men.bin")
 	kit = Soldier.Kit.new(p, load("res://baked/surfaces.png"))
 	rules = Rules.new(p.head)
 	p.close()
+	_come(0.7)
 	await Thumbs.make(self, kit)
+	_come(1.0)
 	meter = Meter.new(get_viewport(), OS.has_feature("mobile") or OS.has_feature("web_ios") or OS.has_feature("web_android"))
 	meter.choose(Prefs.sharp)
 	add_child(music)
@@ -57,6 +56,41 @@ func _ready() -> void:
 			fight()
 			return
 	home()
+
+
+## What is seen while something loads: the logo, a photo of the map, a line of text and how far it has come.
+func _curtain() -> void:
+	var back := ColorRect.new()
+	back.color = Color("14170f")
+	_cover.add_child(Ui.full(back))
+	_photo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_photo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	_photo.modulate = Color(0.42, 0.42, 0.4)
+	_cover.add_child(Ui.full(_photo))
+	var all := Ui.column(20)
+	all.alignment = BoxContainer.ALIGNMENT_CENTER
+	var logo := TextureRect.new()
+	logo.texture = Ui.logo
+	logo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	logo.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	logo.custom_minimum_size.y = 96
+	all.add_child(logo)
+	_text = Ui.label("", 24, Ui.PAPER, true)
+	_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	all.add_child(_text)
+	_line.custom_minimum_size = Vector2(320, 5)
+	_line.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_line.draw.connect(func() -> void:
+		_line.draw_rect(Rect2(Vector2.ZERO, _line.size), Color(Ui.PAPER, 0.16))
+		_line.draw_rect(Rect2(0, 0, _line.size.x * _part, _line.size.y), Ui.AMBER))
+	all.add_child(_line)
+	_cover.add_child(Ui.full(all))
+
+
+func _come(part: float) -> void:
+	_part = part
+	_line.queue_redraw()
 
 
 ## Shows a line of text and waits until it is on the screen.
@@ -105,9 +139,14 @@ func _go() -> void:
 
 func fight(id := Prefs.map, online: Net = null) -> void:
 	_loads = true
+	if id == Home.ANY:
+		id = JSON.parse_string(FileAccess.get_file_as_string("res://baked/maps.json")).pick_random().id
+	_photo.texture = load("res://baked/card_%s.webp" % id)
+	_come(0.0)
 	await _wait("%s\n%s…" % [tr(_name(id)), tr("Loading")])
 	var got := await _fetch(id)
 	_loads = false
+	_come(1.0)
 	# Somebody may have ended it in the meantime
 	if online and got and online.go.is_empty():
 		if not _now is Home:
@@ -146,6 +185,7 @@ func _fetch(id: String) -> bool:
 	while not done[0]:
 		var all := ask.get_body_size()
 		if all > 0:
+			_come(float(ask.get_downloaded_bytes()) / all)
 			_text.text = "%s\n%s… %d%%" % [tr(_name(id)), tr("Loading"), ask.get_downloaded_bytes() * 100 / all]
 		await get_tree().process_frame
 	ask.queue_free()

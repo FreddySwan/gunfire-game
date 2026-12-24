@@ -1,6 +1,7 @@
 extends SceneTree
-## Takes a picture of every map for the menu, without anything flat on it:
-## godot --path godot -s res://tools/cards.gd -- --demo   Writes baked/card_<map>.webp.
+## Takes a picture of every map for the menu, without anything flat on it, and draws its plan:
+## godot --path godot -s res://tools/cards.gd -- --demo --map=fair   Writes baked/card_<map>.webp and baked/plan_<map>.png.
+## With `--map=brine` also the empty yard that the menu stands in, baked/yard.webp, and the light there.
 
 
 func _initialize() -> void:
@@ -51,6 +52,27 @@ func _run() -> void:
 		var i := root.get_texture().get_image()
 		i.resize(960, 600, Image.INTERPOLATE_LANCZOS)
 		i.save_webp("res://baked/card_%s.webp" % id, true, 0.85)
+		Hud.plan(v).get_image().save_png("res://baked/plan_%s.png" % id)
+		if id == "brine":
+			await _yard(game)
 		game.queue_free()
 		await process_frame
 	quit()
+
+
+func _yard(game: Game) -> void:
+	for q: Node3D in game._soldiers + [game.gadgets, game.effects]:
+		q.visible = false
+	root.size = Home.YARD
+	game.camera.fov = Home.FOV
+	game.camera.position = Home.STAND + Home.EYE
+	game.camera.look_at(Home.STAND + Home.AIM)
+	game.town.look(game.camera.position)
+	for k in 4:
+		await process_frame
+	await RenderingServer.frame_post_draw
+	root.get_texture().get_image().save_webp("res://baked/yard.webp", true, 0.86)
+	var light := {}
+	for k: String in game.town.light:
+		light[k] = var_to_str(game.town.light[k])
+	FileAccess.open("res://baked/yard.json", FileAccess.WRITE).store_string(JSON.stringify(light))
