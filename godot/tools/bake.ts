@@ -7,7 +7,7 @@ import { resolve } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import * as THREE from 'three';
 import { CELL, WALL, MAPS, type GameMap } from '../../src/sim/map.ts';
-import { CLASSES, FENCE, LOOK, NADES, POINT, RAIDER, SKILLS, TOUGH, WARDEN, WEAPONS, type Role } from '../../src/sim/config.ts';
+import { BASIC, CLASSES, FENCE, LOOK, NADES, POINT, RAIDER, SKILLS, TOUGH, WARDEN, WEAPONS, type Role } from '../../src/sim/config.ts';
 import { BOT_NAMES } from '../../src/sim/people.ts';
 import { THEMES, TURNS, aimSun, kit, land, loadScenery, plan, fences } from '../../src/client/level.ts';
 import { Surfaces, type Shape } from '../../src/client/kit.ts';
@@ -266,7 +266,7 @@ Object.assign(men.head, {
   men: LOOKS.map(([r, l]) => ({ role: r, lods: [1, 2].map((k) => { const m = body(r, l, k); console.log('soldier', r, k, m.tris); return m.save(men); }) })),
   guns: GUNS.map((id) => ({ id, num: WEAPONS.findIndex((q) => q.id === id), muzzle: DEFS[id].muzzle, lods: [false, true].map((far) => { const m = gun(id, far); console.log(id, far, m.tris); return m.save(men); }) })),
   suits: [RAIDER, WARDEN].map((r) => { const s = suitOf(undefined, r, ''); return [s.a, s.b, s.c, s.d]; }),
-  weapons: GUNS.map((id) => WEAPONS.find((q) => q.id === id)),
+  weapons: WEAPONS, classes: CLASSES, skills: SKILLS, nades: NADES, basic: BASIC,
 });
 men.save('men.bin'); writeFileSync(resolve(OUT, 'surfaces.json'), JSON.stringify(S.names)); console.log('surfaces', (S.names as string[]).length, (S.names as string[]).join(' '));
 process.exit(0);

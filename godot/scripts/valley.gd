@@ -21,6 +21,14 @@ var edges: PackedByteArray
 var inside: PackedByteArray
 ## Cells on even floor with nothing around that could be touched.
 var easy: PackedByteArray
+## 1 is ice, 2 a bounce pad.
+var kinds: PackedByteArray
+## Everything that stands on the map: what it is, its cell, height of its foot, top, and what it withstands.
+var props: Array[Prop] = []
+## Number of the prop in a cell, or -1.
+var prop_in: PackedInt32Array
+var crate_spots: PackedVector2Array
+var id := ""
 var points: Array = []
 ## By side: x, z and yaw of eight places.
 var spawns: Array = []
@@ -38,6 +46,19 @@ var fence_at := Vector2.ZERO
 var fence_top := 0.0
 var fence_d := 0.0
 var fence_x := false
+
+
+class Prop:
+	var what := ""
+	var cell := 0
+	var x := 0.0
+	var z := 0.0
+	var base := 0.0
+	var top := 0.0
+	var tough := 0.0
+	var whole := 0.0
+	## The share of a bullet's force that is left behind it.
+	var left := 0.0
 
 
 class Spot:
@@ -61,6 +82,25 @@ func _init(p: Pack) -> void:
 	edges = p.bytes(d.edges)
 	inside = p.bytes(d.inside)
 	easy = p.bytes(d.easy)
+	kinds = p.bytes(d.kinds)
+	id = d.id
+	for q in d.crateSpots:
+		crate_spots.append(Vector2(q[0], q[1]))
+	prop_in.resize(_size)
+	prop_in.fill(-1)
+	for q: Array in d.props:
+		var o := Prop.new()
+		o.what = q[0]
+		o.cell = int(q[2]) * w + int(q[1])
+		o.x = (q[1] + 0.5) * CELL
+		o.z = (q[2] + 0.5) * CELL
+		o.base = q[3]
+		o.top = heights[o.cell]
+		o.tough = q[4]
+		o.whole = o.tough
+		o.left = {crate = 0.55, tall = 0.45}.get(o.what, 0.0)
+		prop_in[o.cell] = props.size()
+		props.append(o)
 	routes = p.ints(d.routes)
 	goals = PackedInt32Array(d.goals)
 	spawns = d.spawns
@@ -82,6 +122,38 @@ func _init(p: Pack) -> void:
 			if far > 4 and far < 12 and is_open(c):
 				s.landing.append(c)
 		points.append(s)
+
+
+## Takes a prop away, or puts it back.
+func break_prop(n: int, gone: bool) -> void:
+	var o := props[n]
+	heights[o.cell] = floors[o.cell] if gone else o.top
+	o.tough = 0.0 if gone else o.whole
+
+
+func mend_all() -> void:
+	for n in props.size():
+		break_prop(n, false)
+
+
+## The breakable prop a ray runs into at distance `t`, or -1.
+func prop_hit(a: Vector3, d: Vector3, t: float) -> int:
+	var q := a + d * (t + 0.01)
+	var c := cell_at(q.x, q.z)
+	var n := prop_in[c] if c >= 0 else -1
+	return n if n >= 0 and props[n].tough > 0.0 and q.y > props[n].base else -1
+
+
+## How far a ray that enters a prop at `t` travels until it comes out again.
+func through(n: int, a: Vector3, d: Vector3, t: float) -> float:
+	var o := props[n]
+	var low := Vector3(o.x - 1.0, o.base, o.z - 1.0)
+	var high := Vector3(o.x + 1.0, o.top, o.z + 1.0)
+	var out := INF
+	for k in 3:
+		if absf(d[k]) > 1e-9:
+			out = minf(out, ((high[k] if d[k] > 0.0 else low[k]) - a[k]) / d[k])
+	return maxf(t, out)
 
 
 func cell_at(x: float, z: float) -> int:

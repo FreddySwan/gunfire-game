@@ -1,7 +1,7 @@
 class_name Brain extends RefCounted
 ## Decisions of a bot. It fills in the same wishes that a player's screen and keys do. Follows src/sim/bots.ts of the browser game.
 
-const SKILLS := [[0.75, 0.085, 4.5, 0.45], [0.45, 0.05, 6.5, 0.6], [0.26, 0.028, 10.0, 0.8]]
+const HOW := [[0.75, 0.085, 4.5, 0.45], [0.45, 0.05, 6.5, 0.6], [0.26, 0.028, 10.0, 0.8]]
 ## Bots look around and check their way this often, in steps, and take turns with it.
 const LOOK := 4
 const PATH := 6
@@ -33,7 +33,8 @@ var _wait := 0.0
 var _alarm := Vector2.ZERO
 var _alarm_t := 0.0
 var _frag_t := 0.0
-var _dash_t := 0.0
+var _skill_t := 0.0
+var _flying := false
 var _way := Vector2.ZERO
 var _moving := false
 var _fence := false
@@ -55,8 +56,18 @@ func wake(m: Match, f: Fighter) -> void:
 	_moving = false
 	_way = Vector2(f.x, f.z)
 	_frag_t = 3.0 + m.rng.randf() * 5.0
-	_dash_t = 2.0 + m.rng.randf() * 6.0
+	_skill_t = 2.0 + m.rng.randf() * 6.0
 	_wait = m.rng.randf() * (0.4 if m.phase == "live" else 1.5)
+
+
+## Chooses a class for the next life. Usually takes the best one it can pay for, sometimes saves.
+func dress(m: Match, f: Fighter) -> void:
+	var rich: Array[int] = []
+	for c in m.rules.classes:
+		if c.price and c.price <= f.points:
+			rich.append(c.num)
+	var n := rich[m.rng.randi() % rich.size()] if rich and m.rng.randf() < 0.4 else m.rng.randi() % m.rules.basic
+	m.choose(f, n, m.rng.randi() % m.rules.classes[n].arms.size())
 
 
 func replan() -> void:
@@ -78,6 +89,7 @@ func think(m: Match, f: Fighter, dt: float) -> void:
 	var rng := m.rng
 	if not f.alive:
 		if not f.ready:
+			dress(m, f)
 			m.deploy(f, _landing(m, f))
 		return
 	_wait -= dt
@@ -90,34 +102,50 @@ func think(m: Match, f: Fighter, dt: float) -> void:
 	if foe and not foe.alive:
 		foe = null
 		_seen = null
-	if foe:
+	# A blade is no use against somebody far away or behind something
+	if foe and f.hand.w.kind == Rules.MELEE and turn % LOOK == 0:
+		var off := Vector2(foe.x - f.x, foe.z - f.z)
+		var turned := absf(angle_difference(foe.yaw, atan2(off.x, off.y))) > 1.0
+		if off.length() > (18.0 if turned else 12.0) or not v.clear_walk(f.x, f.z, foe.x, foe.z):
+			foe = null
+			_seen = null
+	var post: Match.Sentry = null if foe or m.sentries.is_empty() else _post(m, f)
+	if foe or post:
 		_seen_t += dt
 	_frag_t -= dt
-	_dash_t -= dt
+	_skill_t -= dt
 	_alarm_t -= dt
 	_side_t -= dt
 
-	var sk: Array = SKILLS[m.level]
-	var g := m.gun(f)
+	var sk: Array = HOW[m.level]
+	var g := f.hand.w
+	var close := g.kind == Rules.MELEE
 	var want_yaw := _yaw
 	var want_pitch := 0.0
-	if foe:
+	if foe or post:
 		_moving = false
-		var dx := foe.x - f.x
-		var dz := foe.z - f.z
+		var there := Vector3(foe.x, foe.y, foe.z) if foe else post.at - Vector3(0, 0.45, 0)
+		var speed := Vector2(foe.vx, foe.vz).length() if foe else 0.0
+		var low := foe.low() if foe else 0.0
+		var dx := there.x - f.x
+		var dz := there.z - f.z
 		var d := sqrt(dx * dx + dz * dz)
 		_err_t -= dt
 		if _err_t <= 0.0:
 			_err_t = 0.25 + rng.randf() * 0.3
 			var calm := 0.7 if Vector2(f.vx, f.vz).length() < 1.5 else 1.0
-			var quick := 1.0 + maxf(0.0, Vector2(foe.vx, foe.vz).length() - 6.0) * 0.35
-			var e: float = sk[1] * calm * quick * (1.0 + 1.0 / (0.6 + _seen_t))
+			var quick := 1.0 + maxf(0.0, speed - 6.0) * 0.35
+			var e: float = sk[1] * calm * quick * (0.4 if g.mag == 1 and g.zoom > 2.0 else 1.0) * (1.0 + 1.0 / (0.6 + _seen_t))
 			_ex = (rng.randf() - 0.5) * 2.0 * e
 			_ey = (rng.randf() - 0.5) * e
 		want_yaw = atan2(-dx, -dz) + _ex
-		want_pitch = atan2(foe.y + 1.0 - foe.low() * 0.6 - f.y - Fighter.EYE + f.low(), d) + _ey
-		if _seen_t > sk[0] and absf(angle_difference(_yaw, want_yaw)) < 0.12 and d < g.reach and rng.randf() < sk[3]:
+		var drop := d * 0.004 - 0.05 if g.shell else d * 0.012 if g.kind == Rules.LOB else 0.0
+		# Rockets go for the ground at somebody's feet
+		want_pitch = atan2(there.y + (0.2 if g.shell and g.dmg > 100.0 and f.y > there.y + 0.5 else 1.0) - low * 0.6 - f.y - Fighter.EYE + f.low(), d) + _ey + drop
+		var reach := g.reach * (0.88 if close else 0.8 if g.kind == Rules.HONK else 1.0)
+		if _seen_t > sk[0] and absf(angle_difference(_yaw, want_yaw)) < (0.45 if close else 0.12) and d < reach and (close or rng.randf() < sk[3]):
 			f.keys |= Fighter.FIRE
+		var like := 4.0 if g.kind == Rules.HONK else 6.0 if g.reach < 20.0 else 5.0 if g.pellets > 1 else 24.0 if g.zoom > 2.0 else 12.0
 		_strafe_t -= dt
 		if _strafe_t <= 0.0:
 			_strafe_t = 0.5 + rng.randf() * 0.9
@@ -127,11 +155,16 @@ func think(m: Match, f: Fighter, dt: float) -> void:
 				f.keys |= Fighter.JUMP
 			elif r < 0.2 and d > 5.0:
 				f.keys |= Fighter.SLIDE
-			_duck = r > 0.7 and d > 9.0 and v.can_see(Vector3(f.x, f.y + 0.95, f.z), Vector3(foe.x, foe.y + 1.1, foe.z))
+			_duck = r > 0.7 and d > 9.0 and not close and v.can_see(Vector3(f.x, f.y + 0.95, f.z), there + Vector3(0, 1.1, 0))
 		if _duck:
 			f.keys |= Fighter.CROUCH
-		f.mx = _strafe * 0.75
-		f.mz = 0.7 if d > 15.0 else -0.6 if d < 8.0 else 0.0
+		if close:
+			# There is one way to win: run up to them
+			f.mx = _strafe * 0.35 if d > 4.0 else 0.0
+			f.mz = 1.0 if d > 1.4 else 0.0
+		else:
+			f.mx = _strafe * 0.75
+			f.mz = 0.7 if d > like + 3.0 else -0.6 if d < like - 4.0 else 0.0
 	else:
 		if turn % PATH == 0 or (_moving and Vector2(_way.x - f.x, _way.y - f.z).length() < 0.6):
 			_go(m, f, dt * PATH)
@@ -147,8 +180,15 @@ func think(m: Match, f: Fighter, dt: float) -> void:
 				var n := v.next_step(f.x, f.z, v.goals.size() - 1 - f.squad)
 				_ex = atan2(-(n.x - f.x), -(n.y - f.z)) + (rng.randf() - 0.5) * 1.6
 			want_yaw = _ex
-		if f.ammo[f.slot] < g.mag * 0.4:
+		if f.hand.ammo < f.hand.mag() * 0.4:
 			f.keys |= Fighter.RELOAD
+
+	# In the air as long as there is something to shoot at, then down to fill the tank
+	var skill := f.kind.skill
+	if skill.jet:
+		_flying = (foe or post) and f.cool < skill.cool * (0.97 if _flying else 0.25)
+		if _flying:
+			f.keys = (f.keys | Fighter.SKILL) & ~(Fighter.CROUCH | Fighter.SLIDE)
 
 	var most: float = sk[2] * dt
 	_yaw += clampf(angle_difference(_yaw, want_yaw) * minf(1.0, dt * 12.0), -most, most)
@@ -159,9 +199,9 @@ func think(m: Match, f: Fighter, dt: float) -> void:
 	f.aim_pitch = _pitch
 
 	_grenade(m, f, foe)
-	if f.cool <= 0.0 and _dash_t <= 0.0:
-		_dash_t = 0.4 + rng.randf() * 0.6
-		if foe and (f.hurt < 1.0 or rng.randf() < 0.25):
+	if not skill.jet and f.cool <= 0.0 and _skill_t <= 0.0:
+		_skill_t = 0.1 if skill.id == "blitz" else 0.4 + rng.randf() * 0.6
+		if _wants(m, f, foe):
 			f.keys |= Fighter.SKILL
 
 	if _moving:
@@ -181,6 +221,12 @@ func think(m: Match, f: Fighter, dt: float) -> void:
 			_pz = f.z
 		if _side_t > 0.0:
 			f.mx = _strafe
+		# Wait for fire on the way to die down instead of walking into it
+		if not m.zones.is_empty():
+			var ahead := Vector2(f.x, f.z) + Vector2(_way.x - f.x, _way.y - f.z).normalized() * 1.6
+			if _burns(m, f, ahead) and not _burns(m, f, Vector2(f.x, f.z)):
+				f.mx = 0.0
+				f.mz = 0.0
 		# Spread out from team-mates walking the same line
 		for k in range(f.squad * Match.SQUAD, f.id):
 			var o := m.fighters[k]
@@ -190,12 +236,53 @@ func think(m: Match, f: Fighter, dt: float) -> void:
 				break
 
 
+func _burns(m: Match, f: Fighter, at: Vector2) -> bool:
+	for z in m.zones:
+		if z.kind == "sauce" and m.fighters[z.by].squad != f.squad and Vector2(z.at.x - at.x, z.at.z - at.y).length() < z.r + 0.4:
+			return true
+	return false
+
+
+## A sentry gun of the other side that can be shot at.
+func _post(m: Match, f: Fighter) -> Match.Sentry:
+	for s in m.sentries:
+		if m.fighters[s.by].squad != f.squad and Vector2(s.at.x - f.x, s.at.z - f.z).length() < Match.SENTRY_REACH + 4.0 and m.valley.can_see(f.eye(), s.at + Vector3(0, Match.SENTRY_EYE, 0)):
+			return s
+	return null
+
+
+## Whether this is a good moment for the skill of the class.
+func _wants(m: Match, f: Fighter, foe: Fighter) -> bool:
+	match f.kind.skill.id:
+		"dash":
+			return foe and (f.hurt < 1.0 or m.rng.randf() < 0.25)
+		"blitz":
+			return Vector2(foe.x - f.x, foe.z - f.z).length() > 3.0 if foe else f.hurt < 0.5
+		"cloak":
+			return f.reload > 0.0 or f.hurt < 1.0 if foe else _moving and m.rng.randf() < 0.35
+		"siege":
+			return foe and _seen_t > 0.6 and f.hurt < 1.5
+		"heal", "scan":
+			for o in m.fighters:
+				var d := Vector2(o.x - f.x, o.z - f.z).length()
+				if o.alive and ((o.squad == f.squad and o.hp < 60.0 and d < 3.5) if f.kind.skill.id == "heal" else (not foe and o.squad != f.squad and d < 26.0)):
+					return true
+			return false
+		"sentry":
+			return _seen_t > 0.3 and m.rng.randf() < 0.5 if foe else not _moving and m.rng.randf() < 0.4
+	return foe and f.hurt < 1.0
+
+
 func _side(m: Match) -> float:
 	return -1.0 if m.rng.randf() < 0.5 else 1.0
 
 
 ## Nearest enemy in sight. Keeps a target for a moment after losing it.
 func _look(m: Match, f: Fighter, dt: float) -> void:
+	if f.blind > 0.3:
+		_seen_t = 0.0
+		_seen = null
+		return
 	var best: Fighter = null
 	var near := 60.0
 	var from := f.eye()
@@ -206,11 +293,12 @@ func _look(m: Match, f: Fighter, dt: float) -> void:
 		var dx := o.x - f.x
 		var dz := o.z - f.z
 		var d := sqrt(dx * dx + dz * dz)
-		if d >= near:
+		if d >= near or o.unseen(f.x, f.z):
 			continue
 		if d > 3.0 and absf(angle_difference(_yaw, atan2(-dx, -dz))) > (2.0 if o.id == _foe else 1.05):
 			continue
-		if not m.valley.can_see(from, Vector3(o.x, o.y + 1.2 - o.low(), o.z)):
+		var to := Vector3(o.x, o.y + 1.2 - o.low(), o.z)
+		if not m.valley.can_see(from, to) or (m.clouds and m.veiled(from, to)):
 			continue
 		best = o
 		near = d
@@ -232,27 +320,36 @@ func _look(m: Match, f: Fighter, dt: float) -> void:
 		_seen_t = 0.0
 
 
+## Throws whatever fits the moment: something that hurts at a known enemy, cover or a flash before entering a point.
 func _grenade(m: Match, f: Fighter, foe: Fighter) -> void:
-	if _frag_t > 0.0 or f.frags <= 0:
+	if _frag_t > 0.0 or f.kind.price:
 		return
 	_frag_t = 0.5
-	var at := Vector2.ZERO
-	var y := 0.0
-	if foe and m.rng.randf() < 0.3:
-		at = Vector2(foe.x, foe.z)
-		y = foe.y
-	elif not foe and _foe >= 0 and _lost_t < 1.5 and _alarm_t > 0.0 and m.rng.randf() < 0.4:
-		at = _alarm
-		y = m.valley.floor_at(at.x, at.y)
-	else:
+	var at := Vector3.ZERO
+	var kinds: Array[int] = []
+	if foe:
+		if m.rng.randf() < 0.3:
+			at = Vector3(foe.x, foe.y, foe.z)
+			kinds = [0, 3, 2]
+	elif _foe >= 0 and _lost_t < 1.5 and _alarm_t > 0.0:
+		# Somebody just went behind a corner
+		if m.rng.randf() < 0.4:
+			at = Vector3(_alarm.x, m.valley.floor_at(_alarm.x, _alarm.y), _alarm.y)
+			kinds = [0, 3]
+	elif aim >= 0 and m.flags[aim].owner == 1 - f.squad and m.rng.randf() < 0.4:
+		var p: Valley.Spot = m.valley.points[aim]
+		at = Vector3(p.x, m.valley.floor_at(p.x, p.z), p.z)
+		kinds = [1, 2]
+	var have := kinds.filter(func(k: int) -> bool: return f.nades[k] > 0)
+	var d := Vector2(at.x - f.x, at.z - f.z).length()
+	if have.is_empty() or d < 6.5 or d > 20.0:
 		return
-	var d := Vector2(at.x - f.x, at.y - f.z).length()
-	if d < 6.5 or d > 20.0:
-		return
-	var arc := 0.5 * asin(minf(1.0, 16.0 * d * 0.8 / (Match.FRAG_SPEED * Match.FRAG_SPEED)))
-	f.aim_yaw = atan2(-(at.x - f.x), -(at.y - f.z)) + (m.rng.randf() - 0.5) * 0.12
-	f.aim_pitch = maxf(-0.2, arc - 0.2 + (y - f.y) / d)
-	f.keys = f.keys & ~Fighter.FIRE | Fighter.TOSS
+	var k: int = have[m.rng.randi() % have.size()]
+	var v := m.rules.nades[k].speed
+	var arc := 0.5 * asin(minf(1.0, 16.0 * d * 0.8 / (v * v)))
+	f.aim_yaw = atan2(-(at.x - f.x), -(at.z - f.z)) + (m.rng.randf() - 0.5) * 0.12
+	f.aim_pitch = maxf(-0.2, arc - 0.2 + (at.y - f.y) / d)
+	f.keys = f.keys & ~Fighter.FIRE | Fighter.TOSS | (k << Fighter.NADE_BITS)
 	_frag_t = 6.0 + m.rng.randf() * 9.0
 
 
@@ -307,18 +404,26 @@ func _go(m: Match, f: Fighter, dt: float) -> void:
 	_aim_t -= dt
 	_stay_t -= dt
 	_stay_cell -= dt
+	# Detour for a crate that is close by
+	for c in m.crates:
+		if c.y < 3.0 and (c.id + f.id) % 2 == 0 and Vector2(c.x - f.x, c.z - f.z).length() < 14.0 and v.clear_walk(f.x, f.z, c.x, c.z):
+			_moving = true
+			_fence = false
+			_way = Vector2(c.x, c.z)
+			return
 	# Nearly out: fetch an ammo box
-	if f.slot > 0 or f.ammo[0] + f.spare[0] < m.guns[0].mag:
+	var points := m.flags.size()
+	if f.hand.w.kind != Rules.MELEE and (f.slot > 0 or f.hand.ammo + f.hand.spare < f.hand.mag()):
 		if _box < 0 or m.boxes[_box] > 0.0:
 			_box = -1
 			var near := 40
 			for k in m.boxes.size():
-				var d := v.distance(5 + k, here)
+				var d := v.distance(points + k, here)
 				if m.boxes[k] <= 0.0 and d < near:
 					near = d
 					_box = k
 		if _box >= 0:
-			_walk(v, f, 5 + _box, v.goals[5 + _box])
+			_walk(v, f, points + _box, v.goals[points + _box])
 			return
 	else:
 		_box = -1
