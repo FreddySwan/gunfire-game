@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<title>Gunfire на Godot</title>
+<meta name="claude:search" content="A playable build of the team shooter Gunfire made with the Godot engine: seven maps, nine classes, skills, grenades and matches against bots, with touch buttons or a keyboard and mouse.">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+$GODOT_HEAD_INCLUDE
+<style>
+html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; background: #14170f; color: #ece6d3; font: 17px/1.4 system-ui, sans-serif; touch-action: none; -webkit-user-select: none; user-select: none; }
+canvas { display: block; outline: none; touch-action: none; }
+#cover { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 16px; padding: 16px; text-align: center; background: #14170f; }
+#logo { width: min(460px, 76vw); height: auto; margin-bottom: 8px; }
+p { margin: 0; max-width: 34em; }
+#bar { width: min(320px, 80vw); height: 6px; background: #2c3325; }
+#fill { width: 0; height: 100%; background: #e9a92c; }
+button { min-height: 52px; padding: 0 36px; border: 0; background: linear-gradient(#e9a92c calc(100% - 4px), #a8741a 0); color: #14170f; font: 800 20px system-ui, sans-serif; clip-path: polygon(12px 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%, 0 12px); }
+button:focus-visible { background: #f6c65c; }
+[hidden] { display: none !important; }
+#turn { display: none; color: #e9a92c; }
+@media (orientation: portrait) and (pointer: coarse) { #turn { display: block; } }
+</style>
+</head>
+<body>
+<canvas id="canvas" tabindex="0"></canvas>
+<div id="cover">
+	<svg id="logo" xmlns="http://www.w3.org/2000/svg" viewBox="-4 -26 659 132"><title>Gunfire</title><defs><mask id="gfm" maskUnits="userSpaceOnUse" x="-5" y="-30" width="663" height="140"><path fill="#fff" d="M-5-30h663v140H-5z"/><path d="M62.2 -2.0L71.2 -2.0L66.1 30.0L57.1 30.0zM155.5 70.0L165.2 70.0L160.1 102.0L150.5 102.0zM366.6 34.0L374.6 34.0L368.6 72.0L360.5 72.0zM502.1 -2.0L511.4 -2.0L506.0 32.0L496.7 32.0zM606.6 -2.0L614.7 -2.0L609.7 30.0L601.5 30.0zM595.2 70.0L603.3 70.0L598.3 102.0L590.1 102.0z"/></mask></defs><g mask="url(#gfm)"><path fill="#e6e1d0" d="M94.6 97.9Q60.6 101.4 32.6 101.4Q18.6 101.4 13.1 94.9Q7.6 88.3 9.8 74.3L17 28.6Q19.4 13.6 27.3 6.8Q35.1 0 50.1 0H101.6L98.4 20H52.7Q44.1 20 42.7 28.6L35.5 74.3Q35 77.6 36.6 79.5Q38.2 81.4 41.5 81.4Q57.9 81.4 71.6 80.7L74.9 60H56.3L59.1 42.9H103.3ZM190.2 0H215.9L204.4 72.9Q202 87.9 194.1 94.6Q186.3 101.4 171.3 101.4H138.4Q123.4 101.4 117.7 94.6Q112 87.9 114.4 72.9L125.9 0H151.6L140.1 72.9Q138.7 81.4 147.3 81.4H168.7Q177.3 81.4 178.7 72.9ZM305.9 100H278.7L253.9 40L244.4 100H218.7L234.6 0H261.7L286.5 60L296 0H321.7ZM350.2 100H324.5L340.3 0H419.6L416.5 20H362.9L359.2 43.6H401.3L398.1 63.6H356ZM465.1 0H525.1Q540.1 0 545.8 6.8Q551.5 13.6 549.2 28.6L547.1 41.4Q545.3 53.3 540.3 59.9Q535.3 66.4 526.4 68.6L539.3 100H511.4L499.8 70H479.8L475 100H449.3ZM523.5 28.6Q524.8 20 516.2 20H487.7L482.9 50H511.5Q520.1 50 521.4 41.4ZM632.9 100H553.6L569.5 0H648.8L645.6 20H592L589 39.3H631.1L627.9 59.3H585.8L582.5 80H636.1Z"/></g><path fill="#e9a92c" d="M411.3 96.0L437.3 96.0L436.7 100.0L410.7 100.0z M415.0 92.0L435.0 92.0L443.5 38.0L441.6 31.0L427.6 31.0L423.5 38.0z"/><path fill="#d9622b" d="M428.3 27.0L442.3 27.0L444.7 12.0C446.9 -2.0 444.8 -14.0 443.0 -22.0C438.8 -14.0 432.9 -2.0 430.7 12.0z"/><path fill="#f4c95a" d="M419.6 88.0L422.6 88.0L430.2 40.0L426.9 42.0z"/></svg>
+	<p id="say">Завантаження…</p>
+	<div id="bar"><div id="fill"></div></div>
+	<button id="go" hidden>Грати</button>
+	<p id="turn">Поверніть телефон боком</p>
+</div>
+<script>
+// Large files lie on the server in pieces, and every piece has its content in its name (tools/split.mjs). The engine asks for whole ones.
+const PARTS = {};
+{
+	const whole = window.fetch.bind(window);
+	window.fetch = (what, how) => {
+		const name = String(what.url || what).split('?')[0].split('/').pop(), files = PARTS[name];
+		if (!files) return whole(what, how);
+		if (files.length === 1) return whole(files[0], how);
+		let k = 0, from = null;
+		const body = new ReadableStream({
+			async pull(to) {
+				for (;;) {
+					if (!from) {
+						if (k === files.length) { to.close(); return; }
+						const r = await whole(files[k++]);
+						if (!r.ok) throw new Error(`${name}: ${r.status}`);
+						from = r.body.getReader();
+					}
+					const { done, value } = await from.read();
+					if (!done) { to.enqueue(value); return; }
+					from = null;
+				}
+			},
+		});
+		return Promise.resolve(new Response(body, { headers: { 'content-type': name.endsWith('.wasm') ? 'application/wasm' : 'application/octet-stream' } }));
+	};
+}
+</script>
+<script>
+// Plays the short sounds of the game. The engine builds a dozen audio parts for every shot, which is too much for a phone in a large fight.
+window.gunfireSound = {
+	ctx: null, list: {}, playing: 0,
+	// After a tap, because browsers allow no sound before it
+	async open() {
+		const ctx = this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+		// Holds back only the loudest moments, so that a blast does not flatten everything else
+		const out = this.out = ctx.createDynamicsCompressor(); out.threshold.value = -10; out.knee.value = 8; out.ratio.value = 8; out.attack.value = 0.002; out.release.value = 0.16; out.connect(ctx.destination);
+		gunfireMusic.open(ctx);
+		for (const e of ['touchend', 'pointerup', 'keydown']) addEventListener(e, () => { if (ctx.state !== 'running') ctx.resume(); }, { capture: true, passive: true });
+		document.addEventListener('visibilitychange', () => { if (document.hidden) ctx.suspend(); else ctx.resume(); });
+		const raw = await (await fetch('sounds.bin')).arrayBuffer(), long = new DataView(raw).getUint32(0, true), all = new Int16Array(raw, 4 + long);
+		for (const [name, [at, n, rate]] of Object.entries(JSON.parse(new TextDecoder().decode(new Uint8Array(raw, 4, long))))) {
+			const b = ctx.createBuffer(1, n, rate), to = b.getChannelData(0);
+			for (let k = 0; k < n; k++) to[k] = all[at + k] / 32768;
+			this.list[name] = b;
+		}
+	},
+	// `side` goes from -1 on the left to 1 on the right. Air swallows the high part of a far sound: `dull` is what still comes through, or 0
+	play(name, loud, side, pitch, dull) {
+		const { ctx } = this, b = this.list[name]; if (!b || ctx.state !== 'running' || this.playing > 28) return;
+		const from = ctx.createBufferSource(), gain = ctx.createGain(); from.buffer = b; from.playbackRate.value = pitch; gain.gain.value = loud; from.connect(gain);
+		let last = gain; if (side) { last = ctx.createStereoPanner(); last.pan.value = side; gain.connect(last); }
+		if (dull) { const air = ctx.createBiquadFilter(); air.type = 'lowpass'; air.Q.value = 0.3; air.frequency.value = dull; last.connect(air); last = air; }
+		last.connect(this.out); this.playing++; from.onended = () => { this.playing--; last.disconnect(); }; from.start();
+	},
+};
+// Plays the music like src/client/music.ts: recordings in layers, looped by the browser itself, so a busy frame can never make them stutter.
+window.gunfireMusic = {
+	ctx: null, mood: 'off', volume: 0.56, gains: {}, loops: {}, done: {}, table: null,
+	// The seconds of a loop. Every file holds LEAD seconds more on both ends
+	LENGTH: { menu: (24 * 240) / 76, base: 64, drums: 64, hook: 64 }, LEAD: 0.25,
+	// Loudness of the four layers, and how bright all of it is
+	MIX: { off: [0, 0, 0, 0, 11000], menu: [1.35, 0, 0, 0, 11900], draw: [0, 0.72, 0.64, 0.64, 11900], live: [0, 0.42, 0.1, 0, 6500], hot: [0, 0.5, 0.45, 0.32, 11900] },
+	async open(ctx) {
+		this.ctx = ctx; this.bus = ctx.createGain(); this.duck = ctx.createGain(); this.tone = ctx.createBiquadFilter(); this.tone.type = 'lowpass'; this.tone.Q.value = 0.4; this.tone.frequency.value = 9000;
+		this.bus.gain.value = this.volume; this.tone.connect(this.duck).connect(this.bus).connect(ctx.destination);
+		for (const k in this.LENGTH) { const g = this.gains[k] = ctx.createGain(); g.gain.value = 0; g.connect(this.tone); }
+		const small = matchMedia('(pointer: coarse)').matches, get = async (name) => {
+			const c = new OfflineAudioContext(2, 1, 24000), b = await c.decodeAudioData(await (await fetch(`${name}.mp3`)).arrayBuffer()); if (!small || b.numberOfChannels < 2) return b;
+			const one = c.createBuffer(1, b.length, 24000), to = one.getChannelData(0), l = b.getChannelData(0), r = b.getChannelData(1); for (let i = 0; i < to.length; i++) to[i] = (l[i] + r[i]) / 2; return one;
+		};
+		// What is needed first comes first
+		this.done.menu = await get('menu'); this.mix(1.2); this.table = await (await fetch('stings.json')).json();
+		const s = this.short = await get('stings'), d = s.getChannelData(0); let i = 0; while (i < 4800 && Math.abs(d[i]) < 0.35) i++; this.late = i < 4800 ? i / 24000 - 0.05 : 0;
+		[this.done.base, this.done.drums, this.done.hook] = await Promise.all(['base', 'drums', 'hook'].map(get)); this.mix(1.2);
+	},
+	start(keys) {
+		if (keys.some((k) => !this.done[k]) || this.loops[keys[0]]) return;
+		const t = this.ctx.currentTime + 0.05; for (const k of keys) { const s = this.ctx.createBufferSource(); s.buffer = this.done[k]; s.loop = true; s.loopStart = this.LEAD; s.loopEnd = this.LEAD + this.LENGTH[k]; s.connect(this.gains[k]); s.start(t, this.LEAD); this.loops[k] = s; }
+	},
+	stop(keys, after) { for (const k of keys) if (this.loops[k]) { this.loops[k].stop(this.ctx.currentTime + after); delete this.loops[k]; } },
+	mix(fade) {
+		if (!this.ctx) return; const t = this.ctx.currentTime, to = this.MIX[this.mood], fight = ['base', 'drums', 'hook'];
+		if (this.mood === 'menu') { this.stop(fight, fade * 4); this.start(['menu']); } else if (this.mood !== 'off') { this.stop(['menu'], fade * 4); this.start(fight); }
+		Object.keys(this.LENGTH).forEach((k, i) => this.gains[k].gain.setTargetAtTime(to[i], t, fade)); this.tone.frequency.setTargetAtTime(to[4], t, fade);
+	},
+	turn(mood) { this.mood = mood; this.mix(mood === 'draw' ? 0.12 : 0.5); },
+	loud(v) { this.volume = v; if (this.ctx) this.bus.gain.setTargetAtTime(v, this.ctx.currentTime, 0.05); },
+	// A short piece. The rest is turned down for as long as it lasts
+	sting(name) {
+		const c = this.ctx; if (!c || !this.short || !this.table || c.state !== 'running') return;
+		const s = c.createBufferSource(), t = c.currentTime, [from, long] = this.table[name][0], g = this.duck.gain; s.buffer = this.short; s.connect(this.bus); s.start(t, from + this.late, long);
+		if (name === 'go') return; g.cancelScheduledValues(t); g.setTargetAtTime(0.12, t, 0.05); g.setTargetAtTime(1, t + long - 3, 0.6);
+	},
+};
+</script>
+<script src="$GODOT_URL"></script>
+<script>
+{
+	const $ = (id) => document.getElementById(id), config = $GODOT_CONFIG;
+	const engine = new Engine(config);
+	const fail = (e) => { $('cover').hidden = false; $('bar').hidden = true; $('go').hidden = true; $('say').textContent = `Не вдалося запустити гру: ${e && e.message || e}`; };
+	const missing = Engine.getMissingFeatures({ threads: $GODOT_THREADS_ENABLED });
+	if (missing.length) fail(missing.join(', '));
+	else {
+		const sizes = config.fileSizes || {}, all = Object.values(sizes).reduce((a, b) => a + b, 0);
+		const onProgress = (now, total) => { const part = Math.min(1, now / (total || all)); $('fill').style.width = `${part * 100}%`; $('say').textContent = part < 1 ? `Завантаження… ${Math.round(part * 100)} %` : 'Готуємо гру…'; };
+		config.onProgress = onProgress;
+		Promise.all([engine.init(config.executable), engine.preloadFile(config.mainPack || `${config.executable}.pck`, `${config.executable}.pck`)]).then(() => {
+			$('say').textContent = 'Гру завантажено'; $('bar').hidden = true; $('go').hidden = false;
+			// Browsers allow sound and the full screen only after a tap
+			$('go').onclick = async () => {
+				$('go').hidden = true; $('say').textContent = 'Починаємо…'; gunfireSound.open().catch((e) => console.warn(e));
+				try { await document.documentElement.requestFullscreen?.(); await screen.orientation?.lock?.('landscape'); } catch { /* an iPhone allows neither */ }
+				requestAnimationFrame(() => setTimeout(() => engine.start({ args: ['--main-pack', `${config.executable}.pck`], onExit: () => location.reload() }).then(() => { $('cover').hidden = true; $('canvas').focus(); }, fail), 30));
+			};
+		}, fail);
+	}
+}
+</script>
+</body>
+</html>

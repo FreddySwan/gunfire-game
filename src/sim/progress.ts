@@ -20,7 +20,7 @@ export type Goal = 'ko' | 'goals' | 'win' | 'match' | 'mins' | 'streak' | 'class
 /** `cls` is set when only minutes as that class count. `streak` means knockouts within one match. */
 export interface Mission { goal: Goal; need: number; xp: number; coins: number; cls?: number }
 /** One of each group a day: something about fighting, about the points, and about time or a class. */
-const POOL: Mission[][] = [
+export const POOL: Mission[][] = [
   [{ goal: 'ko', need: 10, xp: 120, coins: 60 }, { goal: 'ko', need: 20, xp: 220, coins: 110 }, { goal: 'streak', need: 6, xp: 140, coins: 70 }, { goal: 'streak', need: 9, xp: 220, coins: 110 }],
   [{ goal: 'goals', need: 4, xp: 140, coins: 70 }, { goal: 'goals', need: 8, xp: 240, coins: 120 }, { goal: 'win', need: 1, xp: 120, coins: 60 }, { goal: 'win', need: 2, xp: 220, coins: 110 }],
   [{ goal: 'match', need: 3, xp: 180, coins: 90 }, { goal: 'mins', need: 15, xp: 150, coins: 80 }, ...CLASSES.slice(0, BASIC).map((_, cls): Mission => ({ goal: 'class', need: 7, xp: 180, coins: 90, cls }))],

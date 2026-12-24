@@ -1,0 +1,5 @@
+.godot/
+baked/
+build/
+*.jks
+*.uid

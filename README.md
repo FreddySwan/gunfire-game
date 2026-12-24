@@ -180,6 +180,7 @@ The files in `src/client/assets` are built by the scripts in `tools/art`, which 
 - `src/server` serves the client and hosts rooms over WebSocket.
 - `tools/art` builds the models and pictures, `tools/audio` the sounds and music.
 - `android` is the Android app around the client.
+- `godot` is a trial of a native version on Godot, apart from everything else. See `godot/README.md`.
 - `src/client` holds rendering, models, input, sound and screens.
 
 The server decides hits, damage and luck. Clients predict only their own movement, and shots are checked against where targets were on the shooter's screen, up to 400 ms back.
