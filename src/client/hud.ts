@@ -1,4 +1,5 @@
 // Everything drawn with HTML on top of the 3D view.
+import { LITE } from './look.ts';
 import { classIcon } from './classes.ts';
 import { SQUAD_SIZE, SCORE_GOAL, POINT, SKILLS, ENGINEER, BY_NADE, BY_SENTRY, CLASSES, LOOT_TEXT, MELEE, NADES, RAIDER, WEAPONS } from '../sim/config.ts';
 import { CELL, MAPS, type GameMap } from '../sim/map.ts';
@@ -91,7 +92,7 @@ export class Hud {
     document.body.classList.toggle('said', this.bannerT > 0);
     if (this.bannerT > 0 && (this.bannerT -= dt) <= 0) $('banner').textContent = '';
     // Twenty times a second is plenty for a map this small.
-    if ((this.mapT += dt) > 0.05) { this.mapT = 0; this.map(s, yaw, pos, mine, squad); }
+    if ((this.mapT += dt) > (LITE ? 0.1 : 0.05)) { this.mapT = 0; this.map(s, yaw, pos, mine, squad); }
   }
 
   private lagHp = 100; private beat = 0;
@@ -183,9 +184,12 @@ export class Hud {
     }
   }
 
-  private lag = 0;
+  private lag = 0; private fps = 0;
+  /** Frames a second, 0 to hide them. */
+  rate(n: number) { this.fps = n; this.corner(); }
+  private corner() { const n = Math.round(this.lag); set('ping', [this.fps ? t('{n} fps', { n: this.fps }) : '', n ? t('{n} ms', { n }) : ''].filter(Boolean).join(' · ')); }
   /** Delay to the server in milliseconds, 0 to hide it. */
-  ping(ms: number) { this.lag = ms && this.lag ? this.lag + (ms - this.lag) * 0.4 : ms; const n = Math.round(this.lag); set('ping', n ? t('{n} ms', { n }) : ''); $('ping').className = n > 150 ? 'bad' : n > 80 ? 'mid' : ''; }
+  ping(ms: number) { this.lag = ms && this.lag ? this.lag + (ms - this.lag) * 0.4 : ms; const n = Math.round(this.lag); this.corner(); $('ping').className = n > 150 ? 'bad' : n > 80 ? 'mid' : ''; }
 
   hurt(d = 20) { this.hurtV = Math.min(1, this.hurtV + 0.25 + d / 60); }
   banner(big: string, small = '', secs = 2.5) { const b = $('banner'); b.textContent = big; if (small) b.append(el('small', '', small)); this.bannerT = secs; }

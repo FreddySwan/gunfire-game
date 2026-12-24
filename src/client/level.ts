@@ -175,7 +175,7 @@ function fences(map: GameMap, kind: Theme['kind'], S: Grid, things: Thing[]) {
 export function buildLevel(map: GameMap) {
   const scene = new THREE.Group(), theme = THEMES[map.id], { w: W, h: H } = map, { style, floor } = theme; aimSun(map.id);
   const used = [...style.walls, style.trim, style.base, style.roof].map((l) => l.s), S = new Surfaces([floor.base[0], floor.dirt[0], floor.slab[0], theme.land[0], ...used, 'weathered_planks', 'worn_corrugated_iron', 'container_side', 'rusty_painted_metal', ...(theme.hills ? ['rock_face'] : []), ...kit.surfaces]);
-  const mat = surfaceMaterial(S, { snow: style.snow ? 1 : 0 }), big = new Grid(S, (LITE ? 21 : 13) * CELL), small = new Grid(S, 13 * CELL), things: Thing[] = [], houses = plots(map, style);
+  const mat = surfaceMaterial(S, { snow: style.snow ? 1 : 0 }), big = new Grid(S, 13 * CELL), small = new Grid(S, 13 * CELL), things: Thing[] = [], houses = plots(map, style);
   town(map, style, houses, big, small, things); theme.extra?.(map, big, small, things); fences(map, theme.kind, small, things);
 
   // Ground, raised floors and their sides
@@ -198,7 +198,7 @@ export function buildLevel(map: GameMap) {
   // Bounce pads: a steel plate with a painted ring
   for (const [i, j] of map.pads) { const x = (i + 0.5) * CELL, z = (j + 0.5) * CELL, q = small.at(x, z); q.box([x, 0, z], 1.7, 0.05, 1.7, 0, { s: 'rust_coarse_01', size: 1.4, c: [0.6, 0.6, 0.6], metal: 0.4 }); for (let k = 0; k < 4; k++) { const a = (k * Math.PI) / 2; q.box([x + Math.sin(a) * 0.72, 0.05, z + Math.cos(a) * 0.72], 1.5, 0.012, 0.12, a, { s: 'plain', c: [0.85, 0.5, 0.05], glow: 0.06 }); } for (const r of [0.5, 0.25]) for (let k = 0; k < 4; k++) { const a = (k * Math.PI) / 2 + Math.PI / 4; q.box([x + Math.sin(a) * r, 0.05, z + Math.cos(a) * r], r * 1.6, 0.016, 0.07, a, { s: 'plain', c: [0.95, 0.6, 0.1], glow: 0.1 }); } }
 
-  for (const m of big.meshes(mat)) scene.add(m); const details = small.meshes(mat, !TOUCH); for (const m of details) scene.add(m);
+  const walls = big.mesh(mat), bits = small.mesh(mat, !TOUCH), details = bits.parts; scene.add(walls.mesh, bits.mesh);
   const props = new Props(kit, S, mat, map, theme.kind, things); scene.add(props.mesh); const cover = new Cover(map, props);
 
   // Letters of the points, sprayed on the slabs next to the flags

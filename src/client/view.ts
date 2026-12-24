@@ -7,6 +7,7 @@ import { Flags } from './flags.ts';
 import { Fx, LITTER } from './fx.ts';
 import { THEMES, aimSun, buildLevel, reflections } from './level.ts';
 import type { Props } from './props.ts';
+import type { Part } from './soup.ts';
 import type { Surfaces } from './kit.ts';
 import { Rig, ease } from './rig.ts';
 import { fly } from '../sim/world.ts';
@@ -109,7 +110,7 @@ export class Stage {
   private unwatch: (() => void) | null = null; private props!: Props; private surfaces!: Surfaces;
   /** Done when the pictures of the map have arrived. */
   get ready() { return this.surfaces.ready; }
-  private sunLight!: THREE.DirectionalLight; private sky!: THREE.Mesh; private details: THREE.Mesh[] = [];
+  private sunLight!: THREE.DirectionalLight; private sky!: THREE.Mesh; private details: Part[] = [];
   /** Keeps the shadows around a place. They are drawn again only after a longer way, in whole steps of the shadow map so that edges do not crawl. */
   private shadowsAt(x: number, z: number, now = false) {
     const l = this.sunLight, t = l.target.position; if (!now && Math.hypot(x - t.x, z - t.z) < 12) return;
@@ -128,7 +129,7 @@ export class Stage {
     const p = this.cam.position, reach = (LITE ? 26 : TOUCH ? 42 : 85) * (Math.tan(0.6) / Math.tan((this.cam.fov * Math.PI) / 360)); this.shadowsAt(p.x, p.z); this.sky.position.set(p.x, 0, p.z);
     this.props.update(p.x, p.z, Math.tan(0.6) / Math.tan((this.cam.fov * Math.PI) / 360));
     for (const b of this.boxes) { const far = Math.hypot(b.position.x - p.x, b.position.z - p.z) > (LITE ? 6 : 12), g = modelOf('ammo', far); if (b.geometry !== g) b.geometry = g; }
-    for (const m of this.details) { const s = m.geometry.boundingSphere!; m.visible = Math.hypot(s.center.x - p.x, s.center.z - p.z) < reach + s.radius; }
+    for (const q of this.details) q.show(Math.hypot(q.x - p.x, q.z - p.z) < reach + q.r);
   }
   private cover!: Cover;
   /** Shows which crates and barrels still stand. */
@@ -139,10 +140,10 @@ export class Stage {
   }
   /** Makes the picture simpler on phones that cannot hold a smooth frame rate: first a little less sharp, then without the effects, then less sharp again. */
   pace(dt: number) {
-    if (++this.frames <= 0) return; if (dt > 1 / 48) this.slow++; this.spent += dt;
+    if (++this.frames <= 0) return; if (dt > (this.half ? 1 / 26 : 1 / 48)) this.slow++; this.spent += dt;
     // A device that is far too slow shows few frames, so it is judged sooner and helped with a bigger step.
     if (this.frames < 90 && (this.spent < 2 || this.frames < 12)) return;
-    const share = this.slow / this.frames, step = this.spent / this.frames > 1 / 28 ? 0.24 : 0.12; this.frames = this.slow = this.spent = 0; this.good = share < 0.04 ? this.good + 1 : 0;
+    const share = this.slow / this.frames, step = this.spent / this.frames > (this.half ? 1 / 20 : 1 / 28) ? 0.24 : 0.12; this.frames = this.slow = this.spent = 0; this.good = share < 0.04 ? this.good + 1 : 0;
     if (share > 0.35 && this.post && !this.post.lean && this.ratio < 0.8) {
       // Remembered, so the next visit starts at the right level.
       this.post.simplify(); settings.fancy = false; saveSettings(); this.ratio = 0.88; this.resize();
@@ -154,6 +155,8 @@ export class Stage {
     else if (this.good > 12 * this.tries && this.ratio < 1) { this.ratio = Math.min(1, this.ratio + 0.12); this.good = 0; this.resize(); }
   }
   private good = 0; private tries = 1;
+  /** The picture is meant to change only 30 times a second. */
+  half = false;
   /** Called when this device turns out to be too slow for anything but simple graphics. */
   onTired = () => {};
 
@@ -254,7 +257,8 @@ export class Stage {
 
   items(boxes: number[], crates: number[][], jars: number[][], points: number[][], dt: number) {
     this.time += dt;
-    this.boxes.forEach((b, i) => { b.visible = boxes[i] !== 0; });
+    // Weak devices leave out what is too small to see from afar. The map shows it anyway.
+    const c = this.cam.position; this.boxes.forEach((b, i) => { b.visible = boxes[i] !== 0 && !(LITE && Math.hypot(b.position.x - c.x, b.position.z - c.z) > 48); });
     const sync = <T extends THREE.Object3D>(map: Map<number, T>, ids: Set<number>) => { for (const [id, m] of map) if (!ids.has(id)) { this.scene.remove(m); map.delete(id); } };
     sync(this.crates, new Set(crates.map((c) => c[0]))); sync(this.jars, new Set(jars.map((c) => c[0])));
     for (const [id, x, z, y] of crates) {
@@ -263,7 +267,7 @@ export class Stage {
       g.children[1].visible = y > 0; g.position.set(x, this.map.floorAt(x, z) + (y > 0 ? y : 0.1 + Math.sin(this.time * 2.5 + id) * 0.08), z); g.rotation.y = this.time * 0.9 + id;
     }
     for (const [id, x, y, z, kind] of jars) { let m = this.jars.get(id); if (!m) { m = nade(kind ?? 0); this.jars.set(id, m); this.scene.add(m); m.position.set(x, y, z); } m.position.lerp(new THREE.Vector3(x, y, z), ease(30, dt)); m.rotation.x += dt * 9; m.rotation.z += dt * 5; }
-    this.flags.update(points, dt);
+    this.flags.update(points, dt, this.cam.position);
   }
 
   private burned = 0; private spark = new THREE.Vector3(); private zones = new Map<number, THREE.Group>();

@@ -57,15 +57,24 @@ export class Soup {
     const at = this.pos.length / 3, n = pos.length / 3, c = look.c ?? [1, 1, 1], lay = this.s.layer(look.s), k = 1 / (look.size ?? 2);
     for (let i = 0; i < n; i++) { this.pos.push(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]); this.nor.push(nor[i * 3] * 127, nor[i * 3 + 1] * 127, nor[i * 3 + 2] * 127, 0); this.uv.push(uv[i * 2] * k, uv[i * 2 + 1] * k); this.mat.push(lay, Math.round((look.metal ?? 0) * 255), Math.round(ao * 255), 0); this.tint.push(Math.round(c[0] * 100), Math.round(c[1] * 100), Math.round(c[2] * 100), 0); this.ix.push(at + i); }
   }
-  geo() {
+  /** The shape, still with all its numbers. */
+  raw() {
     const g = new THREE.BufferGeometry(), n = this.pos.length / 3; g.setAttribute('position', new THREE.BufferAttribute(this.pos.take(), 3)); g.setAttribute('normal', new THREE.BufferAttribute(this.nor.take(), 4, true)); g.setAttribute('uv', new THREE.BufferAttribute(this.uv.take(), 2));
-    const ix = this.ix.take(); g.setAttribute('mat', new THREE.BufferAttribute(this.mat.take(), 4)); g.setAttribute('tint', new THREE.BufferAttribute(this.tint.take(), 4)); g.setIndex(new THREE.BufferAttribute(n > 65535 ? ix : new Uint16Array(ix), 1)); return sent(g);
+    const ix = this.ix.take(); g.setAttribute('mat', new THREE.BufferAttribute(this.mat.take(), 4)); g.setAttribute('tint', new THREE.BufferAttribute(this.tint.take(), 4)); g.setIndex(new THREE.BufferAttribute(n > 65535 ? ix : new Uint16Array(ix), 1)); return g;
   }
 }
+/** Part of a map that can be left out: its middle, how far it reaches, and a switch. */
+export interface Part { x: number; z: number; r: number; show(on: boolean): void }
 /** One soup per square of the map, so that whatever is behind the camera is not drawn. */
 export class Grid {
   private cells = new Map<string, Soup>();
   constructor(private s: Surfaces, private step: number) {}
   at(x: number, z: number) { const k = `${Math.floor(x / this.step)},${Math.floor(z / this.step)}`; let q = this.cells.get(k); if (!q) this.cells.set(k, (q = new Soup(this.s))); return q; }
-  meshes(mat: THREE.Material, cast = true) { return [...this.cells.values()].filter((q) => !q.empty).map((q) => { const m = new THREE.Mesh(q.geo(), mat); m.castShadow = cast; m.receiveShadow = true; m.matrixAutoUpdate = false; return m; }); }
+/** All squares in one mesh. The graphics card gets them with a single command, because every command costs a slow processor a lot. */
+  mesh(mat: THREE.Material, cast = true): { mesh: THREE.BatchedMesh; parts: Part[] } {
+    const all = [...this.cells.values()].filter((q) => !q.empty).map((q) => q.raw()), sum = (f: (g: THREE.BufferGeometry) => number) => all.reduce((n, g) => n + f(g), 0), m = new THREE.BatchedMesh(Math.max(1, all.length), Math.max(1, sum((g) => g.attributes.position.count)), Math.max(1, sum((g) => g.index!.count)), mat);
+    m.castShadow = cast; m.receiveShadow = true; m.matrixAutoUpdate = false; m.sortObjects = false; m.frustumCulled = false; const still = new THREE.Matrix4(), ball = new THREE.Sphere(), box = new THREE.Box3();
+    const parts = all.map((g): Part => { const k = m.addGeometry(g), id = m.addInstance(k); m.setMatrixAt(id, still); m.getBoundingBoxAt(k, box); m.getBoundingSphereAt(k, ball); let on = true; return { x: ball.center.x, z: ball.center.z, r: ball.radius, show: (v) => { if (v !== on) m.setVisibleAt(id, on = v); } }; });
+    m.computeBoundingSphere(); if (all.length) sent(m.geometry); return { mesh: m, parts };
+  }
 }
