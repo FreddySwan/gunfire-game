@@ -106,6 +106,8 @@ def rest():
     # Photos of the maps, taken in the game itself with the words demo, card, map= and at=26 in the address
     for f in (ROOT / 'unity/cards').glob('*.jpg'):
         (MAPS / f.name).write_bytes(f.read_bytes())
+    # Some of the licences have to go wherever the game goes
+    (MAPS.parent / 'credits.txt').write_bytes((ROOT / 'CREDITS.md').read_bytes())
     fonts = ROOT / 'node_modules/@fontsource'
     for name, path in {'rubik': 'rubik/files/rubik-{}-700-normal.woff2', 'russo': 'russo-one/files/russo-one-{}-400-normal.woff2'}.items():
         # Both alphabets go into one file, because the engine takes letters from one font only

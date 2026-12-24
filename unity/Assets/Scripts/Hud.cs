@@ -35,7 +35,7 @@ namespace Gunfire
         /// By place in the match.
         readonly Person[] people = new Person[Match.Squad * 2];
         readonly float[] run = new float[2];
-        float wait, turn, now, lag = 100, bannerT, toastT, gainT, gainAt, markT, markFor, markSize, hurt, beat, gap = 10, killedT, noteT, fullT, delay, w, h, l, r, b;
+        float wait, turn, now, lag = 100, right = 34, bannerT, toastT, gainT, gainAt, markT, markFor, markSize, hurt, beat, gap = 10, killedT, noteT, fullT, delay, w, h, l, r, b;
         int moved, gained, killedW, killedHp;
         string banner = "", sub = "", toast = "", note = "", noteText = "";
         float noteK;
@@ -695,7 +695,7 @@ namespace Gunfire
                 if (!held && foes != q.n[me.squad])
                 {
                     bool freeing = q.owner == 1 - me.squad;
-                    var bar = new Rect(w / 2 - 100, h * 0.63f, 200, 26);
+                    var bar = new Rect(w / 2 - 100, h * (narrow ? 0.555f : 0.63f), 200, 26);
                     on.Plate(bar, Num.Hex(0x141811, 0.75f), 4);
                     float full = 200 * Mathf.Clamp01(freeing ? 1 + lean : lean);
                     if (full > 1) on.Plate(new Rect(bar.x, bar.y, full, 26), Btn, Mathf.Min(4, full / 2));
@@ -704,7 +704,7 @@ namespace Gunfire
             }
             else text = m.flags[game.goal].owner == me.squad ? T("Hold all points") : T("Take point {s}", ("s", game.valley.points[game.goal].name));
             if (me.packs[0].ammo + me.packs[0].spare <= 0 && me.packs[0].w.kind != Way.Melee) text = T("No ammo! Find a green box");
-            if (text == "" || (bannerT > 0 && foes == 0)) return;
+            if (text == "" || game.controls[Key.Board] || (bannerT > 0 && foes == 0)) return;
             float y = U + 74;
             if (foes > 0)
             {
@@ -880,9 +880,11 @@ namespace Gunfire
             var cam = game.camera;
             view = cam.projectionMatrix * cam.worldToCameraMatrix;
             Auras(on, dt);
-            Signs(on, mid);
+            // The table of scores is one layer below
+            bool table = game.controls[Key.Board];
+            if (!table) Signs(on, mid);
             foreach (var q in cards) Damage(on, q);
-            if (me.alive && game.fight.phase == Phase.Live) Aim(on, mid, dt);
+            if (me.alive && !table && game.fight.phase == Phase.Live) Aim(on, mid, dt);
             if (markT > 0) Ticks(on, mid);
             foreach (var q in hits)
             {
@@ -974,6 +976,14 @@ namespace Gunfire
             if (m.phase == Phase.Live)
             {
                 bool touch = game.controls.touch;
+                // Signs at the right edge stay clear of the buttons there, wherever the player has put them
+                right = 34;
+                if (touch)
+                    foreach (var k in Layout.Keys)
+                    {
+                        var (at, r, _) = Layout.Of(k, new Vector2(w, h));
+                        if (at.x > w * 0.65f && at.y < h * 0.62f + 40) right = Mathf.Min(w * 0.35f, Mathf.Max(right, w - at.x + r + 22));
+                    }
                 for (int k = 0; k < m.flags.Count; k++)
                 {
                     var p = game.valley.points[k];
@@ -1018,7 +1028,7 @@ namespace Gunfire
             var c = view * new Vector4(p.x, p.y, p.z, 1);
             bool behind = c.w < 0.1f;
             float x = behind ? (c.x < 0 ? -2 : 2) : c.x / c.w, y = behind ? 0.1f : c.y / c.w;
-            float px = Mathf.Clamp((x + 1) / 2 * w, 34, w - (touch ? 142 : 34)), over = !touch ? 128 : px < 110 ? 172 : 128;
+            float px = Mathf.Clamp((x + 1) / 2 * w, 34, w - (touch ? right : 34)), over = !touch ? 128 : px < 110 ? 172 : 128;
             return new Vector2(px, Mathf.Max(over, Mathf.Min(h * 0.62f, (1 - y) / 2 * h)));
         }
 

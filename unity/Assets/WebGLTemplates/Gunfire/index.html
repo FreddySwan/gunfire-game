@@ -103,7 +103,10 @@ button:focus-visible { outline: 3px solid #ece6d3; }
 			dataUrl: data, frameworkUrl: 'Build/{{{ FRAMEWORK_FILENAME }}}', codeUrl: code,
 			streamingAssetsUrl: 'StreamingAssets', companyName: 'Gunfire', productName: 'Gunfire', productVersion: '{{{ PRODUCT_VERSION }}}',
 			matchWebGLToCanvasSize: true, autoSyncPersistentDataPath: true, devicePixelRatio: window.devicePixelRatio,
-		}).then((u) => { window.unity = u; $('cover').hidden = true; $('unity-canvas').focus(); });
+		}).then((u) => { window.unity = u;
+			// Tab shows the score. The browser would take it as a wish to leave the page
+			addEventListener('keydown', (e) => { if (e.key === 'Tab') e.preventDefault(); }, true);
+			 $('cover').hidden = true; $('unity-canvas').focus(); });
 	};
 	if (!gl) fail('цей браузер не підтримує WebGL 2');
 	else if (!window.DecompressionStream) fail('цей браузер застарий, потрібна новіша версія');

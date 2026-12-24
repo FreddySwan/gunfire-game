@@ -99,7 +99,7 @@ namespace Gunfire
             var px = new Color32[from.Length];
             // Weapons are nearly black, and so are the panels they are shown on
             var up = new byte[256];
-            for (int k = 0; k < 256; k++) up[k] = (byte)(255 * Mathf.Min(1, 0.32f + Mathf.Pow(k / 255f, 0.7f) * 1.3f));
+            for (int k = 0; k < 256; k++) up[k] = (byte)(255 * (0.32f + 0.68f * Mathf.Pow(k / 255f, 0.55f)));
             for (int k = 0; k < px.Length; k++) { var c = from[k]; px[k] = c.a > 0 ? new Color32(up[c.r], up[c.g], up[c.b], c.a) : c; }
             Gunfire.Flat.AddGuns(px, count);
             foreach (var m in used) Object.Destroy(m);
