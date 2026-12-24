@@ -145,7 +145,7 @@ function plan(map: GameMap, wide: boolean) {
 
 /** Land beyond the last houses, with hills where a map has them. */
 function land(map: GameMap, theme: Theme, S: Surfaces) {
-  const W = map.w * CELL, H = map.h * CELL, R = Math.hypot(W, H) / 2 + 30, rings = 40, seg = 220, pos: number[] = [], ix: number[] = [], uv: number[] = [], tint: number[] = [], mat: number[] = [], [hh, white] = theme.hills ?? [0, false], base = S.layer(theme.land[0]), c = theme.land[1];
+  const W = map.w * CELL, H = map.h * CELL, R = Math.hypot(W, H) / 2 + 30, rings = LITE ? 22 : 40, seg = LITE ? 112 : 220, pos: number[] = [], ix: number[] = [], uv: number[] = [], tint: number[] = [], mat: number[] = [], [hh, white] = theme.hills ?? [0, false], base = S.layer(theme.land[0]), c = theme.land[1];
   const bump = (x: number, z: number) => { let a = 1, f = 0.007, n = 0; for (let o = 0; o < 4; o++) { n += a * (1 - Math.abs(2 * soft(x * f, z * f) - 1)); a *= 0.5; f *= 2.1; } return n / 1.8; };
   for (let r = 0; r <= rings; r++) for (let s = 0; s <= seg; s++) { const a = (s / seg) * Math.PI * 2, l = r / rings, d = r === 0 ? 0 : 0.92 * R + l ** 1.8 * 640, x = W / 2 + Math.cos(a) * d, z = H / 2 + Math.sin(a) * d, up = hh ? Math.max(0, Math.min(1, (d - R - 60) / 240)) ** 1.3 : 0, y = -0.35 + up * bump(x, z) ** 1.6 * hh * 2.4; pos.push(x, y, z); uv.push(x / 9, z / 9); tint.push(c[0] * 100, c[1] * 100, c[2] * 100, 0); mat.push(base, 0, 255, 0); }
   for (let r = 0; r < rings; r++) for (let s = 0; s < seg; s++) { const a = r * (seg + 1) + s, b = a + seg + 1; ix.push(a, a + 1, b, b, a + 1, b + 1); }
@@ -175,7 +175,7 @@ function fences(map: GameMap, kind: Theme['kind'], S: Grid, things: Thing[]) {
 export function buildLevel(map: GameMap) {
   const scene = new THREE.Group(), theme = THEMES[map.id], { w: W, h: H } = map, { style, floor } = theme; aimSun(map.id);
   const used = [...style.walls, style.trim, style.base, style.roof].map((l) => l.s), S = new Surfaces([floor.base[0], floor.dirt[0], floor.slab[0], theme.land[0], ...used, 'weathered_planks', 'worn_corrugated_iron', 'container_side', 'rusty_painted_metal', ...(theme.hills ? ['rock_face'] : []), ...kit.surfaces]);
-  const mat = surfaceMaterial(S, { snow: style.snow ? 1 : 0 }), big = new Grid(S, 13 * CELL), small = new Grid(S, 13 * CELL), things: Thing[] = [], houses = plots(map, style);
+  const mat = surfaceMaterial(S, { snow: style.snow ? 1 : 0 }), big = new Grid(S, (LITE ? 21 : 13) * CELL), small = new Grid(S, 13 * CELL), things: Thing[] = [], houses = plots(map, style);
   town(map, style, houses, big, small, things); theme.extra?.(map, big, small, things); fences(map, theme.kind, small, things);
 
   // Ground, raised floors and their sides

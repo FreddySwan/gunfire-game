@@ -194,13 +194,16 @@ export class GameMap {
     f = new Uint16Array(W * H).fill(65535);
     f[target] = 0;
     // Cells wait in the row of their distance, because a fence adds more than one step.
-    const rows: number[][] = [[target]];
+    const rows: number[][] = [[target]], ways = [-1, 1, -W, W];
     for (let n = 0; n < rows.length; n++) for (const c of rows[n] ?? []) {
       if (f[c] !== n) continue; const x = c % W;
-      for (const [d, ok] of [[-1, x > 0], [1, x < W - 1], [-W, c >= W], [W, c < W * (H - 1)]] as [number, boolean][]) {
-        if (!ok || !this.way[c + d] || this.floor[c] - this.floor[c + d] > STEP) continue; const to = n + this.cost(c, c + d); if (to < f[c + d]) { f[c + d] = to; (rows[to] ??= []).push(c + d); }
+      for (let k = 0; k < 4; k++) {
+        const d = ways[k]; if (k === 0 ? x === 0 : k === 1 ? x === W - 1 : k === 2 ? c < W : c >= W * (H - 1)) continue;
+        if (!this.way[c + d] || this.floor[c] - this.floor[c + d] > STEP) continue; const to = n + this.cost(c, c + d); if (to < f[c + d]) { f[c + d] = to; (rows[to] ??= []).push(c + d); }
       }
     }
+    // Every place that somebody walks to adds one. The oldest are forgotten, but not those of the capture points.
+    if (this.fields.size > 250) for (const k of this.fields.keys()) if (!this.points.some((p) => p.cell === k)) { this.fields.delete(k); break; }
     this.fields.set(target, f);
     return f;
   }
@@ -212,7 +215,8 @@ export class GameMap {
     const d = Math.hypot(bx - ax, bz - az), n = Math.ceil(d / 0.4) || 1; let was = this.floorAt(ax, az);
     for (let k = 1; k <= n; k++) {
       const x = ax + ((bx - ax) * k) / n, z = az + ((bz - az) * k) / n;
-      for (const [i, j] of [[-r, -r], [r, -r], [-r, r], [r, r]]) { const c = this.cellAt(x + i, z + j); if (!this.open(c) || this.floor[c] - was > STEP) return false; }
+      // Asked thousands of times a second, so nothing is made here that would have to be cleaned up.
+      for (let q = 0; q < 4; q++) { const c = this.cellAt(q & 1 ? x + r : x - r, q & 2 ? z + r : z - r); if (!this.open(c) || this.floor[c] - was > STEP) return false; }
       if (this.fenceNear(x, z, r * 0.9)) return false;
       was = this.floorAt(x, z);
     }
