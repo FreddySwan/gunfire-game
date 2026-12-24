@@ -185,7 +185,7 @@ export const UK: Record<string, string> = {
   "Levels:": "Рівні:",
   "every match gives experience and coins, and often a case or a skin. Skins only change looks.": "кожен матч дає досвід і монети, а часто ще й кейс або скін. Скіни змінюють лише вигляд.",
   "left thumb moves, right thumb looks. Push the stick a little to walk, all the way to run. Drag the fire button to aim while shooting.": "лівий палець рухає, правий обертає камеру. Трохи відхили джойстик, щоб іти, і до краю, щоб бігти. Тягни кнопку вогню, щоб цілитися під час стрільби.",
-  "WASD, mouse, Shift walk, Space jump, C slide, R reload, E plant or disarm, F skill, hold G to throw, 1 to 3 or X to switch weapon, Q or 4 to 7 to choose a grenade, V camera, T look at the weapon, Tab scores.": "WASD, миша, Shift: повільна хода, пробіл: стрибок, C: підкат, R: перезаряджання, E: поставити або вимкнути, F: уміння, утримуй G: кидок, 1–3 або X: зміна зброї, Q або 4–7: вибір гранати, V: камера, T: роздивитися зброю, Tab: рахунок.",
+  "WASD, mouse, Shift walk, Space jump, C slide, R reload, E plant or disarm, F skill, hold G to throw, 1 to 3 or X to switch weapon, Q or 4 to 7 to choose a grenade, V camera, T look at the weapon, Tab scores. After a knockout, click or press A and D to watch another team-mate.": "WASD, миша, Shift: повільна хода, пробіл: стрибок, C: підкат, R: перезаряджання, E: поставити або вимкнути, F: уміння, утримуй G: кидок, 1–3 або X: зміна зброї, Q або 4–7: вибір гранати, V: камера, T: роздивитися зброю, Tab: рахунок. Коли тебе вибили, клік або A і D перемикають гравця, за яким дивишся.",
   "Suit": "Костюм",
   "Work clothes": "Робочий одяг",
   "Recoil": "Віддача, °",
@@ -485,6 +485,9 @@ export const UK: Record<string, string> = {
   "Knocked out by": "Тебе вибив гравець",
   "{n} health left": "здоров'я: {n}",
   "Watching": "Дивимося за гравцем",
+  "Previous player": "Попередній гравець",
+  "Next player": "Наступний гравець",
+  "Click or A and D: another player, V: camera": "Клік або A і D: інший гравець, V: камера",
 };
 
 export function t(s: string, v: Record<string, string | number> = {}) {

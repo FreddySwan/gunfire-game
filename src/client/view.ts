@@ -236,6 +236,8 @@ export class Stage {
   handsCast(cls: number) { if (cls < 1 || cls > 3) { this.sway.kick.shot(0.7); return; } let g = this.shown.get(cls); if (!g) this.shown.set(cls, (g = castThing(cls))); this.take(g, cls === 3); this.small = 1; }
   /** Turns the weapon over to look at it. */
   handsLook() { if (this.looked > LOOK_OVER) this.looked = 0; }
+  /** Other hands from here on: nothing of the last ones is put away first. */
+  handsCut() { this.handWeapon = -1; this.handKey = ''; this.lowered = 0; this.free = 1; this.handWork = 0; }
   handsFire(size: number) { this.looked = Math.max(this.looked, LOOK_OVER - 0.2); this.side = Math.random() * 2 - 1; if (!this.handGun?.def.melee) { this.sway.kick.shot(size); this.sway.twist.shot(size); } this.handGun?.fire(); if (this.flare && this.handGun && !this.handGun.def.melee) { this.flare.intensity = 2.2; this.flare.position.set(0, 0.09, this.handGun.muzzle * 0.8).applyMatrix4(this.handRoot.matrix); } }
   /** A point on the first-person weapon, in the world. */
   private handWorld(p: P3) { return new THREE.Vector3(...p).applyMatrix4(this.handRoot.matrixWorld).applyQuaternion(this.cam.quaternion).add(this.cam.position); }

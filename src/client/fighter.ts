@@ -14,6 +14,7 @@ import { ease } from './rig.ts';
 import { Kick } from './sway.ts';
 
 export interface Pose {
+  /** The place is smooth already, steps included. */ even?: boolean;
   x: number; y: number; z: number; yaw: number; pitch: number; alive: boolean; ground: boolean; using: boolean; gold: boolean; carrier: boolean; weapon: number; reloading?: boolean; slide?: boolean; sprint?: boolean; blind?: boolean; guard?: boolean; dash?: boolean;
   /** Standing around with the weapon lowered, as in the menu. */
   calm?: boolean;
@@ -87,6 +88,8 @@ export class FighterView {
   /** Frees what belongs to this figure alone. The models are shared and stay. */
   dispose() { this.group.removeFromParent(); this.shadow.geometry.dispose(); (this.flat.material as THREE.Material).dispose(); this.parts.dispose(); this.gun?.dispose(); const m = this.tag?.material; m?.map?.dispose(); m?.dispose(); }
   get pace() { return this.speed; }
+  /** Metres per second along each axis. Up is only counted in the air. */
+  get moving() { return { x: this.vx, y: this.fallV, z: this.vz }; }
   /** Counts every time a foot lands, for the sound of steps. */
   footfalls = 0;
   /** Whoever is far away is drawn with fewer corners: 0 close up, 1 at some distance, 2 far away. */
@@ -141,7 +144,7 @@ export class FighterView {
   update(p: Pose, dt: number, bigHead: boolean, moon: boolean) {
     const q = this.parts, t = (this.time += dt), { g, p: at, off: bone } = this; this.arm(p); const gun = this.gun!;
     // On stairs the feet jump from step to step. The figure glides over them.
-    const rise = p.y - this.wasY; if (p.ground && this.air < 0.3 && Math.abs(rise) > 0.06 && Math.abs(rise) < 0.7) this.stair -= rise; this.stair *= Math.exp(-dt * 14);
+    const rise = p.y - this.wasY; if (!p.even && p.ground && this.air < 0.3 && Math.abs(rise) > 0.06 && Math.abs(rise) < 0.7) this.stair -= rise; this.stair *= Math.exp(-dt * 14);
     this.group.position.set(p.x, p.y + this.stair, p.z);
     if (Number.isNaN(this.lx)) { this.lx = p.x; this.lz = p.z; }
     if (dt > 0) { let vx = (p.x - this.lx) / dt, vz = (p.z - this.lz) / dt; const v = Math.hypot(vx, vz), lim = v > 21 ? 0 : 1; vx *= lim; vz *= lim; const e = ease(14, dt); this.vx += (vx - this.vx) * e; this.vz += (vz - this.vz) * e; this.lx = p.x; this.lz = p.z; }

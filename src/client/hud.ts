@@ -145,10 +145,15 @@ export class Hud {
     const box = $('koby'); clearTimeout(this.byT); box.hidden = i < 0; if (i < 0) return; const right = el('div', 'with'); right.append(picture(this.cause(w)), el('small', '', `${t(causeName(w))} · ${t('{n} health left', { n: hp })}`));
     const mid = this.who(i); mid.prepend(el('small', 'kob', t('Knocked out by'))); box.replaceChildren(this.badge(i, true), mid, right); this.byT = window.setTimeout(() => { box.hidden = true; }, 4500);
   }
-  private seen = -1;
+  onWatch = (_: 1 | -1) => {}; onWatchView = () => {}; private seen = -1; private watchFirst = false;
+  /** Names the view that the button next to a watched team-mate changes to. */
+  watchView(first: boolean) { this.watchFirst = first; const b = document.getElementById('specview'); if (b) { b.textContent = t(first ? '3rd' : '1st'); b.setAttribute('aria-label', t(first ? 'Switch to third person' : 'Switch to first person')); } }
   /** The team-mate the camera follows after a knockout, or -1. */
   watching(i: number, hp = 0) {
-    const box = $('spec'); if (i !== this.seen) { this.seen = i; box.hidden = i < 0; if (i < 0) return; const mid = this.who(i); mid.prepend(el('small', 'kob', t('Watching'))); const bar = el('div', 'bar'); bar.append(el('i')); mid.append(bar); box.replaceChildren(this.badge(i, true), mid); }
+    const box = $('spec'); if (i !== this.seen) { this.seen = i; box.hidden = i < 0; if (i < 0) return; const mid = this.who(i); mid.prepend(el('small', 'kob', t('Watching'))); const bar = el('div', 'bar'); bar.append(el('i')); mid.append(bar);
+      const button = (text: string, label: string, on: () => void) => { const b = el('button', '', text); b.setAttribute('aria-label', label); b.addEventListener('pointerdown', (e) => { e.stopPropagation(); on(); }); return b; };
+      const view = button('', '', () => this.onWatchView()); view.id = 'specview';
+      box.replaceChildren(button('‹', t('Previous player'), () => this.onWatch(-1)), this.badge(i, true), mid, button('›', t('Next player'), () => this.onWatch(1)), view, el('p', '', t('Click or A and D: another player, V: camera'))); this.watchView(this.watchFirst); }
     if (i >= 0) { const w = `${hp}%`, u = box.querySelector<HTMLElement>('.bar i')!; if (u.style.width !== w) u.style.width = w; }
   }
 
