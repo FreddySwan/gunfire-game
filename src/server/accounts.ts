@@ -5,7 +5,7 @@ import { mkdirSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { CLASSES, SQUAD_SIZE, WIN_ROUNDS, cleanLook, type Look } from '../sim/config.ts';
+import { BASIC, SCORE_GOAL, cleanLook, type Look } from '../sim/config.ts';
 import { act, readProfile, reward, today, type Action, type Profile, type Tally } from '../sim/items.ts';
 import { BOT_NAMES } from '../sim/people.ts';
 import { cleanName } from '../sim/room.ts';
@@ -24,18 +24,19 @@ const MAX_HASHING = 4, MAX_FAILS = 10, MAX_FAILS_IP = 40, MAX_FAILS_NAME = 60, F
 export function fold(name: string) { return name.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim(); }
 const digest = (key: string) => createHash('sha256').update(key).digest('hex');
 
-/** Nobody finishes a round faster than this: the weapon choice, the walk to the other squad and the pause after it. */
-const MIN_ROUND = 12_000, MAX_MATCH = 2 * 60 * 60_000;
+/** What can happen in a minute at most: knockouts, times knocked out, points taken. */
+const MOST = { ko: 20, out: 12, goals: 6 }, MAX_MINUTES = 30, MAX_MATCH = 2 * 60 * 60_000;
 /** What was done as which class. Together it can never be more than the whole match. */
-function byClass(v: unknown, all: { rounds: number; ko: number; goals: number }): number[][] | undefined {
-  if (!Array.isArray(v) || v.length !== CLASSES.length || !v.every((q) => Array.isArray(q) && q.length === 3 && q.every((n) => Number.isInteger(n) && n >= 0))) return undefined;
-  const sum = (k: number) => (v as number[][]).reduce((s, q) => s + q[k], 0); return sum(0) <= all.rounds && sum(1) <= all.ko && sum(2) <= all.goals ? (v as number[][]) : undefined;
+function byClass(v: unknown, all: { mins: number; ko: number; goals: number }): number[][] | undefined {
+  if (!Array.isArray(v) || v.length !== BASIC || !v.every((q) => Array.isArray(q) && q.length === 3 && q.every((n) => Number.isInteger(n) && n >= 0))) return undefined;
+  const sum = (k: number) => (v as number[][]).reduce((s, q) => s + q[k], 0); return sum(0) <= all.mins && sum(1) <= all.ko && sum(2) <= all.goals ? (v as number[][]) : undefined;
 }
 /** Reads a result sent by a browser and refuses what the rules of a match do not allow. */
 export function botTally(v: unknown): Tally | null {
-  const o = Object(v) as Record<string, unknown>, whole = (q: unknown, lo: number, hi: number): q is number => Number.isInteger(q) && (q as number) >= lo && (q as number) <= hi;
-  if (!whole(o.rounds, WIN_ROUNDS, 2 * WIN_ROUNDS - 1) || !whole(o.ko, 0, o.rounds * SQUAD_SIZE) || !whole(o.goals, 0, o.rounds) || !(o.out === undefined || whole(o.out, 0, o.rounds))) return null;
-  return { ko: o.ko, out: o.out as number | undefined, goals: o.goals, rounds: o.rounds, won: o.won === true, cls: byClass(o.cls, o as { rounds: number; ko: number; goals: number }) };
+  const o = Object(v) as Record<string, unknown>, whole = (q: unknown, hi: number): q is number => Number.isInteger(q) && (q as number) >= 0 && (q as number) <= hi;
+  if (!whole(o.mins, MAX_MINUTES) || !o.mins) return null; const n = o.mins + 1;
+  if (!whole(o.ko, Math.min(SCORE_GOAL, n * MOST.ko)) || !whole(o.goals, n * MOST.goals) || !(o.out === undefined || whole(o.out, n * MOST.out))) return null;
+  return { ko: o.ko, out: o.out as number | undefined, goals: o.goals, mins: o.mins, won: o.won === true, cls: byClass(o.cls, { mins: o.mins, ko: o.ko, goals: o.goals }) };
 }
 
 /** Counts events per key and forgets them after `window` ms. */
@@ -128,7 +129,7 @@ export class Accounts {
   beginBots(id: number, now = Date.now()) { this.db.prepare('INSERT INTO bot_matches (account, started) VALUES (?, ?) ON CONFLICT (account) DO UPDATE SET started = excluded.started').run(id, now); }
   endBots(id: number, v: unknown, now = Date.now()) {
     const row = this.db.prepare('DELETE FROM bot_matches WHERE account = ? RETURNING started').get(id), m = botTally(v), took = now - Number(row?.started);
-    return row && m && took >= m.rounds * MIN_ROUND && took < MAX_MATCH ? this.reward(id, m) : { r: null, p: null };
+    return row && m && took >= m.mins * 58_000 && took < MAX_MATCH ? this.reward(id, m) : { r: null, p: null };
   }
   logout(key: string | null) { if (key) this.db.prepare('DELETE FROM sessions WHERE key = ?').run(digest(key)); }
   setLook(id: number, look: unknown) { this.db.prepare('UPDATE accounts SET look = ? WHERE id = ?').run(JSON.stringify(cleanLook(look)), id); }

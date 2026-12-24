@@ -1,5 +1,5 @@
 // Bot decisions. Each bot produces the same command a human client sends.
-import { ASSAULT, BTN, ENGINEER, EYE, HEAVY, LIVE_TIME, MEDIC, NADES, NADE_BITS, NADE_GRAVITY, OFFERS, RAIDER, SENTRY, SNIPER, WEAPONS } from './config.ts';
+import { BASIC, BTN, CLASSES, EYE, NADES, NADE_BITS, NADE_GRAVITY, SENTRY, SKILLS, WEAPONS } from './config.ts';
 import type { Cmd } from './move.ts';
 import { angDiff, lowOf, veiled, type Fighter, type World } from './world.ts';
 
@@ -9,65 +9,41 @@ const SKILL = [
   { react: 0.26, err: 0.028, turn: 10, burst: 0.8 },
 ];
 
-/** The site bots attack this round is shared by the squad. Two groups get their own way there, `via` a cell or -1. */
-const plans = new WeakMap<World, { round: number; site: number; via: number[] }>();
-function planOf(w: World) {
-  let p = plans.get(w);
-  if (!p || p.round !== w.round) { const site = w.rand() < 0.5 ? 0 : 1; p = { round: w.round, site, via: [0, 1].map(() => detour(w, site)) }; plans.set(w, p); }
-  return p;
-}
-
-/** A place that makes the walk to a site different without making it much longer. */
-function detour(w: World, site: number) {
-  if (w.rand() < 0.25) return -1;
-  const m = w.map, [x, z] = m.spawns[RAIDER][1], from = m.cellAt(x, z), to = m.distanceField(m.siteCells[site][0]), straight = to[from];
-  const ways = m.crateSpots.map(([a, b]) => m.cellAt(a, b)).filter((c) => to[c] > 5 && m.distanceField(c)[from] + to[c] < straight * 1.5 + 4);
-  return ways.length ? w.pick(ways) : -1;
-}
-
-const callouts = new WeakMap<World, { squad: number; site: number; t: number }>();
-
 export class Brain {
   private yaw = 0; private pitch = 0; private foe = -1; private seenT = 0; private lostT = 9; private lookT = 0;
-  private goal = -1; private holdT = 0; private strafe = 1; private strafeT = 0; private ex = 0; private ey = 0; private errT = 0;
-  private stuckT = 0; private px = 0; private pz = 0; private sideT = 0; private post = 0; private wait = 0;
-  private alarm: { x: number; z: number; t: number } | null = null; private pickAt = 0; private nadeT = 0; private viaDone = false; private skillT = 0;
+  private goal = -1; private holdT = 0; private aim = -1; private aimT = 0; private stayT = 0; private strafe = 1; private strafeT = 0; private ex = 0; private ey = 0; private errT = 0;
+  private stuckT = 0; private px = 0; private pz = 0; private sideT = 0; private wait = 0;
+  private alarm: { x: number; z: number; t: number } | null = null; private nadeT = 0; private skillT = 0;
 
-  newRound(w: World, f: Fighter) {
-    this.yaw = f.yaw; this.pitch = 0; this.foe = -1; this.goal = -1; this.holdT = 0; this.alarm = null; this.seenT = 0; this.lostT = 9;
-    this.post = f.id % 4 === 3 ? 2 : f.id % 2;
-    this.viaDone = false; this.nadeT = 3 + w.rand() * 5; this.skillT = 2 + w.rand() * 6; this.wait = w.rand() * 1.5; this.pickAt = 1 + w.rand() * 3;
+  /** Starts a new life. */
+  wake(w: World, f: Fighter) {
+    this.yaw = f.yaw; this.pitch = 0; this.foe = -1; this.goal = -1; this.aim = -1; this.stayT = 0; this.holdT = 0; this.alarm = null; this.seenT = 0; this.lostT = 9;
+    this.nadeT = 3 + w.rand() * 5; this.skillT = 2 + w.rand() * 6; this.wait = w.rand() * (w.phase === 'live' ? 0.4 : 1.5);
   }
-  replan() { this.goal = -1; this.holdT = 0; }
+  /** Chooses a class for the next life. Usually takes the best one it can pay for, sometimes saves. */
+  dress(w: World, f: Fighter) {
+    const rich = CLASSES.map((c, i) => (c.price && c.price <= f.points ? i : -1)).filter((i) => i >= 0), i = rich.length && w.rand() < 0.4 ? rich[rich.length - 1] : Math.floor(w.rand() * BASIC);
+    w.chooseClass(f, i, Math.floor(w.rand() * CLASSES[i].arms.length));
+  }
+  /** Somebody took a point. */
+  replan() { this.aimT = Math.min(this.aimT, 0.5); }
   onHurt(by: Fighter) { this.alarm = { x: by.x, z: by.z, t: 1.5 }; }
 
   think(w: World, f: Fighter, dt: number): Cmd {
     const c: Cmd = { seq: 0, mx: 0, mz: 0, yaw: this.yaw, pitch: this.pitch, ay: this.yaw, ap: this.pitch, b: 0, rt: 0 };
-    if (w.phase === 'draw') {
-      if (f.picked < 0 && (this.pickAt -= dt) <= 0) {
-        w.chooseCard(f, Math.floor(w.rand() * 3));
-        // Usually spends on the best thing it can afford, sometimes saves.
-        const can = OFFERS.map((o, i) => (o.price <= f.points ? i : -1)).filter((i) => i >= 0);
-        if (can.length && w.rand() < 0.65) w.chooseOffer(f, can[can.length - 1]);
-      }
-      return c;
-    }
-    if (!f.alive || w.phase === 'done') return c;
+    if (w.phase !== 'live') return c;
+    if (!f.alive) { if (!f.ready) { this.dress(w, f); w.deploy(f, this.landing(w, f)); } return c; }
     if ((this.wait -= dt) > 0) return c;
 
     const sk = SKILL[w.difficulty] ?? SKILL[1], gun = WEAPONS[f.weapon];
     const seen = this.look(w, f, dt), foe = seen ?? this.sentry(w, f); this.nadeT -= dt; this.skillT -= dt; if (!seen && foe) this.seenT += dt;
     let wantYaw = this.yaw, wantPitch = 0, gx = f.x, gz = f.z, moving = false;
 
-    const using = w.canUse(f);
-    const urgent = using && (!foe || (using === 'disarm' && w.bomb.t < 9) || f.using > 1.8);
-    if (urgent) {
-      c.b |= BTN.use;
-    } else if (foe) {
+    if (foe) {
       const dx = foe.x - f.x, dz = foe.z - f.z, d = Math.hypot(dx, dz);
       if ((this.errT -= dt) <= 0) {
         this.errT = 0.25 + w.rand() * 0.3;
-        const calm = Math.hypot(f.vx, f.vz) < 1.5 ? 0.7 : w.roleOf(f.squad) !== RAIDER ? 0.88 : 1;
+        const calm = Math.hypot(f.vx, f.vz) < 1.5 ? 0.7 : 1;
         const e = sk.err * calm * (1 + 1 / (0.6 + this.seenT));
         this.ex = (w.rand() - 0.5) * 2 * e; this.ey = (w.rand() - 0.5) * e;
       }
@@ -91,7 +67,7 @@ export class Brain {
         // Holding: watch the way the other side comes from.
         if ((this.lookT -= dt) <= 0) {
           this.lookT = 1.2 + w.rand() * 1.8;
-          const [sx, sz] = w.map.spawns[1 - w.roleOf(f.squad)][1], [nx, nz] = w.map.nextStep(f.x, f.z, w.map.cellAt(sx, sz));
+          const [sx, sz] = w.map.spawns[1 - f.squad][1], [nx, nz] = w.map.nextStep(f.x, f.z, w.map.cellAt(sx, sz));
           this.ex = Math.atan2(-(nx - f.x), -(nz - f.z)) + (w.rand() - 0.5) * 1.6;
         }
         wantYaw = this.ex;
@@ -105,7 +81,7 @@ export class Brain {
     c.yaw = c.ay = this.yaw; c.pitch = c.ap = this.pitch;
 
     this.grenade(w, f, seen, c);
-    if (f.cool <= 0 && this.skillT <= 0 && w.phase === 'live' && !urgent) { this.skillT = 0.4 + w.rand() * 0.6; if (this.wants(w, f, seen, moving)) c.b |= BTN.skill; }
+    if (f.cool <= 0 && this.skillT <= 0) { this.skillT = 0.4 + w.rand() * 0.6; if (this.wants(w, f, seen, moving)) c.b |= BTN.skill; }
 
     if (moving) {
       const a = angDiff(Math.atan2(-(gx - f.x), -(gz - f.z)), this.yaw);
@@ -118,7 +94,7 @@ export class Brain {
       // Wait for burning sauce on the way to die down instead of walking into it.
       const ax = f.x + ((gx - f.x) / (Math.hypot(gx - f.x, gz - f.z) || 1)) * 1.6, az = f.z + ((gz - f.z) / (Math.hypot(gx - f.x, gz - f.z) || 1)) * 1.6;
       const burns = (x: number, z: number) => w.zones.some((q) => q.kind === 'sauce' && w.fighters[q.by].squad !== f.squad && Math.hypot(q.x - x, q.z - z) < q.r + 0.4);
-      if (burns(ax, az) && !burns(f.x, f.z) && w.bomb.state !== 'planted') c.mx = c.mz = 0;
+      if (burns(ax, az) && !burns(f.x, f.z)) c.mx = c.mz = 0;
       // Spread out from team-mates walking the same line.
       for (const o of w.fighters) if (o !== f && o.alive && o.squad === f.squad && o.id < f.id && Math.hypot(o.x - f.x, o.z - f.z) < 1.2) { c.mx *= 0.5; c.mz *= 0.5; }
     }
@@ -133,18 +109,19 @@ export class Brain {
 
   /** Whether this is a good moment for the skill of the class. */
   private wants(w: World, f: Fighter, foe: Fighter | null, moving: boolean) {
-    if (f.cls === ASSAULT) return foe ? f.hurtT < 1 || w.rand() < 0.25 : false;
-    if (f.cls === MEDIC) return w.mates(f).some((o) => o.alive && o.hp < 60 && Math.hypot(o.x - f.x, o.z - f.z) < 3.5);
-    if (f.cls === ENGINEER) return foe ? this.seenT > 0.3 && w.rand() < 0.5 : !moving && w.phaseT < LIVE_TIME - 14 && w.rand() < 0.4;
-    if (f.cls === SNIPER) return !foe && w.foes(f).some((o) => Math.hypot(o.x - f.x, o.z - f.z) < 26);
-    return f.cls === HEAVY && !!foe && f.hurtT < 1;
+    const skill = SKILLS[CLASSES[f.cls].skill].id;
+    if (skill === 'dash') return foe ? f.hurtT < 1 || w.rand() < 0.25 : false;
+    if (skill === 'heal') return w.mates(f).some((o) => o.alive && o.hp < 60 && Math.hypot(o.x - f.x, o.z - f.z) < 3.5);
+    if (skill === 'sentry') return foe ? this.seenT > 0.3 && w.rand() < 0.5 : !moving && w.rand() < 0.4;
+    if (skill === 'scan') return !foe && w.foes(f).some((o) => Math.hypot(o.x - f.x, o.z - f.z) < 26);
+    return !!foe && f.hurtT < 1;
   }
 
   private pickSide(w: World) { return w.rand() < 0.5 ? -1 : 1; }
 
-  /** Throws whatever fits the moment: something that hurts at a known enemy, cover or glitter before entering a site. */
+  /** Throws whatever fits the moment: something that hurts at a known enemy, cover or glitter before entering a point. */
   private grenade(w: World, f: Fighter, foe: Fighter | null, c: Cmd) {
-    if (this.nadeT > 0 || w.phase !== 'live' || c.b & BTN.use) return;
+    if (this.nadeT > 0) return;
     const throwAt = (x: number, y: number, z: number, kinds: string[]) => {
       const d = Math.hypot(x - f.x, z - f.z), have = NADES.map((n, i) => i).filter((i) => f.nades[i] > 0 && kinds.includes(NADES[i].id));
       if (d < 6.5 || d > 20 || !have.length) return;
@@ -156,14 +133,14 @@ export class Brain {
     if (foe) { if (w.rand() < 0.3) throwAt(foe.x, foe.y, foe.z, ['jar', 'sauce', 'glitter']); return; }
     // Somebody just went behind a corner.
     if (this.foe >= 0 && this.lostT < 1.5 && this.alarm) { if (w.rand() < 0.4) throwAt(this.alarm.x, w.map.floorAt(this.alarm.x, this.alarm.z), this.alarm.z, ['jar', 'sauce']); return; }
-    if (w.roleOf(f.squad) === RAIDER && w.bomb.state !== 'planted' && w.rand() < 0.5) { const s = w.map.sites[planOf(w).site]; throwAt((s.x0 + s.x1) / 2, w.map.floorAt((s.x0 + s.x1) / 2, (s.z0 + s.z1) / 2), (s.z0 + s.z1) / 2, ['flour', 'glitter']); }
+    const p = w.map.points[this.aim]; if (p && w.flags[this.aim].owner === 1 - f.squad && w.rand() < 0.4) throwAt(p.x, w.map.floorAt(p.x, p.z), p.z, ['flour', 'glitter']);
   }
 
   /** Nearest visible enemy, or null. Keeps a target for a moment after losing it. */
   private look(w: World, f: Fighter, dt: number): Fighter | null {
     if (f.blindT > 0.3) { this.seenT = 0; return null; }
-    const fog = w.twistIs('brine') ? 15 : 60, clouds = w.clouds();
-    let best: Fighter | null = null, bd = fog;
+    const clouds = w.clouds();
+    let best: Fighter | null = null, bd = 60;
     for (const o of w.foes(f)) {
       const d = Math.hypot(o.x - f.x, o.z - f.z);
       if (d >= bd) continue;
@@ -175,8 +152,6 @@ export class Brain {
     if (best) {
       if (best.id !== this.foe) { this.foe = best.id; this.seenT = 0; }
       this.seenT += dt; this.lostT = 0;
-      const site = w.map.nearSite(best.x, best.z);
-      if (w.mates(best).filter((o) => o.alive && Math.hypot(o.x - best.x, o.z - best.z) < 14).length > 1) callouts.set(w, { squad: f.squad, site, t: w.t });
       return best;
     }
     if (this.foe >= 0 && (this.lostT += dt) < 1.2) { const o = w.fighters[this.foe]; if (o.alive) this.alarm = { x: o.x, z: o.z, t: 1 }; }
@@ -184,55 +159,49 @@ export class Brain {
     return null;
   }
 
+  /** Where this bot wants to be: near points that are not theirs, or that somebody is taking from them, and not all at the same one. */
+  private plan(w: World, f: Fighter, from: (point: number) => number) {
+    let best = 0, low = Infinity;
+    w.flags.forEach((q, k) => {
+      const mates = w.fighters.filter((o) => o !== f && !o.human && o.squad === f.squad && o.alive && o.brain.aim === k).length, foes = q.n[1 - f.squad], ours = q.owner === f.squad;
+      // Steps on the way, plus what speaks against it.
+      const cost = from(k) + mates * (ours ? 22 : 11) + (ours ? (foes ? 0 : 55) : 0) - (this.aim === k ? 8 : 0) + w.rand() * 14;
+      if (cost < low) { low = cost; best = k; }
+    });
+    return best;
+  }
+  /** Where to come back: the point of ours that is closest to where it is needed, or the base. */
+  private landing(w: World, f: Fighter) {
+    const ways = [-1, ...w.flags.keys()].filter((k) => w.canSpawn(f.squad, k)), at = (k: number) => (k < 0 ? w.map.cellAt(...w.map.spawns[f.squad][0]) : w.map.points[k].cell);
+    const far = (from: number, k: number) => w.map.distanceField(w.map.points[k].cell)[at(from)], goal = this.plan(w, f, (k) => Math.min(...ways.map((q) => far(q, k))));
+    return ways.reduce((a, b) => (far(b, goal) < far(a, goal) ? b : a));
+  }
+
   private objective(w: World, f: Fighter, dt: number): number {
-    const b = w.bomb, raider = w.roleOf(f.squad) === RAIDER, here = w.map.cellAt(f.x, f.z);
-    this.holdT -= dt;
+    const here = w.map.cellAt(f.x, f.z);
+    this.holdT -= dt; this.stayT -= dt;
+    // Detour for a crate that is close by.
+    for (const c of w.crates) if (c.y < 3 && (c.id + f.id) % 2 === 0 && w.pathLength(f, c.x, c.z) < 9) return w.map.cellAt(c.x, c.z);
 
-    if (b.state === 'planted') {
-      if (!raider) return w.map.cellAt(b.x, b.z);
-      return this.hold(w, here, () => near(w, b.x, b.z));
-    }
-    if (raider && b.state === 'dropped') {
-      const mates = w.mates(f).filter((o) => o.alive && !o.human);
-      mates.sort((p, q) => w.pathLength(p, b.x, b.z) - w.pathLength(q, b.x, b.z));
-      if (mates[0] === f) return w.map.cellAt(b.x, b.z);
-    }
-    // Detour for a crate that is close by, unless carrying.
-    if (b.by !== f.id) for (const c of w.crates) if (c.y < 3 && (c.id + f.id) % 2 === 0 && w.pathLength(f, c.x, c.z) < 9) return w.map.cellAt(c.x, c.z);
-
-    // Nearly out: fetch an ammo box unless carrying the beacon.
-    if (b.by !== f.id && (f.slot > 0 || f.ammo + f.spare < w.magOf(f))) {
+    // Nearly out: fetch an ammo box.
+    if (f.slot > 0 || f.ammo + f.spare < w.magOf(f)) {
       let best = -1, bd = 40;
       w.map.ammoSpots.forEach(([x, z], i) => { const d = w.boxes[i] > 0 ? 99 : w.pathLength(f, x, z); if (d < bd) { bd = d; best = i; } });
       if (best >= 0) return w.map.cellAt(...w.map.ammoSpots[best]);
     }
 
-    if (raider) {
-      const via = planOf(w).via[f.id % 2];
-      if (!this.viaDone && via >= 0 && w.phaseT > LIVE_TIME * 0.45 && w.map.distanceField(via)[here] > 3) return via;
-      this.viaDone = true;
-      // One Raider without the beacon wanders through mid to split the defence.
-      const cells = this.post === 2 && b.by !== f.id && w.phaseT > LIVE_TIME * 0.5 ? w.map.midCells : w.map.siteCells[planOf(w).site];
-      return this.hold(w, here, () => w.pick(cells));
-    }
-    // Wardens rotate when a team-mate runs into the carrier's group.
-    const call = callouts.get(w);
-    if (call && call.squad === f.squad && w.t - call.t < 6 && call.site !== this.post) { this.post = call.site; this.goal = -1; }
-    return this.hold(w, here, () => w.pick(this.post === 2 ? w.map.midCells : w.map.siteCells[this.post]));
+    // Somebody who is taking a point sees it through, and one in four stays a while to guard it.
+    const at = w.map.pointAt(f.x, f.z), q = w.flags[at]; let stay = q && at === this.aim && (q.owner !== f.squad || q.n[1 - f.squad] > 0);
+    if (q && at === this.aim && !stay && this.stayT < -30) this.stayT = f.id % 4 === 3 ? 14 + w.rand() * 14 : 0;
+    stay ||= at === this.aim && this.stayT > 0;
+    if (!stay && ((this.aimT -= dt) <= 0 || this.aim < 0)) { this.aimT = 6 + w.rand() * 6; const old = this.aim; this.aim = this.plan(w, f, (k) => w.map.distanceField(w.map.points[k].cell)[here]); if (this.aim !== old) { this.goal = -1; this.stayT = -99; } }
+    return this.hold(w, here, () => w.pick(w.map.points[this.aim].cells));
   }
 
   /** Walk to a cell, stay a few seconds, then choose another. */
   private hold(w: World, here: number, next: () => number) {
     if (this.goal < 0 || (here === this.goal && this.holdT <= 0)) { this.goal = next(); this.holdT = 1e9; }
-    if (here === this.goal && this.holdT > 1e6) this.holdT = 3 + w.rand() * 5;
+    if (here === this.goal && this.holdT > 1e6) this.holdT = 2 + w.rand() * 4;
     return this.goal;
   }
-}
-
-function near(w: World, x: number, z: number) {
-  const cells = w.map.openCells(x - 11, z - 11, x + 11, z + 11).filter((c) => {
-    const [cx, cz] = w.map.cellCenter(c);
-    return w.map.canSee(cx, w.map.floorAt(cx, cz) + EYE, cz, x, w.map.floorAt(x, z) + 0.6, z);
-  });
-  return cells.length ? w.pick(cells) : w.map.cellAt(x, z);
 }
