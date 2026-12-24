@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { VAULT, WEAPONS, type Look, type Role } from '../sim/config.ts';
 import type { Gear } from '../sim/items.ts';
 import { clamp, over, ramp, type P3 } from './anim.ts';
-import { bonesOf, clips, gripAt, legFor, limb, makeFighter, reachFor, type Limb, type Rigged } from './body.ts';
+import { FIRST, bonesOf, clips, gripAt, legFor, limb, makeFighter, reachFor, type Limb, type Rigged } from './body.ts';
 import { LITTER, type Fx } from './fx.ts';
 import { GOLDEN, Gun } from './guns.ts';
 import { dutyOf, footAt, hipsAt, kneeSide, strideOf } from './gait.ts';
@@ -70,8 +70,8 @@ export class FighterView {
   /** Turns and places of all joints in the space of the figure. */
   private g = Array.from({ length: COUNT }, () => new THREE.Quaternion()); private p = Array.from({ length: COUNT }, () => new THREE.Vector3()); private off: THREE.Vector3[]; private rested = 0; private level = 0;
 
-  constructor(readonly role: Role, look: Look, blob: THREE.Material, readonly gear: Gear = []) {
-    this.parts = makeFighter(role, look, gear); this.group.add(this.parts.root); this.parts.root.rotation.order = 'YXZ'; const rest = bonesOf(role);
+  constructor(readonly role: Role, look: Look, blob: THREE.Material, readonly gear: Gear = [], best = FIRST) {
+    this.parts = makeFighter(role, look, gear, best); this.group.add(this.parts.root); this.parts.root.rotation.order = 'YXZ'; const rest = bonesOf(role);
     this.limbs = { R: limb(rest, 1), L: limb(rest, -1) }; this.legs = { R: limb(rest, 1, true), L: limb(rest, -1, true) }; this.off = rest.map((q, i) => { const u = UP[i]; return u < 0 ? new THREE.Vector3(...q) : new THREE.Vector3(q[0] - rest[u][0], q[1] - rest[u][1], q[2] - rest[u][2]); }); this.rested = rest[J.LeftFoot][1];
     this.shadow = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 1.1).rotateX(-Math.PI / 2), blob); this.shadow.position.y = 0.03; this.group.add(this.shadow);
     const { skin, lods } = this.parts; this.flat = new THREE.SkinnedMesh(lods[2], shadowMat.clone()); this.flat.bind(skin.skeleton, new THREE.Matrix4()); this.flat.boundingSphere = skin.boundingSphere; this.flat.boundingBox = skin.boundingBox; this.flat.renderOrder = 1; this.parts.root.add(this.flat);

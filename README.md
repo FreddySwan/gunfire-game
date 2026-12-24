@@ -139,6 +139,8 @@ Seven weapons are shared, and each side has two of its own: Buzzsaw and Lance fo
 
 Players choose a hat, face, skin and detail colour. The server checks the choice and shares it with the room.
 
+Tap a skin or a piece of clothing in the inventory, the shop or a case to see it in 3D: drag to turn it, pinch or scroll to come closer, move it with two fingers or the right mouse button, tap twice to start over. Clothes are shown on the player's own figure. `src/client/preview.ts` draws one thing at a time with the renderer and canvas of the game and frees it when the card closes or a match starts. The handling is in `src/client/turn.ts`.
+
 Matches give experience, coins and sometimes a case or a skin. Coins come only from playing and are spent in the shop. Everything is listed in `src/sim/items.ts` with its rank and odds. Skins change looks only, never damage or speed. Skins for the melee weapon can also turn it into a knife, a machete, an axe or a curved blade. For logged-in players the server picks every drop and keeps the inventory; the offline build keeps it in the browser.
 
 Matches against bots run on the player's device, so they never wait for the network. The server notes when such a match starts, checks that the result is possible for the time it took, and pays it once. A cheater could still send an invented result, which is acceptable because items change looks only.

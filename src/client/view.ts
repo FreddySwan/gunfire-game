@@ -313,6 +313,10 @@ export class Stage {
     const v = this.sun.copy(SUN).multiplyScalar(200).add(this.cam.position).project(this.cam), ahead = v.z < 1 && this.fog.far > 100;
     p.finish(ahead ? this.sunAt.set(v.x * 0.5 + 0.5, v.y * 0.5 + 0.5) : null, this.hurt, this.grey, this.time);
   }
+  /** Draws something else instead of the map, with the same finish. */
+  show(scene: THREE.Scene, cam: THREE.Camera, dt: number) {
+    this.time += dt; paintTime(this.time); const p = this.post; this.renderer.setRenderTarget(p?.target ?? null); this.renderer.clear(); this.renderer.render(scene, cam); p?.finish(null, 0, 0, this.time);
+  }
   /** The weapon in view is drawn in the space of the camera, so sun and sky turn around it. Under a roof or behind a wall it loses the sun. */
   private lightHands(dt: number) {
     const c = this.cam.position, q = this.spin.copy(this.cam.quaternion).invert(); this.key.position.copy(SUN).applyQuaternion(q); this.fill.position.set(0, 1, 0).applyQuaternion(q); this.hands.environmentRotation.setFromQuaternion(q);
@@ -337,6 +341,8 @@ export class Thumbs {
   constructor(private r: THREE.WebGLRenderer) {
     this.scene.add(new THREE.HemisphereLight('#fff', '#c9a87a', LITE ? 2.6 : 0.9)); const l = new THREE.DirectionalLight('#fff', LITE ? 2.4 : 3); l.position.set(2, 3, 1); this.scene.add(l);
   }
+  /** What the models reflect. There once the first picture was made. */
+  get sky() { return this.scene.environment; }
   private shoot(key: string, make: () => THREE.Object3D, frame: (box: THREE.Box3) => void) {
     const have = this.done.get(key); if (have) return have;
     const r = this.r, W = 280, H = 140;
