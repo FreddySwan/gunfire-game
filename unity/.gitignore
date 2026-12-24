@@ -1,0 +1,16 @@
+Library/
+Temp/
+Logs/
+UserSettings/
+obj/
+build/
+*.csproj
+*.sln
+*.slnx
+Assets/Resources/Baked/
+Assets/Resources/Baked.meta
+Assets/Icons/
+Assets/Icons.meta
+Assets/Settings/
+Assets/Settings.meta
+.utmp/

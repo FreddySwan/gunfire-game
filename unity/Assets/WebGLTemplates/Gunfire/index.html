@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<title>Gunfire на Unity</title>
+<meta name="claude:search" content="A playable trial of the team shooter Gunfire made with the Unity engine: one desert map, one class, five capture points and bots eight against eight, with touch buttons or a keyboard and mouse. A frame counter is always on the screen.">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<style>
+html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; background: #14170f; color: #ece6d3; font: 17px/1.4 system-ui, sans-serif; touch-action: none; -webkit-user-select: none; user-select: none; }
+canvas { position: fixed; inset: 0; display: block; width: 100%; height: 100%; outline: none; touch-action: none; }
+#cover { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 16px; padding: 16px; text-align: center; background: #14170f; }
+h1 { margin: 0; font-size: 34px; line-height: 1.1; }
+p { margin: 0; max-width: 34em; }
+#bar { width: min(320px, 80vw); height: 6px; background: #2c3325; }
+#fill { width: 0; height: 100%; background: #e9a92c; }
+button { min-height: 52px; padding: 0 36px; border: 0; background: #e9a92c; color: #14170f; font: 800 20px system-ui, sans-serif; }
+button:focus-visible { outline: 3px solid #ece6d3; }
+[hidden] { display: none !important; }
+#turn { display: none; color: #e9a92c; }
+@media (orientation: portrait) and (pointer: coarse) { #turn { display: block; } }
+</style>
+</head>
+<body>
+<canvas id="unity-canvas" tabindex="-1"></canvas>
+<div id="cover">
+	<h1>Gunfire на Unity</h1>
+	<p>Пробна гра для порівняння: одна мапа, один клас, боти 8 на 8.</p>
+	<p id="turn">Поверніть телефон боком</p>
+	<div id="bar"><div id="fill"></div></div>
+	<p id="say" role="status">Завантаження…</p>
+	<button id="go" hidden>Грати</button>
+</div>
+<script src="Build/{{{ LOADER_FILENAME }}}"></script>
+<script>
+{
+	const $ = (id) => document.getElementById(id), gl = document.createElement('canvas').getContext('webgl2');
+	const fail = (e) => { $('cover').hidden = false; $('bar').hidden = $('go').hidden = true; $('say').textContent = `Не вдалося запустити гру: ${e && e.message || e}`; };
+	// Computers read one kind of packed pictures, phones the other
+	const kind = gl && gl.getExtension('WEBGL_compressed_texture_s3tc') ? 'dxt' : 'astc';
+	gl?.getExtension('WEBGL_lose_context')?.loseContext();
+	const data = `Build/${kind}.data`, code = 'Build/{{{ CODE_FILENAME }}}', ready = {}, got = {}, all = {}, type = { [data]: 'application/octet-stream', [code]: 'application/wasm' };
+	// Both large files lie on the server packed with gzip, with .bin added to their names. The browser unpacks them while they arrive.
+	const load = async (name) => {
+		const r = await fetch(`${name}.bin`);
+		if (!r.ok) throw new Error(`${name}: ${r.status}`);
+		all[name] = +r.headers.get('content-length') || 11e6;
+		const count = new TransformStream({ transform(part, to) {
+			got[name] = (got[name] || 0) + part.length;
+			const sum = (o) => Object.values(o).reduce((a, b) => a + b, 0), k = Math.min(1, sum(got) / sum(all));
+			$('fill').style.width = `${k * 100}%`; $('say').textContent = `Завантаження… ${Math.round(k * 100)} %`;
+			to.enqueue(part);
+		} });
+		ready[name] = await new Response(r.body.pipeThrough(count).pipeThrough(new DecompressionStream('gzip'))).blob();
+	};
+	const start = () => {
+		// The engine asks for its files by name and gets the unpacked ones
+		const real = window.fetch;
+		window.fetch = (what, ...more) => {
+			const name = [data, code].find((n) => String(what.url || what).endsWith(n));
+			if (!name || !ready[name]) return real(what, ...more);
+			const b = ready[name]; delete ready[name];
+			return Promise.resolve(new Response(b, { headers: { 'Content-Type': type[name], 'Content-Length': b.size } }));
+		};
+		return createUnityInstance($('unity-canvas'), {
+			dataUrl: data, frameworkUrl: 'Build/{{{ FRAMEWORK_FILENAME }}}', codeUrl: code,
+			streamingAssetsUrl: 'StreamingAssets', companyName: 'Gunfire', productName: 'Gunfire Unity', productVersion: '{{{ PRODUCT_VERSION }}}',
+			matchWebGLToCanvasSize: true, devicePixelRatio: window.devicePixelRatio,
+		}).then((u) => { window.unity = u; $('cover').hidden = true; $('unity-canvas').focus(); });
+	};
+	if (!gl) fail('цей браузер не підтримує WebGL 2');
+	else if (!window.DecompressionStream) fail('цей браузер застарий, потрібна новіша версія');
+	else Promise.all([load(data), load(code)]).then(() => {
+		$('say').textContent = 'Гру завантажено'; $('bar').hidden = true; $('go').hidden = false;
+		// Browsers allow sound and the full screen only after a tap
+		$('go').onclick = async () => {
+			$('go').hidden = true; $('say').textContent = 'Починаємо…';
+			try { await document.documentElement.requestFullscreen?.(); await screen.orientation?.lock?.('landscape'); } catch { /* an iPhone allows neither */ }
+			requestAnimationFrame(() => setTimeout(() => start().catch(fail), 30));
+		};
+	}, fail);
+}
+</script>
+</body>
+</html>

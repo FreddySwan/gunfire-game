@@ -1,0 +1,203 @@
+using System;
+using UnityEngine;
+
+namespace Gunfire
+{
+    [Flags]
+    public enum Keys { None = 0, Fire = 1, Jump = 2, Reload = 4, Toss = 16, Zoom = 32, Slide = 64, Skill = 2048, Crouch = 4096, Swap = 8192 }
+
+    /// One person in the match, moved by a player or a bot. Follows src/sim/move.ts of the browser game.
+    public class Fighter
+    {
+        public const float Radius = 0.45f, Eye = 1.5f, Walk = 5.4f, Gravity = 18, DashCool = 7;
+        /// How far away a jump turns into a vault, where it ends behind the fence, and how long it takes.
+        const float Reach = 1.35f, Past = 0.8f;
+        public const float Vault = 0.6f;
+
+        // What somebody wants to do in one step
+        public float mx, mz, aimYaw, aimPitch;
+        public Keys keys;
+
+        public int id, squad;
+        public string name = "";
+        public bool human;
+        public Brain brain;
+
+        public float x, y, z, vx, vy, vz, yaw, pitch;
+        /// Where it was one step ago, for drawing between two steps.
+        public Vector3 was;
+        public float wasYaw, wasPitch;
+        public bool ground = true;
+        bool held;
+        public float slide, run, crouch, vault, cool, dash;
+
+        public float hp = 100;
+        public bool alive = true, ready;
+        public int slot, at = -1, frags = 1, kills, deaths;
+        public readonly int[] ammo = new int[2], spare = new int[2];
+        public float reload, fire, heat, rush, safe, hurt = 9, down, toss;
+        float ledge;
+
+        public Vector3 Place => new Vector3(x, y, z);
+        public float Low => Mathf.Max(slide > 0 ? 0.55f : 0, crouch * 0.55f);
+        public Vector3 EyeAt => new Vector3(x, y + Eye - Low, z);
+        public float Sprint => Mathf.Clamp01((run - 0.5f) / 0.35f);
+        public bool Has(Keys k) => (keys & k) != 0;
+
+        public void Born()
+        {
+            vx = vy = vz = slide = run = crouch = vault = cool = dash = 0;
+            ground = true;
+        }
+
+        /// Height of the floor under a body, or -1 when something is in the way.
+        float Under(Valley v, float px, float pz, float feet)
+        {
+            ledge = 0;
+            int c = v.CellAt(px, pz);
+            if (c >= 0 && v.easy[c] != 0) return v.floors[c];
+            float top = 0;
+            bool blocked = false;
+            for (int j = Mathf.FloorToInt((pz - Radius) / 2); j <= Mathf.FloorToInt((pz + Radius) / 2); j++)
+                for (int i = Mathf.FloorToInt((px - Radius) / 2); i <= Mathf.FloorToInt((px + Radius) / 2); i++)
+                {
+                    float high = i < 0 || j < 0 || i >= v.w || j >= v.h ? Valley.Wall : v.heights[j * v.w + i];
+                    if (high == 0) continue;
+                    float dx = Mathf.Clamp(px, i * 2f, i * 2f + 2) - px, dz = Mathf.Clamp(pz, j * 2f, j * 2f + 2) - pz;
+                    if (dx * dx + dz * dz >= Radius * Radius) continue;
+                    if (high == Valley.Wall || high > feet + Valley.Step) { blocked = true; ledge = Mathf.Max(ledge, high); }
+                    else top = Mathf.Max(top, high);
+                }
+            return blocked ? -1 : top;
+        }
+
+        /// Whether a step runs into a fence. Moving away from one is always possible.
+        bool Fenced(Valley v, float nx, float nz)
+        {
+            int c = v.CellAt(nx, nz);
+            if (c >= 0 && v.easy[c] != 0) return false;
+            if (!v.FenceNear(nx, nz, 0.36f) || y >= v.fenceTop) return false;
+            return v.fenceD < Num.Long(v.fenceAt.x - x, v.fenceAt.y - z) - 1e-6f;
+        }
+
+        /// Starts a vault when there is a fence ahead with room behind it.
+        bool Over(Valley v, float dx, float dz)
+        {
+            for (int k = 0; k < 2; k++)
+            {
+                if (!v.FenceNear(x + dx * 0.8f * k, z + dz * 0.8f * k, Reach)) continue;
+                bool along = v.fenceX;
+                float top = v.fenceTop, way = along ? v.fenceAt.y - z : v.fenceAt.x - x, d = Mathf.Abs(way);
+                float nx = along ? 0 : way < 0 ? -1 : 1, nz = along ? way < 0 ? -1 : 1 : 0;
+                if (d > Reach || d < 0.05f || dx * nx + dz * nz < 0.45f || top - y > 1.2f || top - y < 0.2f) continue;
+                if (!v.FenceNear(x + nx * d, z + nz * d, 0.3f) || v.fenceX != along) continue;
+                float far = d + Past, tx = x + nx * far, tz = z + nz * far;
+                if (Mathf.Abs(v.FloorAt(tx, tz) - v.FloorAt(x, z)) > Valley.Step) continue;
+                if (Under(v, x + nx * d, z + nz * d, y) < 0 || Under(v, tx, tz, y) < 0 || v.FenceNear(tx, tz, 0.36f)) continue;
+                vault = Vault;
+                vx = nx * far / Vault;
+                vz = nz * far / Vault;
+                vy = run = crouch = dash = 0;
+                ground = false;
+                slide = Mathf.Min(0, slide);
+                return true;
+            }
+            return false;
+        }
+
+        static float Arc(float k) => 0.62f * Mathf.Sin(Mathf.PI * Mathf.Clamp01(k));
+
+        public void Move(Valley v, float speed, bool frozen, float dt)
+        {
+            float ix = frozen ? 0 : mx, iz = frozen ? 0 : mz, m = Num.Long(ix, iz);
+            if (m > 1) { ix /= m; iz /= m; }
+            float s = Mathf.Sin(yaw), k = Mathf.Cos(yaw);
+
+            if (vault > 0)
+            {
+                cool = Mathf.Max(0, cool - dt);
+                held = Has(Keys.Jump);
+                float ax = x + vx * dt, az = z + vz * dt, from = 1 - vault / Vault;
+                vault -= dt;
+                if (vault < 1e-6f) vault = 0;
+                if (Under(v, ax, az, y) < 0) { vault = vx = vz = 0; return; }
+                x = ax;
+                z = az;
+                y = Mathf.Max(v.FloorAt(ax, az), y + Arc(1 - vault / Vault) - Arc(from));
+                return;
+            }
+
+            // Running straight ahead without shooting turns into a sprint
+            bool straight = m > 0.9f && iz > 0.6f && !Has(Keys.Fire | Keys.Zoom | Keys.Crouch) && !frozen;
+            run = straight ? Mathf.Min(0.85f, run + dt) : 0;
+            crouch = Mathf.Clamp01(crouch + (Has(Keys.Crouch) && ground ? dt : -dt) / 0.16f);
+            float pace = Walk * speed * (1 + Sprint * 0.25f) * (1 - 0.52f * crouch);
+            float tx = (ix * k - iz * s) * pace, tz = (-ix * s - iz * k) * pace, want = Num.Long(tx, tz);
+
+            if (slide > 0)
+            {
+                slide -= dt;
+                if (slide <= 0 || frozen || !ground) slide = -1.1f;
+            }
+            else if (slide < 0) slide = Mathf.Min(0, slide + dt);
+            float fast = Num.Long(vx, vz);
+            if (Has(Keys.Slide) && slide == 0 && ground && !frozen && fast > 3.6f)
+            {
+                float go = 9.4f * Mathf.Clamp(speed, 0.8f, 1.25f);
+                slide = 0.65f;
+                vx = (want > 1 ? tx / want : vx / fast) * go;
+                vz = (want > 1 ? tz / want : vz / fast) * go;
+            }
+
+            cool = Mathf.Max(0, cool - dt);
+            if (dash > 0)
+            {
+                dash -= dt;
+                if (dash <= 1e-6f || frozen) { dash = 0; vx *= 0.4f; vz *= 0.4f; }
+            }
+            if (Has(Keys.Skill) && cool <= 0 && !frozen)
+            {
+                vx = (want > 1 ? tx / want : -s) * 17;
+                vz = (want > 1 ? tz / want : -k) * 17;
+                dash = 0.2f;
+                cool = DashCool;
+                slide = Mathf.Min(0, slide);
+            }
+
+            float floorHere = v.FloorAt(x, z), a = dash > 0 ? 0 : Mathf.Min(1, dt * (slide > 0 ? 1.5f : ground ? 14 : 3.5f));
+            vx += (tx - vx) * a;
+            vz += (tz - vz) * a;
+
+            bool jump = !frozen && Has(Keys.Jump), stood = ground;
+            if (jump && (!held || !ground) && Over(v, want > 0.5f ? tx / want : -s, want > 0.5f ? tz / want : -k)) { held = true; return; }
+            if (jump && !held && ground) { vy = 6.9f; ground = false; }
+            held = jump;
+
+            float wall = 0, nx = x + vx * dt;
+            if (Under(v, nx, z, y) >= 0 && !Fenced(v, nx, z)) x = nx;
+            else
+            {
+                if (Mathf.Abs(tx) > 1) wall = Mathf.Max(wall, ledge);
+                vx = 0;
+            }
+            float nz = z + vz * dt;
+            if (Under(v, x, nz, y) >= 0 && !Fenced(v, x, nz)) z = nz;
+            else
+            {
+                if (Mathf.Abs(tz) > 1) wall = Mathf.Max(wall, ledge);
+                vz = 0;
+            }
+            // Pull up onto a ledge when jumping against it
+            float rise = wall - y;
+            if (!ground && vy < 3.2f && wall > 0 && wall - floorHere <= 2.21f && wall < 3.7f && rise > Valley.Step && rise <= 1.35f)
+                vy = Mathf.Sqrt(2 * Gravity * (rise + 0.12f));
+
+            if (dash > 0 && vy <= 0) vy = 0;
+            else vy -= Gravity * dt;
+            y += vy * dt;
+            float f = Mathf.Max(0, Under(v, x, z, y - vy * dt));
+            if (vy <= 0 && (y <= f || (stood && ground && y - f <= Valley.Step))) { y = f; vy = 0; ground = true; }
+            else ground = false;
+        }
+    }
+}
