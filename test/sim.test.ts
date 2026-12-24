@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { BTN, CLASSES, NADE_BITS, SKILLS, SLOT_BITS, SQUAD_SIZE, OFFERS, TICK, WEAPONS, WIN_ROUNDS, loadTime, workTime } from '../src/sim/config.ts';
 import { MAPS, WALL } from '../src/sim/map.ts';
 import { moveBody, type Body } from '../src/sim/move.ts';
-import { World, veiled } from '../src/sim/world.ts';
+import { World, lowOf, veiled } from '../src/sim/world.ts';
 
 function rng(seed: number) {
   return () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
@@ -110,7 +110,7 @@ describe('grenades', () => {
     f.jarT = 0; w.apply(f, cmd(1), TICK); run(w, 2); expect(w.zones.map((q) => q.kind)).toEqual(['flour']);
   });
   it('dazzles whoever looks at the glitter most', () => {
-    const w = live(), f = w.fighters[0], a = w.fighters[FOE], b = w.fighters[FOE2]; Object.assign(a, { x: LANE.x - 2, z: LANE.z - 17, yaw: Math.PI }); Object.assign(b, { x: LANE.x + 1, z: LANE.z - 17, yaw: 0 });
+    const w = live(), f = w.fighters[0], a = w.fighters[FOE], b = w.fighters[FOE2]; Object.assign(a, { x: LANE.x - 2, z: LANE.z - 17, yaw: Math.PI }); Object.assign(b, { x: LANE.x + 1, z: LANE.z - 17, yaw: 0 }); (w.map as unknown as { edges: Uint8Array }).edges.fill(0); // A barrier stands in this lane
     w.apply(f, cmd(2, { ap: -0.35 }), TICK); let top = [0, 0]; for (let i = 0; i < 60; i++) { w.step(); top = [Math.max(top[0], a.blindT), Math.max(top[1], b.blindT)]; }
     expect(top[0]).toBeGreaterThan(1.2); expect(top[1]).toBeLessThan(top[0]);
   });
@@ -154,7 +154,7 @@ describe('skills', () => {
 
 describe('moving', () => {
   const env = { speed: 1, gravity: 18, jumps: 1, frozen: false }, go = (b = 0, o = {}) => ({ seq: 0, mx: 0, mz: 1, yaw: 0, pitch: 0, ay: 0, ap: 0, b, rt: 0, ...o });
-  const body = (x: number, z: number, y = 0): Body => ({ x, y, z, vx: 0, vy: 0, vz: 0, ground: true, jumps: 0, held: false, slide: 0, run: 0, cool: 0, dash: 0 });
+  const body = (x: number, z: number, y = 0): Body => ({ x, y, z, vx: 0, vy: 0, vz: 0, ground: true, jumps: 0, held: false, slide: 0, run: 0, crouch: 0, vault: 0, cool: 0, dash: 0 });
   const map = MAPS[5], v = (b: Body) => Math.hypot(b.vx, b.vz);
   it('builds up a sprint that a shot ends, and slides faster than it runs', () => {
     const b = body(13, 47); for (let i = 0; i < 40; i++) moveBody(map, b, go(), env, TICK);
@@ -175,9 +175,43 @@ describe('moving', () => {
   });
 });
 
+describe('crouching and fences', () => {
+  const env = { speed: 1, gravity: 18, jumps: 1, frozen: false }, go = (b = 0, o = {}) => ({ seq: 0, mx: 0, mz: 1, yaw: 0, pitch: 0, ay: 0, ap: 0, b, rt: 0, ...o });
+  const body = (x: number, z: number, y = 0): Body => ({ x, y, z, vx: 0, vy: 0, vz: 0, ground: true, jumps: 0, held: false, slide: 0, run: 0, crouch: 0, vault: 0, cool: 0, dash: 0 });
+  /** A fence that runs from west to east on the ground, with floor to run up from the south. */
+  const fence = (solid: boolean) => { for (const m of MAPS) for (const f of m.fences) if (f.side === 'n' && f.solid === solid && !m.floor[f.y * m.w + f.x]) return { m, x: (f.x + 0.5) * 2, z: f.y * 2 }; throw new Error('no fence'); };
+  it('gets down, slows down and stands up again', () => {
+    const { m, x, z } = fence(true), b = body(x, z + 3); for (let i = 0; i < 12; i++) moveBody(m, b, go(BTN.crouch, { mz: -0.3 }), env, TICK); expect(b.crouch).toBe(1); expect(lowOf(b)).toBeCloseTo(0.55);
+    for (let i = 0; i < 12; i++) moveBody(m, b, go(BTN.crouch, { mz: 0, mx: i % 6 < 3 ? 1 : -1 }), env, TICK); expect(Math.hypot(b.vx, b.vz)).toBeLessThan(2.7);
+    for (let i = 0; i < 12; i++) moveBody(m, b, go(0, { mz: 0 }), env, TICK); expect(b.crouch).toBe(0);
+  });
+  it('stops at a fence when walking, and vaults it from both sides', () => {
+    for (const solid of [true, false]) for (const way of [1, -1]) {
+      const { m, x, z } = fence(solid), b = body(x, z + way * 1.8), o = { mz: way };
+      for (let i = 0; i < 40; i++) moveBody(m, b, go(0, o), env, TICK); expect((b.z - z) * way).toBeGreaterThan(0.3); expect((b.z - z) * way).toBeLessThan(0.7);
+      let top = 0, n = 0; do { moveBody(m, b, go(n ? 0 : BTN.jump, { mz: n ? 0 : way }), env, TICK); top = Math.max(top, b.y); } while (++n < 40 && (b.vault > 0 || !b.ground));
+      expect(top).toBeGreaterThan(0.5); expect((b.z - z) * way).toBeLessThan(-0.7); expect(b.y).toBe(0); expect(n).toBeLessThan(24);
+    }
+  });
+  it('jumps on the spot when it looks away from the fence', () => { const { m, x, z } = fence(true), b = body(x, z + 0.8); moveBody(m, b, go(BTN.jump, { mz: 0, yaw: Math.PI }), env, TICK); expect(b.vault).toBe(0); expect(b.vy).toBeGreaterThan(5); });
+  it('stops shots with a barrier, but not with rails or above it', () => {
+    const a = fence(true), r = fence(false), hit = a.m.raycast(a.x, 0.8, a.z + 1, 0, 0, -1, 1.9)!; expect(hit.t).toBeCloseTo(1); expect(hit.nz).toBe(1); expect(a.m.raycast(a.x, 0.8, a.z - 1, 0, 0, 1, 1.9)!.nz).toBe(-1);
+    expect(a.m.raycast(a.x, 1.3, a.z + 1, 0, 0, -1, 1.9)).toBeNull(); expect(r.m.raycast(r.x, 0.8, r.z + 1, 0, 0, -1, 1.9)).toBeNull();
+  });
+  it('hides whoever crouches behind a barrier', () => {
+    const { m, x, z } = fence(true), w = new World(names, 1, rng(5), m); while (w.phase !== 'live') w.step(); w.twist = 0; w.crates = [];
+    for (const f of w.fighters) { f.human = true; f.queue = []; f.trail = []; f.x = f.z = -50; } const a = w.fighters[0], b = w.fighters[FOE], cmd = { seq: 0, mx: 0, mz: 0, yaw: 0, pitch: 0, ay: 0, ap: -0.05, b: BTN.fire, rt: 1e9 };
+    for (const crouch of [1, 0]) { Object.assign(a, { x, z: z + 1.9, y: 0 }); Object.assign(b, { x, z: z - 0.7, y: 0, hp: 100, armor: 0, crouch, trail: [] }); w.arm(a, WEAPONS.findIndex((g) => g.id === 'ghost'), false); a.fireT = 0; w.apply(a, cmd, TICK); if (crouch) expect(b.hp).toBe(100); else expect(b.hp).toBeLessThan(100); }
+  });
+  it('puts fences on every map, and bots get over them', () => {
+    for (const m of MAPS) expect(new Set(m.fences.map((f) => f.solid)).size, m.name).toBe(2);
+    let n = 0; const w = new World(names, 1, rng(9), MAPS[0]), was = w.fighters.map(() => 0); for (let i = 0; i < 30 * 240; i++) { w.step(); w.events = []; w.fighters.forEach((f, k) => { if (f.vault > 0 && !was[k]) n++; was[k] = f.vault; }); } expect(n).toBeGreaterThan(3);
+  });
+});
+
 describe('ground', () => {
   const env = { speed: 1, gravity: 18, jumps: 1, frozen: false }, still = { seq: 0, mx: 0, mz: 0, yaw: 0, pitch: 0, ay: 0, ap: 0, b: 0, rt: 0 };
-  const at = (x: number, z: number): Body => ({ x, y: 0, z, vx: 5, vy: 0, vz: 0, ground: true, jumps: 0, held: false, slide: 0, run: 0, cool: 0, dash: 0 });
+  const at = (x: number, z: number): Body => ({ x, y: 0, z, vx: 5, vy: 0, vz: 0, ground: true, jumps: 0, held: false, slide: 0, run: 0, crouch: 0, vault: 0, cool: 0, dash: 0 });
   it('slides on ice and launches from pads', () => {
     const peak = MAPS[2], [ix, iy, iw, ih] = peak.ice[0], wet = at((ix + iw / 2) * 2, (iy + ih / 2) * 2), dry = at((ix + iw / 2) * 2, (iy + ih / 2) * 2);
     const c = peak.heights.findIndex((_, n) => [0, 1, 2, 3].every((k) => peak.open(n + k) && !peak.ground[n + k] && !peak.floor[n + k])); [dry.x, dry.z] = peak.cellCenter(c);

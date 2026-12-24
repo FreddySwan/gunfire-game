@@ -94,7 +94,11 @@ There are six maps, each about 140 to 190 metres across, with long lanes, side a
 
 ## Moving and grenades
 
-Running straight ahead turns into a sprint, C or the slide button slides under shots, and jumping at a tall crate climbs it. Everybody starts a round with a frag grenade, a smoke grenade (blocks sight, for bots too), a flashbang (blinds whoever looks at it) and an incendiary (burning floor). Hold the button to see the path, let go to throw. Helping with a knockout and several knockouts in a row give extra match points.
+Running straight ahead turns into a sprint, C or the slide button slides under shots, and jumping at a tall crate climbs it. Standing or walking, the same key crouches while it is held, and the button crouches until it is tapped again. Crouching makes people smaller, slower, quieter and more accurate (`CROUCH` in `src/sim/config.ts`).
+
+Jumping close to a fence vaults it (`VAULT`, and `vault()` in `src/sim/move.ts`). Nobody can shoot during a vault. Fences stand on the edge between two cells. Rails let bullets and looks through, concrete barriers stop both and hide whoever crouches behind them. `grow()` puts them on every map, and a plan can add its own in `fences`. Bots vault too, when that is shorter than the way around.
+
+Everybody starts a round with a frag grenade, a smoke grenade (blocks sight, for bots too), a flashbang (blinds whoever looks at it) and an incendiary (burning floor). Hold the button to see the path, let go to throw. Helping with a knockout and several knockouts in a row give extra match points.
 
 The interface is in English and Ukrainian. It follows the browser's language, and the menu has a switch. Texts are in `src/client/i18n.ts`, and a test fails when one is missing.
 

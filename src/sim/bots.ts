@@ -1,5 +1,5 @@
 // Bot decisions. Each bot produces the same command a human client sends.
-import { BASIC, BTN, CLASSES, EYE, NADES, NADE_BITS, NADE_GRAVITY, SENTRY, SKILLS, WEAPONS } from './config.ts';
+import { BASIC, BTN, CLASSES, CROUCH, EYE, NADES, NADE_BITS, NADE_GRAVITY, SENTRY, SKILLS, WEAPONS } from './config.ts';
 import type { Cmd } from './move.ts';
 import { angDiff, lowOf, veiled, type Fighter, type World } from './world.ts';
 
@@ -11,7 +11,7 @@ const SKILL = [
 
 export class Brain {
   private yaw = 0; private pitch = 0; private foe = -1; private seenT = 0; private lostT = 9; private lookT = 0;
-  private goal = -1; private holdT = 0; private aim = -1; private aimT = 0; private stayT = 0; private strafe = 1; private strafeT = 0; private ex = 0; private ey = 0; private errT = 0;
+  private goal = -1; private holdT = 0; private aim = -1; private aimT = 0; private stayT = 0; private strafe = 1; private strafeT = 0; private duck = false; private ex = 0; private ey = 0; private errT = 0;
   private stuckT = 0; private px = 0; private pz = 0; private sideT = 0; private wait = 0;
   private alarm: { x: number; z: number; t: number } | null = null; private nadeT = 0; private skillT = 0;
 
@@ -55,7 +55,8 @@ export class Brain {
       if (this.seenT > sk.react && off < 0.12 && d < reach && w.rand() < sk.burst) c.b |= BTN.fire;
       // Keep a comfortable distance while side-stepping.
       const like = close ? 0 : gun.kind === 'honk' ? 4 : gun.range < 20 ? 6 : gun.pellets > 1 ? 5 : gun.zoom > 2 ? 24 : 12;
-      if ((this.strafeT -= dt) <= 0) { this.strafeT = 0.5 + w.rand() * 0.9; this.strafe = this.pickSide(w); const r = w.rand(); if (r < 0.08) c.b |= BTN.jump; else if (r < 0.2 && d > 5) c.b |= BTN.slide; }
+      if ((this.strafeT -= dt) <= 0) { this.strafeT = 0.5 + w.rand() * 0.9; this.strafe = this.pickSide(w); const r = w.rand(); if (r < 0.08) c.b |= BTN.jump; else if (r < 0.2 && d > 5) c.b |= BTN.slide; this.duck = r > 0.7 && d > 9 && !close && w.map.canSee(f.x, f.y + EYE - CROUCH.low, f.z, foe.x, foe.y + 1.1, foe.z); }
+      if (this.duck) c.b |= BTN.crouch;
       // With only the wrench left there is one way to win: run up to them.
       if (close) { c.mx = d > 4 ? this.strafe * 0.35 : 0; c.mz = d > 1.4 ? 1 : 0; } else { c.mx = this.strafe * 0.75; c.mz = d > like + 3 ? 0.7 : d < like - 4 ? -0.6 : 0; }
     } else {
@@ -84,6 +85,8 @@ export class Brain {
     if (f.cool <= 0 && this.skillT <= 0) { this.skillT = 0.4 + w.rand() * 0.6; if (this.wants(w, f, seen, moving)) c.b |= BTN.skill; }
 
     if (moving) {
+      // A fence on the way is vaulted.
+      const l = Math.hypot(gx - f.x, gz - f.z) || 1; if (w.map.fenceNear(f.x + ((gx - f.x) / l) * 0.5, f.z + ((gz - f.z) / l) * 0.5, 0.5)) c.b |= BTN.jump;
       const a = angDiff(Math.atan2(-(gx - f.x), -(gz - f.z)), this.yaw);
       c.mz = Math.cos(a); c.mx = -Math.sin(a);
       if ((this.stuckT += dt) > 0.8) {
@@ -146,7 +149,7 @@ export class Brain {
       if (d >= bd) continue;
       const a = Math.abs(angDiff(Math.atan2(-(o.x - f.x), -(o.z - f.z)), this.yaw));
       if (a > (o.id === this.foe ? 2 : 1.05) && d > 3) continue;
-      if (!w.map.canSee(f.x, f.y + EYE, f.z, o.x, o.y + 1.2 - lowOf(o), o.z) || veiled(clouds, f.x, f.y + EYE, f.z, o.x, o.y + 1, o.z)) continue;
+      if (!w.map.canSee(f.x, f.y + EYE - lowOf(f), f.z, o.x, o.y + 1.2 - lowOf(o), o.z) || veiled(clouds, f.x, f.y + EYE, f.z, o.x, o.y + 1, o.z)) continue;
       best = o; bd = d;
     }
     if (best) {

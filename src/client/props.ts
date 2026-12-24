@@ -30,7 +30,7 @@ export class Props {
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
     for (const t of list) {
       const id = this.mesh.addInstance(this.geo.get(t.model)![1]), k = t.size ?? 1; this.mesh.setMatrixAt(id, m4.compose(new THREE.Vector3(t.x, t.y, t.z), q.setFromAxisAngle(up, t.turn), typeof k === 'number' ? new THREE.Vector3(k, k, k) : new THREE.Vector3(...k)));
-      const item: Item = { id, x: t.x, z: t.z, r: t.model === 'bunker' ? 4 : 1, model: t.model, far: true, small: t.prop === undefined && t.model !== 'bunker' }; this.items.push(item); if (t.prop !== undefined) this.standing.set(t.prop, { item, whole: t.model, broken: t.broken! });
+      const item: Item = { id, x: t.x, z: t.z, r: t.model === 'bunker' ? 4 : 1, model: t.model, far: true, small: t.prop === undefined && t.model !== 'bunker' && t.model !== 'barrier' }; this.items.push(item); if (t.prop !== undefined) this.standing.set(t.prop, { item, whole: t.model, broken: t.broken! });
     }
     this.mesh.computeBoundingSphere();
   }

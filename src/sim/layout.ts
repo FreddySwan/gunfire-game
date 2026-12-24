@@ -1,5 +1,5 @@
 // Turns the compact plan of a map into its full size: everything moves apart, and cover fills the space in between.
-import type { MapDef, Prop, Rect, Cell } from './map.ts';
+import type { MapDef, Prop, Rect, Cell, Fence } from './map.ts';
 
 /** Fighters per squad that need a place to start. */
 const SPAWNS = 8;
@@ -7,6 +7,9 @@ const SPAWNS = 8;
 const AMMO_REACH = 24;
 /** How many cells of free floor have to lie between two groups of cover. */
 const APART = 3;
+
+/** One fence for this many cells of floor, at most. */
+const FENCE_SHARE = 75;
 
 /** Groups of cover: what stands where, seen from the first cell. */
 const GROUPS: [Prop, number, number][][] = [
@@ -84,5 +87,17 @@ export function grow(plan: MapDef, size: number): MapDef {
     for (const [p, i, j] of group) put(p, i, j);
   }
 
-  return { ...plan, size: [W, H], grown: size, open, blocks, alleys: [], raised, stairs, ice, props, points, spawns: spawns as [Cell[], Cell[]], crates, ammo, pads: (plan.pads ?? []).map(middle) };
+  // Fences come last, across whatever is still free. There is room on both sides, so they can be vaulted from either.
+  const fences: Fence[] = [...(plan.fences ?? [])], most = cells.length / FENCE_SHARE, spot = random([...plan.id].reduce((a, c) => a * 37 + c.charCodeAt(0), 11)), ends: Cell[] = []; let made = 0;
+  for (let n = cells.length - 1; n > 0; n--) { const k = Math.floor(spot() * (n + 1)); [cells[n], cells[k]] = [cells[k], cells[n]]; }
+  for (const long of [4, 3, 2]) for (const c of cells) {
+    if (made >= (most * (7 - long)) / 5) break;
+    const x = c % W, y = Math.floor(c / W), wide = ((x * 7 + y * 13) & 1) === 0, at = (n: number, side: number): Cell => (wide ? [x + n, y + side] : [x + side, y + n]);
+    if (ends.some(([a, b]) => Math.abs(a - x) + Math.abs(b - y) < 9)) continue;
+    let ok = true; for (let n = 0; ok && n < long; n++) for (const side of [-2, -1, 0, 1]) { const [i, j] = at(n, side); if (!free(i, j) || kept[j * W + i] || level[j * W + i] !== level[c]) { ok = false; break; } }
+    if (!ok) continue;
+    const solid = spot() < 0.5; made++; ends.push([x, y]); for (let n = 0; n < long; n++) { const [i, j] = at(n, 0); fences.push({ x: i, y: j, side: wide ? 'n' : 'w', solid }); }
+  }
+
+  return { ...plan, size: [W, H], grown: size, open, blocks, alleys: [], raised, stairs, ice, props, fences, points, spawns: spawns as [Cell[], Cell[]], crates, ammo, pads: (plan.pads ?? []).map(middle) };
 }

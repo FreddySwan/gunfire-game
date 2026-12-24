@@ -1,7 +1,7 @@
 // The authoritative match. No rendering, no networking, no timers of its own:
 // call step() at TICK and read the state back.
 import {
-  AMMO_RESPAWN, ASSIST_TIME, AURA, AUTO_DEPLOY, BARREL, BODY_R, BODY_TOP, BTN, BY_NADE, BY_SENTRY, CHAIN_TIME, CLASSES, CRATE_LOOT, DAZZLE, EYE, GRAVITY, GUARD, HEAD_R, HEAD_Y, HEAL_RATE, HOLD_EVERY, LUCK, MATCH_TIME, MEDIC, MELEE, NADES, NADE_BITS, NADE_GRAVITY,
+  AMMO_RESPAWN, ASSIST_TIME, AURA, AUTO_DEPLOY, BARREL, BODY_R, BODY_TOP, BTN, BY_NADE, BY_SENTRY, CHAIN_TIME, CLASSES, CRATE_LOOT, CROUCH, DAZZLE, EYE, GRAVITY, GUARD, HEAD_R, HEAD_Y, HEAL_RATE, HOLD_EVERY, LUCK, MATCH_TIME, MEDIC, MELEE, NADES, NADE_BITS, NADE_GRAVITY,
   POINT, POINTS, RAIDER, READY_TIME, RESPAWN_TIME, REST, SAFE_TIME, SCAN_RANGE, SCORE_GOAL, SENTRY, SKILLS, SLIDE, SLOT_BITS, SNIPER, SQUAD_SIZE, SWITCH_TIME, TICK, TOUGH, WARDEN, WEAPONS, ZONES, loadTime, lookSize, type Look,
 } from './config.ts';
 import { CELL, MAPS, type GameMap } from './map.ts';
@@ -52,7 +52,7 @@ const PI2 = Math.PI * 2;
 /** Longest delay that shots are corrected for: the trip to the server plus the client's playback delay. */
 const REWIND = 0.4;
 /** Where a grenade leaves the hand and how fast. The aiming line uses this too. */
-export function tossFrom(f: { x: number; y: number; z: number; vx: number; vz: number; slide: number }, yaw: number, pitch: number, speed: number) {
+export function tossFrom(f: { x: number; y: number; z: number; vx: number; vz: number; slide: number; crouch?: number }, yaw: number, pitch: number, speed: number) {
   const [dx, dy, dz] = dirOf(yaw, Math.min(1.4, pitch + 0.12));
   return { x: f.x + dx * 0.5, y: f.y + EYE - lowOf(f) + dy * 0.3, z: f.z + dz * 0.5, vx: dx * speed + f.vx * 0.4, vy: dy * speed + 1.5, vz: dz * speed + f.vz * 0.4 };
 }
@@ -69,13 +69,13 @@ export const dirOf = (yaw: number, pitch: number): [number, number, number] =>
   [-Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch)];
 /** Fire rate multiplier for weapons that speed up while the trigger is held. */
 export const rampOf = (w: { ramp?: boolean }, heat: number) => (w.ramp ? 0.7 + heat * 1.3 : 1);
-/** Shot spread right now. The crosshair shows this same number. `v` is ground speed in m/s. */
-export function spreadOf(w: { spread: number; run: number; bloom: number }, v: number, ground: boolean, zoom: boolean, heat: number) {
+/** Shot spread right now. The crosshair shows this same number. `v` is ground speed in m/s, `crouch` how far down the shooter is, from 0 to 1. */
+export function spreadOf(w: { spread: number; run: number; bloom: number }, v: number, ground: boolean, zoom: boolean, heat: number, crouch = 0) {
   const running = Math.max(0, Math.min(1, (v - 0.8) / 4));
-  return (w.spread * (1 + (w.run - 1) * running) * (1 + w.bloom * heat) + (ground || !w.spread ? 0 : 0.03)) * (zoom ? 0.55 : 1);
+  return (w.spread * (1 + (w.run - 1) * running) * (1 + w.bloom * heat) + (ground || !w.spread ? 0 : 0.03)) * (zoom ? 0.55 : 1) * (1 - (1 - CROUCH.calm) * crouch);
 }
-/** How far a sliding body is lowered. Eyes, head and body all go down by this much. */
-export const lowOf = (b: { slide: number }) => (b.slide > 0 ? SLIDE.low : 0);
+/** How far a sliding or crouching body is lowered. Eyes, head and body all go down by this much. */
+export const lowOf = (b: { slide: number; crouch?: number }) => Math.max(b.slide > 0 ? SLIDE.low : 0, (b.crouch ?? 0) * CROUCH.low);
 /** Whether a flour cloud hides one point from the other. Each cloud is x, y, z, radius. */
 export function veiled(clouds: readonly (readonly number[])[], ax: number, ay: number, az: number, bx: number, by: number, bz: number) {
   const dx = bx - ax, dy = by - ay, dz = bz - az, d2 = dx * dx + dy * dy + dz * dz || 1e-6;
@@ -106,7 +106,7 @@ export class World {
     for (let i = 0; i < SQUAD_SIZE * 2; i++) {
       this.fighters.push({
         id: i, squad: (i < SQUAD_SIZE ? 0 : 1), name: names[i], human: false, brain: new Brain(),
-        x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, ground: true, jumps: 0, held: false, slide: 0, run: 0, cool: 0, dash: 0, actT: 0,
+        x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, ground: true, jumps: 0, held: false, slide: 0, run: 0, crouch: 0, vault: 0, cool: 0, dash: 0, actT: 0,
         yaw: 0, pitch: 0, hp: 100, armor: 0, alive: true, weapon: 0, gold: false, look: [0, 0, 0, 0], gear: [], ammo: 0, spare: 0, heat: 0, slowT: 0, markT: 0, reloadT: 0, fireT: 0, packs: [], slot: 0, forced: false, cls: 0, arm: 0, nextCls: 0, nextArm: 0, base: [0, 0], downT: 0, ready: false, at: -1, safeT: 0,
         nades: NADES.map(() => 1), blindT: 0, hitBy: new Map(), chain: 0, chainT: 0, assists: 0, jarT: 0, rushT: 0, points: 0, kills: 0, deaths: 0, hurtT: 9,
         trail: [], queue: [], ack: 0, credit: 0,
@@ -145,7 +145,7 @@ export class World {
   private spawn(f: Fighter) {
     const at = this.canSpawn(f.squad, f.at) ? f.at : -1, [x, z] = at < 0 ? this.map.spawns[f.squad].reduce((a, b) => (this.crowd(b) < this.crowd(a) ? b : a)) : this.landing(f, at);
     Object.assign(f, {
-      x, z, y: this.map.floorAt(x, z), vx: 0, vy: 0, vz: 0, ground: true, jumps: 0, slide: 0, run: 0, cool: 0, dash: 0, actT: 0, yaw: this.map.spawnYaw(x, z), pitch: 0,
+      x, z, y: this.map.floorAt(x, z), vx: 0, vy: 0, vz: 0, ground: true, jumps: 0, slide: 0, run: 0, crouch: 0, vault: 0, cool: 0, dash: 0, actT: 0, yaw: this.map.spawnYaw(x, z), pitch: 0,
       hp: 100, alive: true, nades: NADES.map(() => 1), blindT: 0, chain: 0, chainT: 0, jarT: 0, rushT: 0, fireT: 0, hurtT: 9, trail: [], heat: 0, slowT: 0, markT: 0, downT: 0, ready: false, at: -1, safeT: this.phase === 'live' ? SAFE_TIME : 0,
     });
     f.hitBy.clear(); this.kit(f); f.brain.wake(this, f);
@@ -262,6 +262,8 @@ export class World {
 
   apply(f: Fighter, c: Cmd, dt: number) {
     if (!f.alive) return;
+    // Both hands are busy on a fence.
+    if (f.vault > 0) c = { ...c, b: c.b & ~(BTN.fire | BTN.jar | BTN.skill) };
     f.yaw = c.yaw; f.pitch = Math.max(-1.45, Math.min(1.45, c.pitch));
     f.jarT = Math.max(0, f.jarT - dt); f.fireT = Math.max(0, f.fireT - dt);
     const dash = f.dash; moveBody(this.map, f, c, this.envOf(f), dt); if (f.dash > dash) { f.actT = f.dash; this.emit('skill', { i: f.id, k: 0 }); }
@@ -317,7 +319,7 @@ export class World {
 
   private shoot(f: Fighter, c: Cmd) {
     const w = WEAPONS[f.weapon], power = f.gold ? 1.25 : 1;
-    const spread = spreadOf(w, Math.hypot(f.vx, f.vz), f.ground, (c.b & BTN.zoom) !== 0, f.heat);
+    const spread = spreadOf(w, Math.hypot(f.vx, f.vz), f.ground, (c.b & BTN.zoom) !== 0, f.heat, f.crouch);
     if (w.kind === 'lob') { this.emit('shot', { i: f.id, w: f.weapon, p: [] }); this.launch(f, { ...c, ay: c.ay + (this.rand() - 0.5) * 2 * spread, ap: c.ap + (this.rand() - 0.5) * 2 * spread }, w.shell ?? 21, w.dmg * power, 2.2, true, w.blast, w.burn); return; }
     if (w.kind === 'honk') { this.honk(f, c, w.dmg * power, w.range); return; }
     const p: number[] = [];
@@ -419,7 +421,7 @@ export class World {
       const wall = this.map.raycast(f.x, f.y + EYE, f.z, lx / d, ly / d, lz / d, d);
       if (wall) continue;
       const k = 1 - (d / range) * 0.6;
-      if (!this.guarded(o)) { o.vx += (lx / d) * 19 * k; o.vz += (lz / d) * 19 * k; o.vy = 5; o.ground = false; }
+      if (!this.guarded(o)) { o.vx += (lx / d) * 19 * k; o.vz += (lz / d) * 19 * k; o.vy = 5; o.ground = false; o.vault = 0; }
       this.hurt(o, f, dmg * k, false, o.x, o.y + 1, o.z);
     }
   }
@@ -500,7 +502,7 @@ export class World {
     for (const f of this.fighters) {
       if (!f.alive || (f.squad === this.fighters[j.by].squad && f.id !== j.by)) continue;
       const dx = j.x - f.x, dy = j.y - f.y - EYE, dz = j.z - f.z, d = Math.hypot(dx, dy, dz) || 0.1;
-      if (d > DAZZLE.range || !this.map.canSee(f.x, f.y + EYE, f.z, j.x, j.y + 0.1, j.z) || veiled(this.clouds(), f.x, f.y + EYE, f.z, j.x, j.y, j.z)) continue;
+      if (d > DAZZLE.range || !this.map.canSee(f.x, f.y + EYE - lowOf(f), f.z, j.x, j.y + 0.1, j.z) || veiled(this.clouds(), f.x, f.y + EYE, f.z, j.x, j.y, j.z)) continue;
       const [ax, ay, az] = dirOf(f.yaw, f.pitch), facing = (ax * dx + ay * dy + az * dz) / d;
       const t = DAZZLE.time * (facing > 0.45 ? 1 : facing > -0.1 ? 0.5 : 0.15) * (1 - (d / DAZZLE.range) * 0.5);
       f.blindT = Math.max(f.blindT, t);

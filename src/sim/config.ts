@@ -42,7 +42,7 @@ export const cleanLook = (v: unknown): Look => lookSize.map((n, i) => { const q 
 export const RAIDER = 0;
 export const WARDEN = 1;
 
-export const BTN = { fire: 1, jump: 2, reload: 4, jar: 16, zoom: 32, slide: 64, skill: 2048 } as const;
+export const BTN = { fire: 1, jump: 2, reload: 4, jar: 16, zoom: 32, slide: 64, skill: 2048, crouch: 4096 } as const;
 /** The kind of grenade travels in the bits above the buttons. */
 export const NADE_BITS = 7;
 /** Above those, the weapon to take out: 1 main, 2 pistol, 3 melee, 0 to keep the current one. */
@@ -51,6 +51,11 @@ export const SLOT_BITS = 9;
 /** Running straight ahead without shooting turns into a sprint after a moment. */
 export const SPRINT = { after: 0.5, ramp: 0.35, boost: 0.25 };
 export const SLIDE = { time: 0.65, wait: 1.1, speed: 9.4, need: 3.6, low: 0.55 };
+/** Crouching: how far the eyes, head and body go down, the share of running speed that is left, seconds to get down, and how much tighter shots are. */
+export const CROUCH = { low: 0.55, speed: 0.48, time: 0.16, calm: 0.7 };
+/** Fences between two cells. `reach` is how far away a jump turns into a vault, `past` where it ends behind the fence, `rise` how high the feet go. */
+export const FENCE = 1.05;
+export const VAULT = { time: 0.6, reach: 1.35, past: 0.8, rise: 0.62 };
 /** Tallest ledge, measured from the feet, that a jumping player pulls themselves onto. */
 export const LEDGE = 1.35;
 /** Health slowly comes back after a quiet moment, but never all of it. */

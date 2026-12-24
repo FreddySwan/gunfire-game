@@ -78,6 +78,11 @@ export function bend(s: P3, t: P3, pole: P3, a: number, b: number): P3 {
   return [s[0] + dx * along + px * out, s[1] + dy * along + py * out, s[2] + dz * along + pz * out];
 }
 
+/** Legs over a fence, `k` from 0 to 1: where the ankle is from the hips, to the right, up and forward. Both swing past on the right side, the right one first. */
+export const over = (k: number, right: boolean): P3 => path(k, right
+  ? [[0, [0.1, -0.86, 0.05]], [0.26, [0.34, -0.42, 0.22]], [0.48, [0.6, -0.08, 0.34]], [0.72, [0.26, -0.5, 0.5]], [1, [0.1, -0.86, 0.2]]]
+  : [[0, [-0.1, -0.84, -0.2]], [0.2, [-0.04, -0.72, -0.42]], [0.42, [0.24, -0.34, -0.14]], [0.6, [0.46, -0.1, 0.2]], [0.84, [0.02, -0.6, 0.26]], [1, [-0.1, -0.86, -0.02]]]);
+
 export const THIGH = 0.38, SHIN = 0.35, SOLE = 0.05;
 /** Height of the hips while standing. */
 export const HIP = THIGH + SHIN + SOLE;

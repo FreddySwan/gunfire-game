@@ -87,7 +87,7 @@ export class Room {
     const seq = num(c.seq, 0, 1e9);
     const last = f.queue.length ? f.queue[f.queue.length - 1].seq : f.ack;
     if (seq <= last) return;
-    f.queue.push({ seq, mx: num(c.mx, -1, 1), mz: num(c.mz, -1, 1), yaw: num(c.yaw, -1e4, 1e4), pitch: num(c.pitch, -1.5, 1.5), ay: num(c.ay, -1e4, 1e4), ap: num(c.ap, -1.5, 1.5), b: num(c.b, 0, 4095) | 0, rt: num(c.rt, 0, 1e9) });
+    f.queue.push({ seq, mx: num(c.mx, -1, 1), mz: num(c.mz, -1, 1), yaw: num(c.yaw, -1e4, 1e4), pitch: num(c.pitch, -1.5, 1.5), ay: num(c.ay, -1e4, 1e4), ap: num(c.ap, -1.5, 1.5), b: num(c.b, 0, 8191) | 0, rt: num(c.rt, 0, 1e9) });
     if (f.queue.length > BACKLOG) f.queue.splice(0, f.queue.length - BACKLOG);
   }
 
@@ -186,7 +186,7 @@ export class Room {
       n: this.tickN, t: +w.t.toFixed(3), ph: w.phase, pt: r2(Math.max(0, w.phaseT)), sc: w.score, win: w.winner, why: w.reason,
       f: w.fighters.map((f) => [
         f.id, r2(f.x), r2(f.y), r2(f.z), r2(f.yaw), r2(f.pitch), Math.ceil(f.hp), f.armor,
-        (f.alive ? FLAG.alive : 0) | (f.ground ? FLAG.ground : 0) | (f.safeT > 0 ? FLAG.safe : 0) | (f.reloadT > 0 ? FLAG.reloading : 0) | (f.gold ? FLAG.gold : 0) | (f.rushT > 0 ? FLAG.rush : 0) | (f.slowT > 0 ? FLAG.slow : 0) | (f.markT > 0 ? FLAG.marked : 0) | (f.slide > 0 ? FLAG.slide : 0) | (sprintOf(f) > 0.5 ? FLAG.sprint : 0) | (f.blindT > 0.5 ? FLAG.blind : 0) | (w.guarded(f) ? FLAG.guard : 0) | (f.dash > 0 ? FLAG.dash : 0),
+        (f.alive ? FLAG.alive : 0) | (f.ground ? FLAG.ground : 0) | (f.safeT > 0 ? FLAG.safe : 0) | (f.reloadT > 0 ? FLAG.reloading : 0) | (f.gold ? FLAG.gold : 0) | (f.rushT > 0 ? FLAG.rush : 0) | (f.slowT > 0 ? FLAG.slow : 0) | (f.markT > 0 ? FLAG.marked : 0) | (f.slide > 0 ? FLAG.slide : 0) | (sprintOf(f) > 0.5 ? FLAG.sprint : 0) | (f.blindT > 0.5 ? FLAG.blind : 0) | (w.guarded(f) ? FLAG.guard : 0) | (f.dash > 0 ? FLAG.dash : 0) | (f.crouch > 0.5 ? FLAG.crouch : 0) | (f.vault > 0 ? FLAG.vault : 0),
         f.weapon, f.kills, f.deaths, f.assists, Math.ceil((f.ammo / w.magOf(f)) * 10), f.cls,
       ]),
       j: w.jars.map((j) => [j.id, r2(j.x), r2(j.y), r2(j.z), j.kind]),
@@ -201,7 +201,7 @@ export class Room {
   private self(w: World, f: Fighter): Snap['me'] {
     const e = w.envOf(f);
     return {
-      ack: f.ack, x: f.x, y: f.y, z: f.z, vx: f.vx, vy: f.vy, vz: f.vz, ground: f.ground, jumps: f.jumps, held: f.held, slide: f.slide, run: f.run,
+      ack: f.ack, x: f.x, y: f.y, z: f.z, vx: f.vx, vy: f.vy, vz: f.vz, ground: f.ground, jumps: f.jumps, held: f.held, slide: f.slide, run: f.run, crouch: f.crouch, vault: f.vault,
       speed: e.speed, gravity: e.gravity, mj: e.jumps, frozen: e.frozen,
       ammo: f.ammo, spare: f.spare, mag: w.magOf(f), reload: r2(f.reloadT), nades: f.nades, blind: r2(f.blindT),
       pts: f.points, cls: f.cls, arm: f.arm, next: f.nextCls, narm: f.nextArm, wait: f.alive ? 0 : r2(Math.max(0, RESPAWN_TIME - f.downT)), auto: f.alive ? 0 : r2(Math.max(0, AUTO_DEPLOY - f.downT)), ready: f.ready, at: f.at, cool: +f.cool.toFixed(3), act: r2(f.actT), dash: +f.dash.toFixed(4), slot: f.slot, slots: w.carried(f).map((p) => [p.w, WEAPONS[p.w].kind === 'melee' ? -1 : p.ammo, p.spare]),
