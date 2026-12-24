@@ -12,6 +12,7 @@ import './hits.css';
 import './progress.css';
 import './skill.css';
 import './deploy.css';
+import './phone.css';
 import { drawSkill } from './skill.ts';
 import { loadMen } from './body.ts';
 import { paintWith, watchLoading } from './kit.ts';
