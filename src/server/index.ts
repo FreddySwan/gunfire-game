@@ -37,12 +37,15 @@ const http = createServer((req, res) => {
   if (file !== ROOT && !file.startsWith(ROOT + '/')) { res.writeHead(403).end(); return; }
   // A file of an older version must not be answered with the page, which would then be kept for a year.
   if (path.startsWith('/assets/') && !existsSync(file)) { res.writeHead(404, { 'cache-control': 'no-store' }).end(); return; }
+  // The same game on Godot has a page of its own, see public/godot.
+  if (path === '/godot') { res.writeHead(302, { location: '/godot/' }).end(); return; }
+  if (path === '/godot/' && existsSync(join(ROOT, 'godot/index.html'))) file = join(ROOT, 'godot/index.html');
   if (!existsSync(file) || statSync(file).isDirectory()) file = join(ROOT, 'index.html');
   if (!existsSync(file)) { res.writeHead(404).end('Client not built. Run: npm run build'); return; }
   const accept = String(req.headers['accept-encoding']), how = !/\.(html|js|css|svg|json|webmanifest)$/.test(file) ? null : /\bbr\b/.test(accept) ? 'br' : /\bgzip\b/.test(accept) ? 'gzip' : null;
   const headers: Record<string, string> = {
     'content-type': TYPES[extname(file)] ?? 'application/octet-stream',
-    'cache-control': path.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache',
+    'cache-control': path.startsWith('/assets/') || /^\/godot\/.*-[0-9a-f]{8}\.bin$/.test(path) ? 'public, max-age=31536000, immutable' : 'no-cache',
     'x-content-type-options': 'nosniff', vary: 'accept-encoding',
   };
   if (how) { pack(file, how).then((d) => { res.writeHead(200, { ...headers, 'content-encoding': how, 'content-length': d.length }); res.end(req.method === 'HEAD' ? undefined : d); }).catch(() => { res.writeHead(500).end(); }); return; }

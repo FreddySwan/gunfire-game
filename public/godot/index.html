@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<title>Gunfire на Godot</title>
+<meta name="claude:search" content="A playable build of the team shooter Gunfire made with the Godot engine: seven maps, nine classes, skills, grenades and matches against bots, with touch buttons or a keyboard and mouse.">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<link id="-gd-engine-icon" rel="icon" type="image/png" href="index.icon.png" />
+<link rel="apple-touch-icon" href="index.apple-touch-icon.png"/>
+
+<style>
+html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; background: #141811; color: #f3ead6; font: 17px/1.4 system-ui, sans-serif; touch-action: none; -webkit-user-select: none; user-select: none; }
+canvas { display: block; outline: none; touch-action: none; }
+#cover { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 16px; padding: 16px; text-align: center; background: #141811; }
+h1 { margin: 0; font-size: 34px; line-height: 1.05; }
+p { margin: 0; max-width: 34em; }
+#bar { width: min(320px, 80vw); height: 8px; background: #2c3327; }
+#fill { width: 0; height: 100%; background: #efa62f; }
+button { min-height: 52px; padding: 0 36px; border: 0; background: #d4642c; color: #fff; font: 700 19px system-ui, sans-serif; }
+button:focus-visible { outline: 3px solid #efa62f; outline-offset: 3px; }
+[hidden] { display: none !important; }
+#turn { display: none; color: #efa62f; }
+@media (orientation: portrait) and (pointer: coarse) { #turn { display: block; } }
+</style>
+</head>
+<body>
+<canvas id="canvas" tabindex="0"></canvas>
+<div id="cover">
+	<h1>GUNFIRE</h1>
+	<p id="say">Завантаження…</p>
+	<div id="bar"><div id="fill"></div></div>
+	<button id="go" hidden>Грати</button>
+	<p id="turn">Поверніть телефон боком</p>
+</div>
+<script>
+// Large files lie on the server in pieces, and every piece has its content in its name (tools/split.mjs). The engine asks for whole ones.
+const PARTS = {"index.wasm":["index-wasm-9ca0d6be.bin","index-wasm-ee347fd8.bin"],"index.pck":["index-pck-455bbb49.bin","index-pck-8ce8f725.bin"],"map-brine.bin":["map-brine-9d634ccb.bin"],"map-fair.bin":["map-fair-1cd76b82.bin"],"map-peak.bin":["map-peak-c09304f4.bin"],"map-harbour.bin":["map-harbour-f1c20581.bin"],"map-bazaar.bin":["map-bazaar-fcd822f1.bin"],"map-glacier.bin":["map-glacier-02552209.bin"],"map-valley.bin":["map-valley-b9d8e508.bin"],"sounds.bin":["sounds-c05da7f0.bin"]};
+{
+	const whole = window.fetch.bind(window);
+	window.fetch = (what, how) => {
+		const name = String(what.url || what).split('?')[0].split('/').pop(), files = PARTS[name];
+		if (!files) return whole(what, how);
+		if (files.length === 1) return whole(files[0], how);
+		let k = 0, from = null;
+		const body = new ReadableStream({
+			async pull(to) {
+				for (;;) {
+					if (!from) {
+						if (k === files.length) { to.close(); return; }
+						const r = await whole(files[k++]);
+						if (!r.ok) throw new Error(`${name}: ${r.status}`);
+						from = r.body.getReader();
+					}
+					const { done, value } = await from.read();
+					if (!done) { to.enqueue(value); return; }
+					from = null;
+				}
+			},
+		});
+		return Promise.resolve(new Response(body, { headers: { 'content-type': name.endsWith('.wasm') ? 'application/wasm' : 'application/octet-stream' } }));
+	};
+}
+</script>
+<script>
+// Plays the short sounds of the game. The engine builds a dozen audio parts for every shot, which is too much for a phone in a large fight.
+window.gunfireSound = {
+	ctx: null, list: {}, playing: 0,
+	// After a tap, because browsers allow no sound before it
+	async open() {
+		const ctx = this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+		for (const e of ['touchend', 'pointerup', 'keydown']) addEventListener(e, () => { if (ctx.state !== 'running') ctx.resume(); }, { capture: true, passive: true });
+		document.addEventListener('visibilitychange', () => { if (document.hidden) ctx.suspend(); else ctx.resume(); });
+		const raw = await (await fetch('sounds.bin')).arrayBuffer(), long = new DataView(raw).getUint32(0, true), all = new Int16Array(raw, 4 + long);
+		for (const [name, [at, n, rate]] of Object.entries(JSON.parse(new TextDecoder().decode(new Uint8Array(raw, 4, long))))) {
+			const b = ctx.createBuffer(1, n, rate), to = b.getChannelData(0);
+			for (let k = 0; k < n; k++) to[k] = all[at + k] / 32768;
+			this.list[name] = b;
+		}
+	},
+	// `side` goes from -1 on the left to 1 on the right
+	play(name, loud, side, pitch) {
+		const { ctx } = this, b = this.list[name]; if (!b || ctx.state !== 'running' || this.playing > 28) return;
+		const from = ctx.createBufferSource(), gain = ctx.createGain(); from.buffer = b; from.playbackRate.value = pitch; gain.gain.value = loud; from.connect(gain);
+		let last = gain; if (side) { last = ctx.createStereoPanner(); last.pan.value = side; gain.connect(last); }
+		last.connect(ctx.destination); this.playing++; from.onended = () => { this.playing--; last.disconnect(); }; from.start();
+	},
+};
+</script>
+<script src="index.js"></script>
+<script>
+{
+	const $ = (id) => document.getElementById(id), config = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":41577340,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+	const engine = new Engine(config);
+	const fail = (e) => { $('cover').hidden = false; $('bar').hidden = true; $('go').hidden = true; $('say').textContent = `Не вдалося запустити гру: ${e && e.message || e}`; };
+	const missing = Engine.getMissingFeatures({ threads: false });
+	if (missing.length) fail(missing.join(', '));
+	else {
+		const sizes = config.fileSizes || {}, all = Object.values(sizes).reduce((a, b) => a + b, 0);
+		const onProgress = (now, total) => { const part = Math.min(1, now / (total || all)); $('fill').style.width = `${part * 100}%`; $('say').textContent = part < 1 ? `Завантаження… ${Math.round(part * 100)} %` : 'Готуємо гру…'; };
+		config.onProgress = onProgress;
+		Promise.all([engine.init(config.executable), engine.preloadFile(config.mainPack || `${config.executable}.pck`, `${config.executable}.pck`)]).then(() => {
+			$('say').textContent = 'Гру завантажено'; $('bar').hidden = true; $('go').hidden = false;
+			// Browsers allow sound and the full screen only after a tap
+			$('go').onclick = async () => {
+				$('go').hidden = true; $('say').textContent = 'Починаємо…'; gunfireSound.open().catch((e) => console.warn(e));
+				try { await document.documentElement.requestFullscreen?.(); await screen.orientation?.lock?.('landscape'); } catch { /* an iPhone allows neither */ }
+				requestAnimationFrame(() => setTimeout(() => engine.start({ args: ['--main-pack', `${config.executable}.pck`], onExit: () => location.reload() }).then(() => { $('cover').hidden = true; $('canvas').focus(); }, fail), 30));
+			};
+		}, fail);
+	}
+}
+</script>
+</body>
+</html>
+
