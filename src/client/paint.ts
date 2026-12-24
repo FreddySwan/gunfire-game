@@ -74,7 +74,7 @@ export function gearMaterial(p: Dye) {
       // Dust gathers low down on people, and deep folds stay dark
       ${p.cloth ? 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.15, .125, .09), smoothstep(.40, .02, vSpot.y) * .22 * (.4 + .9 * pNoise(vSpot * 14.)) * step(.02, vSpot.y));' : ''}`)
       .replace('#include <roughnessmap_fragment>', 'vec3 bumps = texture(sn, vec3(vSt, vLay)).rgb; float roughnessFactor = clamp(bumps.b, .06, 1.);')
-      .replace('#include <metalnessmap_fragment>', `float metalnessFactor = vMat.y;${p.shine ? 'if (vPaint > .5) { metalnessFactor = 1.; roughnessFactor *= .6; }' : ''}`)
+      .replace('#include <metalnessmap_fragment>', `float metalnessFactor = vMat.y;${p.shine ? 'if (vPaint > .5) { metalnessFactor = 1.; roughnessFactor = .16 + roughnessFactor * .3; }' : ''}`)
       .replace('#include <normal_fragment_maps>', LITE ? '' : '#include <normal_fragment_maps>\n normal = bump(normal, vSt, (bumps.rg * 2. - 1.) * .9);')
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += vTint * vMat.w * 9. + pCol * pLight;')
       .replace('#include <aomap_fragment>', LITE ? 'reflectedLight.indirectDiffuse *= .35 + .65 * vMat.z; reflectedLight.directDiffuse *= .5 + .5 * vMat.z;' : `reflectedLight.directDiffuse *= .35 + .65 * smoothstep(0., .6, vMat.z);${INDOORS.replace('AO', 'vMat.z')}`);

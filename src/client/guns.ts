@@ -8,7 +8,7 @@ import { DEFS, PAINT, type Def, type Shell } from './arsenal.ts';
 import { dyeOf, gearMaterial } from './paint.ts';
 import url from './assets/guns.gz?url';
 
-const GOLD: Paint = { p: 'solid', c: ['#ffc23a', '#c98a1c', '#ffc23a'] }, AS_IT_IS: Paint = { p: 'solid', c: ['#ffffff', '#ffffff', '#ffffff'] };
+const GOLD: Paint = { p: 'solid', c: ['#f7cd78', '#4a4136', '#f7cd78'] }, AS_IT_IS: Paint = { p: 'solid', c: ['#ffffff', '#ffffff', '#ffffff'] };
 /** Skin number for the golden weapon a card or crate can give. It always shows, so others are warned. */
 export const GOLDEN = -1;
 

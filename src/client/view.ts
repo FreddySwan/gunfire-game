@@ -28,11 +28,14 @@ const PUFF = new THREE.IcosahedronGeometry(1, LITE ? 2 : 4), POOL = new THREE.Ci
 // Clouds are solid from both sides: nobody sees through them, not even from inside.
 const SMOKE = ['#c9cdca', '#b4bab8'].map((color) => {
   const m = new THREE.MeshLambertMaterial({ color, emissive: '#3b3f3e', side: THREE.DoubleSide }); if (LITE) return m;
-  // Lumps that roll slowly, and a ragged edge
+  // Folds that roll slowly, bright on top and dark below, and a ragged edge
   m.onBeforeCompile = (s) => {
-    s.uniforms.time = roll; const N = 'float lump(vec3 p){ return sin(p.x * 2.1 + sin(p.y * 1.7 + p.z)) * .5 + sin(p.y * 2.7 + p.x * 1.3) * .3 + sin(p.z * 4.3 + p.y * 3.1 + p.x) * .2; } float speck(vec3 p){ return fract(sin(dot(floor(p * 21.), vec3(12.99, 78.23, 37.72))) * 43758.5); }\n';
-    s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\nuniform float time; varying vec3 vAt; ${N}`).replace('#include <begin_vertex>', 'vec3 at = (modelMatrix * vec4(position, 1.)).xyz; vec3 transformed = position * (1. + .15 * lump(at * 1.5 + time * vec3(.2, -.45, .15))); vAt = at;');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nuniform float time; varying vec3 vAt; ${N}`).replace('#include <opaque_fragment>', 'outgoingLight = mix(outgoingLight, vec3(dot(outgoingLight, vec3(.33))), .3) * .55 + vec3(.21, .22, .22); outgoingLight *= .94 + .08 * lump(vAt * 1.9 + time * vec3(.25, -.5, .2)); float rimd = abs(dot(normalize(vViewPosition), normal)); if (rimd < .34 * speck(vAt)) discard;\n#include <opaque_fragment>');
+    s.uniforms.time = roll; const N = `float grain(vec3 p){ p = fract(p * vec3(.1031, .1030, .0973)); p += dot(p, p.yxz + 33.33); return fract((p.x + p.y) * p.z); }
+      float haze(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(mix(grain(i), grain(i + vec3(1,0,0)), f.x), mix(grain(i + vec3(0,1,0)), grain(i + vec3(1,1,0)), f.x), f.y), mix(mix(grain(i + vec3(0,0,1)), grain(i + vec3(1,0,1)), f.x), mix(grain(i + vec3(0,1,1)), grain(i + vec3(1,1,1)), f.x), f.y), f.z); }
+      float fold(vec3 p){ return haze(p) * .55 + haze(p * 2.1 + 3.7) * .28 + haze(p * 4.3 + 9.1) * .17; }\n`;
+    s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\nuniform float time; varying vec3 vAt; varying float vTop; ${N}`).replace('#include <begin_vertex>', 'vec3 at = (modelMatrix * vec4(position, 1.)).xyz; vec3 transformed = position * (.70 + .40 * fold(at * 1.3 + time * vec3(.12, -.3, .1))); vAt = at; vTop = position.y;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nuniform float time; varying vec3 vAt; varying float vTop; ${N}`).replace('#include <opaque_fragment>', `vec3 way = vAt * 1.5 + time * vec3(.15, -.4, .12); float deep = fold(way), sun = deep - fold(way + vec3(.22, .3, .12)); float rimd = abs(dot(normalize(vViewPosition), normal)); if (rimd < .5 * fold(vAt * 6. + time)) discard;
+      outgoingLight = mix(vec3(.27, .28, .29), vec3(.56, .57, .57), clamp(.45 + vTop * .32 + (deep - .5) * .7 + sun * 1.1, 0., 1.));\n#include <opaque_fragment>`);
   }; return m;
 });
 const roll = { value: 0 }
@@ -269,7 +272,7 @@ export class Stage {
       }
       if (kind === 1 && !LITE && left > 0.5) for (let n = step * 130; n > Math.random(); n--) { const a = Math.random() * 6.28, q = Math.sqrt(Math.random()) * r * 0.85, hot = Math.random() < 0.8; this.fx.puff(x + Math.cos(a) * q, y + (hot ? 0.12 : 0.7), z + Math.sin(a) * q, 0, 0.6, 0, hot ? 0.42 + Math.random() * 0.3 : 0.5, hot ? 0.75 : 1.7, '#2e2825', hot ? 1 : 0, hot ? 0.9 : 0.3, hot ? 0.35 : 1, hot ? 3.4 : 1.6); if (Math.random() < 0.05) this.fx.glint(this.spark.set(x, y + 0.8, z), 16 + Math.random() * 10, 0.16); if (Math.random() < 0.05) this.fx.spray(x + Math.cos(a) * q, y + 0.3, z + Math.sin(a) * q, 0, 1, 0, 1, 3); }
       // The solid core hides what is behind. Soft puffs around it make it look like smoke.
-      if (kind === 0 && !LITE && left > 1) for (let n = step * 52 * (total[0] - left < 1 ? 1.6 : 1); n > Math.random(); n--) { const a = Math.random() * 6.28, h = Math.random(), q = r * (0.98 - 0.4 * h * h) * Math.min(1, 0.3 + (total[0] - left) * 1.2); this.fx.puff(x + Math.cos(a) * q, y + 0.2 + h * 2.5 * Math.min(1, 0.3 + (total[0] - left) * 1.2), z + Math.sin(a) * q, Math.cos(a + 1) * 0.5, 0.35, Math.sin(a + 1) * 0.5, r * 0.27, 1.8, '#9fa3a1', 0, 0.7, 0.5); }
+      if (kind === 0 && !LITE && left > 1) for (let n = step * (TOUCH ? 40 : 80) * (total[0] - left < 1 ? 2.4 : 1); n > Math.random(); n--) { const a = Math.random() * 6.28, h = Math.random(), q = r * (1.13 - 0.5 * h * h) * Math.min(1, 0.3 + (total[0] - left) * 1.2); this.fx.puff(x + Math.cos(a) * q, y + 0.25 + h * 2.7 * Math.min(1, 0.3 + (total[0] - left) * 1.2), z + Math.sin(a) * q, Math.cos(a + 1) * 0.5, 0.35, Math.sin(a + 1) * 0.5, r * 0.34, 1.9, '#a3a6a5', 0, 0.95, 0.45); }
       const age = total[kind] - left, open = Math.min(1, age / (kind ? 0.35 : 0.7)) * Math.min(1, left / 0.8), k = open * (2 - open), t = this.time;
       g.children.forEach((c, n) => {
         const s = c.userData.s as number | undefined; if (s === undefined) { c.scale.setScalar(r * k); return; }

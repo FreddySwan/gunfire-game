@@ -17,23 +17,24 @@ function puffs() {
   const t = new THREE.DataTexture(d, N, N); t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.needsUpdate = true; return t;
 }
 
-interface Puff { x: number; y: number; z: number; vx: number; vy: number; vz: number; r: number; t: number; life: number; heat: number; dark: number; spin: number; turn: number; cell: number; c: THREE.Color; grow: number; rise: number }
+interface Puff { x: number; y: number; z: number; vx: number; vy: number; vz: number; r: number; t: number; life: number; heat: number; dark: number; spin: number; turn: number; cell: number; low: number; c: THREE.Color; grow: number; rise: number }
 export class Smoke {
-  readonly mesh: THREE.Mesh; private list: Puff[] = Array.from({ length: MAX }, () => ({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, r: 0, t: 1, life: 1, heat: 0, dark: 1, spin: 0, turn: 0, cell: 0, c: new THREE.Color(), grow: 1, rise: 0 })); private n = 0; private hazy = 0;
-  private a: THREE.InstancedBufferAttribute; private b: THREE.InstancedBufferAttribute; private c: THREE.InstancedBufferAttribute; private g = new THREE.InstancedBufferGeometry();
-  constructor(scene: THREE.Scene) {
+  readonly mesh: THREE.Mesh; private list: Puff[] = Array.from({ length: MAX }, () => ({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, r: 0, t: 1, life: 1, heat: 0, dark: 1, spin: 0, turn: 0, cell: 0, low: 0, c: new THREE.Color(), grow: 1, rise: 0 })); private n = 0; private hazy = 0;
+  private a: THREE.InstancedBufferAttribute; private b: THREE.InstancedBufferAttribute; private c: THREE.InstancedBufferAttribute; private low: THREE.InstancedBufferAttribute; private g = new THREE.InstancedBufferGeometry();
+  /** `floor` gives the height of the ground, where puffs fade instead of being cut. */
+  constructor(scene: THREE.Scene, private floor: (x: number, y: number, z: number) => number) {
     const q = new THREE.PlaneGeometry(2, 2), own = () => new THREE.InstancedBufferAttribute(new Float32Array(MAX * 4), 4).setUsage(THREE.DynamicDrawUsage) as THREE.InstancedBufferAttribute;
-    this.g.index = q.index; this.g.setAttribute('position', q.attributes.position); this.g.setAttribute('uv', q.attributes.uv); this.g.setAttribute('a', this.a = own()); this.g.setAttribute('b', this.b = own()); this.g.setAttribute('c', this.c = own()); this.g.instanceCount = 0;
+    this.g.index = q.index; this.g.setAttribute('position', q.attributes.position); this.g.setAttribute('uv', q.attributes.uv); this.g.setAttribute('a', this.a = own()); this.g.setAttribute('b', this.b = own()); this.g.setAttribute('c', this.c = own()); this.g.setAttribute('low', this.low = new THREE.InstancedBufferAttribute(new Float32Array(MAX), 1).setUsage(THREE.DynamicDrawUsage) as THREE.InstancedBufferAttribute); this.g.instanceCount = 0;
     this.mesh = new THREE.Mesh(this.g, new THREE.ShaderMaterial({
       uniforms: { map: { value: puffs() }, fogNear: { value: 0 }, fogFar: { value: 1 }, fogColor: { value: new THREE.Color() } }, fog: true, transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
-      vertexShader: `attribute vec4 a; attribute vec4 b; attribute vec4 c; varying vec2 u; varying vec4 col; varying vec2 k; varying float far;
-        void main(){ vec4 p = modelViewMatrix * vec4(a.xyz, 1.); float s = sin(c.x), o = cos(c.x); p.xy += mat2(o, s, -s, o) * position.xy * a.w; far = -p.z; gl_Position = projectionMatrix * p;
+      vertexShader: `attribute vec4 a; attribute vec4 b; attribute vec4 c; attribute float low; varying float up; varying vec2 u; varying vec4 col; varying vec2 k; varying float far;
+        void main(){ vec4 p = modelViewMatrix * vec4(a.xyz, 1.); float s = sin(c.x), o = cos(c.x); vec2 w = mat2(o, s, -s, o) * position.xy * a.w; p.xy += w; up = (a.y + dot(viewMatrix[1].xy, w) - low) / (.12 + .45 * a.w); far = -p.z; gl_Position = projectionMatrix * p;
         u = (uv * .97 + .015 + vec2(mod(c.y, 2.), floor(c.y / 2.))) * .5; col = b; k = c.zw; }`,
-      fragmentShader: `uniform sampler2D map; uniform float fogNear; uniform float fogFar; varying vec2 u; varying vec4 col; varying vec2 k; varying float far;
+      fragmentShader: `uniform sampler2D map; uniform float fogNear; uniform float fogFar; varying vec2 u; varying vec4 col; varying vec2 k; varying float far; varying float up;
         void main(){ vec4 t = texture2D(map, u); float worn = 1. - col.a, d = smoothstep(worn * .75, worn * .75 + .35, t.a) * min(1., col.a * 2.); if (d < .004) discard;
           // Hot parts go from white over yellow and orange to dark red while they cool.
           float h = k.x * (.45 + .75 * t.a); vec3 fire = vec3(1., .42, .09) * smoothstep(.08, .5, h) * 3.2 + vec3(.9, .8, .35) * smoothstep(.55, 1.1, h) * 6.;
-          float seen = exp(-3. * max(0., far - fogNear) / (fogFar - fogNear)) * smoothstep(.12, .7, far); gl_FragColor = vec4(col.rgb * (.45 + .9 * t.r) * (1. - k.x * .8) + fire * t.a, 1.);
+          float seen = exp(-3. * max(0., far - fogNear) / (fogFar - fogNear)) * smoothstep(.12, .7, far) * smoothstep(0., 1., up); gl_FragColor = vec4(col.rgb * (.45 + .9 * t.r) * (1. - k.x * .8) + fire * t.a, 1.);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
           float al = d * k.y * seen; gl_FragColor = vec4(gl_FragColor.rgb * al, al * (1. - .75 * k.x)); }`,
@@ -41,7 +42,7 @@ export class Smoke {
   }
   /** `heat` from 0 to 1 makes it burn first. `dense` is how much it hides, `grow` how far it spreads, `rise` how it goes up. */
   add(x: number, y: number, z: number, vx: number, vy: number, vz: number, r: number, life: number, c: string, heat = 0, dense = 0.6, grow = 1, rise = 0) {
-    const q = this.list[this.n++ % MAX]; Object.assign(q, { x, y, z, vx, vy, vz, r, life, t: 0, heat, dark: dense, spin: Math.random() * 6.28, turn: (Math.random() - 0.5) * 1.4, cell: Math.floor(Math.random() * 4), grow, rise }); q.c.set(c); this.hazy = Math.max(this.hazy, life + 0.05);
+    const q = this.list[this.n++ % MAX]; Object.assign(q, { x, y, z, vx, vy, vz, r, life, t: 0, heat, dark: dense, spin: Math.random() * 6.28, turn: (Math.random() - 0.5) * 1.4, cell: Math.floor(Math.random() * 4), low: this.floor(x, y, z), grow, rise }); q.c.set(c); this.hazy = Math.max(this.hazy, life + 0.05);
   }
   update(dt: number) {
     this.hazy -= dt; this.mesh.visible = this.hazy > 0; if (!this.mesh.visible) return;
@@ -49,9 +50,9 @@ export class Smoke {
     for (const q of this.list) {
       if (q.t >= q.life) continue; q.t += dt; if (q.t >= q.life) continue;
       const k = q.t / q.life; q.vx *= slow; q.vz *= slow; q.vy = q.vy * slow + q.rise * dt; q.x += q.vx * dt; q.y += q.vy * dt; q.z += q.vz * dt; q.spin += q.turn * dt * (1 - k * 0.6);
-      const i = n++ * 4, hot = q.heat * Math.max(0, 1 - k * 1.5); A[i] = q.x; A[i + 1] = q.y; A[i + 2] = q.z; A[i + 3] = q.r * (0.7 + 1.5 * q.grow * Math.sqrt(k)); B[i] = q.c.r; B[i + 1] = q.c.g; B[i + 2] = q.c.b; B[i + 3] = Math.min(1, k * 14) * (1 - k) ** 0.8; C[i] = q.spin; C[i + 1] = q.cell; C[i + 2] = hot; C[i + 3] = q.dark;
+      const i = n++ * 4, hot = q.heat * Math.max(0, 1 - k * 1.5); A[i] = q.x; A[i + 1] = q.y; A[i + 2] = q.z; A[i + 3] = q.r * (0.7 + 1.5 * q.grow * Math.sqrt(k)); B[i] = q.c.r; B[i + 1] = q.c.g; B[i + 2] = q.c.b; B[i + 3] = Math.min(1, k * 14) * (1 - k) ** 0.8; C[i] = q.spin; C[i + 1] = q.cell; C[i + 2] = hot; C[i + 3] = q.dark; this.low.array[n - 1] = q.low;
     }
-    this.g.instanceCount = n; for (const v of [this.a, this.b, this.c]) { v.clearUpdateRanges(); v.addUpdateRange(0, n * 4); v.needsUpdate = true; }
+    this.g.instanceCount = n; for (const v of [this.a, this.b, this.c]) { v.clearUpdateRanges(); v.addUpdateRange(0, n * 4); v.needsUpdate = true; } this.low.needsUpdate = true;
   }
   clean() { for (const q of this.list) q.t = q.life; }
 }

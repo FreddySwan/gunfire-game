@@ -84,7 +84,7 @@ export class Fx {
     // Tube, rim and the dark hole where the bullet was
     const tube = new THREE.CylinderGeometry(0.018, 0.018, 0.085, 7), rim = new THREE.CylinderGeometry(0.021, 0.021, 0.009, 7).translate(0, 0.041, 0), hole = new THREE.CircleGeometry(0.0145, 7).rotateX(Math.PI / 2).translate(0, -0.0432, 0), shell = [tube, rim, hole].map((g, n) => { const v = n === 2 ? 0.12 : n ? 0.85 : 1; return g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 3).fill(v), 3)); });
     this.cases = pool(mergeGeometries(shell).rotateX(Math.PI / 2), LITE ? new THREE.MeshPhongMaterial({ vertexColors: true, shininess: 90, specular: '#fff2c0' }) : new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.3, metalness: 0.85 }), CASES); for (let i = 0; i < CASES; i++) this.cases.setColorAt(i, COLORS[1]);
-    this.sparks = pool(streak(0.012), lamp(new THREE.MeshBasicMaterial({ color: '#ffb04a' }), 5), SPARKS); this.smoke = new Smoke(scene);
+    this.sparks = pool(streak(0.012), lamp(new THREE.MeshBasicMaterial({ color: '#ffb04a' }), 5), SPARKS); this.smoke = new Smoke(scene, (x, y, z) => this.map ? this.ground(x, y, z) : 0);
     if (!LITE) { this.light = new THREE.PointLight('#ffb25c', 0, 13, 1.7); scene.add(this.light); }
     for (let i = 0; i < 6; i++) { const m = new THREE.Mesh(new THREE.SphereGeometry(1, 28, 16), new THREE.MeshBasicMaterial({ color: '#fff0d8', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })); m.visible = false; scene.add(m); this.rings.push({ m, t: 9, r: 1 }); }
     const star = starTex(); for (let i = 0; i < 8; i++) { const m = new THREE.Sprite(lamp(new THREE.SpriteMaterial({ map: star, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }), 4)); m.visible = false; scene.add(m); this.flashes.push({ m, t: 9, s: 1 }); }
@@ -218,7 +218,7 @@ export class Fx {
       }); this.sparks.instanceMatrix.needsUpdate = true;
     }
     if (this.light && this.light.intensity > 0) { this.light.intensity = Math.max(0, this.light.intensity - (this.glare / this.glareFor) * dt); }
-    for (const q of this.rings) { if (q.t > 0.4) { q.m.visible = false; continue; } q.t += dt; const k = q.t / 0.4; q.m.scale.setScalar(q.r * (0.25 + 0.75 * Math.sqrt(k))); (q.m.material as THREE.MeshBasicMaterial).opacity = 0.2 * Math.max(0, 1 - k) ** 1.5; }
+    for (const q of this.rings) { if (q.t > 0.4) { q.m.visible = false; continue; } q.t += dt; const k = q.t / 0.4; q.m.scale.setScalar(q.r * (0.25 + 0.75 * Math.sqrt(k))); (q.m.material as THREE.MeshBasicMaterial).opacity = 0.07 * Math.max(0, 1 - k) ** 1.5; }
     for (const f of this.flashes) { f.t += dt; if (f.t > 0.06) f.m.visible = false; else f.m.scale.setScalar(f.s * (1 + f.t * 9)); }
   }
 
