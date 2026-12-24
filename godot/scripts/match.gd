@@ -119,7 +119,9 @@ var _hit_t := 0.0
 var _hit_head := false
 
 
-func _init(v: Valley, r: Rules, names: Array, seed: int = 0, how_hard := 1) -> void:
+func _init(v: Valley = null, r: Rules = null, names: Array = [], seed: int = 0, how_hard := 1) -> void:
+	if not v:
+		return
 	valley = v
 	rules = r
 	level = how_hard

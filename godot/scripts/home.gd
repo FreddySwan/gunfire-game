@@ -8,17 +8,23 @@ const YAW := 2.75
 var kit: Soldier.Kit
 var rules: Rules
 var meter: Meter
+var net: Net
+## What went wrong with the connection.
+var why := ""
 var _fighter: Fighter
 var _soldier: Soldier
 var _t := 0.0
 var _back := TextureRect.new()
 var _flat := CanvasLayer.new()
 var _page: Control
+## A page behind the first one is open.
+var _inside := false
 var _maps: Array = JSON.parse_string(FileAccess.get_file_as_string("res://baked/maps.json"))
 
 
-func _init(k: Soldier.Kit, r: Rules, m: Meter) -> void:
+func _init(k: Soldier.Kit, r: Rules, m: Meter, n: Net) -> void:
 	kit = k
+	net = n
 	rules = r
 	meter = m
 
@@ -51,7 +57,18 @@ func _ready() -> void:
 	add_child(cam)
 	add_child(_flat)
 	_dress()
-	front()
+	net.lobby.connect(func() -> void:
+		if net.busy():
+			_online()
+		elif not _inside:
+			front())
+	net.failed.connect(func(what: String) -> void:
+		why = what
+		_online())
+	if why or net.busy():
+		_online()
+	else:
+		front()
 
 
 func _dress() -> void:
@@ -96,7 +113,7 @@ func _margin(c: Control, width := 0.0) -> Control:
 
 
 ## A page with a dark back, a heading and a way back.
-func _sheet(title: String, inside: Control) -> void:
+func _sheet(title: String, inside: Control, back_to := front, beside: Control = null) -> void:
 	var root := Control.new()
 	Ui.full(root)
 	var back := ColorRect.new()
@@ -104,15 +121,21 @@ func _sheet(title: String, inside: Control) -> void:
 	root.add_child(Ui.full(back))
 	var all := Ui.column(12)
 	var top := Ui.row(16)
-	top.add_child(Ui.button("‹  " + tr("Back"), front, false, 48))
-	top.add_child(Ui.label(title, 30, Ui.PAPER, true))
+	top.add_child(Ui.button("‹  " + tr("Back"), back_to, false, 48))
+	var head := Ui.label(title, 30, Ui.PAPER, true)
+	head.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top.add_child(head)
+	if beside:
+		top.add_child(beside)
 	all.add_child(top)
 	all.add_child(Ui.scroll(inside))
 	root.add_child(_margin(all))
 	_show(root)
+	_inside = true
 
 
 func front() -> void:
+	_inside = false
 	_back.texture = load("res://baked/card_%s.webp" % Prefs.map)
 	var root := Control.new()
 	Ui.full(root)
@@ -147,8 +170,10 @@ func front() -> void:
 	go.add_theme_font_override("font", Ui.russo)
 	go.add_theme_font_size_override("font_size", 26)
 	all.add_child(go)
+	if net.there:
+		all.add_child(Ui.button(tr("With friends"), _online, false, 54))
 	var map: Dictionary = _map()
-	all.add_child(_field("Map", tr(map.name), _pick_map))
+	all.add_child(_field("Map", tr(map.name), func() -> void: _pick_map(Prefs.map, _take_map, front)))
 	all.add_child(_field("Class", tr(kind.name), _pick_class))
 	var two := Ui.row(10)
 	two.add_child(Menu._wide(_field("Bots", tr(["Easy", "Normal", "Hard"][Prefs.level]), func() -> void:
@@ -186,17 +211,22 @@ func _field(title: String, value: String, run: Callable) -> Button:
 	return b
 
 
-func _pick_map() -> void:
+func _take_map(n: int) -> void:
+	Prefs.map = _maps[n].id
+	Prefs.save()
+	front()
+
+
+## All maps with a photo. `take` hears the number of the chosen one.
+func _pick_map(chosen: String, take: Callable, back_to: Callable) -> void:
 	var grid := GridContainer.new()
 	grid.columns = 3
 	grid.add_theme_constant_override("h_separation", 12)
 	grid.add_theme_constant_override("v_separation", 12)
-	for m: Dictionary in _maps:
-		var on: bool = m.id == Prefs.map
-		var b := Ui.button("", func() -> void:
-			Prefs.map = m.id
-			Prefs.save()
-			front(), false, 190)
+	for n in _maps.size():
+		var m: Dictionary = _maps[n]
+		var on: bool = m.id == chosen
+		var b := Ui.button("", func() -> void: take.call(n), false, 190)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var photo: Texture2D = load("res://baked/card_%s.webp" % m.id)
 		b.draw.connect(func() -> void:
@@ -208,7 +238,7 @@ func _pick_map() -> void:
 			if on:
 				b.draw_rect(Rect2(Vector2(2, 2), b.size - Vector2(4, 4)), Ui.AMBER, false, 4.0))
 		grid.add_child(b)
-	_sheet(tr("Map"), grid)
+	_sheet(tr("Map"), grid, back_to)
 
 
 func _pick_class() -> void:
@@ -241,6 +271,115 @@ func _pick_class() -> void:
 	_sheet(tr("Choose your class"), all)
 
 
+# --- Games with friends ---
+
+
+func _online() -> void:
+	if net.room.is_empty():
+		_door()
+	else:
+		_room()
+
+
+func _leave() -> void:
+	net.leave()
+	why = ""
+	front()
+
+
+## Opens a room or goes into one.
+func _door() -> void:
+	var all := Ui.column(16)
+	if why:
+		all.add_child(Ui.note(tr(why), 20))
+	if net.busy():
+		all.add_child(Ui.label(tr("Connecting") + "…", 26, Ui.AMBER))
+		_sheet(tr("With friends"), all, _leave)
+		return
+	all.add_child(Ui.note(tr("Create a room and send its code to your friends. Bots take the empty places."), 18))
+	all.add_child(Ui.button(tr("Create a room"), func() -> void: _enter(""), true, 70))
+	all.add_child(Ui.note(tr("Or enter a friend's code"), 18))
+	var row := Ui.row(12)
+	var code := LineEdit.new()
+	code.placeholder_text = tr("Room code")
+	code.max_length = 5
+	code.custom_minimum_size = Vector2(260, 62)
+	code.add_theme_font_override("font", Ui.russo)
+	code.add_theme_font_size_override("font_size", 28)
+	code.add_theme_stylebox_override("normal", Ui.plate(Ui.PLATE))
+	code.text_changed.connect(func(v: String) -> void:
+		var at := code.caret_column
+		code.text = v.to_upper()
+		code.caret_column = at)
+	var join := func(_t := "") -> void:
+		if code.text.strip_edges().length() == 5:
+			_enter(code.text.strip_edges())
+		else:
+			why = "Room codes have 5 letters."
+			_door()
+	code.text_submitted.connect(join)
+	row.add_child(code)
+	row.add_child(Ui.button(tr("Join"), join, false, 62))
+	all.add_child(row)
+	_sheet(tr("With friends"), all, _leave)
+
+
+func _enter(code: String) -> void:
+	why = ""
+	net.enter(code)
+	_door()
+
+
+## The room before a match: who plays on which side, and what the host has chosen.
+func _room() -> void:
+	why = ""
+	var r := net.room
+	var host := net.hosting()
+	var all := Ui.column(12)
+	var top := Ui.row(12)
+	var map := int(r.map)
+	var name: String = tr("Random") if map < 0 else tr(_maps[map].name)
+	if map >= 0:
+		_back.texture = load("res://baked/card_%s.webp" % _maps[map].id)
+	var take := func(n: int) -> void:
+		net.say({t = "map", map = n})
+		_room()
+	for b: Button in [_field("Map", name, func() -> void: _pick_map(_maps[map].id if map >= 0 else "", take, _room)),
+			_field("Bots", tr(["Easy", "Normal", "Hard"][int(r.level)]), func() -> void: net.say({t = "bots", level = (int(r.level) + 1) % 3}))]:
+		b.disabled = not host
+		top.add_child(Menu._wide(b))
+	all.add_child(top)
+	var sides := Ui.row(12)
+	for side in 2:
+		var panel := PanelContainer.new()
+		var mine: bool = r.players.any(func(p: Dictionary) -> bool: return p.id == r.you and int(p.squad) == side)
+		panel.add_theme_stylebox_override("panel", Ui.plate(Ui.INK, 8, 14, Ui.SIDES[side] if mine else Color.TRANSPARENT))
+		panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var list := Ui.column(6)
+		list.custom_minimum_size.y = 190
+		panel.add_child(list)
+		var head := Ui.row(10)
+		var title := Ui.label(tr("Raiders" if side == 0 else "Wardens"), 23, Ui.SIDES[side].lightened(0.3), true)
+		title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		head.add_child(title)
+		if not mine:
+			head.add_child(Ui.button(tr("Switch side"), func() -> void: net.say({t = "squad", squad = side}), false, 44))
+		list.add_child(head)
+		for p: Dictionary in r.players:
+			if int(p.squad) == side:
+				var l := Ui.label(p.name + (" (%s)" % tr("host") if p.id == r.host else ""), 20, Ui.AMBER if p.id == r.you else Ui.PAPER if p.on else Color(Ui.PAPER, 0.4))
+				l.clip_text = true
+				list.add_child(l)
+		sides.add_child(panel)
+	all.add_child(sides)
+	var go := Ui.button(tr("Start game" if host else "Waiting for the host"), func() -> void: net.say({t = "start"}), true, 66)
+	go.disabled = not host
+	all.add_child(go)
+	all.add_child(Ui.note(tr("Bots fill the empty spots, eight on each side."), 16))
+	var copy := Ui.button(tr("Copy the code"), func() -> void: DisplayServer.clipboard_set(r.code), false, 48)
+	_sheet("%s: %s" % [tr("Room code"), r.code], all, _leave, copy)
+
+
 func _settings() -> void:
 	var s := Settings.new(meter)
 	s.changed = _settings
@@ -271,5 +410,7 @@ func _help() -> void:
 
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST and net.busy():
+		_leave()
+	elif what == NOTIFICATION_WM_GO_BACK_REQUEST:
 		get_tree().quit()

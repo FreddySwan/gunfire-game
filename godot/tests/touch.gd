@@ -114,6 +114,13 @@ func _run() -> void:
 	drag(1, Vector2(700, 200), Vector2(-100, 0))
 	await wait(0.6)
 	check("dragging turns the view", absf(angle_difference(yaw, game.yaw) - 0.58) < 0.05)
+	# Browsers tell the way between two fingers instead of the way of one
+	yaw = game.yaw
+	for k in 8:
+		drag(0, Vector2(200, 430), Vector2(-500, 230))
+		drag(1, Vector2(700, 200), Vector2(500, -230))
+	await wait(0.4)
+	check("a second finger does not throw the view around", absf(angle_difference(yaw, game.yaw)) < 0.02)
 	finger(1, Vector2(700, 200), false)
 	finger(2, at("fire"), true)
 	await wait(1.0)

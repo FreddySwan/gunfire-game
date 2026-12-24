@@ -4,7 +4,9 @@ A native version of the game for Android, browsers and later the iPhone. It has 
 grenades, supply crates, crates that break, sentry guns, first person and third person, both languages, and bots eight against eight. The frame rate can be shown
 on the screen, and the pause and the end of a match say how smooth it was.
 
-Not in it yet: accounts, the shop, skins, missions and playing online. The browser game does not depend on this folder.
+Friends play together through the same server as the browser game: one opens a room, the others enter its code (`scripts/net.gd`, `scripts/link.gd`).
+
+Not in it yet: accounts, the shop, skins and missions. The browser game does not depend on this folder.
 
 ## How it works
 
@@ -26,5 +28,6 @@ godot --path godot                                                  # play on a 
 godot --headless --path godot -s res://tests/match.gd               # bots play two matches
 godot --path godot -s res://tests/look.gd -- --home /tmp/menu               # pictures of the menu
 godot --headless --path godot --fixed-fps 30 -s res://tests/touch.gd # buttons, pause, end of a match
+godot --headless --path godot -s res://tests/online.gd -- --server=http://localhost:8099 # two players on a server started with PORT=8099 npm run dev:server
 godot --path godot -s res://tests/look.gd -- --demo --touch /tmp/out 10 40  # pictures at these seconds
 ```

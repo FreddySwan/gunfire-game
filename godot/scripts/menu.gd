@@ -36,8 +36,13 @@ func open(title: String, sub: String, over: bool) -> void:
 	line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_box.add_child(line)
 	var row := Ui.row(12)
-	row.add_child(_wide(Ui.button(tr("Main menu"), func() -> void: game.left.emit())))
-	row.add_child(_wide(Ui.button(tr("New match"), game.restart, over)))
+	row.add_child(_wide(Ui.button(tr("Leave game" if game.net else "Main menu"), func() -> void: game.left.emit())))
+	if not game.net:
+		row.add_child(_wide(Ui.button(tr("New match"), game.restart, over)))
+	elif over:
+		var again := _wide(Ui.button(tr("Play again" if game.net.hosting() else "Waiting for the host"), func() -> void: game.net.say({t = "again"}), true))
+		again.disabled = not game.net.hosting()
+		row.add_child(again)
 	if not over:
 		row.add_child(_wide(Ui.button(tr("Resume"), func() -> void: game.pause(false), true)))
 	_box.add_child(row)

@@ -7,6 +7,8 @@ var valley: Valley
 var town: Town
 var rules: Rules
 var fight: Match
+## The connection, when the match runs on the server.
+var net: Net
 var me: Fighter
 ## Whoever the camera follows: the player, or a team-mate while they are out.
 var focus: Fighter
@@ -51,6 +53,9 @@ var _foe_far := 0.0
 var _rush := 0.0
 var _shake := 0.0
 var _paused := false
+var _ended := false
+## When somebody of the team last saw an enemy, in steps.
+var _seen_at := PackedInt32Array()
 var _over := 0.0
 var _empty_t := 0.0
 var _sim_ms := 0.0
@@ -62,7 +67,8 @@ var _plan_t := 0
 var _was_look := Vector2.ZERO
 
 
-func _init(map: String, kit: Soldier.Kit, r: Rules, m: Music, meter_: Meter) -> void:
+func _init(map: String, kit: Soldier.Kit, r: Rules, m: Music, meter_: Meter, online: Net = null) -> void:
+	net = online
 	_map = map
 	_kit = kit
 	rules = r
@@ -105,28 +111,46 @@ func _ready() -> void:
 
 
 func _start() -> void:
-	for s in _soldiers:
-		s.queue_free()
-	_soldiers.clear()
 	gadgets.clean()
 	town.mend_all()
-	fight = Match.new(valley, rules, _names, 0, Prefs.level)
-	me = fight.fighters[Prefs.side * Match.SQUAD]
-	me.human = not _auto
-	me.name = Prefs.name if Prefs.name else tr("You")
-	if me.human:
+	if net:
+		fight = Link.new(valley, rules, net)
+		_cast()
 		fight.choose(me, Prefs.kind, Prefs.arm)
-	focus = me
-	for f in fight.fighters:
-		var s := Soldier.new(_kit, f, gear if f == me else [])
-		add_child(s)
-		_soldiers.append(s)
+	else:
+		fight = Match.new(valley, rules, _names, 0, Prefs.level)
+		me = fight.fighters[Prefs.side * Match.SQUAD]
+		me.human = not _auto
+		me.name = Prefs.name if Prefs.name else tr("You")
+		if me.human:
+			fight.choose(me, Prefs.kind, Prefs.arm)
+		_cast()
+	_ended = false
+	_seen_at.resize(Match.SQUAD * 2)
+	_seen_at.fill(-99)
 	_face(me.yaw)
 	_rig.reset(me.y)
 	_over = 0.0
 	hud.reset()
 	deploy.close()
 	meter.clear()
+
+
+## Puts a figure on the map for everybody, in what they wear.
+func _cast() -> void:
+	for s in _soldiers:
+		s.queue_free()
+	_soldiers.clear()
+	var link := fight as Link
+	if link:
+		link.recast = false
+		me = link.fighters[link.you]
+		gear = link.wears(link.you)
+	focus = me
+	for f in fight.fighters:
+		var s := Soldier.new(_kit, f, link.wears(f.id) if link else gear if f == me else [])
+		add_child(s)
+		_soldiers.append(s)
 
 
 func _face(to: float) -> void:
@@ -137,6 +161,10 @@ func _face(to: float) -> void:
 	pitch = -0.05
 	_kick = Vector2.ZERO
 	_kick_to = Vector2.ZERO
+
+
+func map() -> String:
+	return _map
 
 
 func restart() -> void:
@@ -161,7 +189,7 @@ func pause(on: bool) -> void:
 	controls.active = not on
 	if on:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-		menu.open(tr("Pause"), "%s. %s" % [tr(valley.name), tr("Play against bots")], false)
+		menu.open(tr("Pause"), "%s. %s" % [tr(valley.name), "%s: %s" % [tr("Room code"), net.room.get("code", "")] if net else tr("Play against bots")], false)
 	else:
 		menu.visible = false
 
@@ -181,7 +209,8 @@ func _process(raw: float) -> void:
 	var dt := minf(raw, 0.1)
 	# Fingers press buttons of a menu like a mouse. In the fight every finger counts for itself.
 	Input.emulate_mouse_from_touch = _paused or deploy.visible
-	if _paused:
+	# Others do not wait for somebody who looks at the menu
+	if _paused and not net:
 		meter.frame(raw, 0.0, 0.0, false)
 		return
 	_look(dt)
@@ -200,10 +229,13 @@ func _process(raw: float) -> void:
 	_draw_all(k, dt)
 	hud.update(dt)
 	deploy.update(dt)
+	if _paused:
+		controls.active = false
 	music.turn(_mood())
 	if fight.phase == "done":
 		_over += dt
-		if _over > 2.0 and not _paused:
+		if _over > 2.0 and not _ended:
+			_ended = true
 			var won := fight.winner == me.squad
 			_paused = true
 			controls.clear()
@@ -279,9 +311,13 @@ func _step() -> void:
 			_empty_t = 0.4
 			sounds.own("empty")
 	fight.step()
+	if net and (fight as Link).recast:
+		_cast()
 	for e in fight.events:
 		_event(e)
 	_plan_t += 1
+	if net and net.broken and _plan_t % 60 == 0:
+		hud.toast(tr("Connection lost. Reconnecting"))
 	if _plan_t % 6 == 0:
 		_plan()
 
@@ -301,8 +337,24 @@ func _plan() -> void:
 			spotted[f.brain._seen.id] = true
 		elif f.squad != me.squad and (f.marked > 0.0 or fight.reveal[me.squad] > 0.0):
 			spotted[f.id] = true
+	if net:
+		_scout()
 	if on_foe >= 0:
 		spotted[on_foe] = true
+
+
+## Bots tell what they see. For people it is worked out: from the player and one team-mate after the other.
+func _scout() -> void:
+	var mate := fight.fighters[me.squad * Match.SQUAD + (_plan_t / 6) % Match.SQUAD]
+	for f in fight.fighters:
+		if f.squad == me.squad:
+			continue
+		for eye: Fighter in [me, mate]:
+			if f.alive and eye.alive and _seen_at[f.id] < fight.tick - 6 and not f.unseen(eye.x, eye.z) and Vector2(f.x - eye.x, f.z - eye.z).length() < 55.0 \
+					and Match.dir(eye.yaw, 0.0).dot(Vector3(f.x - eye.x, 0, f.z - eye.z)) > 0.0 and valley.can_see(eye.eye(), Vector3(f.x, f.y + 1.1, f.z)) and not fight.veiled(eye.eye(), Vector3(f.x, f.y + 1.1, f.z)):
+				_seen_at[f.id] = fight.tick
+		if f.alive and fight.tick - _seen_at[f.id] < 54:
+			spotted[f.id] = true
 
 
 func _event(e: Dictionary) -> void:
@@ -364,6 +416,8 @@ func _event(e: Dictionary) -> void:
 				hud.toast(tr("Your sentry gun was destroyed"))
 		"break":
 			_broken(e.n, ear)
+		"gone":
+			town.break_prop(e.n, true)
 		"mend":
 			town.break_prop(e.n, false)
 		"crate":
@@ -440,17 +494,21 @@ func _sparks(at: Vector3, n: int) -> void:
 func _shot(e: Dictionary, who: Fighter, mine: bool, ear: Vector3) -> void:
 	var s := _soldiers[who.id]
 	var w: Rules.Gun = rules.guns[e.w] if e.has("w") else who.hand.w
+	# The server's answer to a shot that was already seen and heard: only the bullets are new
+	var late: bool = e.get("late", false)
 	if w.kind == Rules.MELEE:
 		s.blow()
-	else:
+	elif not late:
 		s.shot()
 	var eyes := _eyes and who == focus
-	if eyes:
+	if eyes and not late:
 		if w.kind == Rules.MELEE:
 			hands.blow()
 		else:
 			hands.shot(w.kick)
-	if mine:
+	if late:
+		pass
+	elif mine:
 		sounds.shot_own(w)
 		var k := (0.7 if controls.zoom else 1.0) * (0.8 if controls.touch else 1.0) * (1.2 if Vector2(me.vx, me.vz).length() > 3.0 else 1.0) * (1.0 - 0.2 * me.crouch)
 		_kick_to.y = minf(0.32, _kick_to.y + w.kick * k)
@@ -463,7 +521,7 @@ func _shot(e: Dictionary, who: Fighter, mine: bool, ear: Vector3) -> void:
 	var from := hands.muzzle() if eyes else s.muzzle()
 	# Nobody sees shots that start and end out of sight
 	var near := town.in_sight(from.x, from.z)
-	if near and (s.visible or eyes):
+	if near and (s.visible or eyes) and not late:
 		effects.flash(from, (0.16 if eyes else 0.22) + w.dmg * w.pellets * 0.0009)
 		if who == focus and s._shape and s._shape.shell:
 			var side := camera.basis.x

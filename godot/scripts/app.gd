@@ -5,9 +5,11 @@ var kit: Soldier.Kit
 var rules: Rules
 var meter: Meter
 var music := Music.new()
+var net := Net.new()
 var _now: Node
 var _cover := CanvasLayer.new()
 var _text: Label
+var _loads := false
 
 
 func _ready() -> void:
@@ -35,6 +37,10 @@ func _ready() -> void:
 	meter = Meter.new(get_viewport(), OS.has_feature("mobile") or OS.has_feature("web_ios") or OS.has_feature("web_android"))
 	meter.choose(Prefs.sharp)
 	add_child(music)
+	add_child(net)
+	net.lobby.connect(_lobby)
+	net.started.connect(_go)
+	net.failed.connect(func(why: String) -> void: home(why))
 	print("ready after ", Time.get_ticks_msec() - began, " ms")
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--map="):
@@ -55,6 +61,7 @@ func _wait(text: String) -> void:
 func _put(node: Node) -> void:
 	if _now:
 		_now.queue_free()
+		_now = null
 		await get_tree().process_frame
 	_now = node
 	add_child(node)
@@ -63,25 +70,51 @@ func _put(node: Node) -> void:
 	_cover.visible = false
 
 
-func home() -> void:
+## The main menu, or the room when there is one. `why` tells what went wrong.
+func home(why := "") -> void:
 	Input.emulate_mouse_from_touch = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	music.turn("menu")
-	var h := Home.new(kit, rules, meter)
+	var h := Home.new(kit, rules, meter, net)
+	h.why = why
 	h.play.connect(fight)
 	_put(h)
 
 
-func fight() -> void:
-	await _wait("%s\n%s…" % [tr(_name(Prefs.map)), tr("Loading")])
-	if not await _fetch(Prefs.map):
+## Something changed in the room. A new round starts there.
+func _lobby() -> void:
+	if net.busy() and not net.room.playing and (_now is Game or _loads):
+		home()
+
+
+## A match has started on the server, or somebody took a seat or left it.
+func _go() -> void:
+	var id: String = JSON.parse_string(FileAccess.get_file_as_string("res://baked/maps.json"))[int(net.go.map)].id
+	if not _loads and not (_now is Game and _now.net and _now.map() == id):
+		fight(id, net)
+
+
+func fight(id := Prefs.map, online: Net = null) -> void:
+	_loads = true
+	await _wait("%s\n%s…" % [tr(_name(id)), tr("Loading")])
+	var got := await _fetch(id)
+	_loads = false
+	# Somebody may have ended it in the meantime
+	if online and got and online.go.is_empty():
+		if not _now is Home:
+			home()
+		return
+	if not got:
 		await _wait(tr("The map could not be loaded. Check the connection"))
 		await get_tree().create_timer(2.5).timeout
+		net.leave()
 		home()
 		_cover.visible = false
 		return
-	var g := Game.new(Prefs.map, kit, rules, music, meter)
-	g.left.connect(home)
+	var g := Game.new(id, kit, rules, music, meter, online)
+	g.left.connect(func() -> void:
+		net.leave()
+		home())
 	_put(g)
 
 

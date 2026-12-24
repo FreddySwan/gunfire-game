@@ -28,6 +28,7 @@ var chips: Array = []
 signal pressed(name: String)
 
 var _stick_id := -1
+## Fingers that turn the view, and where each one was last. Browsers mix fingers up in `relative`, so it is never used.
 var _looks := {}
 var _held := {}
 
@@ -77,7 +78,7 @@ func _button(at: Vector2) -> String:
 	return ""
 
 
-func _press(name: String, id: int) -> void:
+func _press(name: String, id: int, at: Vector2) -> void:
 	if name.begins_with("slot"):
 		slot = int(name.right(1)) + 1
 		return
@@ -107,7 +108,7 @@ func _press(name: String, id: int) -> void:
 	down[name] = true
 	_held[id] = name
 	if name == "fire" or name == "nade":
-		_looks[id] = true
+		_looks[id] = at
 
 
 func _release(id: int) -> void:
@@ -134,14 +135,14 @@ func _unhandled_input(e: InputEvent) -> void:
 			return
 		var name := _button(e.position)
 		if name:
-			_press(name, e.index)
+			_press(name, e.index, e.position)
 		elif _stick_id < 0 and e.position.x < get_viewport().get_visible_rect().size.x * 0.45:
 			_stick_id = e.index
 			stick = e.position
 			knob = Vector2.ZERO
 			stick_on = true
 		else:
-			_looks[e.index] = true
+			_looks[e.index] = e.position
 	elif e is InputEventScreenDrag:
 		if e.index == _stick_id:
 			var d: Vector2 = (e.position - stick) / STICK
@@ -150,7 +151,8 @@ func _unhandled_input(e: InputEvent) -> void:
 			move = knob / maxf(knob.length(), 0.001) * pace(m)
 			move.y = -move.y
 		elif _looks.has(e.index):
-			look += e.relative * LOOK
+			look += (e.position - _looks[e.index]) * LOOK
+			_looks[e.index] = e.position
 	elif e is InputEventMouseButton:
 		touch = false
 		if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
