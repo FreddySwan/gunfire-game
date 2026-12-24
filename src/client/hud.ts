@@ -107,7 +107,7 @@ export class Hud {
   }
 
   private lagHp = 100; private beat = 0;
-  /** The four badges of each squad. Own squad also shows its health. */
+  /** The badges of each squad. Own squad also shows its health. */
   private teams(s: Snap, squad: number) {
     const key = `${this.you}${s.roles}`; if (this.teamKey !== key) { this.teamKey = key; last.delete('t0'); last.delete('t1'); for (const q of [0, 1]) $(`team${q}`).replaceChildren(...Array.from({ length: SQUAD_SIZE }, (_, k) => { const i = q * SQUAD_SIZE + k, d = el('div', `mate${i === this.you ? ' me' : ''}`); d.append(this.badge(i)); if (q === squad) { const bar = el('i'); bar.append(el('u')); d.append(bar); } return d; })); }
     for (const q of [0, 1]) {

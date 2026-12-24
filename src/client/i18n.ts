@@ -7,7 +7,7 @@ export const UK: Record<string, string> = {
   'Your name': "Твоє ім'я", 'Player': 'Гравець', 'Room code': 'Код кімнати', 'Join': 'Увійти',
   'This copy is for playing against bots. Games with friends need the Gunfire server.': 'Ця версія лише для гри з ботами. Для гри з друзями потрібен сервер Gunfire.',
   'Bots, as Raider': 'Боти, за Рейдерів', 'Bots, as Warden': 'Боти, за Вартових', 'Easy': 'Легко', 'Normal': 'Нормально', 'Hard': 'Важко', 'Bot difficulty': 'Складність ботів', 'How to play': 'Як грати',
-  'Copy invite link': 'Скопіювати запрошення', 'Bots fill the empty spots. Squads swap sides after round 4.': 'Порожні місця займуть боти. Після 4-го раунду команди міняються сторонами.',
+  'Copy invite link': 'Скопіювати запрошення', 'Bots fill the empty spots. Squads swap sides after round 6.': 'Порожні місця займуть боти. Після 6-го раунду команди міняються сторонами.',
   'Leave': 'Вийти', 'Start game': 'Почати гру', 'Waiting for the host': 'Чекаємо на господаря', 'Start as Raiders': 'Починають Рейдерами', 'Start as Wardens': 'Починають Вартовими', 'Bot': 'Бот', '(you)': '(ти)', 'host': 'господар',
   'Invite link copied': 'Запрошення скопійовано', 'Join my Gunfire game': 'Приєднуйся до моєї гри в Gunfire', 'You were invited. Enter a name and tap Join.': "Тебе запросили. Введи ім'я й натисни «Увійти».",
   'Connecting': "З'єднуємося", 'Connection lost. Reconnecting': "Зв'язок втрачено. Підключаємося знову", 'Could not reach the server.': "Не вдалося з'єднатися із сервером.", 'Room codes have 5 letters.': 'Код кімнати має 5 літер.',
