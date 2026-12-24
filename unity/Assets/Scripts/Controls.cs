@@ -4,12 +4,12 @@ using UnityEngine;
 
 namespace Gunfire
 {
-    public enum Key { None, Fire, Jump, Zoom, Slide, Reload, Skill, Nade, Menu, View, Board, Crouch, Fire2, Stick }
+    public enum Key { None, Fire, Jump, Zoom, Slide, Reload, Swap, Skill, Nade, Menu, View, Board, Crouch }
 
     /// Touch, mouse and keyboard. All of them end up in the same few numbers.
     public class Controls
     {
-        /// How far the thumb pushes the stick for full speed, and how far the view turns, both in points of the screen.
+        /// How far the thumb pushes the stick for full speed, and how far the view turns, both in the units of the menus.
         public const float Stick = 62;
         const float LookBy = 0.0058f;
         /// A weapon from 1 to 3, or this for the next one.
@@ -21,7 +21,7 @@ namespace Gunfire
         public enum Chip { Arm, Nade, Board, Mate }
 
         public Vector2 move, look;
-        readonly bool[] down = new bool[15];
+        readonly bool[] down = new bool[13];
         /// `slot` and `toss` are asked for once and taken by the next step. `kind` is the grenade that is thrown next.
         public int slot, kind;
         public bool zoom, toss, touch, active, stickOn;
@@ -77,9 +77,6 @@ namespace Gunfire
             Flat.Units();
         }
 
-        /// Where the stick waits for the thumb.
-        public Vector2 Rest => buttons[Key.Stick].at;
-
         /// Slow and precise first, running near the edge.
         static float Pace(float m) => m < 0.12f ? 0 : m < 0.55f ? 0.2f + (m - 0.12f) / 0.43f * 0.3f : Mathf.Min(1, 0.5f + (m - 0.55f) / 0.35f * 0.5f);
 
@@ -107,7 +104,7 @@ namespace Gunfire
         {
             foreach (var (k, b) in buttons)
             {
-                if (k == Key.Stick || hidden.Contains(k) || (at - b.at).magnitude >= b.r * 1.12f) continue;
+                if (hidden.Contains(k) || (at - b.at).magnitude >= b.r * 1.12f) continue;
                 Press(k, f);
                 return true;
             }
@@ -130,6 +127,7 @@ namespace Gunfire
                 case Key.Menu: menu(); return;
                 case Key.View: view(); return;
                 case Key.Zoom: zoom = !zoom; return;
+                case Key.Swap: slot = Next; return;
                 case Key.Slide:
                     // One button for both: a slide while running, otherwise down and up again
                     if (!this[Key.Crouch] && move.magnitude > 0.7f) { down[(int)Key.Slide] = true; f.held = Key.Slide; }
@@ -139,7 +137,7 @@ namespace Gunfire
             }
             f.held = k;
             f.looks = k == Key.Fire || k == Key.Nade;
-            down[(int)(k == Key.Fire2 ? Key.Fire : k)] = true;
+            down[(int)k] = true;
         }
 
         void Release(int id)
@@ -148,9 +146,6 @@ namespace Gunfire
             {
                 if (f.held == Key.Nade) toss = true;
                 down[(int)f.held] = false;
-                // Either thumb can hold the trigger
-                down[(int)Key.Fire] = false;
-                foreach (var q in fingers.Values) if (q.held is Key.Fire or Key.Fire2) down[(int)Key.Fire] = true;
             }
             if (id != stickId) return;
             stickId = Nobody;
@@ -160,7 +155,7 @@ namespace Gunfire
 
         void Push(Vector2 at)
         {
-            var d = (at - stick) / (Stick * buttons[Key.Stick].r / 68);
+            var d = (at - stick) * Flat.OnePoint / Stick;
             knob = Vector2.ClampMagnitude(d, 1);
             move = knob.normalized * Pace(d.magnitude);
             move.y = -move.y;
@@ -203,10 +198,10 @@ namespace Gunfire
                     var f = new Finger { at = at };
                     fingers[t.fingerId] = f;
                     if (Press(at, f)) continue;
-                    if (stickId == Nobody && t.position.x < Screen.width * 0.42f)
+                    if (stickId == Nobody && t.position.x < Screen.width * 0.45f)
                     {
                         stickId = t.fingerId;
-                        stick = Prefs.still ? Rest : at;
+                        stick = at;
                         stickOn = true;
                         Push(at);
                     }
@@ -217,7 +212,7 @@ namespace Gunfire
                 {
                     if (t.fingerId == stickId) Push(at);
                     // Every finger is measured against where it was itself. A leap over a third of the screen is two fingers that were mixed up.
-                    else if (f.looks && (at - f.at).magnitude < Flat.OnPage(Vector2.zero).y * 0.35f) look += (at - f.at) * LookBy;
+                    else if (f.looks && (at - f.at).magnitude < Flat.OnPage(Vector2.zero).y * 0.35f) look += (at - f.at) * Flat.OnePoint * LookBy;
                     f.at = at;
                 }
             }

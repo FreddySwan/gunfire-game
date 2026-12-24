@@ -467,26 +467,27 @@ namespace Gunfire
             c.hidden.Clear();
             if (me.hand.w.kind == Way.Melee) { c.hidden.Add(Key.Reload); c.hidden.Add(Key.Zoom); }
             if (me.kind.price > 0) c.hidden.Add(Key.Nade);
+            if (me.packs.Count < 2) c.hidden.Add(Key.Swap);
+            int next = game.NextSlot();
             foreach (var (key, (at, size, fade)) in c.buttons)
             {
-                if (key is Key.Menu or Key.View or Key.Stick || c.hidden.Contains(key)) continue;
-                bool held = key is Key.Fire or Key.Fire2 ? c[Key.Fire] : c[key] || (key == Key.Zoom && c.zoom) || (key == Key.Slide && c[Key.Crouch]);
+                if (key is Key.Menu or Key.View || c.hidden.Contains(key)) continue;
+                bool held = c[key] || (key == Key.Zoom && c.zoom) || (key == Key.Slide && c[Key.Crouch]);
                 if (key == Key.Skill)
                 {
                     on.Circle(at, size, Num.Hex(0x20251b, 0.58f * fade), default);
                     Ring(on, at, size, size * 1.04f, fade);
                     continue;
                 }
-                Thumb(on, key, at, size, fade, held, me, c.kind);
+                Thumb(on, key, at, size, fade, held, me, c.kind, me.packs[next > 0 ? next - 1 : me.slot].w.num);
             }
         }
 
         /// One button for a thumb. Without a fighter it is drawn for the page where buttons are moved around.
-        public static void Thumb(Flat on, Key key, Vector2 at, float r, float fade, bool held, Fighter me, int nade)
+        public static void Thumb(Flat on, Key key, Vector2 at, float r, float fade, bool held, Fighter me, int nade, int gun)
         {
             float k = r / 28;
-            bool fire = key is Key.Fire or Key.Fire2, dull = key == Key.Nade && me != null && me.nades[nade] <= 0;
-            if (key == Key.Stick) { Stick(on, at, Vector2.zero, r / 68, false, fade); return; }
+            bool fire = key == Key.Fire, dull = key == Key.Nade && me != null && me.nades[nade] <= 0;
             float a = fade * (dull ? 0.45f : 1);
             on.Circle(at, r, held ? Amber.With(0.9f * a) : fire ? Num.Hex(0xc4622c, 0.75f * a) : Num.Hex(0x20251b, 0.58f * a), default);
             on.Arc(at, r - 1, 0, Tau, 44, Line2.With(0.55f * a), 2);
@@ -500,8 +501,9 @@ namespace Gunfire
                     on.Circle(tag, 10, Amber.With(a), default);
                     on.Line(Rubik, tag, me.nades[nade].ToString(), 13, Ink.With(a), Side.Middle, false);
                     break;
+                case Key.Swap: on.Gun(gun, new Rect(at.x - r * 0.81f, at.y - r * 0.52f, r * 1.62f, r * 1.05f), Color.white.With(a)); break;
                 case Key.Skill: on.Sign("dash", at, 29 * k, Amber.With(a)); break;
-                default: on.Sign(fire ? "fire" : key.ToString().ToLowerInvariant(), at, (fire ? r * 0.62f : 28 * k), ink); break;
+                default: on.Sign(fire ? "fire" : key.ToString().ToLowerInvariant(), at, (fire ? r * 1.1f : 28 * k), ink); break;
             }
         }
 
@@ -648,8 +650,11 @@ namespace Gunfire
         {
             float y = U + 50;
             var me = game.me;
-            foreach (var q in feed)
+            // The buttons for thumbs begin right below on a phone
+            int skip = game.controls.touch && h < 480 ? Mathf.Max(0, feed.Count - 2) : 0;
+            for (int n = skip; n < feed.Count; n++)
             {
+                var q = feed[n];
                 bool own = q.by == null || q.by == q.to;
                 var how = own ? "" : Cause(q.w);
                 float slip = Mathf.Clamp01((now - q.at) / 0.2f), a = slip, to = r + 30 * (1 - slip), mid = y + 13, x = to - 8;
@@ -893,9 +898,7 @@ namespace Gunfire
             }
             var c = game.controls;
             if (!c.touch || !me.alive) return;
-            var rest = c.buttons[Key.Stick];
-            if (c.stickOn) Stick(on, c.stick, c.knob, rest.r / 68, c.knob.magnitude >= 0.8f, 1);
-            else Stick(on, rest.at, Vector2.zero, rest.r / 68, false, 0.55f * rest.fade);
+            if (c.stickOn) Stick(on, c.stick, c.knob, (Controls.Stick + 10) / Flat.OnePoint / 68, c.knob.magnitude >= 0.8f, 1);
         }
 
         /// Light and shade along the edges: pain, little health, and skills at work.

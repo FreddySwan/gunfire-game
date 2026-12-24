@@ -24,8 +24,8 @@ namespace Gunfire
             ["{n} points on the map"] = "точок на мапі: {n}", ["Hold {s}"] = "Утримуй точку {s}",
             ["The map could not be loaded. Check the connection"] = "Не вдалося завантажити мапу. Перевір зʼєднання", ["Start"] = "Старт", ["Skills"] = "Навички",
             ["Drag a button to move it"] = "Перетягни кнопку, щоб перемістити", ["Layout {n}"] = "Схема {n}", ["Size"] = "Розмір", ["Opacity"] = "Видимість", ["Reset the layout"] = "Скинути схему",
-            ["Buttons on the screen"] = "Кнопки на екрані", ["Move and resize"] = "Налаштувати", ["Look speed when aiming"] = "Швидкість у прицілі", ["Joystick"] = "Джойстик",
-            ["stays in its place"] = "на місці", ["comes to the thumb"] = "під пальцем", ["Help with aiming on touch"] = "Допомога в прицілюванні",
+            ["Buttons on the screen"] = "Кнопки на екрані", ["Move and resize"] = "Налаштувати", ["Look speed when aiming"] = "Швидкість у прицілі",
+            ["Help with aiming on touch"] = "Допомога в прицілюванні",
             ["Knocked out {a}, was out {b} times"] = "Нокаутів: {a}, програно сутичок: {b}",
         };
 
@@ -53,8 +53,8 @@ namespace Gunfire
         /// Step of the sharpness, or -1 for a picture that adapts by itself.
         public static int sharp = -1;
         public static float sens = 1, scoped = 1, music = 0.7f, effects = 0.8f;
-        /// `auto` fires by itself, `help` slows the view down on an enemy, and `still` keeps the stick in one place. All three are for thumbs.
-        public static bool auto, help = true, still, first, rate = true;
+        /// `auto` fires by itself, and `help` slows the view down on an enemy. Both are for thumbs.
+        public static bool auto = true, help = true, first, rate = true;
         /// Which of the three layouts of buttons is in use.
         public static int layout;
 
@@ -77,10 +77,8 @@ namespace Gunfire
             music = PlayerPrefs.GetFloat("music", music);
             effects = PlayerPrefs.GetFloat("effects", effects);
             scoped = PlayerPrefs.GetFloat("scoped", scoped);
-            // The old name kept a choice that hardly anybody had made themselves
-            auto = I("autofire", 0) != 0;
+            auto = I("auto", 1) != 0;
             help = I("help", 1) != 0;
-            still = I("still", 0) != 0;
             layout = Mathf.Clamp(I("layout", 0), 0, Layout.Slots - 1);
             first = I("first", 0) != 0;
             rate = I("rate", 1) != 0;
@@ -89,7 +87,7 @@ namespace Gunfire
         public static void Save()
         {
             foreach (var (k, v) in new[] { ("name", name), ("map", map), ("lang", lang), ("token", token), ("key", key) }) PlayerPrefs.SetString(k, v);
-            foreach (var (k, v) in new[] { ("level", level), ("side", side), ("kind", kind), ("arm", arm), ("sharp", sharp), ("autofire", auto ? 1 : 0), ("help", help ? 1 : 0), ("still", still ? 1 : 0), ("layout", layout), ("first", first ? 1 : 0), ("rate", rate ? 1 : 0) }) PlayerPrefs.SetInt(k, v);
+            foreach (var (k, v) in new[] { ("level", level), ("side", side), ("kind", kind), ("arm", arm), ("sharp", sharp), ("auto", auto ? 1 : 0), ("help", help ? 1 : 0), ("layout", layout), ("first", first ? 1 : 0), ("rate", rate ? 1 : 0) }) PlayerPrefs.SetInt(k, v);
             foreach (var (k, v) in new[] { ("sens", sens), ("scoped", scoped), ("music", music), ("effects", effects) }) PlayerPrefs.SetFloat(k, v);
             PlayerPrefs.Save();
         }

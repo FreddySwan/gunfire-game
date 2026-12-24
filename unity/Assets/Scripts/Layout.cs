@@ -10,23 +10,21 @@ using static Gunfire.Words;
 namespace Gunfire
 {
     /// Where the buttons for thumbs lie. Three layouts can be kept, and every button can be moved, made larger or fainter.
-    /// The one it starts with puts everything where players of tactical shooters on phones expect it.
     public static class Layout
     {
-        /// Distance of the middle from the side and from the lower edge on a phone 375 points high, then size and strength.
+        /// Distance of the middle from the right side and from the lower edge in the units of the menus, then size and strength.
         public class Spot { public float x, y, size = 1, fade = 1; }
 
-        static readonly Dictionary<Key, (bool left, float x, float y, float r)> Own = new()
+        static readonly Dictionary<Key, (float x, float y, float r)> Own = new()
         {
-            [Key.Stick] = (true, 122, 140, 68), [Key.Fire2] = (true, 166, 237, 30),
-            [Key.Fire] = (false, 112, 110, 42), [Key.Zoom] = (false, 46, 172, 30), [Key.Jump] = (false, 40, 101, 28), [Key.Slide] = (false, 40, 38, 28),
-            [Key.Reload] = (false, 118, 194, 26), [Key.Nade] = (false, 206, 116, 26), [Key.Skill] = (false, 196, 44, 28),
+            [Key.Fire] = (208, 180, 66), [Key.Jump] = (72, 86, 46), [Key.Zoom] = (72, 198, 42), [Key.Slide] = (80, 302, 42),
+            [Key.Reload] = (316, 74, 38), [Key.Swap] = (330, 176, 42), [Key.Skill] = (294, 278, 44), [Key.Nade] = (184, 316, 42),
         };
         public static IEnumerable<Key> Keys => Own.Keys;
         public const int Slots = 3;
 
         static readonly Dictionary<Key, Spot>[] slots = new Dictionary<Key, Spot>[Slots];
-        static Dictionary<Key, Spot> Now => slots[Prefs.layout] ??= Read(PlayerPrefs.GetString("layout" + Prefs.layout, ""));
+        static Dictionary<Key, Spot> Now => slots[Prefs.layout] ??= Read(PlayerPrefs.GetString("spots" + Prefs.layout, ""));
         static Spot At(Key k) => Now.TryGetValue(k, out var s) ? s : Now[k] = new Spot { x = Own[k].x, y = Own[k].y };
 
         static Dictionary<Key, Spot> Read(string text)
@@ -45,20 +43,17 @@ namespace Gunfire
         static void Save()
         {
             string N(float v) => v.ToString("0.##", CultureInfo.InvariantCulture);
-            PlayerPrefs.SetString("layout" + Prefs.layout, string.Join(";", Now.Select(q => $"{q.Key} {N(q.Value.x)} {N(q.Value.y)} {N(q.Value.size)} {N(q.Value.fade)}")));
+            PlayerPrefs.SetString("spots" + Prefs.layout, string.Join(";", Now.Select(q => $"{q.Key} {N(q.Value.x)} {N(q.Value.y)} {N(q.Value.size)} {N(q.Value.fade)}")));
             Prefs.Save();
         }
-
-        /// Tablets get larger buttons, because they are held further away and their edges are further apart.
-        static float Grow(Vector2 page) => Mathf.Clamp(page.y / 375, 0.85f, 1.35f);
 
         /// Middle, radius and strength of a button on a screen of this size in points.
         public static (Vector2 at, float r, float fade) Of(Key k, Vector2 page)
         {
             var o = Own[k];
             var s = At(k);
-            float g = Grow(page), r = o.r * s.size * g, x = Aside + s.x * g;
-            return (new(Mathf.Clamp(o.left ? x : page.x - x, r, page.x - r), Mathf.Clamp(page.y - Below - s.y * g, r, page.y - r)), r, s.fade);
+            float r = o.r * s.size / OnePoint, x = page.x - Aside - s.x / OnePoint;
+            return (new(Mathf.Clamp(x, r, page.x - r), Mathf.Clamp(page.y - s.y / OnePoint, r, page.y - r)), r, s.fade);
         }
 
         // --- Moving them around ---
@@ -81,7 +76,7 @@ namespace Gunfire
             foreach (var key in Own.Keys)
             {
                 var (at, r, fade) = Of(key, page);
-                Hud.Thumb(on, key, at * k, r * k, fade, false, null, 0);
+                Hud.Thumb(on, key, at * k, r * k, fade, false, null, 0, 0);
                 if (key == picked) on.Circle(at * k, r * k + 6, default, Amber, 3);
             }
 
@@ -120,11 +115,10 @@ namespace Gunfire
             if (held == Key.None) return;
             if (input.holding)
             {
-                float g = Grow(page);
                 var to = p + grip;
                 var o = At(held);
-                o.x = ((Own[held].left ? to.x : page.x - to.x) - Aside) / g;
-                o.y = (page.y - Below - to.y) / g;
+                o.x = (page.x - to.x - Aside) * k;
+                o.y = (page.y - to.y) * k;
             }
             else { held = Key.None; Save(); }
         }

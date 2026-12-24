@@ -42,7 +42,6 @@ namespace Gunfire
             if (Application.isMobilePlatform || touch)
             {
                 if (Choice("Buttons on the screen", "Move and resize")) Layout.Edit();
-                if (Choice("Joystick", Prefs.still ? "stays in its place" : "comes to the thumb")) { some = true; Prefs.still = !Prefs.still; }
                 if (Choice("Help with aiming on touch", Prefs.help ? "Yes" : "No")) { some = true; Prefs.help = !Prefs.help; }
                 if (Choice("Fire by itself on touch", Prefs.auto ? "Yes" : "No")) { some = true; Prefs.auto = !Prefs.auto; }
             }

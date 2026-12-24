@@ -293,7 +293,7 @@ namespace Gunfire
                 pitchTo += nearOff.y * Num.Ease(2, dt) * assist;
             }
             pitchTo = Mathf.Clamp(pitchTo, -1.4f, 1.4f);
-            float far = Mathf.Min(1, Num.Long(yawTo - softYaw, pitchTo - softPitch) / 0.12f), k = Num.Ease(controls.touch ? 28 + 44 * far : 34 + 50 * far, dt);
+            float far = Mathf.Min(1, Num.Long(yawTo - softYaw, pitchTo - softPitch) / 0.12f), k = Num.Ease(controls.touch ? 15 + 24 * far : 34 + 50 * far, dt);
             softYaw += (yawTo - softYaw) * k;
             softPitch += (pitchTo - softPitch) * k;
             kickRest += dt;
