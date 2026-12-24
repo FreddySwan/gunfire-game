@@ -157,7 +157,6 @@ namespace Gunfire
         /// Head and hat apart, only for whoever wears a special one.
         readonly List<MeshRenderer> head = new();
         public readonly Material mat;
-        readonly Mesh[] lods;
         Shape shape;
         Arm held;
         Gun heldGun;
@@ -177,7 +176,6 @@ namespace Gunfire
             kit = k;
             f = who;
             gear = wears ?? new int[0];
-            lods = kit.bodies[f.squad][f.id % kit.bodies[f.squad].Count];
             mat = new Material(kit.mat);
             kit.DyeSuit(mat, f.squad, Skin(2));
             root = new GameObject("Soldier");
@@ -275,7 +273,7 @@ namespace Gunfire
             if (show != visible || gone > 0 || lod < 0)
             {
                 body.enabled = show;
-                extra.enabled = show && extraShape.sharedMesh;
+                extra.enabled = show && lod == 0 && extraShape.sharedMesh;
                 // The weapon slips away instead of hanging in the air
                 gun.enabled = show && gone < 0.25f;
                 foreach (var r in head) r.enabled = show && lod <= 0;
@@ -335,17 +333,16 @@ namespace Gunfire
             if (veil > 0 != was > 0) { if (veil > 0) mat.EnableKeyword("FAINT"); else mat.DisableKeyword("FAINT"); }
             if (veil > 0) mat.SetFloat(FaintId, f.alive ? veil : 0);
             int rough = far > Rough ? 1 : 0;
-            if (rough != lod)
-            {
-                lod = rough;
-                bodyShape.sharedMesh = lod > 0 || head.Count == 0 ? lods[lod] : kit.torsos[f.squad];
-                foreach (var r in head) r.enabled = lod == 0;
-                gunShape.sharedMesh = shape.lods[1 + lod];
-            }
-            if (f.kind.num == kind) return;
+            if (rough == lod && f.kind.num == kind) return;
+            lod = rough;
             kind = f.kind.num;
-            extraShape.sharedMesh = kit.outfits[kind];
+            // Every class is one shape with all it wears. Only a hat or a face of one's own is put on in pieces.
+            bool pieces = lod == 0 && head.Count > 0;
+            bodyShape.sharedMesh = pieces ? kit.torsos[f.squad] : kit.bodies[f.squad][kind][lod];
+            foreach (var r in head) r.enabled = pieces;
+            extraShape.sharedMesh = pieces ? kit.outfits[kind] : null;
             extra.enabled = extraShape.sharedMesh;
+            gunShape.sharedMesh = shape.lods[1 + lod];
         }
 
         /// The row of loading or of a blow, when one of them goes on.

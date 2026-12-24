@@ -8,7 +8,7 @@ import { gzipSync } from 'node:zlib';
 import * as THREE from 'three';
 import { MeshoptSimplifier } from 'meshoptimizer';
 import { CELL, WALL, MAPS, type GameMap } from '../../src/sim/map.ts';
-import { BASIC, CLASSES, FENCE, LOOK, NADES, POINT, RAIDER, SKILLS, TOUGH, WARDEN, WEAPONS, type Role } from '../../src/sim/config.ts';
+import { BASIC, CLASSES, FENCE, NADES, POINT, RAIDER, SKILLS, TOUGH, WARDEN, WEAPONS, type Role } from '../../src/sim/config.ts';
 import { UK } from '../../src/client/i18n.ts';
 import { BOT_NAMES } from '../../src/sim/people.ts';
 import { THEMES, TURNS, aimSun, kit, land, loadScenery, plan, fences } from '../../src/client/level.ts';
@@ -23,7 +23,7 @@ import { DEFS, PAINT } from '../../src/client/arsenal.ts';
 // @ts-expect-error bake.mjs makes this one public
 import { model as modelPieces } from '../../src/client/guns.ts';
 import { suitOf } from '../../src/client/paint.ts';
-import { outfit } from '../../src/client/outfit.ts';
+import { LOOKS as WORN, pieces } from './outfits.ts';
 import { CASES, CASE_PRICE, ITEMS, PATTERNS, RANKS, shopOf } from '../../src/sim/items.ts';
 import { COLORS, ICONS, TITLES } from '../../src/sim/people.ts';
 import { MASTERY_MAX, POOL, missionsOf } from '../../src/sim/progress.ts';
@@ -310,19 +310,30 @@ starts.forEach((from, k) => { for (let n = from; n < (starts[k + 1] ?? rows.leng
 console.log('rows of joints', rows.length, 'in', COLS, 'columns of', TALL);
 /** Things without joints. Neutral pictures are shown brighter, as on people. */
 const thing = (id: string) => { const m = new Mesh(); m.add(simple(fine(id), 0.002)); for (let i = 0; i < m.b.length; i += 4) { const k = lift(m.b[i], false) / 10; for (let q = 0; q < 3; q++) m.a[i + q] = Math.min(255, Math.round(m.a[i + q] * k)); } return m.save(men); };
-/** What the classes for points wear. It hangs on the upper joint of the back. */
-const outfits = CLASSES.map((_, k) => {
-  const q = outfit(k); if (!q) return null; const m = new Mesh(), g = q.geometry, p = g.getAttribute('position'), n = g.getAttribute('normal'), c = g.getAttribute('color'), at = bonesOf(WARDEN)[J.Spine2], ix = g.index!;
-  for (let i = 0; i < p.count; i++) { m.pos.push(p.getX(i) + at[0], p.getY(i) + at[1], p.getZ(i) + at[2]); m.nor.push(n.getX(i), n.getY(i), n.getZ(i)); m.uv.push(0, 0); m.a.push(...[c.getX(i), c.getY(i), c.getZ(i)].map((v) => Math.round(v * 100)), 255); m.b.push(0, 10, 0, 0); m.bones.push(J.Spine2, J.Spine2, 255, 0); }
-  for (let i = 0; i < ix.count; i += 3) m.ix.push(ix.getX(i), ix.getX(i + 2), ix.getX(i + 1)); return m.save(men);
-});
-// Two soldiers a side, so that a squad does not look like one person eight times
-const LOOKS: [Role, [number, number, number, number]][] = [[RAIDER, [1, 0, 0, 0]], [RAIDER, [3, 4, 1, 0]], [WARDEN, [0, 0, 0, 0]], [WARDEN, [2, 2, 5, 0]]]; void LOOK;
-/** Bodies without a head, heads with every face that can be won, and all hats, for whoever wears something of that. The figures above have it all in one piece, which is quicker to draw. */
+/** The picture of a surface laid on from the side that a corner faces, four times in a metre. */
+const flat = ([x, y, z]: number[], n: number[]) => { const [a, b, c] = n.map(Math.abs); return (b > a && b > c ? [x, z] : a > c ? [z, y] : [x, y]).map((v) => v * 4); };
+/** What a class wears on top, each piece on its own joint. */
+function dress(k: number, role: Role) {
+  const m = new Mesh();
+  for (const { g, joint, color, on } of pieces(k, CLASSES[k].id)) {
+    const at = m.pos.length / 3, p = g.getAttribute('position'), n = g.getAttribute('normal'), c = g.getAttribute('color'), o = bonesOf(role)[joint], ix = g.index, layer = S.layer(on), corner = (i: number) => at + (ix ? ix.getX(i) : i);
+    for (let i = 0; i < p.count; i++) {
+      m.pos.push(p.getX(i) + o[0], p.getY(i) + o[1], p.getZ(i) + o[2]); m.nor.push(n.getX(i), n.getY(i), n.getZ(i)); m.uv.push(...flat([p.getX(i), p.getY(i), p.getZ(i)], [n.getX(i), n.getY(i), n.getZ(i)]));
+      m.a.push(...[color.r * (c ? c.getX(i) : 1), color.g * (c ? c.getY(i) : 1), color.b * (c ? c.getZ(i) : 1)].map((v) => Math.min(255, Math.round(v * 100))), 255); m.b.push(layer, lift(layer, false), 0, 0); m.bones.push(joint, joint, 255, 0);
+    }
+    for (let i = 0; i < (ix ?? p).count; i += 3) m.ix.push(corner(i), corner(i + 2), corner(i + 1));
+  }
+  return m;
+}
+const outfits = CLASSES.map((_, k) => dress(k, WARDEN).save(men));
+/** Every class of both sides is somebody of their own, with what they wear in one piece, which is quick to draw. */
+const PEOPLE = ([RAIDER, WARDEN] as Role[]).flatMap((role) => CLASSES.map((c, k): [Role, number, [number, number, number, number]] => [role, k, [(role === RAIDER ? [1, 3, 0, 2, 3, 1, 4, 0, 2] : [0, 2, 1, 5, 0, 4, 1, 3, 0])[k], ...WORN[c.id], 0]]));
+const LOOKS: [Role, [number, number, number, number]][] = [[RAIDER, [1, 0, 0, 0]], [WARDEN, [0, 0, 0, 0]]];
+/** Bodies without a head, heads with every face that can be won, and all hats, for whoever wears something of that. The figures below have it all in one piece. */
 function heads() {
   const worn = (kind: string) => [0, ...ITEMS.filter((q) => q.kind === kind).map((q) => q.model!)], faces: Record<string, unknown> = {}, hats: Record<string, unknown> = {}, NONE = 6;
   const same = (a: Mesh, b: Mesh) => { let n = 0; while (n < a.pos.length && a.pos[n] === b.pos[n]) n++; return Math.floor(n / 3); };
-  const torsos = [LOOKS[0], LOOKS[2]].map(([r, l]) => {
+  const torsos = LOOKS.map(([r, l]) => {
     // Corners come in this order: body, head, hat, face
     const like = (h: number, f: number, skin = l[0]) => body(r, [skin, h, f, 0], 1), a = like(l[1], NONE), own = same(a, like(l[1], NONE, 5)), head = same(a, like(2, NONE)), end = a.pos.length / 3;
     for (const f of worn('face')) faces[`${r}-${f}`] = part(like(l[1], f || l[2]), (v) => (v >= own && v < head) || v >= end).save(men);
@@ -333,11 +344,11 @@ function heads() {
 }
 Object.assign(men.head, {
   bones: BONES, spine: J.Spine2, columns: COLS, rows: TALL, poses: men.put(half), clips: table, dirs: DIRS, reach: { run: strideOf(5.4), back: strideOf(5.4, true), sprint: strideOf(6.75), creep: 1.45 },
-  men: LOOKS.map(([r, l]) => ({ role: r, lods: [1, 2].map((k) => { const m = body(r, l, k); console.log('soldier', r, k, m.tris); return m.save(men); }) })),
+  men: PEOPLE.map(([r, c, l]) => ({ role: r, lods: [1, 2].map((k) => { const m = body(r, l, k); m.join(dress(c, r)); console.log('soldier', r, CLASSES[c].id, k, m.tris); return m.save(men); }) })),
   outfits, things: Object.fromEntries(['nade0', 'nade1', 'nade2', 'nade3', 'supply', 'sentrylegs', 'sentryhead', 'sentryguns', 'medkit', 'sentrybox', 'tablet', 'case'].map((n) => [n, thing(n)])), items: ITEMS, patterns: PATTERNS,
   guns: [...GUNS, ...SHAPES].map((id) => ({ id, dye: dyes(id), melee: !!def(id).melee, muzzle: def(id).muzzle, bore: def(id).bore, sight: def(id).sight, shell: def(id).shell, port: def(id).port, lods: CLOSE.map((k) => { const m = gun(id, k); console.log(id, k, m.tris); return m.save(men); }) })),
   ...heads(),
-  arms: [LOOKS[0], LOOKS[2]].map(([r, l]) => { const m = arms(r, l); console.log('arms', m.tris); return m.save(men); }),
+  arms: LOOKS.map(([r, l]) => { const m = arms(r, l); console.log('arms', m.tris); return m.save(men); }),
   suits: [RAIDER, WARDEN].map((r) => { const s = suitOf(undefined, r, ''); return [s.a, s.b, s.c, s.d]; }),
   weapons: WEAPONS, classes: CLASSES, skills: SKILLS, nades: NADES, basic: BASIC,
 });

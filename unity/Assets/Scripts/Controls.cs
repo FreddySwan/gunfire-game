@@ -36,6 +36,7 @@ namespace Gunfire
         public bool pressed, holding, tapped;
         public float wheel;
         int pointing = -1, stickId = -1, held;
+        bool caught;
         float way;
 
         readonly Dictionary<int, Finger> fingers = new();
@@ -220,14 +221,16 @@ namespace Gunfire
             held = locked ? held + 1 : 0;
             if (Input.GetKeyDown(KeyCode.Escape) || (lost && active)) { menu(); return; }
             if (!active) return;
-            if (!locked && click) { Cursor.lockState = CursorLockMode.Locked; return; }
+            if (!locked && click) { Cursor.lockState = CursorLockMode.Locked; caught = true; return; }
             if (touch && !Input.anyKeyDown) return;
             touch = false;
             if (locked)
             {
                 // The way to where the pointer was caught is not a turn of the head
                 if (held > 3) look += new Vector2(Input.GetAxisRaw("Mouse X"), -Input.GetAxisRaw("Mouse Y")) * 0.024f;
-                down[(int)Key.Fire] = Input.GetMouseButton(0);
+                // Neither is the click that caught it a shot
+                caught &= Input.GetMouseButton(0);
+                down[(int)Key.Fire] = Input.GetMouseButton(0) && !caught;
                 zoom = Input.GetMouseButton(1);
                 if (wheel != 0) slot = Next;
             }

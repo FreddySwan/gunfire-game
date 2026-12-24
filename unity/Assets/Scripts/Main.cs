@@ -42,7 +42,7 @@ namespace Gunfire
         IScreen now;
         bool loads, resized;
 
-        /// Words after the question mark of the address, or after the name of the program: demo, touch, map=valley, at=20.
+        /// Words after the question mark of the address, or after the name of the program: demo, touch, map=valley, at=20, class=3, side=1.
         public static string Word(string name)
         {
             var words = Application.platform == RuntimePlatform.WebGLPlayer ? Application.absoluteURL.Split('?', '&') : Environment.GetCommandLineArgs();
@@ -89,6 +89,8 @@ namespace Gunfire
             ui = new Ui(screen, controls) { click = () => sounds.Own("click") };
             meter = new Meter(Application.isMobilePlatform);
             meter.Choose(Prefs.sharp);
+            if (int.TryParse(Word("class"), out int kind)) Prefs.kind = kind;
+            if (int.TryParse(Word("side"), out int side)) Prefs.side = side;
             net = new Net { lobby = Lobby, started = Announced, failed = why => Show(new Home(this, why)) };
             bag = new Bag(kit.items);
             net.Look();
