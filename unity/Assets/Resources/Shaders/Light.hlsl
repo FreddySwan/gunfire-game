@@ -3,20 +3,23 @@
 #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
 
 float4 _SunDir, _SunLight, _HazeColor;
+/// Light of the sky compared with that of the first map, and how much of it the ground throws back.
+float4 _SkyLight;
+/// Metres across the map, then where the haze starts and how far it takes to close.
+float4 _Wide;
 TEXTURE2D(_ShadeMap); SAMPLER(sampler_ShadeMap);
 TEXTURE2D(_NoiseMap); SAMPLER(sampler_NoiseMap);
 TEXTURE2D_ARRAY(_Pictures); SAMPLER(sampler_Pictures);
 
-/// Metres across the map, and how high up a full byte of the shadow map is.
-#define WIDE 244.0
+/// How high up a full byte of the shadow map is.
 #define HIGH 10.0
 
-float3 Around(float up) { return lerp(float3(.170, .144, .108), float3(.493, .539, .582), up * .5 + .5); }
+float3 Around(float up) { return lerp(float3(.170, .144, .108) * _SkyLight.w, float3(.493, .539, .582), up * .5 + .5) * _SkyLight.rgb; }
 
 /// How much of the sun reaches a place, from 0 to 1.
-float Sunny(float3 at, float3 n) { return smoothstep(-.12, .12, at.y - SAMPLE_TEXTURE2D_LOD(_ShadeMap, sampler_ShadeMap, (at.xz + n.xz * .35) / WIDE, 0).b * HIGH + .02); }
+float Sunny(float3 at, float3 n) { return smoothstep(-.12, .12, at.y - SAMPLE_TEXTURE2D_LOD(_ShadeMap, sampler_ShadeMap, (at.xz + n.xz * .35) / _Wide.xy, 0).b * HIGH + .02); }
 
-float Haze(float d) { return 1. - exp(-3. * pow(max(d - 50., 0.0001) / 570., 1.25)); }
+float Haze(float d) { return 1. - exp(-3. * pow(max(d - _Wide.z, 0.0001) / _Wide.w, 1.25)); }
 
 /// Pictures hold screen colours. This turns them into amounts of light.
 half3 Seen(half3 c) { return c * (c * (c * .305306011 + .682171111) + .012522878); }

@@ -2,20 +2,24 @@
 <html lang="uk">
 <head>
 <meta charset="utf-8">
-<title>Gunfire на Unity</title>
-<meta name="claude:search" content="A playable trial of the team shooter Gunfire made with the Unity engine: one desert map, one class, five capture points and bots eight against eight, with touch buttons or a keyboard and mouse. A frame counter is always on the screen.">
+<title>Gunfire</title>
+<meta name="claude:search" content="The team shooter Gunfire made with the Unity engine: seven maps, nine classes, skills, grenades, matches against bots and online with friends, with touch buttons or a keyboard and mouse.">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
 <style>
 html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; background: #14170f; color: #ece6d3; font: 17px/1.4 system-ui, sans-serif; touch-action: none; -webkit-user-select: none; user-select: none; }
 canvas { position: fixed; inset: 0; display: block; width: 100%; height: 100%; outline: none; touch-action: none; }
 #cover { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 16px; padding: 16px; text-align: center; background: #14170f; }
-h1 { margin: 0; font-size: 34px; line-height: 1.1; }
+h1 { margin: 0; font-size: 44px; line-height: 1.1; }
+h1 b { color: #e9a92c; }
 p { margin: 0; max-width: 34em; }
 #bar { width: min(320px, 80vw); height: 6px; background: #2c3325; }
 #fill { width: 0; height: 100%; background: #e9a92c; }
 button { min-height: 52px; padding: 0 36px; border: 0; background: #e9a92c; color: #14170f; font: 800 20px system-ui, sans-serif; }
 button:focus-visible { outline: 3px solid #ece6d3; }
+#field { position: fixed; inset: 0; display: grid; align-content: start; justify-items: center; padding: 24px 16px; background: #14170fcc; }
+#field input { box-sizing: border-box; width: min(560px, 100%); height: 60px; padding: 0 16px; border: 3px solid #e9a92c; border-radius: 0; background: #20251a; color: #ece6d3; font: 24px system-ui, sans-serif; -webkit-user-select: text; user-select: text; }
 [hidden] { display: none !important; }
 #turn { display: none; color: #e9a92c; }
 @media (orientation: portrait) and (pointer: coarse) { #turn { display: block; } }
@@ -24,13 +28,37 @@ button:focus-visible { outline: 3px solid #ece6d3; }
 <body>
 <canvas id="unity-canvas" tabindex="-1"></canvas>
 <div id="cover">
-	<h1>Gunfire на Unity</h1>
-	<p>Пробна гра для порівняння: одна мапа, один клас, боти 8 на 8.</p>
+	<h1>GUN<b>FIRE</b></h1>
 	<p id="turn">Поверніть телефон боком</p>
 	<div id="bar"><div id="fill"></div></div>
 	<p id="say" role="status">Завантаження…</p>
 	<button id="go" hidden>Грати</button>
 </div>
+<form id="field" hidden><input autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done"></form>
+<script>
+// The engine has no keyboard on phones, so names, codes and passwords are typed into a field of the page.
+{
+	const form = document.getElementById('field'), input = form.firstElementChild;
+	const close = (state) => { if (form.hidden) return; form.hidden = true; input.blur(); typing.state = state; document.getElementById('unity-canvas').focus(); };
+	const typing = window.gunfireTyping = {
+		// 0 is closed, 1 is typing, 2 is done with Enter
+		state: 0,
+		get text() { return input.value; },
+		ask(text, empty, max, secret) {
+			input.type = secret ? 'password' : 'text'; input.autocomplete = secret ? 'current-password' : 'off';
+			input.maxLength = max; input.placeholder = empty; input.value = text; form.hidden = false; this.state = 1; input.focus();
+		},
+		stop() { close(0); },
+	};
+	// An iPhone opens its keyboard only while a finger is being lifted, and the engine asks one picture later
+	addEventListener('touchend', () => { if (!form.hidden) input.focus(); });
+	form.addEventListener('submit', (e) => { e.preventDefault(); close(2); });
+	form.addEventListener('pointerdown', (e) => { if (e.target === form) { e.preventDefault(); close(0); } });
+	// The engine listens on the whole page and would take the letters for itself
+	for (const kind of ['keydown', 'keyup', 'keypress']) addEventListener(kind, (e) => { if (!form.hidden) { e.stopImmediatePropagation(); if (kind === 'keydown' && e.key === 'Escape') close(0); } }, true);
+	for (const kind of ['touchstart', 'touchmove', 'mousedown', 'mouseup']) form.addEventListener(kind, (e) => e.stopPropagation());
+}
+</script>
 <script src="Build/{{{ LOADER_FILENAME }}}"></script>
 <script>
 {
@@ -64,7 +92,7 @@ button:focus-visible { outline: 3px solid #ece6d3; }
 		};
 		return createUnityInstance($('unity-canvas'), {
 			dataUrl: data, frameworkUrl: 'Build/{{{ FRAMEWORK_FILENAME }}}', codeUrl: code,
-			streamingAssetsUrl: 'StreamingAssets', companyName: 'Gunfire', productName: 'Gunfire Unity', productVersion: '{{{ PRODUCT_VERSION }}}',
+			streamingAssetsUrl: 'StreamingAssets', companyName: 'Gunfire', productName: 'Gunfire', productVersion: '{{{ PRODUCT_VERSION }}}',
 			matchWebGLToCanvasSize: true, devicePixelRatio: window.devicePixelRatio,
 		}).then((u) => { window.unity = u; $('cover').hidden = true; $('unity-canvas').focus(); });
 	};

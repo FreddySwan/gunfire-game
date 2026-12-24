@@ -1,15 +1,17 @@
-// Works out everything about Iron Valley that never changes and writes it to unity/Assets/Resources/Baked/: collision, routes, houses and props
-// in squares, which squares can be seen from where, shadows of the sun, and the postures of the soldiers.
+// Works out everything about the maps that never changes and writes it to unity/Assets/: collision, routes, houses and props
+// in squares, which squares can be seen from where, shadows of the sun, and the postures of the soldiers. bake.mjs runs it once for each file.
 // The browser game's own code builds all of it, so both games show the same place and the same people.
 import './globals.ts';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import * as THREE from 'three';
+import { MeshoptSimplifier } from 'meshoptimizer';
 import { CELL, WALL, MAPS, type GameMap } from '../../src/sim/map.ts';
-import { FENCE, LOOK, POINT, RAIDER, WARDEN, WEAPONS, type Role } from '../../src/sim/config.ts';
+import { BASIC, CLASSES, FENCE, LOOK, NADES, POINT, RAIDER, SKILLS, TOUGH, WARDEN, WEAPONS, type Role } from '../../src/sim/config.ts';
+import { UK } from '../../src/client/i18n.ts';
 import { BOT_NAMES } from '../../src/sim/people.ts';
-import { THEMES, aimSun, kit, land, loadScenery, plan, fences } from '../../src/client/level.ts';
+import { THEMES, TURNS, aimSun, kit, land, loadScenery, plan, fences } from '../../src/client/level.ts';
 import { Surfaces, type Shape } from '../../src/client/kit.ts';
 import { Grid, type P3 } from '../../src/client/soup.ts';
 import { container, plots, rnd, town, type Thing } from '../../src/client/town.ts';
@@ -18,13 +20,21 @@ import { SUN } from '../../src/client/look.ts';
 import { loadMen, clips, bonesOf } from '../../src/client/body.ts';
 import { FighterView } from '../../src/client/fighter.ts';
 import { DEFS, PAINT } from '../../src/client/arsenal.ts';
-import { modelOf } from '../../src/client/guns.ts';
+// @ts-expect-error bake.mjs makes this one public
+import { model as modelPieces } from '../../src/client/guns.ts';
 import { suitOf } from '../../src/client/paint.ts';
+import { outfit } from '../../src/client/outfit.ts';
+import { CASES, CASE_PRICE, ITEMS, PATTERNS, RANKS, shopOf } from '../../src/sim/items.ts';
+import { COLORS, ICONS, TITLES } from '../../src/sim/people.ts';
+import { MASTERY_MAX, POOL, missionsOf } from '../../src/sim/progress.ts';
 import { COUNT, J } from '../../src/client/motion.ts';
 import { strideOf } from '../../src/client/gait.ts';
 
-void container; void FENCE;
-const OUT = resolve(process.cwd(), 'unity/Assets/Resources/Baked'); mkdirSync(OUT, { recursive: true });
+void container; void FENCE; await MeshoptSimplifier.ready;
+/** A model as fine as it was made. */
+const piecesOf = modelPieces as (id: string) => { body: THREE.BufferGeometry[]; clip: THREE.BufferGeometry[]; bolt: THREE.BufferGeometry | null; rounds: THREE.BufferGeometry | null; glass: THREE.BufferGeometry | null };
+const fine = (id: string) => piecesOf(id).body[0];
+const OUT = resolve(process.cwd(), 'unity/Assets/Resources/Baked'), MAPS_OUT = resolve(process.cwd(), 'unity/Assets/StreamingAssets/maps'); mkdirSync(OUT, { recursive: true }); mkdirSync(MAPS_OUT, { recursive: true });
 
 // --- One file with a table of contents ------------------------------------------------------------
 class Pack {
@@ -47,6 +57,8 @@ class Mesh {
     const ix = g.index!; for (let i = 0; i < ix.count; i += 3) this.ix.push(at + ix.getX(i), at + ix.getX(i + 2), at + ix.getX(i + 1));
     return at;
   }
+  /** Takes over everything from another one. */
+  join(m: Mesh) { const at = this.pos.length / 3; for (const k of ['pos', 'nor', 'uv', 'a', 'b', 'bones'] as const) for (const v of m[k]) this[k].push(v); for (const v of m.ix) this.ix.push(at + v); }
   save(p: Pack) {
     if (!this.ix.length) return null; const box = new THREE.Box3().setFromArray(this.pos);
     // Pictures repeat, so whole turns can go. Small numbers keep their precision when the engine packs them.
@@ -63,14 +75,17 @@ const S = new Surfaces([]);
 
 // --- The map ---------------------------------------------------------------------------------------
 await loadScenery(); await loadMen();
-const map = MAPS.find((m) => m.id === 'valley') as GameMap, { w: W, h: H } = map, theme = THEMES[map.id], style = theme.style, world = new Pack();
+const ONLY = process.argv[2], sides = (id: string) => { const { floor, land: far, style } = THEMES[id]; return [floor.base[0], floor.dirt[0], floor.slab[0], far[0], ...[...style.walls, style.trim, style.base, style.roof].map((l) => l.s)]; };
+// Every map asks for its pictures at once, so that all files count them the same way
+new Surfaces([...sides('valley'), 'rusty_painted_metal', 'container_side', 'worn_corrugated_iron', 'weathered_planks', 'rock_face', 'rust_coarse_01', 'sandstone_blocks_05', ...kit.surfaces, ...MAPS.flatMap((m) => sides(m.id))]);
+for (const map of MAPS.filter((m) => m.id === ONLY)) {
+const { w: W, h: H } = map, theme = THEMES[map.id], style = theme.style, world = new Pack();
 aimSun(map.id);
 /** Squares are this many cells wide. */
 const STEP = 8, NX = Math.ceil(W / STEP), NZ = Math.ceil(H / STEP), square = (x: number, z: number) => Math.max(0, Math.min(NZ - 1, Math.floor(z / CELL / STEP))) * NX + Math.max(0, Math.min(NX - 1, Math.floor(x / CELL / STEP)));
-new Surfaces([theme.floor.base[0], theme.floor.dirt[0], theme.floor.slab[0], theme.land[0], ...[...style.walls, style.trim, style.base, style.roof].map((l) => l.s), 'rusty_painted_metal', 'container_side', 'worn_corrugated_iron', 'weathered_planks', 'rock_face', ...kit.surfaces]);
 
 const big = new Grid(S, STEP * CELL), small = new Grid(S, STEP * CELL), afar = new Grid(S, 1e6), things: Thing[] = [], houses = plots(map, style);
-town(map, style, houses, big, small, things); fences(map, theme.kind, small, things); theme.extra!(map, afar, small, things);
+town(map, style, houses, big, small, things); fences(map, theme.kind, small, things); theme.extra?.(map, afar, small, things);
 // Sides of raised floors
 const solid = (i: number, j: number) => i < 0 || j < 0 || i >= W || j >= H || map.heights[j * W + i] === WALL, lip = { ...style.trim, c: [0.85, 0.85, 0.85] as P3 };
 for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
@@ -83,22 +98,25 @@ for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
 }
 
 /** Walls are always there. Props and small things have a rough copy, or none, further away. */
-const squares = Array.from({ length: NX * NZ }, () => ({ walls: new Mesh(), near: new Mesh(), far: new Mesh() })), outside = new Mesh();
+const squares = Array.from({ length: NX * NZ }, () => ({ walls: new Mesh(), near: new Mesh(), far: new Mesh(), /** Things that can break: number, then where their corners start and how many there are, near and far. */ cuts: [] as number[][] })), outside = new Mesh();
 const each = (g: Grid, f: (k: number, q: THREE.BufferGeometry) => void) => { for (const [key, soup] of (g as unknown as { cells: Map<string, { empty: boolean; raw(): THREE.BufferGeometry }> }).cells) if (!soup.empty) { const [x, z] = key.split(',').map(Number); f(square((x + 0.5) * STEP * CELL, (z + 0.5) * STEP * CELL), soup.raw()); } };
 console.log('small soup', [...(small as unknown as { cells: Map<string, { ix: { length: number } }> }).cells.values()].reduce((n, q) => n + q.ix.length / 3, 0));
 each(big, (k, g) => squares[k].walls.add(g)); each(small, (k, g) => squares[k].near.add(g)); each(afar, (_, g) => outside.add(g));
 
 const shape = (s: Shape) => { const g = new THREE.BufferGeometry(), m = s.mat.slice(); for (let k = 0; k < m.length; k += 4) m[k] = S.layer(kit.surfaces[m[k]]); g.setAttribute('position', new THREE.BufferAttribute(s.position, 3)); g.setAttribute('normal', new THREE.BufferAttribute(s.normal, 4, true)); g.setAttribute('uv', new THREE.BufferAttribute(s.uv, 2)); g.setAttribute('mat', new THREE.BufferAttribute(m, 4)); g.setAttribute('tint', new THREE.BufferAttribute(s.tint, 4)); g.setIndex(new THREE.BufferAttribute(s.index, 1)); return g; };
 const models = new Map<string, [THREE.BufferGeometry, THREE.BufferGeometry]>(), model = (n: string) => { let q = models.get(n); if (!q) { const b = kit.models[n][1] ?? kit.models[n][0]; models.set(n, (q = b.index.length / 3 > 800 ? [shape(crude(b, 750)), shape(crude(b, 220))] : [shape(b), shape(b)])); } return q; };
-const placed: { model: string; x: number; y: number; z: number; turn: number; size?: Thing['size']; big: boolean }[] = things.map((t) => ({ ...t, big: t.model === 'barrier' }));
-map.props.forEach((p) => {
+const placed: { model: string; x: number; y: number; z: number; turn: number; size?: Thing['size']; big: boolean; n?: number }[] = things.map((t) => ({ ...t, big: t.model === 'barrier' }));
+map.props.forEach((p, n) => {
+  if (p.prop === 'ride') return;
   const r = rnd(p.x * 31 + p.y), turn = Math.floor(rnd(p.x * 7 + p.y * 3) * 4) * (Math.PI / 2), v = Math.floor(r * 3);
-  placed.push({ model: p.prop === 'counter' && v === 2 ? 'block' : `${p.prop}${v}`, x: (p.x + 0.5) * CELL, y: p.base, z: (p.y + 0.5) * CELL, turn, big: true });
+  placed.push({ model: p.prop === 'counter' && theme.kind !== 'fair' && v === 2 ? 'block' : `${p.prop}${v}`, x: (p.x + 0.5) * CELL, y: p.base, z: (p.y + 0.5) * CELL, turn, big: true, n: TOUGH[p.prop] ? n : undefined });
 });
+const rides = map.props.filter((p) => p.prop === 'ride'), middle = (a: number[]) => (Math.min(...a) + Math.max(...a) + 1) * CELL / 2;
+if (rides.length) placed.push({ model: 'bunker', x: middle(rides.map((p) => p.x)), y: 0, z: middle(rides.map((p) => p.y)), turn: 0, big: true });
 const cover = new Mesh(), up = new THREE.Vector3(0, 1, 0);
 for (const t of placed) {
-  const k = t.size ?? 1, m = new THREE.Matrix4().compose(new THREE.Vector3(t.x, t.y, t.z), new THREE.Quaternion().setFromAxisAngle(up, t.turn), typeof k === 'number' ? new THREE.Vector3(k, k, k) : new THREE.Vector3(...k)), q = squares[square(t.x, t.z)], [fine, rough] = model(t.model);
-  q.near.add(fine, m); if (t.big) { q.far.add(rough, m); cover.add(rough, m); }
+  const k = t.size ?? 1, m = new THREE.Matrix4().compose(new THREE.Vector3(t.x, t.y, t.z), new THREE.Quaternion().setFromAxisAngle(up, t.turn), typeof k === 'number' ? new THREE.Vector3(k, k, k) : new THREE.Vector3(...k)), q = squares[square(t.x, t.z)], [fine, rough] = model(t.model), a = q.near.ix.length, b = q.far.ix.length;
+  q.near.add(fine, m); if (t.big) { q.far.add(rough, m); cover.add(rough, m); } if (t.n !== undefined) q.cuts.push([t.n, a, q.near.ix.length - a, b, q.far.ix.length - b]);
 }
 
 // --- Shadows of the sun ----------------------------------------------------------------------------
@@ -175,24 +193,34 @@ const rims = map.points.map((p, k) => {
   for (let n = 0; n < N; n++) { const [x, , z] = at(n + 0.5, POINT.r - 0.3); if (map.pointAt(x, z) !== k) continue; const q = [at(n, POINT.r), at(n + 1, POINT.r), at(n + 1, POINT.r - 0.2), at(n, POINT.r - 0.2)], i = pos.length / 3; if (Math.max(...q.map((v) => v[1])) - Math.min(...q.map((v) => v[1])) > 0.6) continue; pos.push(...q.flat()); ix.push(i, i + 1, i + 2, i, i + 2, i + 3); }
   return { pos: world.put(new Float32Array(pos)), ix: world.put(new Int32Array(ix)) };
 });
-const rim = new Mesh(); rim.add(land(map, theme, S));
-const ammo = new Mesh(); ammo.add(modelOf('ammo', true)); const beacon = new Mesh(); beacon.add(modelOf('beacon', true)); const frag = new Mesh(); frag.add(modelOf('nade0', true));
+// Bounce pads: a steel plate with a painted ring. Ice lies on the ground.
+for (const [i, j] of map.pads) { const x = (i + 0.5) * CELL, z = (j + 0.5) * CELL, g = new Grid(S, 1e6), q = g.at(x, z); q.box([x, 0, z], 1.7, 0.05, 1.7, 0, { s: 'rust_coarse_01', size: 1.4, c: [0.6, 0.6, 0.6], metal: 0.4 }); for (let k = 0; k < 4; k++) { const a = (k * Math.PI) / 2; q.box([x + Math.sin(a) * 0.72, 0.05, z + Math.cos(a) * 0.72], 1.5, 0.012, 0.12, a, { s: 'plain', c: [0.85, 0.5, 0.05], glow: 0.06 }); } each(g, (_, m) => squares[square(x, z)].walls.add(m)); }
+const ice = new Mesh(); { const g = new Grid(S, 1e6); for (const [i, j, w, h] of map.ice) g.at(0, 0).quad([[i * CELL, 0.02, (j + h) * CELL], [(i + w) * CELL, 0.02, (j + h) * CELL], [(i + w) * CELL, 0.02, j * CELL], [i * CELL, 0.02, j * CELL]], [0, 1, 0], [[0, 0], [w, 0], [w, h], [0, h]], { s: 'plain', c: [0.42, 0.62, 0.72] }, [1, 1, 1, 1]); each(g, (_, m) => ice.add(m)); }
+const rubble = ['wood', 'torn'].map((n) => { const m = new Mesh(); m.add(model(n)[0]); return m; }), rim = new Mesh(); rim.add(land(map, theme, S));
+const ammo = new Mesh(); ammo.add(simple(fine('ammo'), 0.003)); const beacon = new Mesh(); beacon.add(simple(fine('beacon'), 0.003)); const frag = new Mesh(); frag.add(simple(fine('nade0'), 0.002));
 const col = (h: string) => { const c = new THREE.Color(h); return [c.r, c.g, c.b].map((v) => +v.toFixed(4)); };
+const all = (f: (q: (typeof squares)[0]) => number) => squares.reduce((n, q) => n + f(q), 0);
+const triangles = ['triangles: walls', all((q) => q.walls.tris), 'near', all((q) => q.near.tris), 'far', all((q) => q.far.tris), 'outside', outside.tris, 'land', rim.tris, 'ground', earth.ix.length / 3];
+// Walls are drawn together with whatever stands in front of them, because every single shape costs the processor time. What can break stays at the start.
+for (const q of squares) { q.near.join(q.walls); q.far.join(q.walls); }
 Object.assign(world.head, {
   w: W, h: H, step: STEP, eyes: EYES, nx: NX, nz: NZ, row, heights: world.put(map.heights), floor: world.put(map.floor), edges: world.put(edges), inside: world.put(inside), easy: world.put(easy), seen: world.put(seen), routes: world.put(routes), goals,
-  points: map.points.map((p, k) => ({ name: p.name, x: p.x, z: p.z, cell: p.cell, cells: p.cells, rim: rims[k] })), spawns: map.spawns.map((s) => s.map(([x, z]) => [x, z, +map.spawnYaw(x, z).toFixed(3)])), ammoSpots: map.ammoSpots,
+  points: map.points.map((p, k) => ({ name: p.name, x: p.x, z: p.z, cell: p.cell, cells: p.cells, rim: rims[k] })), spawns: map.spawns.map((s) => s.map(([x, z]) => [x, z, +map.spawnYaw(x, z).toFixed(3)])), ammoSpots: map.ammoSpots, crateSpots: map.crateSpots,
+  id: map.id, name: map.name, haze: theme.haze, snow: theme.style.snow ? 1 : 0, photo: theme.photo ?? map.id, kinds: world.put(map.ground), props: map.props.map((p) => [p.prop, p.x, p.y, p.base, TOUGH[p.prop]?.hp ?? 0]), ice: ice.save(world), rubble: rubble.map((m) => m.save(world)),
   ground: { data: world.put(ground), w: X, h: Z, high: HIGH }, earth: { pos: world.put(new Float32Array(earth.pos)), ix: world.put(new Int32Array(earth.ix)) },
-  squares: squares.map((q, k) => ({ box: boxes[k].isEmpty() ? null : [...boxes[k].min.toArray(), ...boxes[k].max.toArray()], walls: q.walls.save(world), near: q.near.save(world), far: q.far.save(world) })), outside: outside.save(world), rim: rim.save(world), ammo: ammo.save(world), beacon: beacon.save(world), frag: frag.save(world),
-  sun: { dir: SUN.toArray(), color: col(theme.sun[2]), power: theme.sun[3], sky: theme.sky, fog: col(theme.fog), haze: theme.haze, turn: (theme.sun[0] - 215) / 360 },
+  squares: squares.map((q, k) => ({ box: boxes[k].isEmpty() ? null : [...boxes[k].min.toArray(), ...boxes[k].max.toArray()], near: q.near.save(world), far: q.far.save(world), cuts: q.cuts })), outside: outside.save(world), rim: rim.save(world), ammo: ammo.save(world), beacon: beacon.save(world), frag: frag.save(world),
+  sun: { dir: SUN.toArray(), color: col(theme.sun[2]), power: theme.sun[3], sky: theme.sky, fog: col(theme.fog), turn: (theme.sun[0] - TURNS[theme.photo ?? map.id]) / 360 },
   floors: [theme.floor.base, theme.floor.dirt, theme.floor.slab].map(([n, s, k]) => [S.layer(n), s, k]), wet: theme.floor.wet, names: BOT_NAMES,
 });
-const all = (f: (q: (typeof squares)[0]) => number) => squares.reduce((n, q) => n + f(q), 0);
-console.log('triangles: walls', all((q) => q.walls.tris), 'near', all((q) => q.near.tris), 'far', all((q) => q.far.tris), 'outside', outside.tris, 'land', rim.tris, 'ground', earth.ix.length / 3);
-world.save('valley.bytes');
+console.log(...triangles);
+world.save(resolve(MAPS_OUT, `${map.id}.bin`));
+}
+if (ONLY !== 'men') process.exit(0);
 
 // --- Soldiers ----------------------------------------------------------------------------------------
 interface Clip { at: number; n: number; hip: number[] }
-const men = new Pack(), GUNS = ['spearhead', 'corker'], BONES = COUNT + 1, rows: Float32Array[] = [], table: Record<string, Clip>[] = [];
+/** All weapons in the order of the list, then the shapes that skins give to the melee weapon. */
+const men = new Pack(), SHAPES = ['knife', 'axe', 'talon'], GUNS = WEAPONS.map((q) => q.id), BONES = COUNT + 1, rows: Float32Array[] = [], table: Record<string, Clip>[] = [];
 const cloth = new Set(['cloth', 'cordura', 'knit', 'leather', 'steel', 'polymer']);
 /** How much brighter a neutral picture is shown, in tenths. */
 const lift = (layer: number, painted: boolean) => { const n = (S.names as string[])[layer]; return cloth.has(n) ? 26 : painted && /^arms/.test(n) ? 90 : 10; };
@@ -203,18 +231,47 @@ function body(role: Role, look: [number, number, number, number], lod: number) {
   for (let i = 0; i < n; i++) { const o = [0, 1, 2, 3].map((k) => [jo[i * 4 + k], sh[i * 4 + k]]).sort((a, b) => b[1] - a[1]), all = o[0][1] + o[1][1] || 1, w = Math.round((o[0][1] / all) * 255); m.bones.push(o[0][0], o[1][0], w, 255 - w); m.b[i * 4 + 1] = lift(m.b[i * 4], false); }
   return m;
 }
-function gun(id: string, far: boolean) {
-  const m = new Mesh(), paint = new THREE.Color(PAINT[id]?.[0] ?? '#ffffff'), trim = new THREE.Color(PAINT[id]?.[1] ?? '#ffffff');
-  const parts = gunParts(id, far); for (const g of parts) m.add(g, new THREE.Matrix4().makeScale(1.06, 1.06, 1.06));
-  for (let i = 0; i < m.pos.length / 3; i++) { const o = i * 4, p = m.b[o + 2], on = p > 0 && !!PAINT[id], c = p > 1 ? trim : paint; if (on) for (const [k, v] of [c.r, c.g, c.b].entries()) m.a[o + k] = Math.min(255, Math.max(1, Math.round(m.a[o + k] * v))); m.b[o + 1] = lift(m.b[o], on); m.b[o + 2] = 0; m.bones.push(COUNT, COUNT, 255, 0); }
+/** Keeps the triangles that `take` picks, and only the corners they need. */
+function part(m: Mesh, take: (v: number) => boolean) {
+  const to = new Map<number, number>(), q = new Mesh(); for (let i = 0; i < m.ix.length; i += 3) for (const v of take(m.ix[i]) ? m.ix.slice(i, i + 3) : []) { let n = to.get(v); if (n === undefined) { to.set(v, (n = to.size)); q.pos.push(...m.pos.slice(v * 3, v * 3 + 3)); q.nor.push(...m.nor.slice(v * 3, v * 3 + 3)); q.uv.push(...m.uv.slice(v * 2, v * 2 + 2)); for (const k of ['a', 'b', 'bones'] as const) q[k].push(...m[k].slice(v * 4, v * 4 + 4)); } q.ix.push(n); }
+  return q;
+}
+/** Arms alone, for the view through the player's own eyes. */
+function arms(role: Role, look: [number, number, number, number]) {
+  const m = body(role, look, 1), on = new Set<number>([J.LeftArm, J.LeftForeArm, J.LeftHand, J.RightArm, J.RightForeArm, J.RightHand]), of = (v: number) => [0, 1].reduce((n, k) => n + (on.has(m.bones[v * 4 + k]) ? m.bones[v * 4 + 2 + k] : 0), 0), ix = m.ix; m.ix = [];
+  for (let i = 0; i < ix.length; i += 3) if (Math.min(of(ix[i]), of(ix[i + 1]), of(ix[i + 2])) > 140) m.ix.push(ix[i], ix[i + 1], ix[i + 2]);
+  // Corners that nothing uses any more can go
+  const to = new Map<number, number>(), q = new Mesh(); for (const v of m.ix) { let n = to.get(v); if (n === undefined) { to.set(v, (n = to.size)); q.pos.push(...m.pos.slice(v * 3, v * 3 + 3)); q.nor.push(...m.nor.slice(v * 3, v * 3 + 3)); q.uv.push(...m.uv.slice(v * 2, v * 2 + 2)); for (const k of ['a', 'b', 'bones'] as const) q[k].push(...m[k].slice(v * 4, v * 4 + 4)); } q.ix.push(n); }
+  return q;
+}
+/** How closely a weapon is looked at: in the player's own hands, in the hands of somebody close by, or further away. */
+const CLOSE = [0, 1, 2];
+function gun(id: string, level: number) {
+  const m = new Mesh();
+  for (const g of gunParts(id)) m.add(simple(g, [0.0002, 0.0015, 0.003][level]), new THREE.Matrix4().makeScale(1.06, 1.06, 1.06));
+  // Painted corners stay marked, because skins dye them
+  for (let i = 0; i < m.pos.length / 3; i++) { const o = i * 4; m.b[o + 1] = lift(m.b[o], m.b[o + 2] > 0); m.bones.push(COUNT, COUNT, 255, 0); }
   return m;
 }
-/** The pieces of a weapon with its magazine in place. */
-function gunParts(id: string, far: boolean) {
-  const v = new FighterView(RAIDER, [0, 7, 6, 0], new THREE.MeshBasicMaterial(), []), w = WEAPONS.findIndex((q) => q.id === id); v.update({ x: 0, y: 0, z: 0, yaw: 0, pitch: 0, alive: true, ground: true, gold: false, weapon: w, even: true }, 0.016);
-  const g = (v as unknown as { gun: { far: boolean; mesh: THREE.Group } }).gun; g.far = far; const out: THREE.BufferGeometry[] = far ? [] : [modelOf(id)]; g.mesh.traverse((o) => { const q = o as THREE.Mesh; if (q.isMesh && q.visible && q.geometry.index!.count && (far || q !== g.mesh.children[0])) out.push(q.geometry); }); return out;
+/** All pieces of a weapon with its magazine in place, as fine as they were made. */
+function gunParts(id: string) {
+  const m = piecesOf(id === 'blade' ? 'machete' : id);
+  // What only the hand holds while loading is not on the weapon
+  return [m.body[0], def(id).loose ? null : m.clip[0], m.bolt, m.rounds, m.glass].filter((g): g is THREE.BufferGeometry => !!g);
+}
+/** The same geometry with fewer triangles. No surface moves further than `off` metres, so that plates never fall together and leave holes. */
+function simple(g: THREE.BufferGeometry, off: number) {
+  const p = g.getAttribute('position').array as Float32Array, n = p.length / 3, side = g.getAttribute('normal'), uv = g.getAttribute('uv'), more = new Float32Array(n * 5);
+  for (let i = 0; i < n; i++) more.set([side.getX(i), side.getY(i), side.getZ(i), uv.getX(i), uv.getY(i)], i * 5);
+  // A photo that is wrapped around a model may not slide on it. Everywhere else corners may lose their seams.
+  const photo = /^arms/.test((S.names as string[])[(g.getAttribute('mat').array as Uint8Array)[0]]), how = photo ? 0.05 : 0.004;
+  const ix = MeshoptSimplifier.simplifyWithAttributes(new Uint32Array(g.index!.array), p, 3, more, 5, [0.002, 0.002, 0.002, how, how], null, 0, off, off > 0.001 && !photo ? ['ErrorAbsolute', 'Permissive', 'Prune'] : ['ErrorAbsolute'])[0], to = new Map<number, number>(), from: number[] = [];
+  const index = Uint32Array.from(ix, (v) => { let k = to.get(v); if (k === undefined) { to.set(v, (k = from.length)); from.push(v); } return k; }), r = new THREE.BufferGeometry();
+  for (const k of ['position', 'normal', 'uv', 'mat', 'tint']) { const a = g.getAttribute(k), w = a.itemSize, src = a.array as Float32Array, out = new (src.constructor as Float32ArrayConstructor)(from.length * w); from.forEach((v, i) => { for (let q = 0; q < w; q++) out[i * w + q] = src[v * w + q]; }); r.setAttribute(k, new THREE.BufferAttribute(out, w, a.normalized)); }
+  r.setIndex(new THREE.BufferAttribute(index, 1)); return r;
 }
 
+const def = (id: string) => DEFS[id === 'blade' ? 'machete' : id], dyes = (id: string) => PAINT[id === 'blade' ? 'machete' : id] ?? null;
 const DIRS = 8, inv = (role: Role) => bonesOf(role).map((p) => new THREE.Matrix4().makeTranslation(-p[0], -p[1], -p[2]));
 /** Plays one movement on a figure and writes down where all its joints are. */
 function record(weapon: number, n: number, dt: number, o: { v?: [number, number]; warm?: number; pose?: Record<string, unknown>; before?: (v: FighterView) => void; each?: (k: number) => Record<string, unknown> }) {
@@ -241,20 +298,54 @@ GUNS.forEach((id) => {
   const s = strideOf(6.75) / 6.75; t.sprint = record(w, 25, s / 24, { v: [0, -6.75], pose: { sprint: true }, warm: Math.ceil(2 / s) * s });
   t.air = record(w, 2, 0.02, { v: [0, -4], pose: { ground: false }, warm: 1 }); t.slide = record(w, 2, 0.01, { v: [0, -8], pose: { slide: true }, warm: 0.45 });
   t.vault = record(w, 16, 0.6 / 15, { v: [0, -3.4], warm: 0.02, pose: {}, each: () => ({ vault: true, ground: false, rail: [0, 1.05, -1.2] }) });
-  t.load = record(w, 41, WEAPONS[w].reload / 40, { pose: { reloading: true, ammo: 0 }, warm: 0.02 });
+  if (WEAPONS[w].kind === 'melee') t.swing = record(w, 21, 0.5 / 20, { before: (v) => v.recoil() }); else t.load = record(w, 41, WEAPONS[w].reload / 40, { pose: { reloading: true, ammo: 0 }, warm: 0.02 });
   for (const [k, [head, way]] of [[false, Math.PI], [false, 0], [true, Math.PI]].entries()) t[`fall${k}`] = record(w, 31, 1.5 / 30, { before: (v) => v.flinch(head as boolean, way as number), each: () => ({ alive: false }) });
   table.push(t);
 });
-const half = new Uint16Array(rows.length * BONES * 12); rows.forEach((r, n) => { for (let i = 0; i < r.length; i++) half[n * BONES * 12 + i] = THREE.DataUtils.toHalfFloat(r[i]); });
-console.log('rows of joints', rows.length);
+// Rows lie side by side in columns, because no picture may be higher than this. One weapon never spans two columns.
+const HOLD = 3, EACH = rows.length / GUNS.length, TALL = Math.ceil(EACH + 21) * HOLD, starts = table.map((t) => t.idle.at), COLS = Math.ceil(GUNS.length / HOLD);
+table.forEach((t, k) => { const to = Math.floor(k / HOLD) * TALL + (k % HOLD) * Math.ceil(EACH + 21); for (const c of Object.values(t)) c.at += to - starts[k]; });
+const LINE = BONES * 12, half = new Uint16Array(COLS * TALL * LINE);
+starts.forEach((from, k) => { for (let n = from; n < (starts[k + 1] ?? rows.length); n++) { const y = table[k].idle.at - Math.floor(k / HOLD) * TALL + n - from; if (y >= TALL) throw new Error('column'); for (let i = 0; i < LINE; i++) half[(y * COLS + Math.floor(k / HOLD)) * LINE + i] = THREE.DataUtils.toHalfFloat(rows[n][i]); } });
+console.log('rows of joints', rows.length, 'in', COLS, 'columns of', TALL);
+/** Things without joints. Neutral pictures are shown brighter, as on people. */
+const thing = (id: string) => { const m = new Mesh(); m.add(simple(fine(id), 0.002)); for (let i = 0; i < m.b.length; i += 4) { const k = lift(m.b[i], false) / 10; for (let q = 0; q < 3; q++) m.a[i + q] = Math.min(255, Math.round(m.a[i + q] * k)); } return m.save(men); };
+/** What the classes for points wear. It hangs on the upper joint of the back. */
+const outfits = CLASSES.map((_, k) => {
+  const q = outfit(k); if (!q) return null; const m = new Mesh(), g = q.geometry, p = g.getAttribute('position'), n = g.getAttribute('normal'), c = g.getAttribute('color'), at = bonesOf(WARDEN)[J.Spine2], ix = g.index!;
+  for (let i = 0; i < p.count; i++) { m.pos.push(p.getX(i) + at[0], p.getY(i) + at[1], p.getZ(i) + at[2]); m.nor.push(n.getX(i), n.getY(i), n.getZ(i)); m.uv.push(0, 0); m.a.push(...[c.getX(i), c.getY(i), c.getZ(i)].map((v) => Math.round(v * 100)), 255); m.b.push(0, 10, 0, 0); m.bones.push(J.Spine2, J.Spine2, 255, 0); }
+  for (let i = 0; i < ix.count; i += 3) m.ix.push(ix.getX(i), ix.getX(i + 2), ix.getX(i + 1)); return m.save(men);
+});
 // Two soldiers a side, so that a squad does not look like one person eight times
 const LOOKS: [Role, [number, number, number, number]][] = [[RAIDER, [1, 0, 0, 0]], [RAIDER, [3, 4, 1, 0]], [WARDEN, [0, 0, 0, 0]], [WARDEN, [2, 2, 5, 0]]]; void LOOK;
+/** Bodies without a head, heads with every face that can be won, and all hats, for whoever wears something of that. The figures above have it all in one piece, which is quicker to draw. */
+function heads() {
+  const worn = (kind: string) => [0, ...ITEMS.filter((q) => q.kind === kind).map((q) => q.model!)], faces: Record<string, unknown> = {}, hats: Record<string, unknown> = {}, NONE = 6;
+  const same = (a: Mesh, b: Mesh) => { let n = 0; while (n < a.pos.length && a.pos[n] === b.pos[n]) n++; return Math.floor(n / 3); };
+  const torsos = [LOOKS[0], LOOKS[2]].map(([r, l]) => {
+    // Corners come in this order: body, head, hat, face
+    const like = (h: number, f: number, skin = l[0]) => body(r, [skin, h, f, 0], 1), a = like(l[1], NONE), own = same(a, like(l[1], NONE, 5)), head = same(a, like(2, NONE)), end = a.pos.length / 3;
+    for (const f of worn('face')) faces[`${r}-${f}`] = part(like(l[1], f || l[2]), (v) => (v >= own && v < head) || v >= end).save(men);
+    for (const h of worn('hat')) hats[`${r}-${h}`] = part(like(h || l[1], NONE), (v) => v >= head).save(men);
+    const t = part(a, (v) => v < own); console.log('without head', r, t.tris, 'corners', own, head, end); return t.save(men);
+  });
+  return { torsos, faces, hats };
+}
 Object.assign(men.head, {
-  bones: BONES, spine: J.Spine2, rows: rows.length, poses: men.put(half), clips: table, dirs: DIRS, reach: { run: strideOf(5.4), back: strideOf(5.4, true), sprint: strideOf(6.75), creep: 1.45 },
+  bones: BONES, spine: J.Spine2, columns: COLS, rows: TALL, poses: men.put(half), clips: table, dirs: DIRS, reach: { run: strideOf(5.4), back: strideOf(5.4, true), sprint: strideOf(6.75), creep: 1.45 },
   men: LOOKS.map(([r, l]) => ({ role: r, lods: [1, 2].map((k) => { const m = body(r, l, k); console.log('soldier', r, k, m.tris); return m.save(men); }) })),
-  guns: GUNS.map((id) => ({ id, num: WEAPONS.findIndex((q) => q.id === id), muzzle: DEFS[id].muzzle, lods: [false, true].map((far) => { const m = gun(id, far); console.log(id, far, m.tris); return m.save(men); }) })),
+  outfits, things: Object.fromEntries(['nade0', 'nade1', 'nade2', 'nade3', 'supply', 'sentrylegs', 'sentryhead', 'sentryguns', 'medkit', 'sentrybox', 'tablet', 'case'].map((n) => [n, thing(n)])), items: ITEMS, patterns: PATTERNS,
+  guns: [...GUNS, ...SHAPES].map((id) => ({ id, dye: dyes(id), melee: !!def(id).melee, muzzle: def(id).muzzle, bore: def(id).bore, sight: def(id).sight, shell: def(id).shell, port: def(id).port, lods: CLOSE.map((k) => { const m = gun(id, k); console.log(id, k, m.tris); return m.save(men); }) })),
+  ...heads(),
+  arms: [LOOKS[0], LOOKS[2]].map(([r, l]) => { const m = arms(r, l); console.log('arms', m.tris); return m.save(men); }),
   suits: [RAIDER, WARDEN].map((r) => { const s = suitOf(undefined, r, ''); return [s.a, s.b, s.c, s.d]; }),
-  weapons: GUNS.map((id) => WEAPONS.find((q) => q.id === id)),
+  weapons: WEAPONS, classes: CLASSES, skills: SKILLS, nades: NADES, basic: BASIC,
 });
+// The Ukrainian text of the browser game, and what the menus need to know about the maps before one is loaded
+writeFileSync(resolve(OUT, 'uk.json'), JSON.stringify(UK));
+writeFileSync(resolve(OUT, 'maps.json'), JSON.stringify(MAPS.map((m) => ({ id: m.id, name: m.name, w: m.w, h: m.h, points: m.points.length }))));
+// Prices, levels and missions. The days at the end let a test compare the choices of the day
+const DAYS = [20000, 20446, 20447, 20500, 21777];
+writeFileSync(resolve(OUT, 'wealth.json'), JSON.stringify({ ranks: RANKS, cases: CASES, price: CASE_PRICE, icons: ICONS, colors: COLORS, titles: TITLES, pool: POOL, mastery: MASTERY_MAX, days: DAYS.map((d) => ({ day: d, shop: shopOf(d).map((q) => q.id), missions: missionsOf(d).map((q, n) => POOL[n].indexOf(q)) })) }));
 men.save('men.bytes'); writeFileSync(resolve(OUT, 'surfaces.json'), JSON.stringify(S.names)); console.log('surfaces', (S.names as string[]).length, (S.names as string[]).join(' '));
 process.exit(0);

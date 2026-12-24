@@ -20,14 +20,24 @@ namespace Gunfire
         byte[] raw;
         readonly int from;
 
-        public Pack(string name)
+        public static Pack Load(string name)
         {
             var file = Resources.Load<TextAsset>(name);
-            var packed = file.bytes;
+            var p = new Pack(file.bytes);
             Resources.UnloadAsset(file);
+            return p;
+        }
+
+        /// Text that was baked, such as lists of maps or icons.
+        public static object Read(string name) => new Json(Resources.Load<TextAsset>(name).text).Read();
+
+        public Pack(byte[] packed)
+        {
             // The last four bytes of a gzip file say how long it is unpacked
-            raw = new byte[BitConverter.ToInt32(packed, packed.Length - 4)];
-            using (var s = new GZipStream(new MemoryStream(packed), CompressionMode.Decompress))
+            // The page of the browser version has unpacked the file already
+            if (packed[0] != 0x1f || packed[1] != 0x8b) raw = packed;
+            else raw = new byte[BitConverter.ToInt32(packed, packed.Length - 4)];
+            if (raw != packed) using (var s = new GZipStream(new MemoryStream(packed), CompressionMode.Decompress))
                 for (int at = 0, n; at < raw.Length && (n = s.Read(raw, at, raw.Length - at)) > 0; at += n) { }
             int size = BitConverter.ToInt32(raw, 0);
             head = (Dictionary<string, object>)new Json(Encoding.UTF8.GetString(raw, 4, size)).Read();
@@ -56,11 +66,13 @@ namespace Gunfire
             return b;
         }
 
-        public int[] Ints(object at)
+        public int[] Ints(object at) { var q = L(at); return Ints(I(q[0]), I(q[1]) / 4); }
+
+        /// Numbers from the middle of a list that starts at `first`.
+        public int[] Ints(int first, int count)
         {
-            var q = L(at);
-            var b = new int[I(q[1]) / 4];
-            Buffer.BlockCopy(raw, from + I(q[0]), b, 0, b.Length * 4);
+            var b = new int[count];
+            Buffer.BlockCopy(raw, from + first, b, 0, count * 4);
             return b;
         }
 
@@ -68,7 +80,7 @@ namespace Gunfire
             (uint)(byte)(sbyte)Mathf.RoundToInt(x * 127) | (uint)(byte)(sbyte)Mathf.RoundToInt(y * 127) << 8 | (uint)(byte)(sbyte)Mathf.RoundToInt(z * 127) << 16;
 
         /// A shape with everything the shaders need, or null where nothing was drawn.
-        public Mesh Shape(object what, Bounds? bounds = null)
+        public Mesh Shape(object what, Bounds? bounds = null, bool open = false)
         {
             if (what == null) return null;
             var d = D(what);
@@ -108,7 +120,8 @@ namespace Gunfire
                 box.SetMinMax(new Vector3(F(b[0]), F(b[1]), F(b[2])), new Vector3(F(b[3]), F(b[4]), F(b[5])));
                 m.bounds = box;
             }
-            m.UploadMeshData(true);
+            // An open shape can still be changed
+            m.UploadMeshData(!open);
             return m;
         }
 
@@ -152,6 +165,43 @@ namespace Gunfire
     /// Reads JSON into dictionaries, lists, doubles, strings and booleans.
     public class Json
     {
+        /// Numbers, words, lists and dictionaries as text.
+        public static string Write(object v)
+        {
+            var b = new StringBuilder();
+            Write(b, v);
+            return b.ToString();
+        }
+
+        static void Write(StringBuilder b, object v)
+        {
+            switch (v)
+            {
+                case null: b.Append("null"); break;
+                case bool on: b.Append(on ? "true" : "false"); break;
+                case float f: b.Append(((double)f).ToString("0.####", CultureInfo.InvariantCulture)); break;
+                case double d: b.Append(d.ToString("0.####", CultureInfo.InvariantCulture)); break;
+                case string text:
+                    b.Append('"');
+                    foreach (char c in text) if (c == '"' || c == '\\') b.Append('\\').Append(c); else if (c < ' ') b.Append("\\u").Append(((int)c).ToString("x4")); else b.Append(c);
+                    b.Append('"');
+                    break;
+                case System.Collections.IDictionary all:
+                    b.Append('{');
+                    bool first = true;
+                    foreach (System.Collections.DictionaryEntry q in all) { if (!first) b.Append(','); first = false; Write(b, (string)q.Key); b.Append(':'); Write(b, q.Value); }
+                    b.Append('}');
+                    break;
+                case System.Collections.IEnumerable list:
+                    b.Append('[');
+                    first = true;
+                    foreach (var q in list) { if (!first) b.Append(','); first = false; Write(b, q); }
+                    b.Append(']');
+                    break;
+                default: b.Append(v); break;
+            }
+        }
+
         readonly string s;
         int i;
         public Json(string text) { s = text; }

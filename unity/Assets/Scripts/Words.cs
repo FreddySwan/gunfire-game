@@ -1,0 +1,86 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace Gunfire
+{
+    /// Two languages. English is the key, most of the Ukrainian comes from the browser game, and the rest is here.
+    public static class Words
+    {
+        static readonly Dictionary<string, string> Uk = new() {
+            ["Loading"] = "Завантаження", ["Sound"] = "Звук", ["Yes"] = "Так", ["No"] = "Ні", ["Sharpness"] = "Чіткість", ["adapts by itself"] = "сама підлаштовується",
+            ["Language"] = "Мова", ["Easy"] = "Легко", ["View"] = "Вид", ["From the shoulder"] = "Від плеча", ["Through the eyes"] = "Від першої особи",
+            ["Fire by itself on touch"] = "Автовогонь на сенсорі", ["Frames a second"] = "Кадри за секунду", ["Pause"] = "Пауза", ["New match"] = "Новий матч",
+            ["Main menu"] = "Головне меню", ["Victory!"] = "Перемога!", ["Defeat"] = "Поразка", ["fps"] = "кадрів/с",
+            ["On average {a} frames a second, {b} in the hardest moments"] = "У середньому {a} кадрів/с, у найважчі миті {b}",
+            ["40 and more: {n}% of the time"] = "40 і більше кадрів: {n}% часу", ["cost {n}"] = "ціна {n}", ["Weapon"] = "Зброя",
+            ["Where to come back"] = "Куди повернутися", ["free"] = "безкоштовно", ["Return in {n}"] = "Повернення через {n}", ["blast"] = "вибух", ["sentry"] = "турель",
+            ["fire"] = "вогонь", ["Armor"] = "Броня", ["Enemies on the map for {n} s"] = "Ворогів видно ще {n} с", ["Player"] = "Гравець", ["Points"] = "Очки",
+            ["Help"] = "Допомога", ["You"] = "Ти", ["Bots play for both sides, you against them"] = "Боти грають за обидві сторони", ["m"] = "м",
+            ["Watching {n}"] = "Дивимося за: {n}", ["Look around"] = "Огляд", ["Clothes"] = "Одяг", ["Coins"] = "Монети",
+            ["At least 8 characters. There is no way to recover it yet, so write it down."] = "Щонайменше 8 символів. Відновити пароль поки не можна, тож запиши його.",
+            ["Create a room and send its code to your friends. Bots take the empty places."] = "Створи кімнату й надішли друзям її код. Порожні місця займуть боти.",
+            ["Create a room"] = "Створити кімнату", ["Bots fill the empty spots, eight on each side."] = "Порожні місця займуть боти, по вісім на кожному боці.",
+            ["Switch side"] = "Перейти сюди", ["Copy the code"] = "Копіювати код", ["Play against bots"] = "Грати з ботами",
+            ["{n} points on the map"] = "точок на мапі: {n}", ["Hold {s}"] = "Утримуй точку {s}",
+            ["The map could not be loaded. Check the connection"] = "Не вдалося завантажити мапу. Перевір зʼєднання", ["Start"] = "Старт", ["Skills"] = "Навички",
+            ["Knocked out {a}, was out {b} times"] = "Нокаутів: {a}, програно сутичок: {b}",
+        };
+
+        public static void Start()
+        {
+            foreach (var q in Pack.D(Pack.Read("Baked/uk"))) Uk.TryAdd(q.Key, (string)q.Value);
+        }
+
+        /// The text in the language of the player. Whatever stands in braces is replaced: T("Point {s}", ("s", "A")).
+        public static string T(string key, params (string name, object value)[] with)
+        {
+            if (string.IsNullOrEmpty(key)) return "";
+            if (Prefs.lang != "uk" || !Uk.TryGetValue(key, out var text)) text = key;
+            foreach (var (name, value) in with) text = text.Replace("{" + name + "}", value.ToString());
+            return text;
+        }
+    }
+
+    /// What the player chose, kept on the device.
+    public static class Prefs
+    {
+        public static string name = "", map = "valley", lang = "uk", token = "", key = "";
+        /// 0 easy, 1 normal, 2 hard; and 0 for the Raiders, 1 for the Wardens.
+        public static int level = 1, side, kind, arm;
+        /// Step of the sharpness, or -1 for a picture that adapts by itself.
+        public static int sharp = -1;
+        public static float sens = 1, music = 0.7f, effects = 0.8f;
+        public static bool auto = true, first, rate = true;
+
+        public static void Read()
+        {
+            var own = Application.systemLanguage;
+            string S(string k, string or) => PlayerPrefs.GetString(k, or);
+            int I(string k, int or) => PlayerPrefs.GetInt(k, or);
+            name = S("name", name);
+            map = S("map", map);
+            lang = S("lang", own == SystemLanguage.Ukrainian || own == SystemLanguage.Russian || own == SystemLanguage.Belarusian ? "uk" : "en");
+            token = S("token", token);
+            key = S("key", key);
+            level = I("level", level);
+            side = I("side", side);
+            kind = I("kind", kind);
+            arm = I("arm", arm);
+            sharp = I("sharp", sharp);
+            sens = PlayerPrefs.GetFloat("sens", sens);
+            music = PlayerPrefs.GetFloat("music", music);
+            effects = PlayerPrefs.GetFloat("effects", effects);
+            auto = I("auto", 1) != 0;
+            first = I("first", 0) != 0;
+            rate = I("rate", 1) != 0;
+        }
+
+        public static void Save()
+        {
+            foreach (var (k, v) in new[] { ("name", name), ("map", map), ("lang", lang), ("token", token), ("key", key) }) PlayerPrefs.SetString(k, v);
+            foreach (var (k, v) in new[] { ("level", level), ("side", side), ("kind", kind), ("arm", arm), ("sharp", sharp), ("auto", auto ? 1 : 0), ("first", first ? 1 : 0), ("rate", rate ? 1 : 0) }) PlayerPrefs.SetInt(k, v);
+            foreach (var (k, v) in new[] { ("sens", sens), ("music", music), ("effects", effects) }) PlayerPrefs.SetFloat(k, v);
+            PlayerPrefs.Save();
+        }
+    }
+}

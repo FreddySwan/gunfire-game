@@ -1,6 +1,6 @@
 Shader "Gunfire/Surface" {
 	Properties {
-
+_Snow ("Snow", Float) = 0
 	}
 	SubShader {
 		Tags { "RenderPipeline" = "UniversalPipeline" "Queue" = "Geometry" "RenderType" = "Opaque" }
@@ -13,6 +13,10 @@ Shader "Gunfire/Surface" {
 			#pragma fragment frag
 // Houses, fences, props: everything that stands on the map. Every corner says which picture it shows.
 #include "Light.hlsl"
+CBUFFER_START(UnityPerMaterial)
+/// Snow on whatever faces up
+float _Snow;
+CBUFFER_END
 struct Corner { float3 pos : POSITION; float3 nor : NORMAL; float2 uv : TEXCOORD0; float2 look : TEXCOORD1; };
 struct Spot { float4 pos : SV_POSITION; float2 uv : TEXCOORD0; nointerpolation float layer : TEXCOORD1; half4 tint : TEXCOORD2; half3 more : TEXCOORD3; float3 at : TEXCOORD4; half3 side : TEXCOORD5; };
 Spot vert(Corner v) {
@@ -33,6 +37,7 @@ half4 frag(Spot i) : SV_Target {
 	c *= .86 + .28 * broad;
 	c = lerp(c, c * float3(.40, .36, .31), smoothstep(.25, .95, i.more.x + broad * .65 - .2) * .8 * step(.004, i.more.x));
 	float3 n = normalize(i.side);
+	c = lerp(c, float3(.80, .84, .90) * (.93 + .1 * broad), smoothstep(.62, .86, n.y + (broad - .5) * .3) * _Snow * step(.3, i.tint.a));
 	float sun = max(dot(n, _SunDir.xyz), 0.);
 	float3 light = Around(n.y) * (.35 + .65 * i.tint.a) + _SunLight.rgb * sun * Sunny(i.at, n);
 	c = c * light + i.tint.rgb * i.more.y * 9.;

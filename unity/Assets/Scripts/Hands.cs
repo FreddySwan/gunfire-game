@@ -1,0 +1,95 @@
+using UnityEngine;
+
+namespace Gunfire
+{
+    /// The own arms and weapon in first person. The figure from Soldier is used again: its hands already hold the weapon,
+    /// so the whole of it is moved until the weapon lies where the eyes expect it.
+    public class Hands
+    {
+        const float Fov = 66;
+        static readonly int PoseId = Shader.PropertyToID("_Pose"), LeanId = Shader.PropertyToID("_Lean");
+
+        readonly Soldier.Kit kit;
+        readonly Material mat;
+        Soldier.Shape shape;
+        Gun gun;
+        bool gold;
+        Matrix4x4 place = Matrix4x4.identity;
+        float drawn = 1, kick, twist, swing = 9, steps, stride, toss = 9, breath, rush;
+        Vector2 turned;
+        /// From 0 to 1, how far the sights have come up.
+        public float aimed;
+
+        public Hands(Soldier.Kit k)
+        {
+            kit = k;
+            mat = new Material(k.mat);
+            mat.EnableKeyword("HANDS");
+            mat.renderQueue = 1900;
+        }
+
+        public void Close() => Object.Destroy(mat);
+
+        public void Shot(float push) { kick = Mathf.Min(1.4f, kick + 0.45f + push * 14); twist = Random.Range(-1f, 1f); }
+        public void Blow() => swing = 0;
+        public void Toss() => toss = 0;
+
+        public Vector3 Muzzle => shape != null ? place.MultiplyPoint3x4(new Vector3(0, shape.bore, shape.tip)) : Vector3.zero;
+        public Vector3 Port => shape != null ? place.MultiplyPoint3x4(shape.port) : Vector3.zero;
+        public string Shell => shape != null ? shape.shell : "";
+
+        /// `turn` is how far the view moved in this frame, `eye` the camera's own matrix.
+        public void Update(Fighter f, int[] gear, bool zoomed, Vector2 turn, float fov, Matrix4x4 eye, float dt)
+        {
+            var arm = f.hand;
+            if (arm.w != gun || arm.gold != gold)
+            {
+                gun = arm.w;
+                gold = arm.gold;
+                int skin = 3 + gun.num < gear.Length ? gear[3 + gun.num] : 0, n = kit.ShapeOf(gun.num, skin);
+                shape = kit.guns[n];
+                kit.DyeGun(mat, n, skin, gold);
+                kit.DyeSuit(mat, f.squad, gear.Length > 2 ? gear[2] : 0);
+                drawn = 0;
+                swing = 9;
+            }
+            drawn = Mathf.Min(1, drawn + dt / 0.3f);
+            swing += dt;
+            toss += dt;
+            breath += dt;
+            kick *= Mathf.Exp(-11 * dt);
+            float pace = Num.Long(f.vx, f.vz);
+            stride += ((f.ground ? Mathf.Min(1, pace / 6) : 0) - stride) * Num.Ease(8, dt);
+            steps += dt * (6 + pace * 0.75f);
+            rush += ((f.ground && f.reload <= 0 && !zoomed ? f.Sprint : 0) - rush) * Num.Ease(9, dt);
+            turned += (turn / Mathf.Max(dt, 0.004f) * 0.12f - turned) * Num.Ease(10, dt);
+            turned = Vector2.ClampMagnitude(turned, 1);
+            aimed += ((zoomed && f.reload <= 0 ? 1 : 0) - aimed) * Num.Ease(13, dt);
+            float a = aimed, calm = 1 - a * 0.85f, away = 1 - Mathf.SmoothStep(0, 1, drawn), step = 0.012f * calm * stride * (1 + rush), off = Mathf.Sin(Mathf.Clamp01(toss / 0.45f) * Mathf.PI), wave = Mathf.Sin(steps);
+            var at = new Vector3(0.185f * (1 - a), -0.19f * (1 - a) - (shape.sight + 0.004f) * a, -0.43f + 0.11f * a);
+            at += new Vector3(Mathf.Cos(steps) * step - turned.x * 0.03f * calm,
+                -wave * wave * step + turned.y * 0.02f * calm + Mathf.Sin(breath * 1.9f) * 0.003f * calm - away * 0.34f - rush * 0.05f - off * 0.16f,
+                kick * (0.055f - 0.02f * a) + rush * 0.03f);
+            var way = Quaternion.Euler(new Vector3(kick * 0.07f * calm - away * 0.7f - rush * 0.12f + turned.y * 0.04f * calm - off * 0.4f,
+                0.05f * (1 - a) + rush * 0.42f - turned.x * 0.05f * calm + twist * kick * 0.02f,
+                turned.x * -0.06f * calm + rush * 0.12f - twist * kick * 0.03f * calm) * Mathf.Rad2Deg);
+
+            float row = shape.clips[(int)Soldier.Do.Idle].at;
+            if (Soldier.Over(shape, f, swing, out float over) && f.reload > 0)
+            {
+                // The hands come to the middle, where one can see what they do
+                float part = f.reload / (gun.reload * f.kind.load);
+                at += new Vector3(-0.07f, -0.02f, -0.06f) * (Mathf.SmoothStep(0, 1, (1 - part) / 0.15f) * Mathf.SmoothStep(0, 1, part / 0.12f));
+            }
+            mat.SetVector(PoseId, new Vector4(row, row, 0, over));
+            mat.SetVector(LeanId, Vector4.zero);
+            // The world zooms in while aiming, the weapon does not
+            float k = Mathf.Tan(fov * Mathf.Deg2Rad / 2) / Mathf.Tan(Fov * Mathf.Deg2Rad / 2);
+            var body = eye * Matrix4x4.Scale(new Vector3(k, k, 1)) * Matrix4x4.TRS(at, way, Vector3.one) * shape.hold.inverse;
+            place = body * shape.hold;
+            var how = new RenderParams(mat) { worldBounds = new Bounds(eye.GetColumn(3), Vector3.one * 8) };
+            Graphics.RenderMesh(how, kit.arms[f.squad], 0, body);
+            Graphics.RenderMesh(how, shape.lods[0], 0, body);
+        }
+    }
+}

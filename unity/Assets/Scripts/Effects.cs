@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using Unity.Collections;
 using UnityEngine;
@@ -8,8 +9,13 @@ namespace Gunfire
     /// Bullets in flight, flashes, smoke, dust and marks. Everything lies in one list that is drawn with one call.
     public class Effects
     {
-        const int Most = 220, Marks = 70, Room = Marks + Most + 40;
-        const int Soft = 0, Star = 1, Streak = 2, Shaded = 3, Mark = 4;
+        const int Most = 220, Marks = 70, Room = Marks + Most + 200;
+        const int Soft = 0, Star = 1, Streak = 2, Shaded = 3, Mark = 4, Flames = 5, Plus = 6;
+
+        /// Colour, how many metres a second, length and width of the bullets of a weapon. The rest look like the rifle's.
+        static readonly Dictionary<string, (Color color, float fast, float tail, float wide)> Shots = new() {
+            ["hose"] = (new Color(0.55f, 0.9f, 1), 46, 1.3f, 0.07f), ["calmer"] = (new Color(0.5f, 1, 0.7f), 110, 1, 0.02f), ["labeler"] = (new Color(1, 0.45f, 0.3f), 150, 3, 0.024f),
+            ["woofer"] = (new Color(1, 0.9f, 0.7f), 210, 9, 0.045f), ["postcard"] = (new Color(1, 0.9f, 0.7f), 200, 7, 0.034f), ["ghost"] = (new Color(0.8f, 0.9f, 1), 190, 4, 0.02f) };
 
         class Bit
         {
@@ -26,6 +32,7 @@ namespace Gunfire
         readonly Bit[] bits = new Bit[Most];
         int live, mark, marks, n;
         readonly Mesh mesh = new();
+        readonly Material mat = Town.Make("Fx");
         NativeArray<Corner> list = new(Room * 4, Allocator.Persistent);
         Vector3 right, up, eye;
 
@@ -44,11 +51,11 @@ namespace Gunfire
             mesh.SetIndexBufferParams(ix.Length, IndexFormat.UInt16);
             mesh.SetIndexBufferData(ix, 0, 0, ix.Length);
             mesh.subMeshCount = 1;
-            town.Add(mesh, Town.Make("Fx"));
+            town.Add(mesh, mat);
             n = Marks;
         }
 
-        public void Close() => list.Dispose();
+        public void Close() { list.Dispose(); Object.Destroy(mesh); Object.Destroy(mat); }
 
         public void Watch(Vector3 at, Vector3 r, Vector3 u) { eye = at; right = r; up = u; }
 
@@ -69,22 +76,26 @@ namespace Gunfire
 
         public void Puff(Vector3 at, Vector3 v, float size, float life, Color color, float grow = 1.5f) { var b = New(Soft, at, size, color, life); b.v = v; b.grow = grow; }
 
-        public void Flash(Vector3 at, float size) => New(Star, at, size * Rnd(0.8f, 1.2f), new Color(1, 0.55f, 0.2f), 0.05f);
+        public void Flash(Vector3 at, float size = 0.34f) => New(Star, at, size * Rnd(0.8f, 1.2f), new Color(1, 0.55f, 0.2f), 0.05f);
 
-        public void Bullet(Vector3 from, Vector3 to, Vector3 normal, bool rifle)
+        /// `late` is how many metres the bullet has flown before it gets here.
+        public void Bullet(Vector3 from, Vector3 to, Vector3 normal, string id, bool small = false, float late = 0)
         {
             var d = to - from;
             float far = d.magnitude;
             if (far < 0.5f) return;
-            var b = New(Streak, from, 0.022f, new Color(1, 0.82f, 0.45f), 0);
-            b.v = d / far * (rifle ? 165 : 150);
-            b.life = b.all = far / b.v.magnitude;
-            b.tail = rifle ? 4 : 2.2f;
+            var how = Shots.TryGetValue(id, out var q) ? q : (color: new Color(1, 0.82f, 0.45f), fast: small ? 150 : 165, tail: small ? 2.2f : 4, wide: 0.022f);
+            var b = New(Streak, from, how.wide, how.color, 0);
+            b.v = d / far * how.fast;
+            b.all = far / how.fast;
+            b.life = b.all + late / how.fast;
+            b.at -= b.v / how.fast * late;
+            b.tail = how.tail;
             b.end = to;
             b.normal = normal;
         }
 
-        void Spark(Vector3 at, Vector3 v, Color color, float life)
+        public void Spark(Vector3 at, Vector3 v, Color color, float life)
         {
             var b = New(Streak, at, 0.012f, color, life * Rnd(0.6f, 1));
             b.v = v;
@@ -98,9 +109,9 @@ namespace Gunfire
             for (int k = 0; k < 3; k++) Puff(at + d * 0.25f, d * 0.8f + new Vector3(Rnd() - 0.5f, Rnd() * 0.6f, Rnd() - 0.5f), 0.09f, 0.35f, new Color(0.5f, 0.44f, 0.34f, 0.65f));
         }
 
-        public void Boom(Vector3 at)
+        public void Boom(Vector3 at, float r = 4.2f)
         {
-            New(Star, at, 3.4f, new Color(1, 0.5f, 0.15f), 0.12f);
+            New(Star, at, 0.8f * r, new Color(1, 0.5f, 0.15f), 0.12f);
             New(Soft, at, 1.2f, new Color(1, 0.75f, 0.4f, 0.9f), 0.14f).grow = 14;
             for (int k = 0; k < 11; k++)
             {
@@ -111,6 +122,41 @@ namespace Gunfire
             float y = valley.GroundBelow(at.x, at.y, at.z);
             if (at.y - y < 1) Stick(new Vector3(at.x, y, at.z), Vector3.up, 1.3f);
         }
+
+        static Vector3 Any(float low) => new Vector3(Rnd() - 0.5f, Rnd() * low, Rnd() - 0.5f);
+
+        /// An empty case that flies out of a weapon.
+        public void Shell(Vector3 at, Vector3 side, bool red)
+        {
+            var b = New(Streak, at, 0.011f, red ? new Color(0.75f, 0.2f, 0.12f, 0) : new Color(0.85f, 0.62f, 0.2f, 0), 0.55f);
+            b.v = side * Rnd(1.6f, 2.6f) + new Vector3(0, Rnd(1.6f, 2.6f), 0);
+            b.pull = 9;
+            b.tail = -0.05f;
+        }
+
+        /// Pieces of a crate, a sentry gun or of somebody's clothes.
+        public void Pieces(Vector3 at, int count, float fast, params Color[] colors)
+        {
+            for (int k = 0; k < count; k++)
+            {
+                var b = New(Streak, at + (Any(1) - new Vector3(0, 0.5f, 0)) * 0.5f, Rnd(0.02f, 0.045f), colors[k % colors.Length].With(0), Rnd(0.5f, 0.9f));
+                b.v = Any(0.8f) * fast;
+                b.pull = 12;
+                b.tail = -0.12f;
+            }
+        }
+
+        /// The white burst of a flashbang.
+        public void Sparkle(Vector3 at)
+        {
+            New(Star, at, 4.5f, new Color(1, 0.98f, 0.9f), 0.16f);
+            for (int k = 0; k < 6; k++) Puff(at, new Vector3(Mathf.Cos(k * 1.05f) * 3, 1, Mathf.Sin(k * 1.05f) * 3), 0.4f, 1.2f, new Color(0.88f, 0.9f, 0.9f, 0.5f));
+            for (int k = 0; k < 16; k++) Spark(at, Any(0.7f) * 22, new Color(1, 0.95f, 0.8f), 0.4f);
+        }
+
+        // Fire, smoke and light that are there for as long as somebody asks for them. Before Update().
+        public void Flame(Vector3 at, float tall, float turn, Color color) => Spot(Flames, at, tall, turn, color);
+        public void Cross(Vector3 at, float size, Color color) => Spot(Plus, at, size, 0, color);
 
         /// Leaves a mark where a bullet met something.
         void Hit(Bit b)
@@ -182,7 +228,8 @@ namespace Gunfire
                 {
                     if (n >= Room) continue;
                     // Turns its wide side to the eye, and never gets thinner than a point of the screen
-                    float fast = b.v.magnitude, tail = b.tail > 0 ? Mathf.Min(b.tail, fast * (b.all - b.life) + 0.2f) : 0.03f * fast;
+                    if (b.life > b.all) continue;
+                    float fast = Mathf.Max(b.v.magnitude, 0.001f), tail = b.tail > 0 ? Mathf.Min(b.tail, fast * (b.all - b.life) + 0.2f) : b.tail == 0 ? 0.03f * fast : -b.tail;
                     Vector3 d = b.v / fast * tail, to = b.at - eye;
                     Four(n++, b.at - d / 2, Vector3.Cross(d, to).normalized * Mathf.Max(b.size, to.magnitude * 0.0012f), d / 2, Streak, b.color);
                 }

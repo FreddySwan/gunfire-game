@@ -5,7 +5,7 @@ using UnityEngine.Rendering.Universal;
 
 namespace Gunfire
 {
-    /// Counts frames, and lowers the sharpness of the picture when a device cannot keep up. Works by the same rules as in the Godot trial.
+    /// Counts frames, and lowers the sharpness of the picture when a device cannot keep up. Works by the same rules as in the Godot version.
     public class Meter
     {
         /// What the picture is measured against: this many frames a second.
@@ -22,6 +22,10 @@ namespace Gunfire
         readonly List<float> list = new();
         float t, longest, sumMine, sumSim, sumWhole, clock, rest;
         int n, wholes, slow, fast;
+        /// Step and rate before the picture was made coarser.
+        int from = -1, had;
+        /// The device never shows more than 30, for example an iPhone that saves its battery. A coarser picture does not help then.
+        bool capped;
         readonly float[] failed = { -999, -999, -999, -999, -999, -999 };
         readonly FrameTiming[] timing = new FrameTiming[1];
 
@@ -63,6 +67,7 @@ namespace Gunfire
             sim = sumSim / n;
             whole = wholes > 0 ? sumWhole / wholes : 0;
             if (counts && chosen < 0 && rest <= 0) Decide();
+            if (fps > 33) from = -1;
             t = longest = sumMine = sumSim = sumWhole = 0;
             n = wholes = 0;
         }
@@ -71,11 +76,22 @@ namespace Gunfire
         {
             // Fewer points on the screen do not help when it is the processor that is late
             bool busy = mine * fps / 1000 > 0.8f;
-            slow = fps < Goal + 6 && !busy ? slow + 1 : 0;
+            if (capped && fps > 33) capped = false;
+            slow = fps < (capped ? 27 : Goal + 6) && !busy ? slow + 1 : 0;
+            if (from >= 0 && step - from >= 2 && slow >= 2 && had >= 28 && had <= 31 && Mathf.Abs(fps - had) <= 1)
+            {
+                capped = true;
+                step = from;
+                from = -1;
+                slow = 0;
+                Apply();
+                return;
+            }
             fast = fps >= Goal + 16 ? fast + 1 : 0;
             if (slow >= 2 && step < Steps.Length - 1)
             {
                 failed[step] = clock;
+                if (from < 0) { from = step; had = fps; }
                 step = Mathf.Min(step + (fps > 33 ? 1 : 2), Steps.Length - 1);
                 slow = 0;
                 Apply();

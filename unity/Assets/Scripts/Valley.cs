@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 
@@ -19,12 +20,28 @@ namespace Gunfire
             public readonly List<int> cells = new(), landing = new();
         }
 
+        /// Something that stands on the map.
+        public class Prop
+        {
+            public string what;
+            public int cell;
+            /// Height of its foot and top, what it withstands now and when whole, and the share of a bullet's force that is left behind it.
+            public float x, z, foot, top, tough, whole, left;
+        }
+
+        public readonly string id, name;
         public readonly int w, h;
         public readonly float[] heights, floors;
         /// West and north edge of every cell: 0 free, 1 rails, 2 a barrier.
         readonly byte[] edges, inside;
         /// Cells on even floor with nothing around that could be touched.
         public readonly byte[] easy;
+        /// 1 is ice, 2 a bounce pad.
+        public readonly byte[] kinds;
+        public readonly List<Prop> props = new();
+        /// Number of the prop in a cell, or -1.
+        public readonly int[] propIn;
+        public readonly Vector2[] crateSpots;
         public readonly List<Spot> points = new();
         /// By side: x, z and yaw of eight places.
         public readonly Vector3[][] spawns;
@@ -50,10 +67,25 @@ namespace Gunfire
             edges = p.Bytes(d["edges"]);
             inside = p.Bytes(d["inside"]);
             easy = p.Bytes(d["easy"]);
+            kinds = p.Bytes(d["kinds"]);
+            id = (string)d["id"];
+            name = (string)d["name"];
+            propIn = new int[size];
+            Array.Fill(propIn, -1);
+            foreach (var o in Pack.L(d["props"]))
+            {
+                var q = Pack.L(o);
+                var what = (string)q[0];
+                int c = Pack.I(q[2]) * w + Pack.I(q[1]);
+                propIn[c] = props.Count;
+                props.Add(new Prop { what = what, cell = c, x = (Pack.F(q[1]) + 0.5f) * Cell, z = (Pack.F(q[2]) + 0.5f) * Cell, foot = Pack.F(q[3]), top = heights[c], tough = Pack.F(q[4]), whole = Pack.F(q[4]), left = what == "crate" ? 0.55f : what == "tall" ? 0.45f : 0 });
+            }
             routes = p.Ints(d["routes"]);
             goals = Pack.L(d["goals"]).ConvertAll(Pack.I).ToArray();
             spawns = Pack.L(d["spawns"]).ConvertAll(s => Pack.L(s).ConvertAll(Pack.V3).ToArray()).ToArray();
-            ammoSpots = Pack.L(d["ammoSpots"]).ConvertAll(q => new Vector2(Pack.F(Pack.L(q)[0]), Pack.F(Pack.L(q)[1]))).ToArray();
+            Vector2[] Places(string k) => Pack.L(d[k]).ConvertAll(q => new Vector2(Pack.F(Pack.L(q)[0]), Pack.F(Pack.L(q)[1]))).ToArray();
+            ammoSpots = Places("ammoSpots");
+            crateSpots = Places("crateSpots");
             foreach (var o in Pack.L(d["points"]))
             {
                 var q = Pack.D(o);
@@ -71,6 +103,34 @@ namespace Gunfire
                 }
                 points.Add(s);
             }
+        }
+
+        /// Takes a prop away, or puts it back.
+        public void Break(int n, bool gone)
+        {
+            var o = props[n];
+            heights[o.cell] = gone ? floors[o.cell] : o.top;
+            o.tough = gone ? 0 : o.whole;
+        }
+
+        public void MendAll() { for (int n = 0; n < props.Count; n++) Break(n, false); }
+
+        /// The breakable prop a ray runs into at distance t, or -1.
+        public int PropHit(Vector3 a, Vector3 d, float t)
+        {
+            var q = a + d * (t + 0.01f);
+            int c = CellAt(q.x, q.z), n = c >= 0 ? propIn[c] : -1;
+            return n >= 0 && props[n].tough > 0 && q.y > props[n].foot ? n : -1;
+        }
+
+        /// How far a ray that enters a prop at t travels until it comes out again.
+        public float Through(int n, Vector3 a, Vector3 d, float t)
+        {
+            var o = props[n];
+            Vector3 low = new(o.x - 1, o.foot, o.z - 1), high = new(o.x + 1, o.top, o.z + 1);
+            float end = float.PositiveInfinity;
+            for (int k = 0; k < 3; k++) if (Mathf.Abs(d[k]) > 1e-9f) end = Mathf.Min(end, ((d[k] > 0 ? high[k] : low[k]) - a[k]) / d[k]);
+            return Mathf.Max(t, end);
         }
 
         static int Floor(float v) => Mathf.FloorToInt(v);

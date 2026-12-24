@@ -29,11 +29,21 @@ half4 frag(Spot i) : SV_Target {
 		c = c * k * k * 2.5 * i.paint.a + float3(1., .9, .7) * (1. - smoothstep(0., .35, r)) * i.paint.a;
 		a = 0.;
 	} else if (kind < 2.5) {
-		a = 0.;
-		c *= (1. - abs(st.x)) * (.5 + .5 * st.y) * i.paint.a * 2.;
+		// Bullets glow, pieces that fly about are solid
+		a = 1. - step(.001, i.paint.a);
+		c *= a > .5 ? .8 : (1. - abs(st.x)) * (.5 + .5 * st.y) * i.paint.a * 2.;
 	} else if (kind < 3.5) {
 		a = (1. - smoothstep(.25, 1., r)) * i.paint.a;
 		c = 0.;
+	} else if (kind > 5.5) {
+		float2 q = abs(st);
+		a = step(min(q.x, q.y), .3) * step(max(q.x, q.y), .95) * i.paint.a;
+		c *= a;
+	} else if (kind > 4.5) {
+		float up = st.y * .5 + .5, w = abs(st.x) / max(.05, (1. - up) * (.45 + 1.1 * up));
+		a = (1. - smoothstep(.3, 1., w)) * (1. - smoothstep(.55, 1., up));
+		c = (c + float3(.5, .4, .15) * (1. - up)) * a * i.paint.a;
+		a *= .25;
 	} else {
 		float rim = r + .16 * sin(atan2(st.y, st.x) * 5. + i.paint.b * 40.);
 		a = max(1. - smoothstep(.3, .45, rim), (1. - smoothstep(.4, 1., rim)) * .4) * i.paint.a;

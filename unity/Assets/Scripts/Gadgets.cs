@@ -1,0 +1,330 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace Gunfire
+{
+    /// What the match leaves in the world: sentry guns, crates, grenades in flight, smoke, fire, healing zones, shields and the recon pulse.
+    /// Follows src/client/skills.ts and view.ts of the browser game.
+    public class Gadgets
+    {
+        static readonly Color Own = Num.Hex(0x6fe08a), Foe = Num.Hex(0xff4a2e), Blue = Num.Hex(0x7fd0ff);
+        static readonly int ColorId = Shader.PropertyToID("_Color"), StrongId = Shader.PropertyToID("_Strong");
+
+        /// Something in the world with its parts. `age` counts seconds since it came.
+        class Thing
+        {
+            public GameObject root;
+            public readonly List<Transform> parts = new();
+            public readonly List<Material> paints = new();
+            public Transform head, guns;
+            public float yaw, age, kick, smoke, all;
+            public bool here;
+        }
+
+        readonly Town town;
+        readonly Valley valley;
+        readonly Effects effects;
+        readonly Soldier.Kit kit;
+        readonly Dictionary<int, Thing> posts = new(), crates = new(), shells = new(), zones = new();
+        readonly List<int> gone = new();
+        readonly MeshRenderer[] shields = new MeshRenderer[Match.Squad * 2];
+        readonly Material[] glow = new Material[Match.Squad * 2];
+        readonly float[] strong = new float[Match.Squad * 2];
+        readonly MeshRenderer pulse;
+        readonly Material pulsePaint, cloud, cloth;
+        readonly Mesh ball, chute, tube, disc, rim;
+        Color pulseColor;
+        float pulseT = 9, t, puff;
+
+        public Gadgets(Town to, Valley v, Effects e, Soldier.Kit k)
+        {
+            town = to;
+            valley = v;
+            effects = e;
+            kit = k;
+            cloud = Town.Make("Cloud");
+            cloth = Town.Make("Flag");
+            cloth.SetColor(ColorId, Num.Hex(0x5d6246));
+            ball = Town.Ball(14, 8, 1);
+            chute = Half(Town.Ball(14, 10, 0.95f));
+            tube = Band(1, 0, 1, 1, 48);
+            disc = Band(0, 0, 1, 0, 40);
+            rim = Band(0.93f, 0, 1, 0, 40);
+            for (int n = 0; n < shields.Length; n++)
+            {
+                shields[n] = town.Add(ball, glow[n] = Town.Make("Shield"));
+                shields[n].transform.localScale = new Vector3(0.72f, 1.08f, 0.72f);
+                shields[n].enabled = false;
+            }
+            pulse = town.Add(tube, pulsePaint = Town.Make("Ring"));
+            pulse.enabled = false;
+        }
+
+        /// The upper half of a ball.
+        static Mesh Half(Mesh m)
+        {
+            var at = m.vertices;
+            var ix = new List<int>();
+            var old = m.triangles;
+            for (int k = 0; k < old.Length; k += 3)
+                if (at[old[k]].y > -0.01f && at[old[k + 1]].y > -0.01f && at[old[k + 2]].y > -0.01f) ix.AddRange(new[] { old[k], old[k + 1], old[k + 2] });
+            m.triangles = ix.ToArray();
+            return m;
+        }
+
+        /// A band between two circles: a disc, a ring or a wall.
+        static Mesh Band(float r0, float y0, float r1, float y1, int n)
+        {
+            var at = new List<Vector3>();
+            var ix = new List<int>();
+            for (int k = 0; k <= n; k++)
+            {
+                float a = k * Num.Tau / n, c = Mathf.Cos(a), s = Mathf.Sin(a);
+                at.Add(new Vector3(c * r0, y0, s * r0));
+                at.Add(new Vector3(c * r1, y1, s * r1));
+                if (k == 0) continue;
+                int i = k * 2;
+                ix.AddRange(new[] { i - 2, i - 1, i, i, i - 1, i + 1 });
+            }
+            var m = new Mesh { vertices = at.ToArray(), triangles = ix.ToArray() };
+            m.RecalculateBounds();
+            return m;
+        }
+
+        public void Close()
+        {
+            Clean();
+            foreach (var m in glow) Object.Destroy(m);
+            foreach (var o in new Object[] { pulsePaint, cloud, cloth, ball, chute, tube, disc, rim }) Object.Destroy(o);
+        }
+
+        public void Pulse(Vector3 at, bool own)
+        {
+            pulse.transform.position = at;
+            pulseT = 0;
+            pulseColor = own ? Blue : Foe;
+        }
+
+        /// A sentry gun fired. Returns where its barrels end.
+        public Vector3 Fired(int id, Vector3 from)
+        {
+            if (!posts.TryGetValue(id, out var p)) return from;
+            p.kick = 1;
+            return p.head.TransformPoint(new Vector3(Random.value < 0.5f ? 0.042f : -0.042f, 0.05f, -0.52f));
+        }
+
+        Thing New(Dictionary<int, Thing> have, int id, Vector3 at)
+        {
+            var q = new Thing { root = new GameObject("Thing") };
+            q.root.transform.SetParent(pulse.transform.parent, false);
+            q.root.transform.position = at;
+            return have[id] = q;
+        }
+
+        Transform Part(Thing q, Mesh m, Material mat, Transform to = null)
+        {
+            var o = town.Add(m, mat, to ? to : q.root.transform).transform;
+            q.parts.Add(o);
+            return o;
+        }
+
+        Transform Painted(Thing q, Mesh m, Color c, Transform to = null)
+        {
+            var mat = Town.Make("Ring");
+            mat.SetColor(ColorId, c);
+            q.paints.Add(mat);
+            return Part(q, m, mat, to);
+        }
+
+        /// Finds what belongs to something in the match, or makes it.
+        bool Known(Dictionary<int, Thing> have, int id, Vector3 at, out Thing q)
+        {
+            bool old = have.TryGetValue(id, out q);
+            if (!old) q = New(have, id, at);
+            q.here = true;
+            return old;
+        }
+
+        /// Takes away whatever is gone from the match.
+        void Sweep(Dictionary<int, Thing> have)
+        {
+            gone.Clear();
+            foreach (var (id, q) in have)
+            {
+                if (q.here) { q.here = false; continue; }
+                gone.Add(id);
+                Object.Destroy(q.root);
+                foreach (var m in q.paints) Object.Destroy(m);
+            }
+            foreach (int id in gone) have.Remove(id);
+        }
+
+        /// `k` is how far the picture is between two steps of the match, `hidden` whoever's eyes the player looks through.
+        public void Update(Match m, float k, float dt, int squad, int hidden)
+        {
+            t += dt;
+            puff -= dt;
+            foreach (var s in m.sentries) Sentry(s, m.fighters[s.by].squad == squad, dt);
+            foreach (var c in m.crates)
+            {
+                float floor = valley.FloorAt(c.x, c.z);
+                if (!Known(crates, c.id, new Vector3(c.x, floor, c.z), out var q))
+                {
+                    Part(q, kit.things["supply"], town.surface);
+                    Part(q, chute, cloth).localPosition = new Vector3(0, 1.55f, 0);
+                }
+                bool falls = c.y > 0;
+                if (q.parts[1].gameObject.activeSelf != falls) q.parts[1].gameObject.SetActive(falls);
+                q.root.transform.SetPositionAndRotation(new Vector3(c.x, floor + (falls ? c.y : 0.1f + Mathf.Sin(t * 2.5f + c.id) * 0.08f), c.z), Quaternion.Euler(0, (t * 0.9f + c.id) * Mathf.Rad2Deg, 0));
+            }
+            foreach (var s in m.shells)
+            {
+                if (!Known(shells, s.id, s.at, out var q)) Part(q, kit.things["nade" + s.kind], town.surface);
+                var at = Vector3.Lerp(s.was, s.at, k);
+                q.root.transform.position = at;
+                if (s.contact && s.v.sqrMagnitude > 625)
+                {
+                    // Shells are drawn along the third axis, with the tip towards its negative end
+                    q.root.transform.rotation = Quaternion.LookRotation(-s.v);
+                    if (puff <= 0) effects.Puff(at, Vector3.zero, 0.16f, 0.5f, new Color(0.55f, 0.53f, 0.5f, 0.5f), 0.9f);
+                    effects.Flash(at, 0.3f);
+                }
+                else q.root.transform.Rotate(new Vector3(9, 0, 5) * (dt * Mathf.Rad2Deg));
+            }
+            foreach (var z in m.zones)
+                if (z.kind == Match.Stuff.Flour) Smoke(z);
+                else if (z.kind == Match.Stuff.Sauce) Fire(z);
+                else Care(z, m.fighters[z.by].squad == squad);
+            Sweep(posts);
+            Sweep(crates);
+            Sweep(shells);
+            Sweep(zones);
+            foreach (var f in m.fighters)
+            {
+                Shield(f, squad, f.id == hidden, dt, Vector3.Lerp(f.was, f.Place, k));
+                if (!f.lift || !f.alive || puff > 0 || f.id == hidden) continue;
+                float s = Mathf.Sin(f.yaw), c = Mathf.Cos(f.yaw);
+                for (float side = -0.15f; side < 0.2f; side += 0.3f)
+                    effects.Puff(new Vector3(f.x + s * 0.3f + c * side, f.y + 0.95f, f.z + c * 0.3f - s * side), new Vector3(0, -3.5f, 0), 0.1f, 0.28f, new Color(1, 0.6f, 0.2f, 0.7f), 0.3f);
+            }
+            if (puff <= 0) puff = 0.05f;
+            pulseT += dt / 0.95f;
+            pulse.enabled = pulseT < 1;
+            if (pulseT >= 1) return;
+            float r = Mathf.Max(0.1f, 30 * (1 - (1 - pulseT) * (1 - pulseT)));
+            pulse.transform.localScale = new Vector3(r, 1.6f * (1 - pulseT * 0.5f), r);
+            pulsePaint.SetColor(ColorId, pulseColor.With(0.4f * (1 - pulseT)));
+        }
+
+        static float Smooth(float a, float b, float v) => Mathf.SmoothStep(0, 1, (v - a) / (b - a));
+
+        void Sentry(Match.Sentry s, bool own, float dt)
+        {
+            if (!Known(posts, s.id, s.at, out var p))
+            {
+                Part(p, kit.things["sentrylegs"], town.surface);
+                p.head = new GameObject("Head").transform;
+                p.head.SetParent(p.root.transform, false);
+                p.head.localPosition = new Vector3(0, Match.SentryEye - 0.05f, 0);
+                Part(p, kit.things["sentryhead"], town.surface, p.head);
+                p.guns = Part(p, kit.things["sentryguns"], town.surface, p.head);
+                var bulb = Painted(p, ball, own ? Own : Foe, p.head);
+                bulb.localScale = Vector3.one * 0.03f;
+                bulb.localPosition = new Vector3(0, 0.175f, 0.06f);
+                p.yaw = s.yaw;
+            }
+            p.age += dt;
+            p.kick *= Mathf.Exp(-16 * dt);
+            p.yaw = Num.Between(p.yaw, s.yaw, Num.Ease(14, dt));
+            // Unfolds from the ground: the legs first, then the head
+            float up = Smooth(0, 0.28f, p.age), open = Smooth(0.22f, 0.6f, p.age);
+            p.root.transform.localScale = new Vector3(0.5f + 0.5f * up, 0.15f + 0.85f * up, 0.5f + 0.5f * up);
+            p.head.localScale = Vector3.one * (0.25f + 0.75f * open);
+            p.head.localRotation = Quaternion.Euler((0.7f * (1 - open) + p.kick * 0.03f) * Mathf.Rad2Deg, (p.yaw + (1 - open) * 3) * Mathf.Rad2Deg, 0);
+            p.guns.localPosition = new Vector3(0, 0, 0.24f * (1 - open) + p.kick * 0.05f);
+            p.smoke -= dt;
+            if (s.hp >= 50 || p.smoke >= 0) return;
+            p.smoke = 0.16f;
+            effects.Puff(s.at + new Vector3(0, 0.95f, 0), new Vector3(0.1f, 0.9f, 0.1f), 0.12f, 0.8f, new Color(0.25f, 0.23f, 0.21f, 0.6f));
+        }
+
+        /// A few solid balls that grow and shrink, with soft edges around them.
+        void Smoke(Match.Zone z)
+        {
+            var at = new Vector3(z.at.x, valley.FloorAt(z.at.x, z.at.z), z.at.z);
+            if (!Known(zones, z.id, at, out var g))
+                for (int n = 0; n < 11; n++)
+                {
+                    float a = n * 2.4f, far = Mathf.Sqrt(n / 11f) * z.r * 0.66f;
+                    Part(g, ball, cloud).localPosition = new Vector3(Mathf.Cos(a) * far, 0.6f + n % 3 * 0.8f, Mathf.Sin(a) * far);
+                }
+            float open = Mathf.Min(1, (10 - z.t) / 0.7f) * Mathf.Min(1, z.t / 0.8f);
+            open *= 2 - open;
+            for (int n = 0; n < g.parts.Count; n++) g.parts[n].localScale = Vector3.one * Mathf.Max(0.01f, z.r * (0.44f + n % 4 * 0.045f) * open * (1 + Mathf.Sin(t * 1.1f + n * 1.7f) * 0.05f));
+            for (int n = 0; n < 9; n++)
+            {
+                float a = n * 0.698f + t * 0.12f;
+                effects.Dot(at + new Vector3(Mathf.Cos(a) * z.r * open, 0.7f + n % 3 * 0.9f, Mathf.Sin(a) * z.r * open), z.r * 0.42f * open, new Color(0.72f, 0.73f, 0.72f, 0.5f * open));
+            }
+        }
+
+        void Fire(Match.Zone z)
+        {
+            if (!Known(zones, z.id, z.at + new Vector3(0, 0.035f, 0), out var m)) { Painted(m, disc, new Color(0.03f, 0.02f, 0.015f, 0.75f)); m.all = z.t; }
+            float open = Mathf.Min(1, (m.all - z.t) / 0.35f + 0.05f) * Mathf.Min(1, z.t / 0.8f);
+            m.root.transform.localScale = new Vector3(z.r * open, 1, z.r * open);
+            for (int n = 0; n < 18; n++)
+            {
+                float a = n * 2.4f, far = Mathf.Sqrt((n + 0.5f) / 18) * z.r * 0.88f, tall = (0.55f + n % 5 * 0.12f) * open * (0.8f + 0.3f * Mathf.Sin(t * 11 + n * 2.1f));
+                effects.Flame(z.at + new Vector3(Mathf.Cos(a) * far, tall * 0.85f, Mathf.Sin(a) * far), tall, Mathf.Sin(t * 7 + n) * 0.14f, new Color(1, 0.34f + 0.1f * (n % 3), 0.06f, 0.9f));
+            }
+            if (puff <= 0 && Random.value < 0.5f) effects.Puff(z.at + new Vector3(Random.value - 0.5f, 0.9f, Random.value - 0.5f) * z.r, new Vector3(0, 1.4f, 0), 0.4f, 1.3f, new Color(0.2f, 0.19f, 0.18f, 0.4f), 0.8f);
+        }
+
+        /// A circle on the ground, a medical kit in the middle and crosses that rise.
+        void Care(Match.Zone z, bool own)
+        {
+            var color = own ? Own : Foe;
+            var at = z.at + new Vector3(0, 0.03f, 0);
+            if (!Known(zones, z.id, at, out var g))
+            {
+                Painted(g, disc, color.With(0.16f)).localPosition = new Vector3(0, 0.004f, 0);
+                Painted(g, rim, color.With(0.85f)).localPosition = new Vector3(0, 0.008f, 0);
+                Painted(g, rim, color.With(0.6f)).localPosition = new Vector3(0, 0.012f, 0);
+                Part(g, kit.things["medkit"], town.surface);
+            }
+            float k = Smooth(0, 0.35f, 8 - z.t) * Smooth(0, 0.4f, z.t), beat = Num.Mod(t * 0.7f, 1);
+            for (int n = 0; n < 3; n++)
+            {
+                float r = Mathf.Max(0.01f, z.r * k * (n == 2 ? beat : 1));
+                g.parts[n].localScale = new Vector3(r, 1, r);
+            }
+            g.parts[3].localScale = Vector3.one * Mathf.Max(0.01f, k * 1.1f);
+            for (int n = 0; n < 9; n++)
+            {
+                float q = Num.Mod(t * 0.45f + n * 0.37f, 1), a = n * 2.4f, far = z.r * (0.25f + 0.65f * Num.Mod(n * 0.37f, 1));
+                effects.Cross(at + new Vector3(Mathf.Cos(a) * far, 0.2f + q * 1.9f, Mathf.Sin(a) * far), 0.09f * k * Mathf.Sin(q * Mathf.PI), color.With(0.85f));
+            }
+        }
+
+        void Shield(Fighter f, int squad, bool hidden, float dt, Vector3 at)
+        {
+            bool veil = f.Uses("cloak"), on = f.Guarded || veil, ours = f.squad == squad;
+            strong[f.id] += ((on ? 1 : 0) - strong[f.id]) * Num.Ease(on ? 12 : 7, dt);
+            float k = strong[f.id];
+            bool show = k > 0.02f && !hidden && town.InSight(at.x, at.z);
+            if (shields[f.id].enabled != show) shields[f.id].enabled = show;
+            if (!show) return;
+            shields[f.id].transform.position = at + new Vector3(0, 0.98f, 0);
+            glow[f.id].SetFloat(StrongId, k * (veil ? ours ? 0.45f : 0.1f : 1));
+            glow[f.id].SetColor(ColorId, veil ? Num.Hex(0xcfe6e0) : ours ? Blue : Num.Hex(0xff9a5c));
+        }
+
+        public void Clean()
+        {
+            foreach (var have in new[] { posts, crates, shells, zones }) { foreach (var q in have.Values) q.here = false; Sweep(have); }
+            System.Array.Clear(strong, 0, strong.Length);
+            pulseT = 9;
+        }
+    }
+}

@@ -4,25 +4,51 @@ using UnityEngine;
 
 namespace Gunfire
 {
-    /// Draws one fighter: chooses the rows of the picture with all movements, the rest happens in Man.shader.
+    /// Draws one fighter: chooses the rows of the picture with all movements, the rest happens in Man.hlsl.
     public class Soldier
     {
         const float Fade = 0.16f;
-        /// From this far on a rougher figure is drawn.
+        /// From this far on a rougher figure and weapon are drawn.
         const float Rough = 7;
-        static readonly int PoseId = Shader.PropertyToID("_Pose"), LeanId = Shader.PropertyToID("_Lean");
+        static readonly int PoseId = Shader.PropertyToID("_Pose"), LeanId = Shader.PropertyToID("_Lean"), FaintId = Shader.PropertyToID("_Faint");
+        static readonly Color[] Sides = { Num.Hex(0x957048), Num.Hex(0x485a6b) };
+        static readonly Color[] Gold = { Num.Hex(0xf7cd78), Num.Hex(0x4a4136), Num.Hex(0xf7cd78) };
 
-        enum Do { None, Idle, Sit, Air, Slide, Vault, Sprint, Load, Fall0, Fall1, Fall2, Run, Creep = Run + 8 }
-        internal struct Clip { public int at, n; public float hip; }
+        public enum Do { None, Idle, Sit, Air, Slide, Vault, Sprint, Fall0, Fall1, Fall2, Load, Swing, Run, Creep = Run + 8 }
+        public struct Clip { public int at, n; public float hip; }
+
+        /// A weapon, or the shape that a skin gives to the melee weapon.
+        public class Shape
+        {
+            public string id, shell = "";
+            /// For the player's own hands, for others close by, and for further away.
+            public Mesh[] lods;
+            public bool melee;
+            public Color[] dye;
+            /// Height of the barrel and of the sights, and where the barrel ends. The grip is the middle.
+            public float bore, sight, tip;
+            public Vector3 port;
+            public Clip[] clips;
+            /// Where the weapon is when somebody stands and aims.
+            public Matrix4x4 hold;
+            /// How much room the weapon takes as it was made, along its own axes.
+            public Bounds room;
+            public bool Has(Do what) => clips[(int)what].n > 0;
+        }
 
         /// What all soldiers share.
         public class Kit
         {
-            readonly Clip[][] clips;
             public readonly float run, back, creep, sprint;
             public readonly List<Mesh[]>[] bodies = { new(), new() };
-            public readonly List<Mesh[]> guns = new();
-            public readonly List<Vector3> muzzles = new();
+            public readonly List<Mesh> arms = new(), outfits = new();
+            /// Bodies without a head, and heads and hats for whoever wears something special there.
+            public readonly List<Mesh> torsos = new();
+            public readonly Dictionary<string, Mesh> faces = new(), hats = new(), things = new();
+            public readonly List<Shape> guns = new();
+            readonly Dictionary<string, int> shapes = new();
+            public readonly List<Item> items;
+            readonly List<string> patterns;
             public readonly Material mat;
 
             static string Name(int k) => k >= (int)Do.Creep ? "creep" + (k - (int)Do.Creep) : k >= (int)Do.Run ? "run" + (k - (int)Do.Run) : ((Do)k).ToString().ToLowerInvariant();
@@ -30,72 +56,142 @@ namespace Gunfire
             public Kit(Pack p)
             {
                 var d = p.head;
-                clips = Pack.L(d["clips"]).ConvertAll(o =>
+                var clips = Pack.L(d["clips"]).ConvertAll(o =>
                 {
                     var t = Pack.D(o);
                     var all = new Clip[(int)Do.Creep + 8];
+                    // Blades have no magazine, and nothing else is swung
                     for (int k = 1; k < all.Length; k++)
                         if (t.TryGetValue(Name(k), out var q)) all[k] = new Clip { at = Pack.I(Pack.D(q)["at"]), n = Pack.I(Pack.D(q)["n"]), hip = Pack.F(Pack.L(Pack.D(q)["hip"])[1]) };
-                        else throw new Exception("No movement " + Name(k));
                     return all;
-                }).ToArray();
+                });
                 var r = Pack.D(d["reach"]);
                 (run, back, creep, sprint) = (Pack.F(r["run"]), Pack.F(r["back"]), Pack.F(r["creep"]), Pack.F(r["sprint"]));
+                items = Item.Read(d["items"]);
+                patterns = Pack.L(d["patterns"]).ConvertAll(q => (string)q);
                 var raw = p.Bytes(d["poses"]);
-                int wide = Pack.I(d["bones"]) * 3;
-                var poses = new Texture2D(wide, Pack.I(d["rows"]), TextureFormat.RGBAHalf, false, true) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear };
+                int wide = Pack.I(d["bones"]) * 3, columns = Pack.I(d["columns"]), rows = Pack.I(d["rows"]);
+                var poses = new Texture2D(wide * columns, rows, TextureFormat.RGBAHalf, false, true) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear };
                 poses.LoadRawTextureData(raw);
                 poses.Apply(false, true);
                 mat = Town.Make("Man");
                 mat.SetTexture("_Poses", poses);
+                mat.SetVector("_Sheet", new Vector4(columns, rows, 0, 0));
                 // Movements reach further than the figure at rest
                 var room = new Bounds(new Vector3(0, 1.1f, 0), new Vector3(3.2f, 2.6f, 3.2f));
-                Mesh[] Lods(object o) => Pack.L(o).ConvertAll(m => p.Shape(m, room)).ToArray();
-                foreach (var o in Pack.L(d["men"])) bodies[Pack.I(Pack.D(o)["role"])].Add(Lods(Pack.D(o)["lods"]));
+                Mesh One(object m) => p.Shape(m, room);
+                foreach (var o in Pack.L(d["men"])) bodies[Pack.I(Pack.D(o)["role"])].Add(Pack.L(Pack.D(o)["lods"]).ConvertAll(One).ToArray());
+                foreach (var o in Pack.L(d["arms"])) arms.Add(One(o));
+                foreach (var o in Pack.L(d["torsos"])) torsos.Add(One(o));
+                foreach (var o in Pack.L(d["outfits"])) outfits.Add(One(o));
+                foreach (var (id, o) in Pack.D(d["faces"])) faces[id] = One(o);
+                foreach (var (id, o) in Pack.D(d["hats"])) hats[id] = One(o);
+                foreach (var (id, o) in Pack.D(d["things"])) things[id] = p.Shape(o);
+                int melee = Pack.L(d["guns"]).FindIndex(o => (string)Pack.D(o)["id"] == "blade");
                 foreach (var o in Pack.L(d["guns"]))
                 {
                     var g = Pack.D(o);
-                    int k = guns.Count, at = clips[k][(int)Do.Idle].at * wide * 8 + 22 * 3 * 8;
-                    guns.Add(Lods(g["lods"]));
-                    // Where the barrel ends when somebody stands and aims
-                    var tip = new Vector4(0, 0.06f, Pack.F(g["muzzle"]) * 1.06f, 1);
-                    var to = Vector3.zero;
-                    float Half(int i) => Mathf.HalfToFloat(BitConverter.ToUInt16(raw, i));
-                    for (int a = 0; a < 3; a++) to[a] = Vector4.Dot(new Vector4(Half(at + a * 8), Half(at + a * 8 + 2), Half(at + a * 8 + 4), Half(at + a * 8 + 6)), tip);
-                    muzzles.Add(to);
+                    int k = guns.Count;
+                    var s = new Shape {
+                        id = (string)g["id"], lods = Pack.L(g["lods"]).ConvertAll(One).ToArray(), melee = (bool)g["melee"], bore = Pack.F(g["bore"]) * 1.06f, sight = Pack.F(g["sight"]) * 1.06f, tip = Pack.F(g["muzzle"]) * 1.06f,
+                        dye = g["dye"] == null ? null : Pack.L(g["dye"]).ConvertAll(Item.Hex).ToArray(), clips = clips[k < clips.Count ? k : melee], hold = Matrix4x4.identity };
+                    var box = Pack.L(Pack.D(Pack.L(g["lods"])[0])["box"]).ConvertAll(Pack.F);
+                    s.room.SetMinMax(new Vector3(box[0], box[1], box[2]), new Vector3(box[3], box[4], box[5]));
+                    if (g.TryGetValue("shell", out var q) && q != null) s.shell = (string)q;
+                    if (g.TryGetValue("port", out q) && q != null) s.port = Pack.V3(q) * 1.06f;
+                    // The joint of the weapon in the first row of a movement
+                    int first = s.clips[(int)Do.Idle].at, at = (first % rows * columns + first / rows) * wide * 8 + 22 * 3 * 8;
+                    for (int a = 0; a < 3; a++) for (int b = 0; b < 4; b++) s.hold[a, b] = Mathf.HalfToFloat(BitConverter.ToUInt16(raw, at + a * 8 + b * 2));
+                    guns.Add(s);
+                    shapes[s.id] = k;
                 }
+                shapes["machete"] = melee;
             }
 
-            internal ref readonly Clip At(int gun, int what) => ref clips[gun][what];
+            /// The shape that somebody's skin gives to a weapon. Skins are numbers + 1, as in the messages of the server.
+            public int ShapeOf(int gun, int skin) => skin > 0 && items[skin - 1].shape != null ? shapes[items[skin - 1].shape] : gun;
+
+            /// Colours of a weapon: gold, a skin, its own two colours, or as the model was made.
+            public void DyeGun(Material m, int shape, int skin, bool gold)
+            {
+                var paint = skin > 0 ? items[skin - 1].paint : null;
+                Color[] c = null;
+                int kind = 0;
+                float size = 1;
+                var own = guns[shape].dye;
+                if (gold) c = Gold;
+                else if (paint != null) { c = paint.colors; kind = patterns.IndexOf(paint.pattern); size = paint.size; }
+                else if (own != null) c = new[] { own[0], own[1], own[0] };
+                m.SetFloat("_Gold", gold ? 1 : 0);
+                m.SetFloat("_GunKind", c != null ? kind : -1);
+                if (c == null) return;
+                m.SetFloat("_GunSize", 1 / size);
+                m.SetVector("_GunA", c[0].linear);
+                m.SetVector("_GunB", c[1].linear);
+                m.SetVector("_GunC", c[2].linear);
+            }
+
+            public void DyeSuit(Material m, int side, int skin)
+            {
+                m.SetFloat("_Print", 52 + side);
+                var paint = skin > 0 ? items[skin - 1].paint : null;
+                m.SetFloat("_SuitKind", paint != null ? patterns.IndexOf(paint.pattern) : -1);
+                if (paint == null) return;
+                m.SetFloat("_SuitSize", 0.62f / paint.size);
+                m.SetVector("_SuitA", Sides[side].linear);
+                m.SetVector("_SuitB", paint.colors[1].linear);
+                m.SetVector("_SuitC", paint.colors[2].linear);
+            }
         }
 
         readonly Kit kit;
         public readonly Fighter f;
-        readonly GameObject root;
-        readonly MeshRenderer body, gun;
-        readonly MeshFilter bodyShape, gunShape;
-        readonly Material mat;
+        /// Numbers of skins + 1, as in the messages of the server: hat, face, suit, then one for each weapon.
+        public readonly int[] gear;
+        public readonly GameObject root;
+        readonly MeshRenderer body, gun, extra;
+        readonly MeshFilter bodyShape, gunShape, extraShape;
+        /// Head and hat apart, only for whoever wears a special one.
+        readonly List<MeshRenderer> head = new();
+        public readonly Material mat;
         readonly Mesh[] lods;
-        int clip, slot = -1, lod = -1;
-        float row, old, mix, phase, gone, kick, flash, load, air, walked;
+        Shape shape;
+        Arm held;
+        Gun heldGun;
+        bool heldGold;
+        int clip, lod = -1, kind = -1;
+        float row, old, mix, phase, gone, kick, flash, swing = 9, air, walked, veil;
         Do fall = Do.Fall0;
         bool dead;
         Vector2 speed;
+        /// `stepped` is true when a foot has just come down.
         public bool stepped, visible = true;
         Vector3 place;
         float turn;
 
-        public Soldier(Kit k, Fighter who)
+        public Soldier(Kit k, Fighter who, int[] wears = null)
         {
             kit = k;
             f = who;
+            gear = wears ?? new int[0];
             lods = kit.bodies[f.squad][f.id % kit.bodies[f.squad].Count];
             mat = new Material(kit.mat);
-            mat.SetFloat("_Print", 40 + f.squad);
+            kit.DyeSuit(mat, f.squad, Skin(2));
             root = new GameObject("Soldier");
             (body, bodyShape) = Part();
             (gun, gunShape) = Part();
+            (extra, extraShape) = Part();
+            if (Skin(0) == 0 && Skin(1) == 0) return;
+            for (int n = 0; n < 2; n++)
+            {
+                int worn = Skin(1 - n);
+                var (r, s) = Part();
+                s.sharedMesh = (n == 0 ? kit.faces : kit.hats)[$"{f.squad}-{(worn > 0 ? kit.items[worn - 1].model : 0)}"];
+                head.Add(r);
+            }
         }
+
+        int Skin(int slot) => slot < gear.Length ? gear[slot] : 0;
 
         (MeshRenderer, MeshFilter) Part()
         {
@@ -109,20 +205,22 @@ namespace Gunfire
 
         public void Remove() { UnityEngine.Object.Destroy(root); UnityEngine.Object.Destroy(mat); }
 
+        public MeshRenderer Weapon => gun;
         public void Shot() => kick = 0.05f;
+        public void Blow() => swing = 0;
 
-        public void Struck(bool head, Vector3 from)
+        public void Struck(bool hitHead, Vector3 from)
         {
             flash = 0.5f;
             if (f.alive || dead) return;
             float way = Num.Turn(f.yaw, Mathf.Atan2(-(from.x - f.x), -(from.z - f.z)));
-            fall = head ? Do.Fall2 : Mathf.Abs(way) > Mathf.PI / 2 ? Do.Fall0 : Do.Fall1;
+            fall = hitHead ? Do.Fall2 : Mathf.Abs(way) > Mathf.PI / 2 ? Do.Fall0 : Do.Fall1;
         }
 
-        /// Where shots leave the weapon.
-        public Vector3 Muzzle()
+        /// A place on the weapon, in the world.
+        public Vector3 OnGun(Vector3 at)
         {
-            var p = kit.muzzles[f.slot];
+            var p = shape != null ? shape.hold.MultiplyPoint3x4(at) : new Vector3(0, 1.4f, -0.6f);
             float s = Mathf.Sin(f.pitch), c = Mathf.Cos(f.pitch), y = p.y - 1.3f;
             p = new Vector3(p.x, 1.3f + y * c - p.z * s - f.Low * 0.9f, y * s + p.z * c);
             s = Mathf.Sin(turn);
@@ -130,8 +228,27 @@ namespace Gunfire
             return place + new Vector3(p.x * c + p.z * s, p.y, -p.x * s + p.z * c);
         }
 
-        /// Hidden soldiers only keep count.
-        public void Update(Vector3 at, float yaw, float pitch, float dt, bool seen, float far)
+        /// Where shots leave the weapon, and where empty cases do.
+        public Vector3 Muzzle => shape != null ? OnGun(new Vector3(0, shape.bore, shape.tip)) : OnGun(Vector3.zero);
+        public Vector3 Port => shape != null ? OnGun(shape.port) : Muzzle;
+        public string Shell => shape != null ? shape.shell : "";
+
+        void Take(Arm arm)
+        {
+            if (arm == held && arm.w == heldGun && arm.gold == heldGold) return;
+            held = arm;
+            if (arm.w == heldGun && arm.gold == heldGold) return;
+            heldGun = arm.w;
+            heldGold = arm.gold;
+            int skin = Skin(3 + arm.w.num), n = kit.ShapeOf(arm.w.num, skin);
+            shape = kit.guns[n];
+            kit.DyeGun(mat, n, skin, arm.gold);
+            clip = 0;
+            lod = -1;
+        }
+
+        /// Hidden soldiers only keep count. `faint` is how hard it is to make somebody out.
+        public void Update(Vector3 at, float yaw, float pitch, float dt, bool seen, float far, float faint = 0)
         {
             place = at;
             turn = yaw;
@@ -139,6 +256,10 @@ namespace Gunfire
             kick = Mathf.Max(0, kick - dt * 0.5f);
             flash = Mathf.Max(0, flash - dt * 3);
             mix = Mathf.Max(0, mix - dt / Fade);
+            swing += dt;
+            float was = veil;
+            veil += (faint - veil) * Num.Ease(8, dt);
+            if (veil < 0.004f) veil = 0;
             float pace = Num.Long(f.vx, f.vz);
             if (f.alive && f.ground && f.slide <= 0 && pace > 1)
             {
@@ -147,23 +268,29 @@ namespace Gunfire
             }
             dead = !f.alive;
             gone = dead ? gone + dt : 0;
-            if (f.reload > 0) load = 1 - f.reload / (f.slot == 0 ? 1.425f : 0.9f);
-            visible = seen && gone < 6;
-            body.enabled = visible;
-            // The weapon slips away instead of hanging in the air
-            gun.enabled = visible && gone < 0.25f;
+            bool show = seen && gone < 6 && f.hand != null;
+            if (show != visible || gone > 0 || lod < 0)
+            {
+                body.enabled = show;
+                extra.enabled = show && extraShape.sharedMesh;
+                // The weapon slips away instead of hanging in the air
+                gun.enabled = show && gone < 0.25f;
+                foreach (var r in head) r.enabled = show && lod <= 0;
+                visible = show;
+            }
+            if (f.hand != null) Take(f.hand);
             if (!visible) { mix = 0; return; }
             root.transform.SetPositionAndRotation(at, Quaternion.Euler(0, yaw * Mathf.Rad2Deg, 0));
 
             speed = Vector2.Lerp(speed, new Vector2(f.vx, f.vz), Num.Ease(14, dt));
             pace = speed.magnitude;
             air = f.ground ? 0 : air + dt;
-            int go = (int)Do.Idle;
+            var go = Do.Idle;
             float way = 0;
-            if (dead) go = (int)fall;
-            else if (f.vault > 0) go = (int)Do.Vault;
-            else if (f.slide > 0) go = (int)Do.Slide;
-            else if (air > 0.09f) go = (int)Do.Air;
+            if (dead) go = fall;
+            else if (f.vault > 0) go = Do.Vault;
+            else if (f.slide > 0) go = Do.Slide;
+            else if (air > 0.09f) go = Do.Air;
             else if (pace > 0.7f)
             {
                 float a = Num.Mod(-Num.Turn(yaw, Mathf.Atan2(-speed.x, -speed.y)), Num.Tau);
@@ -171,47 +298,64 @@ namespace Gunfire
                 // Between two directions the last one stays, so that nobody flickers
                 if (clip >= (int)Do.Run)
                 {
-                    int was = (clip - (int)Do.Run) % 8;
-                    if (was != d && Mathf.Abs(Num.Turn(was * Num.Tau / 8, a)) < Num.Tau / 16 + 0.12f) d = was;
+                    int last = (clip - (int)Do.Run) % 8;
+                    if (last != d && Mathf.Abs(Num.Turn(last * Num.Tau / 8, a)) < Num.Tau / 16 + 0.12f) d = last;
                 }
-                if (f.crouch > 0.5f) { go = (int)Do.Creep + d; way = kit.creep; }
-                else if (f.Sprint > 0.5f && d == 0) { go = (int)Do.Sprint; way = kit.sprint; }
-                else { go = (int)Do.Run + d; way = d > 2 && d < 6 ? kit.back : kit.run; }
+                if (f.crouch > 0.5f) { go = Do.Creep + d; way = kit.creep; }
+                else if (f.Sprint > 0.5f && d == 0) { go = Do.Sprint; way = kit.sprint; }
+                else { go = Do.Run + d; way = d > 2 && d < 6 ? kit.back : kit.run; }
             }
-            else if (f.crouch > 0.5f) go = (int)Do.Sit;
+            else if (f.crouch > 0.5f) go = Do.Sit;
 
-            var c = kit.At(f.slot, go);
-            if (go != clip)
+            var c = shape.clips[(int)go];
+            if ((int)go != clip)
             {
                 old = row;
                 mix = clip != 0 && !(dead && gone > 0.5f) ? 1 : 0;
                 // Running on in another direction keeps the legs in step
                 if (way <= 0) phase = 0;
-                clip = go;
+                clip = (int)go;
             }
             float k = 0;
             if (dead) k = Mathf.Min(1, gone / 1.5f);
-            else if (go == (int)Do.Vault) k = 1 - f.vault / Fighter.Vault;
+            else if (go == Do.Vault) k = 1 - f.vault / Fighter.Vault;
             else if (way > 0) k = phase = Num.Mod(phase + pace * dt / way, 1);
-            else if (go == (int)Do.Idle || go == (int)Do.Sit) k = phase = Num.Mod(phase + dt / 3.4f, 1);
+            else if (go is Do.Idle or Do.Sit) k = phase = Num.Mod(phase + dt / 3.4f, 1);
             row = c.at + k * (c.n - 1);
 
-            float loading = -1, hips = 0;
-            if (f.alive && f.reload > 0 && go != (int)Do.Vault)
-            {
-                var l = kit.At(f.slot, (int)Do.Load);
-                loading = l.at + Mathf.Clamp01(load) * (l.n - 1);
-                hips = c.hip - l.hip;
-            }
-            else if (f.alive && (go == (int)Do.Sit || go == (int)Do.Slide || go >= (int)Do.Creep)) hips = Mathf.Min(0, c.hip - 0.95f);
-            mat.SetVector(PoseId, new Vector4(row, old, mix * mix * (3 - 2 * mix), loading));
+            // Loading and blows move the upper body alone
+            float over = -1, hips = 0;
+            if (f.alive && go != Do.Vault && Over(shape, f, swing, out over)) hips = c.hip - shape.clips[(int)(f.reload > 0 && shape.Has(Do.Load) ? Do.Load : Do.Swing)].hip;
+            else if (f.alive && (go is Do.Sit or Do.Slide || go >= Do.Creep)) hips = Mathf.Min(0, c.hip - 0.95f);
+            mat.SetVector(PoseId, new Vector4(row, old, mix * mix * (3 - 2 * mix), over));
             mat.SetVector(LeanId, new Vector4(f.alive ? pitch : 0, kick, hips, flash));
+            if (veil > 0 != was > 0) { if (veil > 0) mat.EnableKeyword("FAINT"); else mat.DisableKeyword("FAINT"); }
+            if (veil > 0) mat.SetFloat(FaintId, f.alive ? veil : 0);
             int rough = far > Rough ? 1 : 0;
-            if (rough == lod && f.slot == slot) return;
-            lod = rough;
-            slot = f.slot;
-            bodyShape.sharedMesh = lods[lod];
-            gunShape.sharedMesh = kit.guns[slot][lod];
+            if (rough != lod)
+            {
+                lod = rough;
+                bodyShape.sharedMesh = lod > 0 || head.Count == 0 ? lods[lod] : kit.torsos[f.squad];
+                foreach (var r in head) r.enabled = lod == 0;
+                gunShape.sharedMesh = shape.lods[1 + lod];
+            }
+            if (f.kind.num == kind) return;
+            kind = f.kind.num;
+            extraShape.sharedMesh = kit.outfits[kind];
+            extra.enabled = extraShape.sharedMesh;
+        }
+
+        /// The row of loading or of a blow, when one of them goes on.
+        public static bool Over(Shape s, Fighter f, float swing, out float row)
+        {
+            row = -1;
+            Clip c;
+            float part;
+            if (f.reload > 0 && s.Has(Do.Load)) { c = s.clips[(int)Do.Load]; part = 1 - f.reload / (f.hand.w.reload * f.kind.load); }
+            else if (swing < 0.5f && s.Has(Do.Swing)) { c = s.clips[(int)Do.Swing]; part = swing / 0.5f; }
+            else return false;
+            row = c.at + Mathf.Clamp01(part) * (c.n - 1);
+            return true;
         }
     }
 }

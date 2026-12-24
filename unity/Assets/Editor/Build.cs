@@ -62,8 +62,8 @@ namespace Gunfire
             }
 
             PlayerSettings.companyName = "Gunfire";
-            PlayerSettings.productName = "Gunfire Unity";
-            PlayerSettings.bundleVersion = "0.1.0";
+            PlayerSettings.productName = "Gunfire";
+            PlayerSettings.bundleVersion = "0.6.0";
             PlayerSettings.colorSpace = ColorSpace.Gamma;
             PlayerSettings.enableFrameTimingStats = true;
             PlayerSettings.stripEngineCode = true;
@@ -84,7 +84,7 @@ namespace Gunfire
             PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Android, "game.gunfire.unity");
             PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
             PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel25;
-            PlayerSettings.Android.bundleVersionCode = 1;
+            PlayerSettings.Android.bundleVersionCode = 6;
             PlayerSettings.Android.renderOutsideSafeArea = true;
             // The same graphics interface as in the Godot trial, so that only the engines differ
             PlayerSettings.SetUseDefaultGraphicsAPIs(BuildTarget.Android, false);
@@ -99,17 +99,7 @@ namespace Gunfire
             PlayerSettings.WebGL.template = "PROJECT:Gunfire";
             Icons();
             Pictures();
-            foreach (var f in AssetDatabase.FindAssets("t:AudioClip", new[] { "Assets/Resources/Baked" }).Select(AssetDatabase.GUIDToAssetPath))
-            {
-                var a = (AudioImporter)AssetImporter.GetAtPath(f);
-                var q = a.defaultSampleSettings;
-                if (q.loadType == AudioClipLoadType.DecompressOnLoad && q.compressionFormat == AudioCompressionFormat.ADPCM) continue;
-                q.loadType = AudioClipLoadType.DecompressOnLoad;
-                q.compressionFormat = AudioCompressionFormat.ADPCM;
-                q.preloadAudioData = true;
-                a.defaultSampleSettings = q;
-                a.SaveAndReimport();
-            }
+            Audio();
 
             var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
             RenderSettings.ambientMode = AmbientMode.Flat;
@@ -141,16 +131,36 @@ namespace Gunfire
             PlayerSettings.SetPlatformIcons(to, AndroidPlatformIconKind.Legacy, one);
         }
 
+        /// Short sounds lie ready in memory. Music is unpacked while it plays.
+        static void Audio()
+        {
+            foreach (var f in AssetDatabase.FindAssets("t:AudioClip", new[] { "Assets/Resources/Baked" }).Select(AssetDatabase.GUIDToAssetPath))
+            {
+                var a = (AudioImporter)AssetImporter.GetAtPath(f);
+                var q = a.defaultSampleSettings;
+                bool music = f.EndsWith(".ogg");
+                var load = music ? AudioClipLoadType.CompressedInMemory : AudioClipLoadType.DecompressOnLoad;
+                var format = music ? AudioCompressionFormat.Vorbis : AudioCompressionFormat.ADPCM;
+                if (q.loadType == load && q.compressionFormat == format) continue;
+                q.loadType = load;
+                q.compressionFormat = format;
+                q.quality = 0.5f;
+                q.preloadAudioData = true;
+                a.defaultSampleSettings = q;
+                a.SaveAndReimport();
+            }
+        }
+
         static void Pictures()
         {
             var a = (TextureImporter)AssetImporter.GetAtPath("Assets/Resources/Baked/surfaces.png");
             var s = new TextureImporterSettings();
             a.ReadTextureSettings(s);
-            if (s.textureShape != TextureImporterShape.Texture2DArray)
+            if (s.textureShape != TextureImporterShape.Texture2DArray || s.flipbookRows != 7)
             {
                 s.textureShape = TextureImporterShape.Texture2DArray;
                 s.flipbookColumns = 8;
-                s.flipbookRows = 6;
+                s.flipbookRows = 7;
                 s.sRGBTexture = true;
                 s.mipmapEnabled = true;
                 s.wrapMode = TextureWrapMode.Repeat;
@@ -167,17 +177,14 @@ namespace Gunfire
                 a.SetPlatformTextureSettings(q);
                 a.SaveAndReimport();
             }
-            a = (TextureImporter)AssetImporter.GetAtPath("Assets/Resources/Baked/sky.png");
-            if (a.mipmapEnabled)
-            {
-                a.mipmapEnabled = false;
-                a.npotScale = TextureImporterNPOTScale.None;
-                a.wrapModeU = TextureWrapMode.Repeat;
-                a.wrapModeV = TextureWrapMode.Clamp;
-                a.textureCompression = TextureImporterCompression.Uncompressed;
-                a.maxTextureSize = 4096;
-                a.SaveAndReimport();
-            }
+            // The game copies these into one picture with everything flat
+            a = (TextureImporter)AssetImporter.GetAtPath("Assets/Resources/Baked/icons.png");
+            if (a.isReadable) return;
+            a.isReadable = true;
+            a.mipmapEnabled = false;
+            a.npotScale = TextureImporterNPOTScale.None;
+            a.textureCompression = TextureImporterCompression.Uncompressed;
+            a.SaveAndReimport();
         }
 
         static void Run(BuildTarget to, string path, int subtarget = 0)
@@ -223,39 +230,19 @@ namespace Gunfire
             File.Move("build/web/Build/web.data", $"build/{name}.data");
         }
 
-        /// Bots play matches without a picture.
+        /// Bots play a match on every map without a picture, and the shop has to agree with the server.
         public static void Check()
         {
-            var p = new Pack("Baked/valley");
-            var q = new Pack("Baked/men");
-            var v = new Valley(p);
+            var q = Pack.Load("Baked/men");
+            var rules = new Rules(q.head);
             int bad = 0;
-            foreach (int seed in new[] { 3, 11 })
+            foreach (var f in Directory.GetFiles("Assets/StreamingAssets/maps", "*.bin").OrderBy(f => f))
             {
-                var m = new Match(v, Pack.L(q.head["weapons"]), Pack.L(p.head["names"]), seed);
-                var n = new Dictionary<What, int>();
-                var spots = new Dictionary<int, Vector2>();
-                int stuck = 0;
-                var t = System.Diagnostics.Stopwatch.StartNew();
-                while (m.phase != Phase.Done && m.tick < 30 * 620)
-                {
-                    m.Step();
-                    foreach (var e in m.events) n[e.what] = n.GetValueOrDefault(e.what) + 1;
-                    foreach (var f in m.fighters)
-                    {
-                        int c = v.CellAt(f.x, f.z);
-                        // Whoever rises over an edge may be up to one step below it for a moment, as in the browser game
-                        if (float.IsNaN(f.x) || c < 0 || v.heights[c] == Valley.Wall || f.y < v.floors[c] - (f.ground ? 0.01f : Valley.Step)) bad++;
-                        // Nobody who is on the way somewhere may stand still for long
-                        if (m.tick % 300 != 0) continue;
-                        var at = new Vector2(f.x, f.z);
-                        if (spots.TryGetValue(f.id, out var was) && f.alive && f.brain.moving && v.PointAt(f.x, f.z) < 0 && (at - was).magnitude < 0.8f) stuck++;
-                        spots[f.id] = at;
-                    }
-                }
-                Debug.Log($"match {seed}: {m.score[0]} to {m.score[1]} after {m.time:0} s, step {t.Elapsed.TotalMilliseconds * 1000 / m.tick:0} us, stuck {stuck}, {string.Join(" ", n.Select(e => e.Key + " " + e.Value))}");
-                if (m.phase != Phase.Done || n.GetValueOrDefault(What.Ko) < 40 || n.GetValueOrDefault(What.Take) < 8 || stuck > 6) bad++;
+                var p = new Pack(File.ReadAllBytes(f));
+                bad += Trial.Play(Path.GetFileNameWithoutExtension(f), new Match(new Valley(p), rules, Pack.L(p.head["names"]), 3), t => Debug.Log(t));
             }
+            var wrong = new Bag(Item.Read(q.head["items"])).Trial();
+            if (wrong != null) { bad++; Debug.Log(wrong); }
             Debug.Log(bad > 0 ? $"FAILED {bad}" : "passed");
             EditorApplication.Exit(bad > 0 ? 1 : 0);
         }

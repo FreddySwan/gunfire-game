@@ -1,0 +1,92 @@
+using System;
+using System.Collections.Generic;
+
+namespace Gunfire
+{
+    public enum Way { Ray, Lob, Honk, Melee }
+
+    public class Gun
+    {
+        public int num, mag, pellets, spare;
+        public string id, name, blurb, about;
+        public Way kind;
+        public float dmg, rate, reload, spread, run, bloom, kick, sway, reach, speed, zoom;
+        public float shell, blast, slow, mark, rush, heal, wreck = 1;
+        public bool ramp, pierce, punch, burn;
+    }
+
+    /// One class of fighters.
+    public class Kind
+    {
+        public int num, second, kin, price, jumps;
+        public string id, name, blurb, flaw;
+        public int[] arms;
+        public float hp, soak, armor, speed, load, take;
+        public bool heavy;
+        public Skill skill;
+    }
+
+    public class Skill
+    {
+        public int num;
+        public string id, name, blurb;
+        public float cool, time;
+        public bool dash, jet;
+    }
+
+    public class Nade
+    {
+        public string id, name, blurb;
+        public float speed, fuse;
+        public bool splat;
+    }
+
+    /// Weapons, classes, skills and grenades with their numbers. They come from src/sim/config.ts of the browser game, and keep their
+    /// positions in the lists, because the server and saved skins count by them.
+    public class Rules
+    {
+        public readonly List<Gun> guns = new();
+        public readonly List<Kind> classes = new();
+        public readonly List<Skill> skills = new();
+        public readonly List<Nade> nades = new();
+        public readonly int melee, basic;
+
+        public Rules(Dictionary<string, object> d)
+        {
+            foreach (var o in Pack.L(d["weapons"]))
+            {
+                var w = Pack.D(o);
+                float F(string k, float or = 0) => w.TryGetValue(k, out var q) ? Pack.F(q) : or;
+                string S(string k) => w.TryGetValue(k, out var q) ? (string)q : "";
+                bool B(string k) => w.TryGetValue(k, out var q) && (bool)q;
+                if (S("id") == "wrench") melee = guns.Count;
+                guns.Add(new Gun {
+                    num = guns.Count, id = S("id"), name = S("name"), blurb = S("blurb"), about = S("about"), kind = (Way)Array.IndexOf(new[] { "ray", "lob", "honk", "melee" }, S("kind")),
+                    mag = (int)F("mag"), pellets = (int)F("pellets", 1), spare = (int)F("spare"), dmg = F("dmg"), rate = F("rate"), reload = F("reload"), spread = F("spread"), run = F("run"),
+                    bloom = F("bloom"), kick = F("kick"), sway = F("sway"), reach = F("range"), speed = F("speed"), zoom = F("zoom"), shell = F("shell"), blast = F("blast"), slow = F("slow"),
+                    mark = F("mark"), rush = F("rush"), heal = F("heal"), wreck = F("wreck", 1), ramp = B("ramp"), pierce = B("pierce"), punch = B("punch"), burn = B("burn") });
+            }
+            foreach (var o in Pack.L(d["skills"]))
+            {
+                var s = Pack.D(o);
+                var id = (string)s["id"];
+                skills.Add(new Skill { num = skills.Count, id = id, name = (string)s["name"], blurb = (string)s["blurb"], cool = Pack.F(s["cool"]), time = Pack.F(s["time"]), dash = id is "dash" or "blitz", jet = id == "jet" });
+            }
+            foreach (var o in Pack.L(d["classes"]))
+            {
+                var c = Pack.D(o);
+                float F(string k) => Pack.F(c[k]);
+                classes.Add(new Kind {
+                    num = classes.Count, id = (string)c["id"], name = (string)c["name"], blurb = (string)c["blurb"], flaw = (string)c["flaw"], arms = Pack.L(c["arms"]).ConvertAll(Pack.I).ToArray(),
+                    second = (int)F("p"), kin = (int)F("kin"), price = (int)F("price"), jumps = (int)F("jumps"), hp = F("hp"), soak = F("soak"), armor = F("armor"), speed = F("speed"), load = F("load"),
+                    take = F("take"), heavy = (bool)c["heavy"], skill = skills[(int)F("skill")] });
+            }
+            foreach (var o in Pack.L(d["nades"]))
+            {
+                var n = Pack.D(o);
+                nades.Add(new Nade { id = (string)n["id"], name = (string)n["name"], blurb = (string)n["blurb"], speed = Pack.F(n["speed"]), fuse = Pack.F(n["fuse"]), splat = n.TryGetValue("splat", out var q) && (bool)q });
+            }
+            basic = Pack.I(d["basic"]);
+        }
+    }
+}

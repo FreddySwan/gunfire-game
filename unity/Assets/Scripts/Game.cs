@@ -1,86 +1,163 @@
 using System.Collections.Generic;
 using System.Diagnostics;
 using UnityEngine;
+using static Gunfire.Words;
 
 namespace Gunfire
 {
-    /// Ties everything together: runs the match at an even pace, turns input into wishes of the player, and shows what came out.
-    public class Game
+    using Tally = Dictionary<string, object>;
+
+    /// One match on one map: runs it at an even pace, turns input into wishes of the player, and shows what came out.
+    public class Game : IScreen
     {
+        /// So many soldiers are drawn in every detail at the same time.
+        const int Fine = 4;
+
+        public readonly string map;
         public readonly Valley valley;
         public readonly Town town;
+        public readonly Rules rules;
         public Match fight;
+        /// The connection, when the match runs on the server.
+        public readonly Net net;
         public Fighter me;
         /// Whoever the camera follows: the player, or a team-mate while they are out.
         public Fighter focus;
         public readonly Camera camera;
         public readonly Controls controls;
-        public readonly Sounds sounds;
-        readonly Effects effects;
         public readonly Meter meter;
+        public readonly Deploy deploy;
+        public readonly Bag bag;
+        readonly Main app;
+        readonly Sounds sounds;
+        readonly Music music;
+        readonly Effects effects;
+        readonly Gadgets gadgets;
+        readonly Hands hands;
         readonly Hud hud;
         readonly Menu menu;
-        public float sens = 1, yaw, pitch;
-        /// Enemy below the crosshair, or -1, the point to go for, and where the player wants to come back.
-        public int onFoe = -1, goal, returnAt = -1;
+        public float yaw, pitch;
+        /// Enemy below the crosshair, or -1, and the point to go for.
+        public int onFoe = -1, goal;
+        /// The world is seen through the eyes of whoever is watched.
+        public bool eyes;
         /// Enemies that the team sees right now.
         public readonly bool[] spotted = new bool[Match.Squad * 2];
 
         readonly Soldier.Kit kit;
         readonly List<Soldier> soldiers = new();
-        readonly List<object> guns, names;
-        readonly MeshRenderer[] frags = new MeshRenderer[4];
+        readonly List<object> names;
         readonly Rig rig = new();
-        readonly List<(float at, string name)> later = new();
+        readonly List<(float at, string step, Gun w)> later = new();
         readonly bool demo;
-        float acc, yawTo, pitchTo, softYaw, softPitch, kickRest = 9, assist, foeT, foeFar, rush, shake, over, emptyT, clock;
-        Vector2 kick, kickTo, nearOff;
-        int near = -1;
-        bool paused;
+        /// When somebody of the team last saw an enemy, in steps.
+        readonly int[] seenAt = new int[Match.Squad * 2];
+        readonly List<float> fars = new();
+        /// Skins of the player: hat, face, suit, then one for each weapon.
+        int[] gear = new int[0];
+        float acc, yawTo, pitchTo, softYaw, softPitch, kickRest = 9, assist, foeT, foeFar, rush, shake, over, emptyT, clock, steps, stride;
+        Vector2 kick, kickTo, nearOff, wasLook;
+        int near = -1, plan;
+        bool paused, ended, posing;
         Vector3 forward;
+        /// Where the shot that is being shown starts, and how far its bullet has flown.
+        Vector3 muzzle, origin;
+        float flown;
+        bool first, close;
+        /// What the player did in a match against bots, for the reward: totals, then minutes, knockouts and points for each free class.
+        int ko, outs, goals, mins, live, movedT;
+        bool won;
+        readonly int[][] byClass = new int[5][];
+        /// What the match has brought.
+        public Tally prize = new();
 
         static float Rnd(float a, float b) => Random.Range(a, b);
 
-        /// With `demo` bots play for everybody.
-        public Game(Canvas canvas, Camera cam, bool demo, bool touch)
+        /// With `play` bots play for everybody.
+        public Game(Main main, string id, Pack p, Texture2D sky, Net online, bool play)
         {
-            this.demo = demo;
-            camera = cam;
-            var p = new Pack("Baked/valley");
+            app = main;
+            map = id;
+            net = online;
+            demo = play;
+            camera = app.cam;
+            kit = app.kit;
+            rules = app.rules;
+            controls = app.controls;
+            meter = app.meter;
+            sounds = app.sounds;
+            music = app.music;
+            bag = app.bag;
             names = Pack.L(p.head["names"]);
             valley = new Valley(p);
-            town = new Town(p, valley);
-            var frag = p.Shape(p.head["frag"]);
+            town = new Town(p, valley, sky);
             p.Close();
-            var q = new Pack("Baked/men");
-            kit = new Soldier.Kit(q);
-            guns = Pack.L(q.head["weapons"]);
-            q.Close();
             effects = new Effects(valley, town);
-            for (int k = 0; k < frags.Length; k++) { frags[k] = town.Add(frag, town.surface); frags[k].enabled = false; }
-            sounds = new Sounds();
-            controls = new Controls(touch) { menu = () => Pause(!paused) };
-            meter = new Meter(Application.isMobilePlatform && Application.platform != RuntimePlatform.WebGLPlayer);
-            hud = new Hud(this, canvas);
-            menu = new Menu(this, canvas);
+            gadgets = new Gadgets(town, valley, effects, kit);
+            hands = new Hands(kit);
+            sounds.ground = map is "peak" or "glacier" ? "snow" : map == "fair" ? "sand" : "";
+            controls.menu = () => Pause(!paused);
+            controls.view = () => { Prefs.first = !Prefs.first; Prefs.Save(); rig.Reset(focus.y); };
+            hud = new Hud(this, app.canvas);
+            app.screen.Up();
+            deploy = new Deploy(this, app.ui);
+            menu = new Menu(this, app.ui);
+            if (net != null) { net.started += Reseat; net.paid += Paid; }
+            camera.cullingMask = ~0;
+            controls.Give(true);
             Start();
         }
 
+        void Reseat() => (fight as Link)?.Seats();
+
         void Start()
         {
-            foreach (var s in soldiers) s.Remove();
-            soldiers.Clear();
-            fight = new Match(valley, guns, names);
-            me = fight.fighters[0];
-            me.human = !demo;
-            me.name = "Ти";
-            focus = me;
-            foreach (var f in fight.fighters) soldiers.Add(new Soldier(kit, f));
+            gadgets.Clean();
+            town.MendAll();
+            gear = bag.Gear();
+            if (net != null)
+            {
+                fight = new Link(valley, rules, net);
+                Cast();
+                fight.Choose(me, Prefs.kind, Prefs.arm);
+            }
+            else
+            {
+                fight = new Match(valley, rules, names, 0, Prefs.level);
+                me = fight.fighters[Prefs.side * Match.Squad];
+                me.human = !demo;
+                me.name = Prefs.name != "" ? Prefs.name : T("You");
+                if (me.human) fight.Choose(me, Prefs.kind, Prefs.arm);
+                Cast();
+                bag.Begin();
+            }
+            ko = outs = goals = mins = live = movedT = 0;
+            won = false;
+            for (int k = 0; k < 5; k++) byClass[k] = new int[3];
+            prize = new Tally();
+            ended = false;
+            System.Array.Fill(seenAt, -99);
             Face(me.yaw);
             rig.Reset(me.y);
             over = 0;
             hud.Reset();
             meter.Clear();
+        }
+
+        /// Puts a figure on the map for everybody, in what they wear.
+        void Cast()
+        {
+            foreach (var s in soldiers) s.Remove();
+            soldiers.Clear();
+            var link = fight as Link;
+            if (link != null)
+            {
+                link.recast = false;
+                me = link.fighters[link.you];
+                gear = link.Wears(link.you);
+            }
+            focus = me;
+            foreach (var f in fight.fighters) soldiers.Add(new Soldier(kit, f, link != null ? link.Wears(f.id) : f == me ? gear : null));
         }
 
         void Face(float to)
@@ -94,23 +171,60 @@ namespace Gunfire
 
         public void Pause(bool on)
         {
-            if (fight.phase == Phase.Done && !on) return;
+            if (fight.phase == Phase.Done && !on && !ended) return;
             paused = on;
-            controls.Clear();
-            controls.active = !on;
-            if (on) { Cursor.lockState = CursorLockMode.None; menu.Open("Пауза", "Пробна гра на Unity: одна мапа, один клас, боти", false); }
-            else menu.Close();
+            controls.Give(!on && !deploy.open);
+            if (on) menu.Open(T("Pause"), $"{T(valley.name)}. {(net?.room != null ? $"{T("Room code")}: {net.room["code"]}" : T("Play against bots"))}", false);
+            else menu.open = false;
         }
 
         public bool Paused => paused;
+        public void Away() { if (!paused && fight.phase != Phase.Done) Pause(true); }
+        public void Quit() => app.Leave();
 
         /// Lets the match run on without a picture, for tests.
         public void Skip(float to)
         {
-            while (fight.time < to && fight.phase != Phase.Done) { fight.Step(); }
+            me.ready = true;
+            while (fight.time < to && fight.phase != Phase.Done) fight.Step();
             focus = me.alive ? me : Mate();
             rig.Reset(focus.y);
             Face(focus.yaw);
+        }
+
+        /// Stands above the first point and looks at the one furthest from it, for the photo of the map in the menus.
+        public void Pose()
+        {
+            posing = true;
+            hud.Hide();
+        }
+
+        void Posed()
+        {
+            var a = valley.points[0];
+            var b = a;
+            foreach (var q in valley.points) if (Num.Long(q.x - a.x, q.z - a.z) > Num.Long(b.x - a.x, b.z - a.z)) b = q;
+            var d = new Vector3(b.x - a.x, 0, b.z - a.z).normalized;
+            var side = new Vector3(-d.z, 0, d.x);
+            var eye = new Vector3(a.x, 5.2f, a.z) - d * 3 + side * 5;
+            var to = new Vector3(a.x, 2.2f, a.z) + d * 24 + side * 7 - eye;
+            camera.fieldOfView = 62;
+            eyes = false;
+            onFoe = near = -1;
+            var turn = See(eye, Mathf.Atan2(to.y, Num.Long(to.x, to.z)), Mathf.Atan2(-to.x, -to.z));
+            forward = turn * Vector3.back;
+            effects.Watch(eye, turn * Vector3.right, turn * Vector3.up);
+            town.Look(eye);
+        }
+
+        /// Puts the camera somewhere. The world is laid out as in the browser game, where a camera looks towards smaller z.
+        /// Its matrix is set by hand, so nothing has to be mirrored.
+        Quaternion See(Vector3 at, float up, float round)
+        {
+            var turn = Quaternion.Euler(up * Mathf.Rad2Deg, round * Mathf.Rad2Deg, 0);
+            camera.transform.SetPositionAndRotation(at, turn);
+            camera.worldToCameraMatrix = Matrix4x4.TRS(at, turn, Vector3.one).inverse;
+            return turn;
         }
 
         static double Since(long t) => (Stopwatch.GetTimestamp() - t) * 1000.0 / Stopwatch.Frequency;
@@ -119,15 +233,12 @@ namespace Gunfire
         {
             long began = Stopwatch.GetTimestamp();
             float dt = Mathf.Min(raw, 0.1f);
-            if (resized) { controls.Place(); hud.Again(); }
-            controls.Update();
-            if (paused) { menu.Update(controls.taps, resized); meter.Frame(raw, 0, 0, false); return; }
-            if (!me.alive)
-                foreach (var t in controls.taps)
-                    foreach (var p in hud.places) if (p.box.Contains(t)) { returnAt = p.at; sounds.Own("click"); }
+            if (resized) hud.Again();
+            // Others do not wait for somebody who looks at the menu
+            if (paused && net == null) { menu.Draw(); meter.Frame(raw, 0, 0, false); return; }
             clock += dt;
             for (int k = later.Count - 1; k >= 0; k--)
-                if (later[k].at <= clock) { if (me.reload > 0) sounds.Own(later[k].name); later.RemoveAt(k); }
+                if (later[k].at <= clock) { if (me.reload > 0 && me.hand.w == later[k].w) sounds.Reload(later[k].step, later[k].w); later.RemoveAt(k); }
             Look(dt);
             acc += dt;
             long sim = Stopwatch.GetTimestamp();
@@ -138,28 +249,31 @@ namespace Gunfire
             float between = Mathf.Clamp01(acc / Match.Tick);
             Watch(between, dt);
             Draw(between, dt);
-            hud.Update(dt);
+            sounds.Update();
+            if (!posing) { hud.Update(dt); deploy.Update(); }
+            if (paused) menu.Draw();
+            music.Turn(fight.phase == Phase.Done ? Mood.Menu : fight.phase == Phase.Ready ? Mood.Draw : fight.left < 60 || Mathf.Max(fight.score[0], fight.score[1]) > Match.Goal * 0.88f ? Mood.Hot : Mood.Live);
             if (fight.phase == Phase.Done)
             {
                 over += dt;
-                if (over > 2)
+                if (over > 2 && !ended)
                 {
-                    paused = true;
-                    controls.Clear();
-                    controls.active = false;
-                    Cursor.lockState = CursorLockMode.None;
-                    menu.Open(fight.winner == me.squad ? "Перемога!" : "Поразка", $"Рахунок {fight.score[0]} : {fight.score[1]}. Нокаутів: {me.kills}, програв сутичок: {me.deaths}", true);
+                    ended = paused = true;
+                    controls.Give(false);
+                    menu.Open(T(fight.winner == me.squad ? "Your squad wins!" : "The other squad wins."), T("Knocked out {a}, was out {b} times", ("a", me.kills), ("b", me.deaths)), true);
                 }
             }
             meter.Frame(raw, (float)Since(began), (float)simMs, fight.phase == Phase.Live);
         }
+
+        public bool Zoomed => controls.zoom && me.alive && me.hand.w.kind != Way.Melee;
 
         /// Turns the view: input, help for thumbs, and the push of shots.
         void Look(float dt)
         {
             bool help = controls.touch && me.alive && fight.phase == Phase.Live;
             assist += ((help && near >= 0 ? 1 : 0) - assist) * Num.Ease(9, dt);
-            float speed = sens / (controls.zoom ? fight.GunOf(me).zoom : 1) * (1 - 0.4f * assist);
+            float speed = Prefs.sens / (Zoomed ? me.hand.w.zoom : 1) * (1 - 0.4f * assist);
             var turn = controls.look * speed;
             controls.look = Vector2.zero;
             yawTo -= turn.x;
@@ -180,29 +294,46 @@ namespace Gunfire
             pitch = Mathf.Min(1.45f, softPitch + kick.y);
         }
 
+        /// The next weapon that can be used, counted from 1, or 0.
+        public int NextSlot()
+        {
+            for (int k = 1; k < me.packs.Count; k++)
+            {
+                int n = (me.slot + k) % me.packs.Count;
+                if (me.packs[n].ammo + me.packs[n].spare > 0) return n + 1;
+            }
+            return 0;
+        }
+
         /// One step of the match, with the wishes of the player.
         void Step()
         {
             if (me.human)
             {
+                var arm = me.hand;
                 me.yaw = yaw;
                 me.pitch = pitch;
                 me.mx = controls.move.x;
                 me.mz = controls.move.y;
                 // On a touch screen the weapon fires by itself once the crosshair has been on somebody for a moment
-                foeT = controls.touch && onFoe >= 0 && foeFar < fight.GunOf(me).reach * 0.8f && me.ammo[me.slot] > 0 ? foeT + Match.Tick : 0;
+                foeT = Prefs.auto && controls.touch && onFoe >= 0 && foeFar < arm.w.reach * 0.8f && arm.ammo > 0 ? foeT + Match.Tick : 0;
                 bool fire = controls[Key.Fire] || foeT > 0.13f;
+                int slot = controls.slot == Controls.Next ? NextSlot() : controls.slot;
                 Keys If(bool on, Keys k) => on ? k : Keys.None;
                 me.keys = If(fire, Keys.Fire) | If(controls[Key.Jump], Keys.Jump) | If(controls[Key.Reload], Keys.Reload) | If(controls.toss, Keys.Toss) | If(controls[Key.Slide], Keys.Slide)
-                    | If(controls[Key.Crouch], Keys.Crouch) | If(controls[Key.Skill], Keys.Skill) | If(controls.zoom, Keys.Zoom) | If(controls.swap, Keys.Swap);
-                controls.toss = controls.swap = false;
+                    | If(controls[Key.Crouch], Keys.Crouch) | If(controls[Key.Skill], Keys.Skill) | If(Zoomed, Keys.Zoom) | (Keys)(controls.kind << Fighter.NadeBits) | (Keys)(slot << Fighter.SlotBits);
+                controls.toss = false;
+                controls.slot = 0;
                 emptyT -= Match.Tick;
-                if (fire && me.alive && me.ammo[me.slot] + me.spare[me.slot] <= 0 && emptyT <= 0) { emptyT = 0.4f; sounds.Own("empty"); }
-                if (!me.alive && fight.phase == Phase.Live) fight.Deploy(me, fight.CanSpawn(me.squad, returnAt) ? returnAt : -1);
+                if (fire && me.alive && arm.ammo + arm.spare <= 0 && emptyT <= 0) { emptyT = 0.4f; sounds.Own("empty"); }
             }
             fight.Step();
+            if (fight is Link { recast: true }) Cast();
             foreach (var e in fight.events) Happened(e);
-            if (fight.tick % 6 == 0) Plan();
+            if (net == null) Count();
+            plan++;
+            if (net != null && net.broken && plan % 60 == 0) hud.Toast(T("Connection lost. Reconnecting"));
+            if (plan % 6 == 0) Plan();
         }
 
         /// The closest point that is not ours, and who the team can see.
@@ -215,105 +346,280 @@ namespace Gunfire
                 if (far < low) { low = far; goal = k; }
             }
             System.Array.Clear(spotted, 0, spotted.Length);
-            foreach (var f in fight.fighters) if (f.squad == me.squad && f.alive && f.brain.seen != null) spotted[f.brain.seen.id] = true;
+            foreach (var f in fight.fighters)
+                if (f.squad != me.squad) spotted[f.id] |= f.marked > 0 || fight.reveal[me.squad] > 0;
+                else if (f.alive && f.brain?.seen != null) spotted[f.brain.seen.id] = true;
+            if (net != null) Scout();
             if (onFoe >= 0) spotted[onFoe] = true;
         }
 
-        void Happened(in Happening e)
+        /// Bots tell what they see. For people it is worked out: from the player and one team-mate after the other.
+        void Scout()
         {
-            var by = fight.fighters[e.by];
-            var to = fight.fighters[e.to];
-            switch (e.what)
+            var mate = fight.fighters[me.squad * Match.Squad + plan / 6 % Match.Squad];
+            foreach (var f in fight.fighters)
             {
-                case What.Shot:
-                    var s = soldiers[e.by];
-                    s.Shot();
-                    if (by == me)
-                    {
-                        sounds.Own(e.n == 0 ? "s16" : "s14");
-                        var g = fight.guns[e.n];
-                        float k = (controls.zoom ? 0.7f : 1) * (controls.touch ? 0.8f : 1) * (Num.Long(me.vx, me.vz) > 3 ? 1.2f : 1) * (1 - 0.2f * me.crouch);
-                        kickTo.y = Mathf.Min(0.32f, kickTo.y + g.kick * k);
-                        kickTo.x += Rnd(-1, 1) * g.sway * k;
-                        kickRest = 0;
-                    }
-                    else sounds.Shot(e.n, e.a);
-                    var from = s.Muzzle();
-                    // Nobody sees shots that start and end out of sight
-                    bool close = town.InSight(from.x, from.z);
-                    if (close && s.visible) effects.Flash(from, e.n == 0 ? 0.3f : 0.22f);
-                    if (close || town.InSight(e.b.x, e.b.z)) effects.Bullet(from, e.b, e.normal, e.n == 0);
-                    break;
-                case What.Hit:
-                    var source = new Vector3(by.x, by.y + 1.4f, by.z);
-                    soldiers[e.to].Struck(e.head, source);
-                    if (town.InSight(to.x, to.z)) effects.Struck(e.a, source);
-                    if (by == me && to != me)
-                    {
-                        hud.Mark(e.head, false);
-                        hud.Number(new Vector3(to.x, to.y + 1.5f, to.z), e.d, e.head);
-                        sounds.Own(e.head ? "head" : "hit");
-                    }
-                    if (to == me) { hud.Hurt(e.d, source); sounds.Own("hurt"); shake = Mathf.Min(1, shake + 0.12f + e.d / 130); }
-                    break;
-                case What.Ko:
-                    hud.Feed(by, to, e.n, e.head);
-                    sounds.At("ko", new Vector3(to.x, to.y + 1, to.z));
-                    if (to == me)
-                    {
-                        hud.Banner("Нокаут", by == me ? "" : "Тебе вибив " + by.name, 2.2f);
-                        controls.Clear();
-                        returnAt = me.brain.Landing(fight, me);
-                        focus = Mate();
-                    }
-                    else if (by == me) { hud.Mark(e.head, true); hud.Banner("Вибито!", to.name, 1.1f); sounds.Own("kill"); }
-                    break;
-                case What.Spawn:
-                    if (by == me) { focus = me; Face(me.yaw); rig.Reset(me.y); }
-                    break;
-                case What.Boom:
-                    effects.Boom(e.a);
-                    sounds.At("boom", e.a);
-                    shake = Mathf.Max(shake, 1.2f - (camera.transform.position - e.a).magnitude / 14);
-                    break;
-                case What.Take:
-                    bool ours = e.by == me.squad;
-                    hud.Banner(ours ? $"Точка {Hud.Letters[e.n]} ваша" : $"Точку {Hud.Letters[e.n]} втрачено");
-                    sounds.Own(ours ? "ammo" : "lose", 0.6f);
-                    break;
-                case What.Free:
-                    if (e.by != me.squad) hud.Toast("Вороги захоплюють точку " + Hud.Letters[e.n]);
-                    break;
-                case What.Live: hud.Banner("Вперед!", "Захоплюйте й утримуйте точки", 2.2f); sounds.Own("live"); break;
-                case What.Done:
-                    sounds.Own(e.by == me.squad ? "win" : "lose");
-                    hud.Banner(e.by == me.squad ? "Перемога!" : "Поразка", "", 2.5f);
-                    break;
-                case What.Ammo:
-                    if (by == me) { hud.Toast("Набої поповнено"); sounds.Own("ammo"); }
-                    break;
-                case What.Reload:
-                    if (by != me) break;
-                    string n = me.slot == 1 ? "0" : "1";
-                    float time = fight.GunOf(me).reload;
-                    sounds.Own("out" + n);
-                    later.Add((clock + time * 0.55f, "in" + n));
-                    later.Add((clock + time * 0.83f, "act" + n));
-                    break;
-                case What.Dash: Moved("dash", by); break;
-                case What.Slide: Moved("slide", by); break;
-                case What.Jump: Moved("jump", by); break;
-                case What.Toss: Moved("toss", by); break;
+                if (f.squad == me.squad || !f.alive) continue;
+                if (seenAt[f.id] < fight.tick - 6 && (Sees(me, f) || Sees(mate, f))) seenAt[f.id] = fight.tick;
+                if (fight.tick - seenAt[f.id] < 54) spotted[f.id] = true;
             }
         }
 
-        void Moved(string name, Fighter f)
+        bool Sees(Fighter eye, Fighter f)
         {
-            if (f == me) sounds.Own(name);
-            else sounds.At(name, new Vector3(f.x, f.y + 1, f.z));
-            if (name != "dash" || !town.InSight(f.x, f.z)) return;
-            for (int k = 0; k < 5; k++)
-                effects.Puff(new Vector3(f.x + Rnd(-0.5f, 0.5f), f.y + 0.2f + k * 0.2f, f.z + Rnd(-0.5f, 0.5f)), new Vector3(-f.vx, 2, -f.vz) * 0.06f, 0.2f, 0.5f, new Color(0.5f, 0.47f, 0.4f, 0.4f));
+            if (!eye.alive || f.Unseen(eye.x, eye.z)) return false;
+            var to = new Vector3(f.x - eye.x, 0, f.z - eye.z);
+            var at = new Vector3(f.x, f.y + 1.1f, f.z);
+            return to.magnitude < 55 && Vector3.Dot(Match.Dir(eye.yaw, 0), to) > 0 && valley.CanSee(eye.EyeAt, at) && !fight.Veiled(eye.EyeAt, at);
+        }
+
+        /// Counts what the player did, as the server does it in matches online.
+        void Count()
+        {
+            var mine = byClass[Mathf.Min(4, me.kind.kin)];
+            if (fight.phase == Phase.Live)
+            {
+                live++;
+                if (me.mx != 0 || me.mz != 0) movedT++;
+                if (live % 1800 == 0) { mins++; mine[0]++; }
+            }
+            foreach (var e in fight.events)
+                if (e.what == What.Ko && e.by == me.id && e.to != me.id) { ko++; mine[1]++; }
+                else if (e.what == What.Ko && e.to == me.id) outs++;
+                else if (e.what == What.Take && System.Array.IndexOf(e.who, me.id) >= 0) { goals++; mine[2]++; }
+                else if (e.what == What.Done) { won = e.by == me.squad; Settle(); }
+        }
+
+        async void Settle()
+        {
+            // Whoever only stood around has not earned anything
+            if (mins == 0 || movedT < 150 * mins) return;
+            var was = fight;
+            var m = await bag.Finish(new Tally { ["ko"] = ko, ["out"] = outs, ["goals"] = goals, ["mins"] = mins, ["won"] = won, ["cls"] = byClass });
+            if (was == fight) Paid(m);
+        }
+
+        /// The reward can come after the last screen has opened.
+        void Paid(Tally m)
+        {
+            prize = m;
+            if (m.TryGetValue("p", out var p) && p is Tally now) bag.p = now;
+        }
+
+        static readonly string[] Loots = { "Field kit! +50 health", "Armor plates! +50 armor", "Your weapon turned golden!", "Your team can see everyone", "Adrenaline!", "Grenades! +1 of each kind", "Booby trap!", "The crate was empty." };
+        static readonly Color[] Wood = { Num.Hex(0x94794a), Num.Hex(0x6f5a35), Num.Hex(0xb5986a), Num.Hex(0x4f5736) }, Metal = { Num.Hex(0x4f5736), Num.Hex(0x2b2e29), Num.Hex(0x8a8f86), Num.Hex(0xffb45c) },
+            Bright = { Num.Hex(0xe9a92c), Num.Hex(0xd0682f), Num.Hex(0x4d8fc6), Num.Hex(0x8fd45a) };
+
+        void Happened(in Happening e)
+        {
+            // Not everything was done by somebody
+            var by = e.by >= 0 && e.by < fight.fighters.Count ? fight.fighters[e.by] : null;
+            var to = e.to >= 0 && e.to < fight.fighters.Count ? fight.fighters[e.to] : null;
+            bool mine = by == me;
+            var here = by != null ? new Vector3(by.x, by.y + 1, by.z) : e.a;
+            void Heard(string name, float loud = 0.9f) { if (mine) sounds.Own(name, loud); else sounds.At(name, here, loud); }
+            switch (e.what)
+            {
+                case What.Shot: case What.Bonk: case What.Honk: Shot(e, by, mine); break;
+                case What.Line: Line(e); break;
+                case What.Hit: Hit(e, by, to); break;
+                case What.Ko: Ko(e, by, to); break;
+                case What.Skill: Skill(e, by, mine, here); break;
+                case What.Spawn:
+                    if (!mine) break;
+                    focus = me;
+                    hud.Banner("");
+                    Face(me.yaw);
+                    rig.Reset(me.y);
+                    sounds.Own("deploy");
+                    break;
+                case What.Boom:
+                    effects.Boom(e.a, e.d);
+                    sounds.At("boom", e.a);
+                    shake = Mathf.Max(shake, 1.2f - (camera.transform.position - e.a).magnitude / 14);
+                    break;
+                case What.Pop:
+                    if (e.n == 2) effects.Sparkle(e.a);
+                    sounds.At(e.n switch { 0 => "boom", 1 => "flour", 2 => "glitter", _ => "burn" }, e.a);
+                    break;
+                case What.Toss: if (mine) hands.Toss(); Heard("toss"); break;
+                case What.Sentry:
+                    var from = gadgets.Fired(e.by, e.a);
+                    effects.Flash(from, 0.22f);
+                    effects.Bullet(from, e.b, Vector3.zero, "popper", true);
+                    sounds.At("sentry", e.a);
+                    break;
+                case What.Clank:
+                    Sparks(e.a, 6);
+                    if (!mine) { sounds.At("metal", e.a); break; }
+                    sounds.Own("metal");
+                    hud.Mark(false, false);
+                    hud.Number(e.a + new Vector3(0, 0.3f, 0), e.d, Num.Hex(0xb8c4cc));
+                    break;
+                case What.Scrap:
+                    effects.Boom(e.a, 1.6f);
+                    effects.Pieces(e.a, 20, 4.5f, Metal);
+                    sounds.At("scrap", e.a);
+                    if (mine) { hud.Mark(false, true); hud.Toast(T("Sentry gun destroyed")); }
+                    else if (to == me) hud.Toast(T("Your sentry gun was destroyed"));
+                    break;
+                case What.Break: Broken(e.n); break;
+                case What.Gone: town.Break(e.n, true); break;
+                case What.Mend: town.Break(e.n, false); break;
+                case What.Crate:
+                    effects.Pieces(e.a + new Vector3(0, 0.8f, 0), 24, 4, Bright);
+                    Heard((Loot)e.n == Loot.Dud ? "dud" : (Loot)e.n == Loot.Spring ? "spring" : "crate");
+                    if (mine) hud.Toast(T(Loots[e.n]));
+                    break;
+                case What.Points:
+                    if (!mine) break;
+                    hud.Gain(e.n);
+                    if (fight.phase == Phase.Live) sounds.Own("coin", 0.5f);
+                    break;
+                case What.Chain: if (mine) hud.Banner(T(e.n == 2 ? "Double knockout!" : e.n == 3 ? "Triple knockout!" : "Unstoppable!"), T("Bonus points"), 1.6f); break;
+                case What.Assist: if (mine) hud.Toast(T("You helped knock out {n}", ("n", to.name))); break;
+                case What.Dazzled: if (mine) { hud.Mark(false, false); hud.Toast(T("{n} is dazzled", ("n", to.name))); } break;
+                case What.Take:
+                    bool ours = e.by == me.squad;
+                    hud.Banner(T(ours ? "Point {s} taken" : "Point {s} lost", ("s", valley.points[e.n].name)), ours && System.Array.IndexOf(e.who, me.id) >= 0 ? T("Well done") : "");
+                    sounds.Own(ours ? "plant" : "dud", 0.7f);
+                    break;
+                case What.Free: if (e.by != me.squad && !deploy.open) hud.Toast(T("They are taking point {s}", ("s", valley.points[e.n].name))); break;
+                case What.Live:
+                    hud.Banner(T("Go!"), T("Take and hold the points"), 2.2f);
+                    sounds.Own("live");
+                    music.Sting("go");
+                    break;
+                case What.Done:
+                    music.Sting(e.by == me.squad ? "victory" : "defeat");
+                    hud.Banner(T(e.by == me.squad ? "Victory!" : "Defeat"), T(e.late ? "Time ran out" : "Score reached"), 2.5f);
+                    break;
+                case What.Ammo: Heard("ammo"); if (mine) hud.Toast(T("Ammo refilled")); break;
+                case What.Reload:
+                    if (!mine) break;
+                    var w = me.hand.w;
+                    float time = w.reload * me.kind.load;
+                    sounds.Reload("out", w);
+                    later.Add((clock + time * 0.55f, "in", w));
+                    later.Add((clock + time * 0.83f, "act", w));
+                    break;
+                case What.Slide: Heard("slide", 0.5f); break;
+                case What.Jump: Heard("jump", 0.5f); break;
+            }
+        }
+
+        void Sparks(Vector3 at, int n) { for (int k = 0; k < n; k++) effects.Spark(at, new Vector3(Rnd(-3, 3), Rnd(0.5f, 4), Rnd(-3, 3)), new Color(1, 0.8f, 0.4f), 0.25f); }
+
+        void Shot(in Happening e, Fighter who, bool mine)
+        {
+            var s = soldiers[e.by];
+            var w = e.what == What.Bonk ? who.hand.w : rules.guns[e.w];
+            bool blade = w.kind == Way.Melee, own = eyes && who == focus;
+            first = true;
+            flown = 0;
+            if (!e.late)
+            {
+                if (blade) s.Blow(); else s.Shot();
+                if (own) { if (blade) hands.Blow(); else hands.Shot(w.kick); }
+                if (mine)
+                {
+                    sounds.ShotOwn(w);
+                    float k = (controls.zoom ? 0.7f : 1) * (controls.touch ? 0.8f : 1) * (Num.Long(me.vx, me.vz) > 3 ? 1.2f : 1) * (1 - 0.2f * me.crouch);
+                    kickTo.y = Mathf.Min(0.32f, kickTo.y + w.kick * k);
+                    kickTo.x += Rnd(-1, 1) * w.sway * k;
+                    kickRest = 0;
+                }
+                else sounds.Shot(w, new Vector3(who.x, who.y + 1.4f, who.z));
+            }
+            if (blade) return;
+            muzzle = own ? hands.Muzzle : s.Muzzle;
+            // Nobody sees shots that start and end out of sight
+            close = town.InSight(muzzle.x, muzzle.z);
+            if (close && (s.visible || own) && !e.late)
+            {
+                effects.Flash(muzzle, (own ? 0.16f : 0.22f) + w.dmg * w.pellets * 0.0009f);
+                var shell = own ? hands.Shell : s.Shell;
+                if (who == focus && !string.IsNullOrEmpty(shell)) effects.Shell(own ? hands.Port : s.Port, camera.transform.right, shell == "shot");
+            }
+            if (e.what == What.Honk) for (int k = 1; k < 5; k++) effects.Pieces(muzzle + e.b * (k * 1.6f), 4, 2.5f, Bright);
+        }
+
+        /// One straight piece of a bullet's way. A piece that starts elsewhere belongs to a bullet that bounced or went through something.
+        void Line(in Happening e)
+        {
+            var a = e.a;
+            if (first) origin = a;
+            if (first || (a - origin).sqrMagnitude < 1e-4f) { flown = 0; a = muzzle; }
+            first = false;
+            var w = rules.guns[e.w];
+            if (close || town.InSight(e.b.x, e.b.z)) effects.Bullet(a, e.b, e.normal, w.id, w.dmg < 24, flown);
+            flown += (e.b - a).magnitude;
+        }
+
+        void Hit(in Happening e, Fighter by, Fighter to)
+        {
+            var from = by != null ? new Vector3(by.x, by.y + 1.4f, by.z) : e.a;
+            soldiers[e.to].Struck(e.head, from);
+            bool soak = e.soak >= e.d * 0.6f;
+            var kind = e.lucky ? "lucky" : e.head ? "head" : e.guard ? "guard" : soak ? "armor" : "hit";
+            if (town.InSight(to.x, to.z))
+            {
+                effects.Struck(e.a, from);
+                if (kind is "guard" or "armor") Sparks(e.a, 4);
+            }
+            if (by == me && to.squad != me.squad)
+            {
+                if (e.w != Match.BySentry) { hud.Mark(e.head || e.lucky, false); sounds.Own(kind); }
+                hud.Number(new Vector3(to.x, to.y + 1.5f, to.z), e.d, e.head || e.lucky ? Ui.Amber : kind != "hit" ? Ui.Sky : Ui.Paper, e.head || e.lucky);
+            }
+            if (to != me) return;
+            if (by != me) hud.Hurt(e.d - e.soak, from);
+            sounds.Own(e.guard ? "guard" : soak ? "armor" : "hurt");
+            shake = Mathf.Min(1, shake + 0.12f + e.d / 130);
+        }
+
+        void Ko(in Happening e, Fighter by, Fighter to)
+        {
+            hud.Feed(by, to, e.w, e.head || e.lucky);
+            sounds.At("ko", new Vector3(to.x, to.y + 1, to.z));
+            if (to == me)
+            {
+                deploy.by = by != null && by != me ? by.name : "";
+                hud.Banner(T("Knocked out"), deploy.by != "" ? T("Knocked out by {n}", ("n", by.name)) : "", 2.2f);
+                controls.Clear();
+                focus = me;
+            }
+            else if (by == me)
+            {
+                hud.Mark(e.head, true);
+                hud.Banner(T("Knockout!"), e.lucky ? T("Critical hit") : to.name, 1.1f);
+                sounds.Own("kill");
+            }
+        }
+
+        void Skill(in Happening e, Fighter who, bool mine, Vector3 here)
+        {
+            var id = rules.skills[e.n].id;
+            var sound = id switch { "dash" or "blitz" or "jet" => "dash", "heal" => "heal", "scan" or "cloak" => "scan", "guard" or "siege" => "shield", _ => "deploy" };
+            if (mine) sounds.Own(sound); else sounds.At(sound, here);
+            if (id is "dash" or "blitz" && town.InSight(who.x, who.z))
+                for (int k = 0; k < 6; k++)
+                    effects.Puff(new Vector3(who.x + Rnd(-0.5f, 0.5f), who.y + 0.2f + k * 0.2f, who.z + Rnd(-0.5f, 0.5f)), new Vector3(-who.vx, 2, -who.vz) * 0.06f, 0.2f, 0.5f, new Color(0.5f, 0.47f, 0.4f, 0.4f));
+            if (id != "scan") return;
+            gadgets.Pulse(who.Place, who.squad == me.squad);
+            if (mine) hud.Toast(T("Enemies shown: {n}", ("n", e.who?.Length ?? 0)));
+            else if (e.who != null && System.Array.IndexOf(e.who, me.id) >= 0) hud.Toast(T("Enemy recon sees you"));
+        }
+
+        void Broken(int n)
+        {
+            town.Break(n, true);
+            var q = valley.props[n];
+            if (q.what == "barrel") return;
+            var at = new Vector3(q.x, q.foot + 0.7f, q.z);
+            effects.Pieces(at, q.what == "tall" ? 34 : 24, 3.4f, Wood);
+            for (int k = 0; k < 6; k++) effects.Puff(at + new Vector3(Mathf.Cos(k) * 0.6f, -0.3f, Mathf.Sin(k) * 0.6f), new Vector3(Mathf.Cos(k), 0.9f, Mathf.Sin(k)), 0.45f, 1, new Color(0.6f, 0.52f, 0.38f, 0.6f));
+            sounds.At("smash", at);
         }
 
         Fighter Mate()
@@ -332,7 +638,7 @@ namespace Gunfire
         /// Puts the camera behind whoever is watched and finds out what the crosshair points at.
         void Watch(float k, float dt)
         {
-            if (!me.alive && (!focus.alive || focus == me) && fight.phase == Phase.Live && me.down > 1.2f) { focus = Mate(); rig.Reset(focus.y); }
+            if (!me.alive && (!focus.alive || focus == me) && fight.phase == Phase.Live && me.down > Deploy.LookBack) { focus = Mate(); rig.Reset(focus.y); }
             var f = focus;
             var at = Vector3.Lerp(f.was, f.Place, k);
             if (f != me || demo)
@@ -341,36 +647,46 @@ namespace Gunfire
                 yaw = yawTo = softYaw = Num.Between(softYaw, f.yaw, e);
                 pitch = pitchTo = softPitch = Mathf.Lerp(softPitch, f.pitch, e);
             }
-            bool zoomed = controls.zoom && f == me && me.alive;
+            bool zoomed = Zoomed && f == me;
             rig.Third(valley, at, f.Low, yaw, pitch, zoomed, dt);
             float hurry = f.dash > 0 ? 3 : f.slide > 0 ? 1.3f : f.Sprint;
             rush += (hurry - rush) * Num.Ease(f.dash > 0 ? 26 : 9, dt);
             shake = Mathf.Max(0, shake - dt * 2.4f);
-            camera.fieldOfView = Mathf.Lerp(camera.fieldOfView, (66 + 6 * rush) / (zoomed ? fight.GunOf(me).zoom : 1), Num.Ease(18, dt));
-            // The world is laid out as in the browser game, where a camera looks towards smaller z. Its matrix is set by hand, so nothing has to be mirrored.
-            var turn = Quaternion.Euler((pitch + Rnd(-1, 1) * shake * 0.012f) * Mathf.Rad2Deg, (yaw + Rnd(-1, 1) * shake * 0.012f) * Mathf.Rad2Deg, 0);
-            camera.transform.SetPositionAndRotation(rig.place, turn);
-            camera.worldToCameraMatrix = Matrix4x4.TRS(rig.place, turn, Vector3.one).inverse;
+            camera.fieldOfView = Mathf.Lerp(camera.fieldOfView, 2 * Mathf.Rad2Deg * Mathf.Atan(Mathf.Tan((66 + 6 * rush) * Mathf.Deg2Rad / 2) / (zoomed ? me.hand.w.zoom : 1)), Num.Ease(16, dt));
+            eyes = f.alive && (Prefs.first || rig.back < 0.7f);
+            var place = rig.place;
+            if (eyes)
+            {
+                float pace = Num.Long(f.vx, f.vz);
+                stride += ((f.ground ? Mathf.Min(1, pace / 6) : 0) - stride) * Num.Ease(8, dt);
+                steps += dt * (6 + pace * 0.75f);
+                float c = stride * 0.016f, wave = Mathf.Sin(steps), side = Mathf.Cos(steps) * c * 0.6f;
+                place = new Vector3(at.x + Mathf.Cos(yaw) * side, rig.y + Fighter.Eye - rig.low + (wave * wave - 0.5f) * c, at.z - Mathf.Sin(yaw) * side);
+            }
+            if (posing) { Posed(); return; }
+            var turn = See(place, pitch + Rnd(-1, 1) * shake * 0.012f, yaw + Rnd(-1, 1) * shake * 0.012f);
             forward = turn * Vector3.back;
-            effects.Watch(rig.place, turn * Vector3.right, turn * Vector3.up);
-            sounds.Watch(rig.place, turn * Vector3.right);
-            town.Look(rig.place);
+            effects.Watch(place, turn * Vector3.right, turn * Vector3.up);
+            sounds.Watch(place, turn * Vector3.right);
+            town.Look(place);
+            if (eyes) hands.Update(f, f == me ? gear : System.Array.Empty<int>(), zoomed, new Vector2(Num.Turn(wasLook.x, yaw), pitch - wasLook.y), camera.fieldOfView, Matrix4x4.TRS(place, turn, Vector3.one), dt);
+            wasLook = new Vector2(yaw, pitch);
 
             onFoe = near = -1;
             if (!me.alive || !me.human) return;
             var eye = new Vector3(at.x, at.y + 1.5f - me.Low, at.z);
             var d = Match.Dir(yaw, pitch);
-            var from = rig.place + d * Mathf.Max(0, Vector3.Dot(eye - rig.place, d));
+            var from = eyes ? place : place + d * Mathf.Max(0, Vector3.Dot(eye - place, d));
             float far = valley.Raycast(from, d, 90) ? valley.hitT : 90, best = 0.12f;
-            for (int n = Match.Squad; n < Match.Squad * 2; n++)
+            for (int n = 0; n < Match.Squad * 2; n++)
             {
                 var o = fight.fighters[n];
-                if (!o.alive) continue;
+                if (o.squad == me.squad || !o.alive || o.Unseen(me.x, me.z)) continue;
                 var there = Vector3.Lerp(o.was, o.Place, k);
                 float low = o.Low;
                 var to = there + new Vector3(0, 1 - low * 0.6f, 0) - from;
                 float away = to.magnitude;
-                if (away > 60 || to.x * d.x + to.z * d.z < 0) continue;
+                if (away > 60 || to.x * d.x + to.z * d.z < 0 || fight.Veiled(eye, there + new Vector3(0, 1, 0))) continue;
                 var off = new Vector2(Num.Turn(yaw, Mathf.Atan2(-to.x, -to.z)), Mathf.Atan2(to.y, Num.Long(to.x, to.z)) - pitch);
                 float gap = Num.Long(off.x, off.y * 0.7f);
                 if (gap >= best + 0.5f / away || !valley.CanSee(eye, there + new Vector3(0, 1.1f, 0))) continue;
@@ -391,7 +707,13 @@ namespace Gunfire
 
         void Draw(float k, float dt)
         {
-            var c = rig.place;
+            var c = camera.transform.position;
+            float near = Zoomed ? me.hand.w.zoom : 1;
+            // In a crowd only the closest ones are drawn in every detail
+            fars.Clear();
+            foreach (var s in soldiers) if (s.visible) fars.Add((s.root.transform.position - c).magnitude);
+            fars.Sort();
+            float fine = fars.Count > Fine ? fars[Fine] : float.PositiveInfinity;
             foreach (var s in soldiers)
             {
                 var f = s.f;
@@ -400,30 +722,26 @@ namespace Gunfire
                 if ((at - f.was).sqrMagnitude > 9) at = f.Place;
                 var to = at - c;
                 float far = to.magnitude;
-                bool seen = f == focus ? rig.back >= 0.7f : Vector3.Dot(to, forward) > -2 && town.InSight(at.x, at.z);
-                s.Update(at, own ? yaw : Num.Between(f.wasYaw, f.yaw, k), own ? pitch : Mathf.Lerp(f.wasPitch, f.pitch, k), dt, seen, controls.zoom ? far / fight.GunOf(me).zoom : far);
+                bool seen = f == focus ? !eyes : Vector3.Dot(to, forward) > -2 && town.InSight(at.x, at.z), cloak = f.Uses("cloak");
+                float faint = !cloak ? 0 : f.squad == me.squad ? 0.55f : f.Unseen(focus.x, focus.z) ? 0.97f : 0.7f;
+                s.Update(at, own ? yaw : Num.Between(f.wasYaw, f.yaw, k), own ? pitch : Mathf.Lerp(f.wasPitch, f.pitch, k), dt, seen, far < fine || f == focus ? far / near : float.PositiveInfinity, faint);
                 if (s.stepped)
                 {
                     if (own) sounds.Own("step");
-                    else if (far < 26.5f) sounds.At("step", at, 1.6f);
+                    else if (far < 26.5f && !cloak) sounds.At("step", at);
                 }
-                if (s.visible && far < 40) effects.Shade(at, f.alive ? 0.62f : 0.85f);
+                if (s.visible && far < 40 && faint < 0.8f) effects.Shade(at, f.alive ? 0.62f : 0.85f);
             }
-            for (int n = 0; n < frags.Length; n++)
-            {
-                bool on = frags[n].enabled = n < fight.frags.Count;
-                if (!on) continue;
-                frags[n].transform.position = Vector3.Lerp(fight.frags[n].was, fight.frags[n].at, k);
-                frags[n].transform.Rotate(dt * 9 * Mathf.Rad2Deg, 0, 0);
-            }
-            if (controls[Key.Frag] && me.alive && me.frags > 0)
+            gadgets.Update(fight, k, dt, me.squad, eyes ? focus.id : -1);
+            if (controls[Key.Nade] && me.alive && me.nades[controls.kind] > 0)
             {
                 // Where a grenade would fly
-                var q = new Match.Frag();
-                Match.TossFrom(me, q);
-                for (int n = 0; n < 44; n++)
+                var q = new Match.Shell();
+                var nade = rules.nades[controls.kind];
+                Match.TossFrom(me, q, nade.speed);
+                for (int n = 0; n < 48; n++)
                 {
-                    fight.Drift(q, Match.Tick);
+                    if (fight.Drift(q, Match.Tick) && nade.splat) break;
                     if (n % 2 == 1) effects.Dot(q.at, 0.07f, new Color(1, 0.75f, 0.3f, 0.9f));
                 }
             }
@@ -432,6 +750,17 @@ namespace Gunfire
             effects.Update(dt);
         }
 
-        public void Close() => effects.Close();
+        public void Close()
+        {
+            if (net != null) { net.started -= Reseat; net.paid -= Paid; }
+            foreach (var s in soldiers) s.Remove();
+            hands.Close();
+            gadgets.Close();
+            effects.Close();
+            hud.Remove();
+            town.Remove();
+            controls.Give(false);
+            controls.menu = controls.view = () => { };
+        }
     }
 }

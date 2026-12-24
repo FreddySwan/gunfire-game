@@ -25,7 +25,7 @@ struct Spot { float4 pos : SV_POSITION; float3 at : TEXCOORD0; };
 Spot vert(float3 p : POSITION) { Spot o; o.at = TransformObjectToWorld(p); o.pos = TransformWorldToHClip(o.at); return o; }
 half4 frag(Spot i) : SV_Target {
 	float2 at = i.at.xz;
-	float4 here = SAMPLE_TEXTURE2D(_ShadeMap, sampler_ShadeMap, at / WIDE);
+	float4 here = SAMPLE_TEXTURE2D(_ShadeMap, sampler_ShadeMap, at / _Wide.xy);
 	float n0 = SAMPLE_TEXTURE2D(_NoiseMap, sampler_NoiseMap, (at * .21 + 3.7) / 32.).r, n1 = SAMPLE_TEXTURE2D(_NoiseMap, sampler_NoiseMap, at * 1.3 / 32.).g;
 	float3 a = Picture(at / _Base.y, _Base.x) * _Base.z, b = Picture(at / _Dirt.y, _Dirt.x) * _Dirt.z, c = Picture(at / _Slab.y, _Slab.x) * _Slab.z;
 	float s = smoothstep(.46, .54, here.g);

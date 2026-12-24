@@ -3,18 +3,20 @@
     python3 unity/tools/pack.py        needs Pillow, numpy, fonttools, brotli and ffmpeg
 """
 import json
+import re
 import subprocess
 import tempfile
 import wave
 from pathlib import Path
 
 import numpy as np
-from PIL import Image
 from fontTools.merge import Merger
 from fontTools.ttLib import TTFont
+from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[2]
 ASSETS, OUT = ROOT / 'src/client/assets', ROOT / 'unity/Assets/Resources/Baked'
+MAPS = ROOT / 'unity/Assets/StreamingAssets/maps'
 SIZE, COLS = 512, 8
 
 
@@ -55,10 +57,6 @@ def surfaces():
     print('surfaces', len(tiles), sheet.size)
 
 
-SOUNDS = ('s16 s14 f0 f1 out0 in0 act0 out1 in1 act1 empty ammo hit head hurt kill ko boom toss step jump slide dash '
-          'live win lose tick click').split()
-
-
 def sounds():
     rate, table = 32000, json.loads((ASSETS / 'sound/effects.json').read_text())
     raw = subprocess.run(['ffmpeg', '-v', 'error', '-i', ASSETS / 'sound/effects.mp3', '-ac', '1', '-ar', str(rate), '-f', 's16le', '-'], capture_output=True, check=True).stdout
@@ -66,17 +64,44 @@ def sounds():
     # The file opens with a click after 0.05 seconds, see sound.ts
     late = np.argmax(np.abs(a[:rate // 5]) > 0.35 * 32768) / rate - 0.05
     (OUT / 'sound').mkdir(exist_ok=True)
-    for name in SOUNDS:
-        for n, (at, long) in enumerate(table[name]):
+    for name, takes in table.items():
+        for n, (at, long) in enumerate(takes):
             with wave.open(str(OUT / f'sound/{name}_{n}.wav'), 'wb') as w:
                 w.setnchannels(1), w.setsampwidth(2), w.setframerate(rate)
                 w.writeframes(a[int((at + late) * rate):int((at + late + long) * rate)].tobytes())
-    (OUT / 'sounds.json').write_text(json.dumps({n: len(table[n]) for n in SOUNDS}))
-    print('sounds', len(SOUNDS), 'late', round(late, 4))
+    (OUT / 'sounds.json').write_text(json.dumps({n: len(q) for n, q in table.items()}))
+    print('sounds', len(table), 'late', round(late, 4))
+
+
+def music():
+    # Every loop holds a quarter of a second more on both ends, see music.ts
+    for name, long in {'menu': 24 * 240 / 76, 'base': 64, 'drums': 64, 'hook': 64}.items():
+        subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', ASSETS / f'sound/{name}.mp3', '-af', f'atrim=0.25:{0.25 + long},asetpts=PTS-STARTPTS', '-ar', '32000', '-c:a', 'libvorbis', '-q:a', '2', OUT / f'music_{name}.ogg'], check=True)
+    for name, ((at, long),) in json.loads((ASSETS / 'sound/stings.json').read_text()).items():
+        subprocess.run(['ffmpeg', '-v', 'error', '-y', '-ss', str(at), '-t', str(long + 2), '-i', ASSETS / 'sound/stings.mp3', '-ar', '32000', '-c:a', 'libvorbis', '-q:a', '2', OUT / f'sting_{name}.ogg'], check=True)
+
+
+def icons():
+    """Icons of classes, skills and badges, all in one picture."""
+    read = lambda f: (ROOT / f'src/client/{f}.ts').read_text()
+    got = {f'class{k}': svg for k, svg in enumerate(re.findall(r"^  '(<path.*>)',", read('classes'), re.M))}
+    got |= dict(re.findall(r"^  (\w+): '(<path.*>)',", read('skill'), re.M))
+    got |= {f'badge_{k}': svg for k, svg in re.findall(r"^  (\w+): '(<.*>)',", read('avatar'), re.M)}
+    (OUT / 'icons.json').write_text(json.dumps(got))
+    print('icons', len(got))
 
 
 def rest():
-    Image.open(ASSETS / 'sky/hi/fair.webp').convert('RGB').save(OUT / 'sky.png')
+    light = {}
+    for f in (ASSETS / 'sky/hi').glob('*.webp'):
+        i = Image.open(f).convert('RGB')
+        i.save(MAPS / f'sky_{f.stem}.jpg', quality=92)
+        # How much light the whole sky gives. The top row is straight up, the last one the horizon
+        v = (np.asarray(i.resize((256, 64), Image.BOX)) / 255.0) ** 2.2
+        up = np.sin((1 - (np.arange(64) + 0.5) / 64) * np.pi / 2)
+        w = up * np.sqrt(1 - up ** 2)
+        light[f.stem] = [round(float(x), 3) for x in ((np.minimum(v / np.maximum(1 - v, 0.02), 6).mean(1) * w[:, None]).sum(0) / w.sum())]
+    (OUT / 'skies.json').write_text(json.dumps(light))
     fonts = ROOT / 'node_modules/@fontsource'
     for name, path in {'rubik': 'rubik/files/rubik-{}-700-normal.woff2', 'russo': 'russo-one/files/russo-one-{}-400-normal.woff2'}.items():
         # Both alphabets go into one file, because the engine takes letters from one font only
@@ -98,4 +123,4 @@ def rest():
     Image.alpha_composite(back, front).crop((72, 72, 360, 360)).resize((192, 192), Image.LANCZOS).save(icons / 'icon.png')
 
 
-surfaces(), sounds(), rest()
+surfaces(), sounds(), music(), icons(), rest()

@@ -1,18 +1,32 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace Gunfire
 {
     [Flags]
-    public enum Keys { None = 0, Fire = 1, Jump = 2, Reload = 4, Toss = 16, Zoom = 32, Slide = 64, Skill = 2048, Crouch = 4096, Swap = 8192 }
+    public enum Keys { None = 0, Fire = 1, Jump = 2, Reload = 4, Toss = 16, Zoom = 32, Slide = 64, Skill = 2048, Crouch = 4096 }
+
+    /// A weapon somebody carries.
+    public class Arm
+    {
+        public Gun w;
+        public bool gold;
+        public int ammo, spare;
+        public int Mag => gold ? Mathf.RoundToInt(w.mag * 1.5f) : w.mag;
+    }
 
     /// One person in the match, moved by a player or a bot. Follows src/sim/move.ts of the browser game.
     public class Fighter
     {
-        public const float Radius = 0.45f, Eye = 1.5f, Walk = 5.4f, Gravity = 18, DashCool = 7;
+        /// Which weapon to take out, 1 to 3, and which grenade, travel in the bits above, as in the messages to the server.
+        public const int NadeBits = 7, SlotBits = 9;
+        public const float Radius = 0.45f, Eye = 1.5f, Walk = 5.4f, Gravity = 18;
         /// How far away a jump turns into a vault, where it ends behind the fence, and how long it takes.
         const float Reach = 1.35f, Past = 0.8f;
         public const float Vault = 0.6f;
+        /// Jetpack: how high it lifts the feet, how fast it climbs, and how much faster it is than walking.
+        const float JetHigh = 3.3f, JetClimb = 4.6f, JetSpeed = 1.5f;
 
         // What somebody wants to do in one step
         public float mx, mz, aimYaw, aimPitch;
@@ -28,14 +42,28 @@ namespace Gunfire
         public Vector3 was;
         public float wasYaw, wasPitch;
         public bool ground = true;
-        bool held;
+        /// A jetpack is lifting right now.
+        public bool lift;
+        public int jumps;
+        public bool held;
         public float slide, run, crouch, vault, cool, dash;
 
-        public float hp = 100;
+        public float hp = 100, armor;
         public bool alive = true, ready;
-        public int slot, at = -1, frags = 1, kills, deaths;
-        public readonly int[] ammo = new int[2], spare = new int[2];
-        public float reload, fire, heat, rush, safe, hurt = 9, down, toss;
+        /// Main weapon, second weapon and melee weapon, and which one is in the hands.
+        public readonly List<Arm> packs = new();
+        public int slot, at = -1, kills, deaths, assists, points, arm, nextArm, baseArm, chain;
+        public Arm hand;
+        /// The last weapon ran dry and this one came out by itself.
+        public bool forced;
+        /// Class now, the choice for the next life, and the last free one.
+        public Kind kind, nextKind, baseKind;
+        /// `act` is how long the skill of the class still works.
+        public float reload, fire, heat, rush, slow, marked, blind, act, chainT, safe, hurt = 9, down, toss;
+        /// Who hurt them, and when.
+        public readonly Dictionary<int, float> hitBy = new();
+        /// Grenades left of each kind.
+        public readonly int[] nades = { 1, 1, 1, 1 };
         float ledge;
 
         public Vector3 Place => new Vector3(x, y, z);
@@ -43,10 +71,17 @@ namespace Gunfire
         public Vector3 EyeAt => new Vector3(x, y + Eye - Low, z);
         public float Sprint => Mathf.Clamp01((run - 0.5f) / 0.35f);
         public bool Has(Keys k) => (keys & k) != 0;
+        /// Whether a skill works right now.
+        public bool Uses(string id) => act > 0 && alive && kind.skill.id == id;
+        public bool Guarded => Uses("guard") || Uses("siege");
+        /// Whether somebody at a place cannot make out this fighter.
+        public bool Unseen(float px, float pz) => marked <= 0 && Uses("cloak") && Num.Long(px - x, pz - z) > 7;
 
         public void Born()
         {
-            vx = vy = vz = slide = run = crouch = vault = cool = dash = 0;
+            vx = vy = vz = slide = run = crouch = vault = dash = 0;
+            jumps = 0;
+            lift = false;
             ground = true;
         }
 
@@ -98,6 +133,7 @@ namespace Gunfire
                 vx = nx * far / Vault;
                 vz = nz * far / Vault;
                 vy = run = crouch = dash = 0;
+                jumps = 1;
                 ground = false;
                 slide = Mathf.Min(0, slide);
                 return true;
@@ -128,10 +164,13 @@ namespace Gunfire
             }
 
             // Running straight ahead without shooting turns into a sprint
-            bool straight = m > 0.9f && iz > 0.6f && !Has(Keys.Fire | Keys.Zoom | Keys.Crouch) && !frozen;
+            bool straight = m > 0.9f && iz > 0.6f && !Has(Keys.Fire | Keys.Zoom | Keys.Crouch) && !frozen && !kind.heavy;
             run = straight ? Mathf.Min(0.85f, run + dt) : 0;
             crouch = Mathf.Clamp01(crouch + (Has(Keys.Crouch) && ground ? dt : -dt) / 0.16f);
-            float pace = Walk * speed * (1 + Sprint * 0.25f) * (1 - 0.52f * crouch);
+            // The tank of a jetpack is `cool`: 0 is full. It only fills up on the ground.
+            var skill = kind.skill;
+            lift = skill.jet && !frozen && cool < skill.cool && (Has(Keys.Skill) || (Has(Keys.Jump) && !ground));
+            float pace = Walk * speed * (lift ? JetSpeed : 1) * (1 + Sprint * 0.25f) * (1 - 0.52f * crouch);
             float tx = (ix * k - iz * s) * pace, tz = (-ix * s - iz * k) * pace, want = Num.Long(tx, tz);
 
             if (slide > 0)
@@ -141,7 +180,7 @@ namespace Gunfire
             }
             else if (slide < 0) slide = Mathf.Min(0, slide + dt);
             float fast = Num.Long(vx, vz);
-            if (Has(Keys.Slide) && slide == 0 && ground && !frozen && fast > 3.6f)
+            if (Has(Keys.Slide) && !kind.heavy && slide == 0 && ground && !frozen && fast > 3.6f)
             {
                 float go = 9.4f * Mathf.Clamp(speed, 0.8f, 1.25f);
                 slide = 0.65f;
@@ -149,29 +188,46 @@ namespace Gunfire
                 vz = (want > 1 ? tz / want : vz / fast) * go;
             }
 
-            cool = Mathf.Max(0, cool - dt);
+            if (!skill.jet || ground) cool = Mathf.Max(0, cool - dt);
             if (dash > 0)
             {
                 dash -= dt;
                 if (dash <= 1e-6f || frozen) { dash = 0; vx *= 0.4f; vz *= 0.4f; }
             }
-            if (Has(Keys.Skill) && cool <= 0 && !frozen)
+            if (skill.dash && Has(Keys.Skill) && cool <= 0 && !frozen)
             {
                 vx = (want > 1 ? tx / want : -s) * 17;
                 vz = (want > 1 ? tz / want : -k) * 17;
                 dash = 0.2f;
-                cool = DashCool;
+                cool = skill.cool;
                 slide = Mathf.Min(0, slide);
             }
 
-            float floorHere = v.FloorAt(x, z), a = dash > 0 ? 0 : Mathf.Min(1, dt * (slide > 0 ? 1.5f : ground ? 14 : 3.5f));
+            float floorHere = v.FloorAt(x, z);
+            // 1 is ice, 2 a bounce pad
+            int under = ground && y < floorHere + 0.1f ? v.kinds[Mathf.Max(0, v.CellAt(x, z))] : 0;
+            float a = dash > 0 ? 0 : Mathf.Min(1, dt * (slide > 0 ? 1.5f : under == 1 ? 2.6f : ground ? 14 : lift ? 6 : 3.5f));
             vx += (tx - vx) * a;
             vz += (tz - vz) * a;
 
             bool jump = !frozen && Has(Keys.Jump), stood = ground;
             if (jump && (!held || !ground) && Over(v, want > 0.5f ? tx / want : -s, want > 0.5f ? tz / want : -k)) { held = true; return; }
-            if (jump && !held && ground) { vy = 6.9f; ground = false; }
+            if (jump && !held && !kind.heavy && (ground || jumps < kind.jumps))
+            {
+                vy = 6.9f;
+                jumps = ground ? 1 : jumps + 1;
+                ground = false;
+            }
             held = jump;
+            if (lift)
+            {
+                cool = Mathf.Min(skill.cool, cool + dt * skill.cool / skill.time);
+                vy = Mathf.Min(JetClimb, vy + (Gravity + 16) * dt);
+                ground = false;
+                float top = Mathf.Max(JetHigh, floorHere + 2);
+                if (y > top - 1) vy = Mathf.Min(vy, (top - y) * 4 + Gravity * dt);
+            }
+            if (under == 2 && !frozen) { vy = 10.5f; jumps = 1; ground = false; }
 
             float wall = 0, nx = x + vx * dt;
             if (Under(v, nx, z, y) >= 0 && !Fenced(v, nx, z)) x = nx;
@@ -196,7 +252,7 @@ namespace Gunfire
             else vy -= Gravity * dt;
             y += vy * dt;
             float f = Mathf.Max(0, Under(v, x, z, y - vy * dt));
-            if (vy <= 0 && (y <= f || (stood && ground && y - f <= Valley.Step))) { y = f; vy = 0; ground = true; }
+            if (vy <= 0 && (y <= f || (stood && ground && y - f <= Valley.Step))) { y = f; vy = 0; ground = true; jumps = 0; }
             else ground = false;
         }
     }

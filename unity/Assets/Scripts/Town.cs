@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.Rendering;
 
 namespace Gunfire
 {
@@ -11,7 +12,7 @@ namespace Gunfire
         static readonly int ColorId = Shader.PropertyToID("_Color");
 
         readonly Valley valley;
-        readonly Transform root;
+        readonly GameObject root;
         public readonly Material surface;
         /// Triangles that the squares drawn right now hold, for tests.
         public int shown;
@@ -19,6 +20,7 @@ namespace Gunfire
         readonly int row, step, nx, count;
         readonly float[] eyes;
         readonly Bounds[] box;
+        /// Every square twice: with everything that stands there, and with rough copies for further away.
         readonly MeshRenderer[] parts;
         readonly int[] tris;
         readonly bool[] on;
@@ -30,16 +32,27 @@ namespace Gunfire
         readonly List<Transform> sheets = new();
         readonly float[] up;
         float[] empty;
+        /// For every prop that can break: the shapes that hold it, where its corners start in them, and the corners.
+        readonly Dictionary<int, List<(Mesh mesh, int from, int[] ix)>> cuts = new();
+        readonly List<Mesh> rubble = new();
+        readonly Dictionary<int, MeshRenderer> heaps = new();
+        /// Everything that has to be thrown away together with the map.
+        static readonly List<Object> keep = new();
 
         public static Material Make(string shader) => new Material(Resources.Load<Shader>("Shaders/" + shader));
 
-        public Town(Pack p, Valley v)
+        static Texture2D noise;
+
+        static T Keep<T>(T what) where T : Object { if (what) keep.Add(what); return what; }
+
+        public Town(Pack p, Valley v, Texture2D picture)
         {
             valley = v;
-            root = new GameObject("Town").transform;
+            root = new GameObject("Town");
             var d = p.head;
             Light(p, d);
-            surface = Make("Surface");
+            surface = Keep(Make("Surface"));
+            surface.SetFloat("_Snow", Pack.F(d["snow"]));
             row = Pack.I(d["row"]);
             step = Pack.I(d["step"]);
             nx = Pack.I(d["nx"]);
@@ -47,10 +60,10 @@ namespace Gunfire
             seen = p.Bytes(d["seen"]);
             var squares = Pack.L(d["squares"]);
             count = squares.Count;
-            on = new bool[count * 3];
+            on = new bool[count * 2];
             box = new Bounds[count];
-            parts = new MeshRenderer[count * 3];
-            tris = new int[count * 3];
+            parts = new MeshRenderer[count * 2];
+            tris = new int[count * 2];
             for (int k = 0; k < count; k++)
             {
                 var q = Pack.D(squares[k]);
@@ -59,33 +72,48 @@ namespace Gunfire
                     var b = Pack.L(q["box"]).ConvertAll(Pack.F);
                     box[k].SetMinMax(new Vector3(b[0], b[1], b[2]), new Vector3(b[3], b[4], b[5]));
                 }
-                for (int n = 0; n < 3; n++)
+                var all = Pack.L(q["cuts"]).ConvertAll(o => Pack.L(o).ConvertAll(Pack.I));
+                for (int n = 0; n < 2; n++)
                 {
-                    var what = q[n == 0 ? "walls" : n == 1 ? "near" : "far"];
+                    var what = q[n == 0 ? "near" : "far"];
                     if (what == null) continue;
-                    parts[k * 3 + n] = Add(p.Shape(what), surface);
-                    parts[k * 3 + n].enabled = false;
-                    tris[k * 3 + n] = Pack.I(Pack.D(what)["t"]);
+                    var m = Keep(p.Shape(what, null, all.Count > 0));
+                    parts[k * 2 + n] = Add(m, surface);
+                    parts[k * 2 + n].enabled = false;
+                    tris[k * 2 + n] = Pack.I(Pack.D(what)["t"]);
+                    int first = Pack.I(Pack.L(Pack.D(what)["ix"])[0]);
+                    foreach (var c in all)
+                    {
+                        if (c[2 + n * 2] == 0) continue;
+                        if (!cuts.TryGetValue(c[0], out var list)) cuts[c[0]] = list = new();
+                        list.Add((m, c[1 + n * 2], p.Ints(first + c[1 + n * 2] * 4, c[2 + n * 2])));
+                    }
                 }
             }
-            var ground = Make("Ground");
+            foreach (var q in Pack.L(d["rubble"])) rubble.Add(Keep(p.Shape(q)));
+            var ground = Keep(Make("Ground"));
             var floors = Pack.L(d["floors"]).ConvertAll(Pack.V3);
             ground.SetFloat("_Wet", Pack.F(d["wet"]));
             ground.SetVector("_Base", floors[0]);
             ground.SetVector("_Dirt", floors[1]);
             ground.SetVector("_Slab", floors[2]);
-            Add(p.Plain(d["earth"]), ground);
-            Add(p.Shape(d["outside"]), surface);
-            Add(p.Shape(d["rim"]), surface);
+            Add(Keep(p.Plain(d["earth"])), ground);
+            foreach (var k in new[] { "outside", "rim", "ice" })
+            {
+                var m = Keep(p.Shape(d[k]));
+                if (m) Add(m, surface);
+            }
 
             var sun = Pack.D(d["sun"]);
-            var sky = Make("Sky");
-            sky.SetTexture("_Sky", Resources.Load<Texture2D>("Baked/sky"));
+            var sky = Keep(Make("Sky"));
+            sky.SetTexture("_Sky", Keep(picture));
             sky.SetFloat("_Turn", Pack.F(sun["turn"]));
             sky.SetFloat("_Power", Pack.F(sun["sky"]));
-            Add(Ball(32, 16, 10), sky);
+            var dome = Keep(Ball(32, 16, 10));
+            dome.bounds = new Bounds(Vector3.zero, Vector3.one * 4000);
+            Add(dome, sky);
 
-            var ammo = p.Shape(d["ammo"]);
+            var ammo = Keep(p.Shape(d["ammo"]));
             foreach (var at in v.ammoSpots)
             {
                 var m = Add(ammo, surface);
@@ -96,10 +124,17 @@ namespace Gunfire
             Points(p, d);
         }
 
+        public void Remove()
+        {
+            Object.Destroy(root);
+            foreach (var q in keep) Object.Destroy(q);
+            keep.Clear();
+        }
+
         public MeshRenderer Add(Mesh mesh, Material mat, Transform to = null)
         {
             var o = new GameObject("Part");
-            o.transform.SetParent(to ? to : root, false);
+            o.transform.SetParent(to ? to : root.transform, false);
             o.AddComponent<MeshFilter>().sharedMesh = mesh;
             var r = o.AddComponent<MeshRenderer>();
             Bare(r, mat);
@@ -109,14 +144,14 @@ namespace Gunfire
         public static void Bare(MeshRenderer r, Material mat)
         {
             r.sharedMaterial = mat;
-            r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            r.shadowCastingMode = ShadowCastingMode.Off;
             r.receiveShadows = false;
-            r.lightProbeUsage = UnityEngine.Rendering.LightProbeUsage.Off;
-            r.reflectionProbeUsage = UnityEngine.Rendering.ReflectionProbeUsage.Off;
+            r.lightProbeUsage = LightProbeUsage.Off;
+            r.reflectionProbeUsage = ReflectionProbeUsage.Off;
             r.motionVectorGenerationMode = MotionVectorGenerationMode.ForceNoMotion;
         }
 
-        static Mesh Ball(int around, int high, float r)
+        public static Mesh Ball(int around, int high, float r)
         {
             var at = new List<Vector3>();
             var ix = new List<int>();
@@ -129,7 +164,7 @@ namespace Gunfire
                     int k = j * (around + 1) + i;
                     ix.AddRange(new[] { k, k + 1, k + around + 1, k + 1, k + around + 2, k + around + 1 });
                 }
-            return new Mesh { vertices = at.ToArray(), triangles = ix.ToArray(), bounds = new Bounds(Vector3.zero, Vector3.one * 4000) };
+            return new Mesh { vertices = at.ToArray(), triangles = ix.ToArray(), normals = at.ConvertAll(q => q.normalized).ToArray(), bounds = new Bounds(Vector3.zero, Vector3.one * r * 2) };
         }
 
         /// Tells all shaders about the sun, the haze and the map of shadows.
@@ -140,11 +175,26 @@ namespace Gunfire
             var shade = new Texture2D(Pack.I(g["w"]), Pack.I(g["h"]), TextureFormat.RGBA32, false, true) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear };
             shade.LoadRawTextureData(p.Bytes(g["data"]));
             shade.Apply(false, true);
+            Keep(shade);
             Shader.SetGlobalTexture("_ShadeMap", shade);
             Shader.SetGlobalTexture("_Pictures", Resources.Load<Texture2DArray>("Baked/surfaces"));
+            var haze = Pack.L(d["haze"]).ConvertAll(Pack.F);
+            Shader.SetGlobalVector("_Wide", new Vector4(Pack.F(d["w"]) * Valley.Cell, Pack.F(d["h"]) * Valley.Cell, haze[0], haze[1] - haze[0]));
+            // The numbers in the shader were matched to the first map
+            var skies = Pack.D(Pack.Read("Baked/skies"));
+            Vector3 here = Pack.V3(skies[(string)d["photo"]]), first = Pack.V3(skies["fair"]);
+            float strong = Pack.F(sun["sky"]) / 0.66f;
+            Shader.SetGlobalVector("_SkyLight", new Vector4(Mathf.Clamp(here.x / first.x * strong, 0.9f, 1.9f), Mathf.Clamp(here.y / first.y * strong, 0.9f, 1.7f), Mathf.Clamp(here.z / first.z * strong, 0.85f, 1.6f), Pack.F(d["snow"]) > 0 ? 1.9f : 1.2f));
             Shader.SetGlobalVector("_SunDir", Pack.V3(sun["dir"]));
             Shader.SetGlobalVector("_SunLight", Pack.V3(sun["color"]) * (Pack.F(sun["power"]) * 0.8f / Mathf.PI));
             Shader.SetGlobalVector("_HazeColor", Pack.V3(sun["fog"]));
+            Noise();
+        }
+
+        /// The menu needs the same picture of soft spots before any map is there.
+        public static void Noise()
+        {
+            if (noise) return;
             // Soft spots, eight points of the picture for each of them
             var rng = new System.Random(7);
             var dots = new byte[32 * 32 * 2];
@@ -163,7 +213,7 @@ namespace Gunfire
                     }
                     px[y * 256 + x] = new Color32(At(0), At(1), 0, 255);
                 }
-            var soft = new Texture2D(256, 256, TextureFormat.RGBA32, true, true) { wrapMode = TextureWrapMode.Repeat };
+            var soft = noise = new Texture2D(256, 256, TextureFormat.RGBA32, true, true) { wrapMode = TextureWrapMode.Repeat };
             soft.SetPixels32(px);
             soft.Apply(true, true);
             Shader.SetGlobalTexture("_NoiseMap", soft);
@@ -172,8 +222,8 @@ namespace Gunfire
         /// A ring on the ground, a box of radios and a flag at every capture point.
         void Points(Pack p, Dictionary<string, object> d)
         {
-            var beacon = p.Shape(d["beacon"]);
-            var pole = new Mesh();
+            var beacon = Keep(p.Shape(d["beacon"]));
+            var pole = Keep(new Mesh());
             {
                 var at = new Vector3[14];
                 var nor = new Vector3[14];
@@ -191,7 +241,7 @@ namespace Gunfire
                 pole.normals = nor;
                 pole.triangles = ix.ToArray();
             }
-            var cloth = new Mesh();
+            var cloth = Keep(new Mesh());
             {
                 var at = new Vector3[18];
                 var nor = new Vector3[18];
@@ -208,25 +258,25 @@ namespace Gunfire
                 cloth.triangles = ix.ToArray();
                 cloth.bounds = new Bounds(new Vector3(1.05f, 0, 0), new Vector3(2.2f, 1.6f, 1));
             }
-            var steel = Make("Flag");
+            var steel = Keep(Make("Flag"));
             steel.SetColor(ColorId, Num.Hex(0x8f958f));
             foreach (var o in Pack.L(d["points"]))
             {
                 var q = Pack.D(o);
                 float x = Pack.F(q["x"]), z = Pack.F(q["z"]);
                 var place = new Vector3(x, valley.FloorAt(x, z), z);
-                var paint = Make("Ring");
+                var paint = Keep(Make("Ring"));
                 rings.Add(paint);
-                small.Add((Add(p.Plain(q["rim"]), paint), place, 75));
+                small.Add((Add(Keep(p.Plain(q["rim"])), paint), place, 75));
                 var flag = new GameObject("Flag").transform;
-                flag.SetParent(root, false);
+                flag.SetParent(root.transform, false);
                 flag.position = place;
                 Add(pole, steel, flag);
                 var radio = Add(beacon, surface, flag);
                 radio.transform.localPosition = new Vector3(0, 0, 0.42f);
                 radio.transform.localScale = Vector3.one * 0.9f;
                 small.Add((radio, place, 40));
-                var wave = Make("Flag");
+                var wave = Keep(Make("Flag"));
                 wave.SetFloat("_Wave", 1);
                 cloths.Add(wave);
                 sheets.Add(Add(cloth, wave, flag).transform);
@@ -251,10 +301,31 @@ namespace Gunfire
 
         void Box(int k) => boxes[k].enabled = (empty == null || empty[k] <= 0) && (boxes[k].transform.position - looked).sqrMagnitude < 3600;
 
+        /// Takes a prop out of the squares, and leaves broken pieces where it stood.
+        public void Break(int n, bool gone)
+        {
+            if (cuts.TryGetValue(n, out var list))
+                foreach (var (mesh, from, ix) in list)
+                {
+                    const MeshUpdateFlags quiet = MeshUpdateFlags.DontRecalculateBounds | MeshUpdateFlags.DontValidateIndices;
+                    if (mesh.indexFormat == IndexFormat.UInt32) mesh.SetIndexBufferData(gone ? new int[ix.Length] : ix, 0, from, ix.Length, quiet);
+                    else mesh.SetIndexBufferData(System.Array.ConvertAll(ix, q => gone ? (ushort)0 : (ushort)q), 0, from, ix.Length, quiet);
+                }
+            if (gone && !heaps.ContainsKey(n))
+            {
+                var p = valley.props[n];
+                var m = heaps[n] = Add(rubble[p.what == "barrel" ? 1 : 0], surface);
+                m.transform.SetPositionAndRotation(new Vector3(p.x, p.foot, p.z), Quaternion.Euler(0, n * 97, 0));
+            }
+            else if (!gone && heaps.Remove(n, out var old)) Object.Destroy(old.gameObject);
+        }
+
+        public void MendAll() { foreach (int n in new List<int>(heaps.Keys)) Break(n, false); }
+
         /// Which square of the map a place belongs to.
         int Square(float x, float z) => Mathf.Clamp((int)(z / Valley.Cell) / step, 0, count / nx - 1) * nx + Mathf.Clamp((int)(x / Valley.Cell) / step, 0, nx - 1);
 
-        public bool InSight(float x, float z) => on[Square(x, z) * 3];
+        public bool InSight(float x, float z) => on[Square(x, z) * 2] || on[Square(x, z) * 2 + 1];
 
         /// Works out what can be seen from here. Only does something when the camera has moved a little.
         public void Look(Vector3 eye)
@@ -272,12 +343,12 @@ namespace Gunfire
             for (int k = 0; k < count; k++)
             {
                 bool see = !known || (seen[at + (k >> 3)] >> (k & 7) & 1) == 1, close = see && box[k].SqrDistance(eye) < Near * Near;
-                Show(k * 3, see);
-                Show(k * 3 + 1, close);
-                Show(k * 3 + 2, see && !close);
+                Show(k * 2, close);
+                Show(k * 2 + 1, see && !close);
             }
             foreach (var q in small) q.what.enabled = (q.at - eye).sqrMagnitude < q.far * q.far;
             for (int k = 0; k < boxes.Count; k++) Box(k);
+            foreach (var q in heaps.Values) q.enabled = (q.transform.position - eye).sqrMagnitude < 2025;
         }
 
         void Show(int n, bool yes)

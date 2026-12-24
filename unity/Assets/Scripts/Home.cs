@@ -1,0 +1,290 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+using static Gunfire.Flat;
+using static Gunfire.Ui;
+using static Gunfire.Words;
+
+namespace Gunfire
+{
+    /// The main menu: a fighter of the chosen class in front of a map, the way into a match, and everything around it.
+    public class Home : IScreen
+    {
+        public static readonly string[] Levels = { "Easy", "Normal", "Hard" };
+
+        public readonly Main app;
+        public readonly Ui ui;
+        readonly Net net;
+        readonly Bag bag;
+        readonly Vault vault;
+        /// What is drawn now, and what the way back leads to. The first page is null.
+        Action page;
+        /// What went wrong with the connection.
+        string why, code = "";
+
+        public Home(Main main, string wrong)
+        {
+            app = main;
+            ui = app.ui;
+            net = app.net;
+            bag = app.bag;
+            vault = new Vault(this);
+            why = wrong ?? "";
+            app.cam.cullingMask = 0;
+            app.controls.Give(false);
+            app.controls.menu = Back;
+            net.lobby += Lobby;
+            if (why != "" || net.Busy) page = Online;
+        }
+
+        public void Close()
+        {
+            net.lobby -= Lobby;
+            app.controls.menu = () => { };
+            app.stage.Close();
+        }
+
+        public void Away() { }
+
+        void Lobby() { if (net.Busy) page = Online; }
+
+        /// The back button of a phone, or Escape.
+        void Back()
+        {
+            if (page == null) { if (Application.platform == RuntimePlatform.Android) Application.Quit(); }
+            else if (page == Online) Leave();
+            else Go(null);
+        }
+
+        public void Go(Action to) { page = to; ui.ToTop("page"); }
+
+        public void Frame(float dt, bool resized)
+        {
+            app.music.Turn(Mood.Menu);
+            var map = Map();
+            var all = new Rect(0, 0, Size.x, Size.y);
+            var photo = app.Card(net.room != null && page != null ? Picked() ?? map.id : map.id);
+            if (photo) app.back.Picture(photo, all, Cover(photo, all), Color.white);
+            else app.back.Box(all, new Color(0.078f, 0.094f, 0.066f));
+            if (page == null) Front(map);
+            else page();
+        }
+
+        string Picked() { int n = Pack.I(net.room["map"]); return n < 0 ? null : app.maps[n].id; }
+
+        Main.Place Map() => app.maps.Find(m => m.id == Prefs.map) ?? app.maps[0];
+
+        // --- The first page ---
+
+        void Front(Main.Place map)
+        {
+            var on = ui.on;
+            var shade = new Color(0.05f, 0.06f, 0.04f, 0.92f);
+            app.back.Quad(new(0, 0), new(Size.x * 0.72f, 0), new(Size.x * 0.72f, Size.y), new(0, Size.y), shade, shade.With(0));
+            float edge = 26 + Inset, wide = Mathf.Min(430, Size.x * 0.4f);
+            var room = new Rect(edge + wide, 0, Size.x - edge * 2 - wide - 190, Size.y);
+            if (app.controls.holding && room.Contains(app.controls.pointer)) app.stage.turn += app.controls.drag.x * 0.012f;
+            app.stage.Fighter(on, room, Prefs.kind, Prefs.arm, Prefs.side, bag.Gear());
+
+            float y = ui.Scroll("front", new Rect(edge, 0, wide, Size.y)) + 18;
+            Logo(new(edge, y), wide);
+            y += 84;
+            if (ui.Edit("name", new Rect(edge, y, wide, 48), ref Prefs.name, T("Your name"), 14)) Prefs.Save();
+            if (Prefs.name.Length > 14) Prefs.name = Prefs.name[..14];
+            y += 58;
+            if (ui.Button(new Rect(edge, y, wide, 68), T("Play against bots"), true, true, 26)) { Prefs.Save(); app.Fight(Prefs.map); return; }
+            y += 78;
+            if (net.there) { if (ui.Button(new Rect(edge, y, wide, 54), T("With friends"))) { why = ""; Go(Online); } y += 64; }
+            bool Half(int k, string title, string value) => ui.Field(new Rect(edge + k * (wide + 10) / 2, y, (wide - 10) / 2, 62), T(title), value);
+            if (Half(0, "Map", T(map.name))) Go(() => Maps(Prefs.map, n => { Prefs.map = app.maps[n].id; Prefs.Save(); Go(null); }, () => Go(null)));
+            if (Half(1, "Class", T(app.rules.classes[Prefs.kind].name))) Go(Classes);
+            y += 72;
+            if (Half(0, "Bots", T(Levels[Prefs.level]))) { Prefs.level = (Prefs.level + 1) % 3; Prefs.Save(); }
+            if (Half(1, "Side", T(Prefs.side == 0 ? "Raiders" : "Wardens"))) { Prefs.side = 1 - Prefs.side; Prefs.Save(); }
+            y += 72;
+            if (ui.Button(new Rect(edge, y, (wide - 10) / 2, 52), T("Settings"))) Go(Setup);
+            if (ui.Button(new Rect(edge + (wide + 10) / 2, y, (wide - 10) / 2, 52), T("How to play"))) Go(Help);
+            ui.EndScroll("front", y + 70);
+            Corner(edge);
+        }
+
+        /// The name of the game, with a sight in place of the letter in the middle.
+        void Logo(Vector2 at, float wide)
+        {
+            var on = ui.on;
+            const int size = 52;
+            on.Text(Russo, new(at.x, at.y + 50), "GUN", size, Paper);
+            float x = at.x + Wide(Russo, "GUN", size) + 4;
+            on.Text(Russo, new(x, at.y + 50), "FIRE", size, Amber);
+            on.Box(at.x, at.y + 62, 64, 4, Amber);
+            on.Tight(Rubik, new(at.x + 74, at.y + 69), T("Take and hold the points"), 14, wide - 80, Paper.With(0.7f));
+            x += Wide(Russo, "FIRE", size) + 34;
+            on.Circle(new(x, at.y + 31), 20, default, Paper.With(0.9f), 3);
+            foreach (var d in new[] { Vector2.up, Vector2.down, Vector2.left, Vector2.right }) on.Line(new Vector2(x, at.y + 31) + d * 12, new Vector2(x, at.y + 31) + d * 27, 4, Amber);
+        }
+
+        /// The account, and what belongs to it, on the right.
+        void Corner(float edge)
+        {
+            // Accounts live on the server, so without one there is nothing to show
+            if (!bag.known && !net.there) return;
+            const float wide = 230;
+            float x = Size.x - edge - wide, y = 18;
+            if (bag.p != null) { if (ui.Field(new Rect(x, y, wide, 62), bag.who, T("Level {n}", ("n", Bag.LevelOf(bag.N("xp")))))) Go(vault.Profile); y += 72; }
+            else { if (ui.Button(new Rect(x, y, wide, 52), T("Log in"))) Go(vault.Account); y += 62; }
+            int left = bag.MissionsLeft;
+            foreach (var (name, to) in new (string, Action)[] { ("Inventory", vault.Inventory), ("Shop", vault.Shop), ("Progress", vault.Progress) })
+            {
+                if (ui.Button(new Rect(x, y, wide, 52), T(name) + (name == "Progress" && left > 0 ? $" ({left})" : ""))) Go(to);
+                y += 62;
+            }
+        }
+
+        // --- Pages behind it ---
+
+        /// A page that can be longer than the screen. `inside` gets the left upper corner and the width, and returns where it ends.
+        public void Sheet(string title, Action back, Func<float, float, float, float> inside, Action<Rect> beside = null)
+        {
+            if (ui.Sheet(title, out var r)) { back(); return; }
+            beside?.Invoke(new Rect(r.xMax - 230, 18, 230, 48));
+            float y = ui.Scroll("page", r);
+            ui.EndScroll("page", inside(r.x, y, r.width) + 12);
+        }
+
+        public void Front() => Go(null);
+
+        /// All maps with a photo. `take` hears the number of the chosen one.
+        void Maps(string chosen, Action<int> take, Action back) => Sheet(T("Map"), back, (x, y, wide) =>
+        {
+            float each = (wide - 24) / 3, tall = each * 0.6f;
+            for (int n = 0; n < app.maps.Count; n++)
+            {
+                var m = app.maps[n];
+                bool now = m.id == chosen;
+                var r = new Rect(x + n % 3 * (each + 12), y + n / 3 * (tall + 12), each, tall);
+                var photo = app.Card(m.id);
+                if (photo) ui.on.Picture(photo, r, Cover(photo, r), Color.white);
+                ui.on.Box(r.x, r.yMax - 58, r.width, 58, new Color(0.05f, 0.06f, 0.04f, 0.8f));
+                ui.on.Tight(Russo, new(r.x + 14, r.yMax - 32), T(m.name), 21, r.width - 28, now ? Amber : Paper);
+                ui.on.Tight(Rubik, new(r.x + 14, r.yMax - 12), $"{T("{n} points on the map", ("n", m.points))} · {m.w * 2}×{m.h * 2} {T("m")}", 14, r.width - 28, Paper.With(0.8f));
+                if (now) ui.on.Plate(r, default, 8, Amber, 4);
+                if (ui.Hit(r)) take(n);
+            }
+            return y + (app.maps.Count + 2) / 3 * (tall + 12);
+        });
+
+        void Classes() => Sheet(T("Choose your class"), Front, (x, y, wide) =>
+        {
+            var on = ui.on;
+            foreach (var c in app.rules.classes)
+            {
+                float arms = c.arms.Length * 132, text = wide - arms - 100;
+                float high = 104, top = y;
+                // The plate lies below the words, so its height is known one picture later at most
+                float need = tall.TryGetValue(c.num, out var t) ? t : high;
+                on.Plate(new Rect(x, y, wide, need), c.price > 0 ? new Color(0.2f, 0.17f, 0.09f, 0.92f) : Pane, 8, c.num == Prefs.kind ? Amber : default);
+                on.Sign("class" + c.num, new(x + 42, y + 48), 54, Paper);
+                on.Tight(Russo, new(x + 82, y + 30), T(c.name) + (c.price > 0 ? "   " + T("cost {n}", ("n", c.price)) : ""), 22, text, c.price > 0 ? Amber : Paper);
+                float end = y + 38 + ui.Note(x + 82, y + 38, text, $"{T(c.blurb)}. {T(c.skill.name)}: {T(c.skill.blurb)}.{(string.IsNullOrEmpty(c.flaw) ? "" : $" {T("Weakness")}: {T(c.flaw)}.")}", 15);
+                tall[c.num] = Mathf.Max(high, end - top + 12);
+                for (int n = 0; n < c.arms.Length; n++)
+                {
+                    if (!Deploy.Arm(ui, new Rect(x + wide - arms + n * 132, y + 8, 124, 88), app.rules.guns[c.arms[n]], c.num == Prefs.kind && n == Prefs.arm, c.price == 0)) continue;
+                    Prefs.kind = c.num;
+                    Prefs.arm = n;
+                    Prefs.Save();
+                    Go(null);
+                }
+                y += need + 10;
+            }
+            return y;
+        });
+        readonly Dictionary<int, float> tall = new();
+
+        void Setup() => Sheet(T("Settings"), Front, (x, y, wide) => Settings.Draw(ui, app.meter, x + (wide - Mathf.Min(wide, 860)) / 2, y, Mathf.Min(wide, 860)));
+
+        void Help() => Sheet(T("How to play"), Front, (x, y, wide) =>
+        {
+            void Head(string text) { ui.on.Text(Russo, new(x, y + 26), T(text), 23, Amber); y += 38; }
+            void Say(string text) => y += ui.Note(x, y, wide, T(text), 18) + 8;
+            Head("What is the fight about?");
+            Say("Nobody owns the island of Saltwick, and both sides want it. Whoever holds the harbour, the fuel depot and the mountain posts controls the strait.");
+            Say("It is all an exercise. Whoever is knocked out is back in the fight a few seconds later.");
+            void Line(string icon, string name, string text)
+            {
+                ui.on.Sign(icon, new(x + 18, y + 18), 34, Paper);
+                y += Mathf.Max(40, ui.Note(x + 50, y + 5, wide - 50, $"{T(name)}: {T(text)}.", 18) + 8);
+            }
+            Head("Skills");
+            foreach (var s in app.rules.skills) Line(s.id, s.name, s.blurb);
+            Head("Grenades");
+            for (int n = 0; n < app.rules.nades.Count; n++) Line("nade" + n, app.rules.nades[n].name, app.rules.nades[n].blurb);
+            return y;
+        });
+
+        // --- Games with friends ---
+
+        void Online() { if (net.room == null) Door(); else Room(); }
+
+        void Leave() { net.Leave(); why = ""; Go(null); }
+
+        void Enter(string to) { why = ""; net.Enter(to); }
+
+        /// Opens a room or goes into one.
+        void Door() => Sheet(T("With friends"), Leave, (x, y, wide) =>
+        {
+            var on = ui.on;
+            wide = Mathf.Min(wide, 760);
+            if (why != "") y += ui.Note(x, y, wide, T(why), 20, Red) + 10;
+            if (net.Busy) { on.Text(Rubik, new(x, y + 30), T("Connecting") + "…", 26, Amber); return y + 50; }
+            y += ui.Note(x, y, wide, T("Create a room and send its code to your friends. Bots take the empty places."), 18) + 12;
+            if (ui.Button(new Rect(x, y, wide, 68), T("Create a room"), true)) Enter("");
+            y += 88;
+            y += ui.Note(x, y, wide, T("Or enter a friend's code"), 18) + 10;
+            bool go = ui.Edit("code", new Rect(x, y, 260, 62), ref code, T("Room code"), 5, false, 28, true);
+            if (ui.Button(new Rect(x + 272, y, 200, 62), T("Join")) || go)
+            {
+                if (code.Trim().Length == 5) Enter(code.Trim());
+                else why = "Room codes have 5 letters.";
+            }
+            return y + 70;
+        });
+
+        /// The room before a match: who plays on which side, and what the host has chosen.
+        void Room()
+        {
+            why = "";
+            var r = net.room;
+            bool host = net.Hosting;
+            int map = Pack.I(r["map"]), level = Pack.I(r["level"]);
+            var key = (string)r["code"];
+            Sheet($"{T("Room code")}: {key}", Leave, (x, y, wide) =>
+            {
+                float half = (wide - 12) / 2;
+                if (ui.Field(new Rect(x, y, half, 62), T("Map"), map < 0 ? T("Random") : T(app.maps[map].name), host)) Go(() => Maps(map < 0 ? "" : app.maps[map].id, n => { net.Say("map", ("map", n)); Go(Online); }, () => Go(Online)));
+                if (ui.Field(new Rect(x + half + 12, y, half, 62), T("Bots"), T(Levels[Mathf.Clamp(level, 0, 2)]), host)) net.Say("bots", ("level", (level + 1) % 3));
+                y += 74;
+                var all = Pack.L(r["players"]).ConvertAll(Pack.D);
+                for (int side = 0; side < 2; side++)
+                {
+                    var team = all.FindAll(p => Pack.I(p["squad"]) == side);
+                    bool mine = team.Exists(p => Equals(p["id"], r["you"]));
+                    var box = new Rect(x + side * (half + 12), y, half, 262);
+                    ui.on.Plate(box, Ink, 8, mine ? Sides[side] : default);
+                    ui.on.Tight(Russo, new(box.x + 14, box.y + 36), T(side == 0 ? "Raiders" : "Wardens"), 23, half - 220, Sides[side].Light(0.3f));
+                    if (!mine && ui.Button(new Rect(box.xMax - 198, box.y + 8, 190, 44), T("Switch side"), size: 18)) net.Say("squad", ("squad", side));
+                    float at = box.y + 78;
+                    foreach (var p in team)
+                    {
+                        ui.on.Tight(Rubik, new(box.x + 14, at), (string)p["name"] + (Equals(p["id"], r["host"]) ? $" ({T("host")})" : ""), 20, half - 28, Equals(p["id"], r["you"]) ? Amber : p["on"] is true ? Paper : Paper.With(0.4f));
+                        at += 25;
+                    }
+                }
+                y += 274;
+                if (ui.Button(new Rect(x, y, wide, 66), T(host ? "Start game" : "Waiting for the host"), true, host)) net.Say("start");
+                y += 76;
+                return y + ui.Note(x, y, wide, T("Bots fill the empty spots, eight on each side."), 16);
+            }, at => { if (ui.Button(at, T("Copy the code"), size: 18)) Typing.Copy(key); });
+        }
+    }
+}
