@@ -11,6 +11,4 @@ run -executeMethod Gunfire.Build.Prepare
 run -executeMethod Gunfire.Build.Check
 run -buildTarget Android -executeMethod Gunfire.Build.Android
 run -buildTarget WebGL -executeMethod Gunfire.Build.Web
-# The page unpacks these itself, so it does not matter how a server is set up
-cd unity/build/web/Build
-for f in astc.data dxt.data web.wasm; do gzip -9 -n -c "$f" > "$f.bin"; rm "$f"; done
+sh unity/tools/web.sh unity/build/web/Build
