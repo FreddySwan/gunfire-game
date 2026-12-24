@@ -16,7 +16,7 @@ const SHAPES: Record<string, () => THREE.BufferGeometry[]> = {
   commando: () => [1, -1].flatMap((s) => [box(0.055, 0.5, 0.025, 0, 0.02, 0.2 + s * 0.016, DARK, 0, s * 0.7), box(0.03, 0.13, 0.03, -s * 0.2, 0.26, 0.2 + s * 0.016, '#8f2a22', 0, s * 0.7)]),
   // Two tanks with nozzles, and a frame between them
   rocketeer: () => [box(0.2, 0.34, 0.1, 0, 0, 0.27, DARK), box(0.1, 0.05, 0.02, 0, 0.1, 0.33, AMBER), ...[1, -1].flatMap((s) => [tube(0.075, 0.075, 0.36, s * 0.15, 0.03, 0.3, STEEL), tube(0.02, 0.075, 0.08, s * 0.15, 0.25, 0.3, AMBER), tube(0.045, 0.075, 0.12, s * 0.15, -0.21, 0.3, DARK)])],
-  // Thick plates in front and on the shoulders. The bare back glows, because that is where to aim.
+  // Thick plates in front and on the shoulders. Nothing on the back, because that is where to aim.
   juggernaut: () => [box(0.5, 0.3, 0.09, 0, 0.0, -0.21, STEEL, -0.12), box(0.42, 0.2, 0.09, 0, -0.24, -0.19, STEEL, 0.14), box(0.3, 0.05, 0.03, 0, 0.05, -0.27, AMBER, -0.12), box(0.34, 0.12, 0.07, 0, 0.2, -0.17, DARK, -0.5), ...[1, -1].flatMap((s) => [box(0.17, 0.09, 0.26, s * 0.27, 0.16, -0.02, STEEL, 0, -s * 0.35), box(0.17, 0.025, 0.27, s * 0.28, 0.12, -0.02, DARK, 0, -s * 0.35)])],
 };
 
