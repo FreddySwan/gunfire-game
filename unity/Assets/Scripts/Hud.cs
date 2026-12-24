@@ -83,7 +83,7 @@ namespace Gunfire
             if (moved != Moved) { moved = Moved; Again(); }
             // The screens for choosing a class and for the pause lie over all of this
             bool shown = !game.deploy.open && !game.Paused;
-            if (panels.Visible != shown) panels.Visible = messages.Visible = top.Visible = shown;
+            if (panels.Visible != shown) { panels.Visible = messages.Visible = top.Visible = shown; Again(); }
             if (!shown) return;
             wait -= dt;
             if (wait <= 0) { wait = 0.1f; Panels(panels); panels.Show(); }

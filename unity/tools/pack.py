@@ -102,6 +102,9 @@ def rest():
         w = up * np.sqrt(1 - up ** 2)
         light[f.stem] = [round(float(x), 3) for x in ((np.minimum(v / np.maximum(1 - v, 0.02), 6).mean(1) * w[:, None]).sum(0) / w.sum())]
     (OUT / 'skies.json').write_text(json.dumps(light))
+    # Photos of the maps, taken in the game itself with the words demo, card, map= and at=26 in the address
+    for f in (ROOT / 'unity/cards').glob('*.jpg'):
+        (MAPS / f.name).write_bytes(f.read_bytes())
     fonts = ROOT / 'node_modules/@fontsource'
     for name, path in {'rubik': 'rubik/files/rubik-{}-700-normal.woff2', 'russo': 'russo-one/files/russo-one-{}-400-normal.woff2'}.items():
         # Both alphabets go into one file, because the engine takes letters from one font only
@@ -112,6 +115,10 @@ def rest():
             for t in ('GSUB', 'GPOS', 'GDEF', 'STAT', 'DSIG'):
                 if t in f:
                     del f[t]
+            # The Ukrainian apostrophe is missing in one of them
+            for t in f['cmap'].tables if part == 'latin' and 0x2BC not in f.getBestCmap() else []:
+                if 0x2019 in t.cmap:
+                    t.cmap[0x2BC] = t.cmap[0x2019]
             parts.append(Path(tempfile.mkdtemp()) / 'part.ttf')
             f.save(parts[-1])
         Merger().merge([str(p) for p in parts]).save(OUT / f'{name}.ttf')

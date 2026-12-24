@@ -123,10 +123,11 @@ namespace Gunfire
         public void EndScroll(string key, float end)
         {
             var r = view.Value;
-            var s = scrolls[key];
+            on.clip = view = null;
+            // A tap may have led to another page in the meantime
+            if (!scrolls.TryGetValue(key, out var s)) return;
             s.full = end - (r.y - s.at);
             scrolls[key] = s;
-            on.clip = view = null;
             if (s.full <= r.height + 1) return;
             float part = r.height / s.full;
             on.Plate(new Rect(r.xMax + 5, r.y + s.at * part, 5, r.height * part), Paper.With(0.3f), 2.5f);
@@ -179,7 +180,6 @@ namespace Gunfire
         public bool Sheet(string title, out Rect inside)
         {
             float edge = 26 + Inset;
-            on.Box(0, 0, Size.x, Size.y, Night);
             bool back = Button(new Rect(edge, 18, 150, 48), "‹  " + Words.T("Back"));
             on.Tight(Russo, new(edge + 170, 53), title, 30, Size.x - edge * 2 - 400, Paper);
             inside = new Rect(edge, 80, Size.x - edge * 2, Size.y - 92);

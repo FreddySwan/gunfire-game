@@ -31,7 +31,6 @@ namespace Gunfire
         {
             if (!dark) { dark = new Texture2D(4, 4, TextureFormat.RGBA32, false, true); dark.SetPixels32(new Color32[16]); dark.Apply(); }
             Shader.SetGlobalTexture("_ShadeMap", dark);
-            Shader.SetGlobalTexture("_Pictures", Resources.Load<Texture2DArray>("Baked/surfaces"));
             Shader.SetGlobalVector("_Wide", new Vector4(1, 1, 500, 5000));
             Shader.SetGlobalVector("_SunDir", new Vector3(0.45f, 0.62f, 0.64f).normalized);
             Shader.SetGlobalVector("_SunLight", new Vector3(1.9f, 1.6f, 1.25f));
@@ -218,7 +217,8 @@ namespace Gunfire
             const float fov = 27;
             float far = (high - low) / 2 / Mathf.Tan(fov * Mathf.Deg2Rad / 2);
             Begin(big, new Vector3(0, (low + high) / 2, far), Matrix4x4.Perspective(fov, r.width / r.height, 0.3f, 60));
-            Add(man, true);
+            // A look at the head from close by has no room for a weapon
+            Add(man, low < 0);
             Graphics.ExecuteCommandBuffer(list);
             on.Picture(big, r, new Rect(0, 0, 1, 1), Color.white);
         }
@@ -232,12 +232,13 @@ namespace Gunfire
                 Fresh(what);
                 shape = kit.ShapeOf(gun, skin);
                 paint = Gun(shape, skin);
+                t = 0;
             }
             t += Mathf.Min(0.1f, Time.unscaledDeltaTime);
             Room(r.width, r.height);
             float wide = r.width / r.height;
             Begin(big, new Vector3(0, 0, 4), Matrix4x4.Perspective(27, wide, 0.3f, 60));
-            Add(shape, paint, Vector3.zero, Quaternion.Euler(12, 0, 0) * Quaternion.Euler(0, 90 + (t * 0.6f + turn) * Mathf.Rad2Deg, 0), Mathf.Min(1.8f * wide, 2.6f) * 0.86f, 1.3f);
+            Add(shape, paint, Vector3.zero, Quaternion.Euler(12, 0, 0) * Quaternion.Euler(0, 90 + (t * 0.6f + turn) * Mathf.Rad2Deg, 0), Mathf.Min(1.55f * wide, 2.9f), 1.35f);
             Graphics.ExecuteCommandBuffer(list);
             on.Picture(big, r, new Rect(0, 0, 1, 1), Color.white);
         }

@@ -46,7 +46,10 @@ namespace Gunfire
             return inside(x, y, wide);
         }, bag.p != null ? r => Coins(ui.on, new(r.xMax, r.y + 32), bag.N("coins")) : null);
 
-        void Go(Action to) { said = ""; home.Go(to); }
+        void Go(Action to) => home.Go(to);
+
+        /// Another page has opened, so the last answer is no longer of interest.
+        public void Hush() => said = "";
 
         /// `at` is the right end of the number.
         static void Coins(Flat on, Vector2 at, int n, string plus = "")
@@ -71,8 +74,8 @@ namespace Gunfire
             return y + (count + across - 1) / across * (TileH + Gap);
         }
 
-        /// A skin with its picture and the colour of its rank. `note` stands in the corner, `below` under the name.
-        bool Tile(int n, Rect r, bool press = true, string note = "", string below = "")
+        /// A skin with its picture and the colour of its rank. `note` stands in the corner, `below` under the name, and a tick marks what is worn or owned.
+        bool Tile(int n, Rect r, bool press = true, string note = "", string below = "", bool ticked = false)
         {
             var on = ui.on;
             var q = bag.items[n];
@@ -88,7 +91,16 @@ namespace Gunfire
             on.Tight(Rubik, new(r.x + 10, r.y + 141), T(q.name), 17, r.width - 20, Paper);
             on.Tight(Rubik, new(r.x + 10, r.y + 163), below != "" ? below : What(q), 15, r.width - 20, below != "" ? Amber : Paper.With(0.65f));
             if (note != "") on.Text(Russo, new(r.xMax - 10, r.y + 27), note, 19, Amber, Side.Right);
+            if (ticked) Tick(on, new(r.x + 20, r.y + 20));
             return press && ui.Hit(r);
+        }
+
+        /// No font here has this sign.
+        static void Tick(Flat on, Vector2 at)
+        {
+            on.Circle(at, 13, Amber, default);
+            on.Line(at + new Vector2(-6.5f, 0), at + new Vector2(-1.5f, 5), 3.5f, Dark);
+            on.Line(at + new Vector2(-2, 5), at + new Vector2(6.5f, -5), 3.5f, Dark);
         }
 
         /// A case in the colours of its kind.
@@ -224,7 +236,7 @@ namespace Gunfire
             return Grid(mine.Count, x, y, wide, (k, r) =>
             {
                 int n = mine[k].num, have = bag.Have(n);
-                if (Tile(n, r, true, (have > 1 ? $"×{have} " : "") + (bag.Wearing(n) ? "✓" : ""))) Go(() => Detail(n, false));
+                if (Tile(n, r, true, have > 1 ? $"×{have}" : "", "", bag.Wearing(n))) Go(() => Detail(n, false));
             });
         });
 
@@ -235,7 +247,7 @@ namespace Gunfire
             void Head(string text) { ui.on.Text(Rubik, new(x, y + 22), text, 20, Amber); y += 34; }
             Head($"{T("Skins of the day")}. {T("New skins in {h} h", ("h", left))}");
             if (shopDay != bag.day) { shopDay = bag.day; today = bag.Shop(shopDay); }
-            y = Grid(today.Count, x, y, wide, (k, r) => { int n = today[k]; if (Tile(n, r, true, bag.Have(n) > 0 ? "✓" : "", T("{n} coins", ("n", bag.ranks[bag.items[n].rank].price)))) Go(() => Detail(n, true)); });
+            y = Grid(today.Count, x, y, wide, (k, r) => { int n = today[k]; if (Tile(n, r, true, "", T("{n} coins", ("n", bag.ranks[bag.items[n].rank].price)), bag.Have(n) > 0)) Go(() => Detail(n, true)); });
             Head(T("Cases"));
             y = Grid(bag.cases.Count, x, y, wide, (c, r) => { if (Case(c, r, T("{n} coins", ("n", bag.price)))) Go(() => Open(c, Shop)); });
             return y + ui.Note(x, y, wide, T("Coins only come from playing. Nothing here costs real money."));
@@ -247,6 +259,7 @@ namespace Gunfire
         void Show(Item q, Rect r)
         {
             var input = home.app.controls;
+            ui.on.Picture(Texture2D.whiteTexture, r, new Rect(0, 0, 1, 1), Color.Lerp(new Color(0.2f, 0.21f, 0.18f), bag.ranks[q.rank].color, 0.3f));
             if (input.holding && r.Contains(input.pointer)) stage.turn += input.drag.x * 0.012f;
             if (q.kind == "gun") { stage.Weapon(ui.on, r, q.gun, q.num + 1); return; }
             var gear = new int[3];
@@ -377,7 +390,8 @@ namespace Gunfire
             on.Sign(q.cls >= 0 ? "class" + q.cls : Signs.GetValueOrDefault(q.goal, "badge_star"), new(x + 32, y + 31), 36, Color.white);
             on.Tight(Rubik, new(x + 62, y + 29), T(Texts[q.goal], ("n", q.need), ("c", T(rules.classes[Mathf.Max(0, q.cls)].name))), 19, wide - 350, Paper);
             Bar(on, new Rect(x + 62, y + 40, wide - 350, 9), now / (float)q.need);
-            on.Text(Russo, new(x + wide - 200, y + 39), now >= q.need ? "✓" : $"{now}/{q.need}", 20, Amber, Side.Right, false);
+            if (now >= q.need) Tick(on, new(x + wide - 212, y + 31));
+            else on.Text(Russo, new(x + wide - 200, y + 39), $"{now}/{q.need}", 20, Amber, Side.Right, false);
             on.Text(Rubik, new(x + wide - 110, y + 38), $"+{q.xp} XP", 16, Paper.With(0.7f), Side.Right, false);
             Coins(on, new(x + wide - 14, y + 40), q.coins, "+");
             return y + 72;

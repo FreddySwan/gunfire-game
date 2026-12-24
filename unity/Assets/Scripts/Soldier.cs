@@ -48,6 +48,8 @@ namespace Gunfire
             public readonly List<Shape> guns = new();
             readonly Dictionary<string, int> shapes = new();
             public readonly List<Item> items;
+            /// All surfaces in one stack. It is held here, because what only shaders know of counts as unused between two matches.
+            readonly Texture2DArray pictures = Resources.Load<Texture2DArray>("Baked/surfaces");
             readonly List<string> patterns;
             public readonly Material mat;
 
@@ -67,6 +69,7 @@ namespace Gunfire
                 });
                 var r = Pack.D(d["reach"]);
                 (run, back, creep, sprint) = (Pack.F(r["run"]), Pack.F(r["back"]), Pack.F(r["creep"]), Pack.F(r["sprint"]));
+                Shader.SetGlobalTexture("_Pictures", pictures);
                 items = Item.Read(d["items"]);
                 patterns = Pack.L(d["patterns"]).ConvertAll(q => (string)q);
                 var raw = p.Bytes(d["poses"]);

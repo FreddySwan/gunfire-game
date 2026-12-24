@@ -56,7 +56,7 @@ namespace Gunfire
             else Go(null);
         }
 
-        public void Go(Action to) { page = to; ui.ToTop("page"); }
+        public void Go(Action to) { page = to; vault.Hush(); ui.ToTop("page"); }
 
         public void Frame(float dt, bool resized)
         {
@@ -67,7 +67,12 @@ namespace Gunfire
             if (photo) app.back.Picture(photo, all, Cover(photo, all), Color.white);
             else app.back.Box(all, new Color(0.078f, 0.094f, 0.066f));
             if (page == null) Front(map);
-            else page();
+            else
+            {
+                // The shade lies on the lower sheet, so that it does not cover the pictures of the page
+                app.back.Box(all, Night);
+                page();
+            }
         }
 
         string Picked() { int n = Pack.I(net.room["map"]); return n < 0 ? null : app.maps[n].id; }
