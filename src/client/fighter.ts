@@ -104,7 +104,7 @@ export class FighterView {
   set detail(n: number) { if (n === this.level) return; this.level = n; this.parts.skin.geometry = this.parts.lods[n]; if (this.gun) this.gun.far = n > 0; }
   get detail() { return this.level; }
   /** Behind a wall only the name shows. */
-  set hidden(on: boolean) { this.parts.root.visible = !on; }
+  set hidden(on: boolean) { this.parts.root.visible = !on; if (on) this.shadow.visible = false; }
   /** Simple graphics leave out the cast shadow. */
   set simple(on: boolean) { this.flat.visible = !on; }
 
