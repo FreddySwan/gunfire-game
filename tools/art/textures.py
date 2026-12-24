@@ -20,7 +20,10 @@ ATLAS = {
     'props1': ['utility_box_02/utility_box_02', 'exterior_aircon_unit/exterior_aircon_unit_rusted_01', 'industrial_wall_lamp/industrial_wall_lamp', 'metal_jerrycan_green/metal_jerrycan_green'],
     'props2': ['old_tyre/old_tyre', 'metal_trash_can/metal_trash_can_rust', 'wooden_crate_02/wooden_crate_02', 'portable_generator/portable_generator'],
     'props3': ['rollershutter_window_01/rollershutter_window_01', 'rollershutter_window_01/rollershutter_window_01_graffiti', 'ammo_box/ammo_box', 'small_lpg_tank/small_lpg_tank'],
+    'arms0': ['wooden_military_crate/wooden_military_crate', 'machete/machete', 'hatchet/hatchet', 'bolt_action_rifle_7_62/bolt_action_rifle_7_62_accesories'],
 }
+# Weapons that fill a picture of their own
+ALONE = {'arms1': 'service_pistol/service_pistol', 'arms2': 'bolt_action_rifle_7_62/bolt_action_rifle_7_62'}
 SKIES = {'harbour': 'table_mountain_1', 'bazaar': 'qwantani_dusk_2', 'glacier': 'snow_field', 'brine': 'wasteland_clouds', 'fair': 'rustig_koppie', 'peak': 'kloofendal_48d_partly_cloudy'}
 
 def read(p):
@@ -60,6 +63,9 @@ def gear(name):
     if name == 'leather': d = np.clip((d.astype(np.float32) - 165) * .55 + 165, 0, 255).astype(np.uint8)
     save(name, d, n)
 
+def alone(name):
+    m, b = ALONE[name].split('/'); save(name, *pack(*[read(f'{SRC}/model/{m}/textures/{b}_{x}_1k.jpg') for x in ('diff', 'nor_gl', 'arm')]))
+
 def made(name):
     """Gun metal and plastic: even finishes with wear, drawn here."""
     g = np.random.default_rng(4); S = 1024
@@ -68,8 +74,8 @@ def made(name):
     marks = np.zeros((S, S), np.float32)
     for _ in range(520 if name == 'steel' else 90):
         x, y = g.integers(0, S, 2); a = g.normal(0, .5) + (0 if g.random() < .7 else 1.2); l = g.exponential(45) + 6; cv2.line(marks, (int(x), int(y)), (int(x + l * np.cos(a)), int(y + l * np.sin(a))), float(g.uniform(.2, 1)), 1, cv2.LINE_AA)
-    if name == 'steel': tone = 160 + cloud(2.2) * 2.2 + cloud(60) * 5 + marks * 34; rough = .40 + cloud(34) * .045 + cloud(3) * .018 - marks * .1; high = cloud(1.6) * .35 + marks * -1.1
-    else: tone = 160 + cloud(3) * 2.4 + cloud(70) * 4 + marks * 16; rough = .62 + cloud(44) * .05 - marks * .06; high = np.clip(cloud(3.2), -1, 1.4) * 1.7
+    if name == 'steel': tone = 160 + cloud(2.2) * 2.2 + cloud(60) * 5 + marks * 34; rough = .40 + cloud(34) * .045 + cloud(3) * .018 - marks * .1; high = cloud(1.2) * .10 + marks * -.5
+    else: tone = 160 + cloud(3) * 2.4 + cloud(70) * 4 + marks * 16; rough = .62 + cloud(44) * .05 - marks * .06; high = np.clip(cloud(1.5), -1, 1.4) * .55
     n = np.dstack([rough.clip(.1, 1), .5 + cv2.Sobel(high, -1, 0, 1) * .03, .5 - cv2.Sobel(high, -1, 1, 0) * .03]); save(name, np.repeat(tone[..., None], 3, 2).clip(0, 255).astype(np.uint8), (n * 255).clip(0, 255).astype(np.uint8))
 
 def sky(name):
@@ -83,6 +89,6 @@ def sky(name):
 
 ONLY = sys.argv[3:]  # 'gear' leaves the maps alone
 with ThreadPoolExecutor(4) as ex:
-    jobs = [ex.submit(gear, g) for g in GEAR] + [ex.submit(made, m) for m in ('steel', 'polymer')]
-    if 'gear' not in ONLY: jobs += [ex.submit(tile, t) for t in TILES] + [ex.submit(atlas, a) for a in ATLAS] + [ex.submit(sky, s) for s in SKIES]
+    jobs = [ex.submit(gear, g) for g in GEAR] + [ex.submit(made, m) for m in ('steel', 'polymer')] + [ex.submit(atlas, 'arms0')] + [ex.submit(alone, a) for a in ALONE]
+    if 'gear' not in ONLY: jobs += [ex.submit(tile, t) for t in TILES] + [ex.submit(atlas, a) for a in ATLAS if a != 'arms0'] + [ex.submit(sky, s) for s in SKIES]
     for r in jobs: r.result()

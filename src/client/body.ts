@@ -1,4 +1,5 @@
 // Soldiers: one skinned figure per person, put together from a body, one of six heads and whatever is worn on it.
+import { loadGuns } from './guns.ts';
 import * as THREE from 'three';
 import menUrl from './assets/soldiers.gz?url';
 import clipsUrl from './assets/clips.gz?url';
@@ -17,7 +18,7 @@ export let stuff: Surfaces;
 export let clips: Clips;
 /** Has to be done before the first figure is made. */
 export async function loadMen() {
-  const [m, c] = await Promise.all([readPack<Men>(menUrl), unpack(clipsUrl)]); men = m; clips = new Clips(c); stuff = new Surfaces([...m.surfaces, 'steel', 'polymer', 'walnut']);
+  const [m, c, guns] = await Promise.all([readPack<Men>(menUrl), unpack(clipsUrl), loadGuns()]); men = m; clips = new Clips(c); stuff = new Surfaces([...m.surfaces, ...guns]);
 }
 
 const name = (role: Role) => (role === RAIDER ? 'raider' : 'warden');

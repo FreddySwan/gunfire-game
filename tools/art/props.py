@@ -13,17 +13,17 @@ def models(k):
     """Single models. `k` is the share of triangles: 1 near, less far away."""
     n = lambda t: max(40, int(t * k)); m = {}
     m['drum'] = load(M('Barrel_01'), n(620), 'props0', 0, metal=.25)
-    m['ammo'] = load(M('old_military_crate'), n(700), 'props0', 1)
-    m['chest'] = load(M('wooden_military_crate'), n(520), 'props0', 2)
+    m['ammo'] = load(M('old_military_crate'), n(1300), 'props0', 1, names=lambda s: s.endswith('_a') and not any(w in s for w in ('cloth', 'loop', 'latch'))); m['ammo'] = join([m['ammo'].at(-.46), m['ammo'].at(.46)])
+    m['chest'] = load(M('wooden_military_crate'), n(1700), 'props0', 2, names=lambda s: 'latch' not in s)
     m['barrier'] = load(M('concrete_road_barrier_02'), n(700), 'props0', 3, angle=60)
-    m['cabinet'] = load(M('utility_box_02'), n(500), 'props1', 0, metal=.2)
-    m['aircon'] = load(M('exterior_aircon_unit'), n(700), 'props1', 1, names=lambda s: 'rusted' in s, mats=lambda s: '02' not in s, metal=.3)
-    m['lamp'] = load(M('industrial_wall_lamp'), n(420), 'props1', 2, mats=lambda s: 'glass' not in s, metal=.4)
+    m['cabinet'] = load(M('utility_box_02'), n(1100), 'props1', 0, metal=.2)
+    m['aircon'] = load(M('exterior_aircon_unit'), n(1700), 'props1', 1, names=lambda s: 'rusted' in s, mats=lambda s: '02' not in s, metal=.3)
+    m['lamp'] = load(M('industrial_wall_lamp'), n(1100), 'props1', 2, mats=lambda s: 'glass' not in s, metal=.4)
     m['can'] = load(M('metal_jerrycan_green'), n(420), 'props1', 3, metal=.2)
     m['tyre'] = load(M('old_tyre'), n(420), 'props2', 0)
     m['bin'] = load(M('metal_trash_can'), n(500), 'props2', 1, names=lambda s: 'rust' in s, metal=.5)
     m['box'] = load(M('wooden_crate_02'), n(360), 'props2', 2)
-    m['generator'] = load(M('portable_generator'), n(1500), 'props2', 3, metal=.2)
+    m['generator'] = load(M('portable_generator'), n(3200), 'props2', 3, metal=.2)
     m['shutter'] = load(M('rollershutter_window_01'), n(300), 'props3', 0, names=lambda s: 'graffiti' not in s, metal=.2)
     m['tagged'] = load(M('rollershutter_window_01'), n(300), 'props3', 1, names=lambda s: 'graffiti' in s, metal=.2)
     m['tin'] = load(M('ammo_box'), n(260), 'props3', 2, metal=.3)
@@ -110,10 +110,11 @@ def build(k):
     return W
 
 OPEN = ('aircon', 'lamp', 'shutter', 'tagged')
+LOOSE = ('aircon', 'lamp', 'cabinet', 'chest', 'generator', 'box', 'bin', 'tin')  # Scans with single sheets that would lose visible sides
 W, best = {}, (1, 32) if sys.argv[1] == 'near' else (.22, 16)
 if sys.argv[1] in ('near', 'far'):  # Two runs side by side, then one that joins them
     W = build(best[0])
-    for n in W: W[n] = shade(W[n], best[1], 1.0, n not in OPEN, hide=.02)
+    for n in W: W[n] = shade(W[n], best[1], 1.0, n not in OPEN, hide=.02 if n not in LOOSE else 0)
     np.savez(f'{OUT}.{sys.argv[1]}.npz', **{f'{n}/{k}': v for n, q in W.items() for k, v in q.__dict__.items()})
 else:
     both = [np.load(f'{OUT}.{t}.npz') for t in ('near', 'far')]

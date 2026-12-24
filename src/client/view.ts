@@ -12,15 +12,15 @@ import { fly } from '../sim/world.ts';
 import { CASES, ITEMS, type Gear, type Item } from '../sim/items.ts';
 import { paintTime } from './paint.ts';
 import { LOOK_OVER, PLANT_SIDE, SHOW, THROW, clamp, lookOver, plantAt, ramp, disarmAt, showAt, tossAt, type P3 } from './anim.ts';
-import { castGeo, sentryModel } from './skills.ts';
+import { castThing, sentryModel } from './skills.ts';
 import { headMesh, makeArms, makeFighter, type Arms } from './body.ts';
 import { Gun } from './guns.ts';
 import { Sway, type Motion } from './sway.ts';
-import { LITE, TOUCH, SUN, lamp, shineBright, vinyl } from './look.ts';
+import { LITE, TOUCH, SUN, lamp, shineBright } from './look.ts';
 import { Air } from './smoke.ts';
 import { Post } from './post.ts';
 import { saveSettings, settings } from './input.ts';
-import { ammoGeo, beaconGeo, caseGeo, crateGeo, nadeGeo } from './models.ts';
+import { beacon, nade, thing } from './models.ts';
 
 export { FighterView, type Pose } from './fighter.ts';
 
@@ -75,9 +75,9 @@ export class Stage {
     this.setMap(MAPS[0]);
     this.blob = new THREE.MeshBasicMaterial({ map: blobTex(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 });
     this.air = LITE ? null : new Air(this.scene); this.fx = new Fx(this.scene); this.fx.map = this.map;
-    this.bomb = new THREE.Mesh(beaconGeo(), vinyl); this.bomb.visible = false; this.scene.add(this.bomb);
+    this.bomb = beacon(); this.bomb.visible = false; this.scene.add(this.bomb);
     this.beam = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 9, 8, 1, true).translate(0, 4.5, 0), new THREE.MeshBasicMaterial({ color: '#e9a92c', transparent: true, opacity: 0.4, depthWrite: false })); this.beam.visible = false; this.scene.add(this.beam);
-    this.fill = new THREE.HemisphereLight('#eaf6ff', '#a08a68', lite ? 2.4 : 0.7); this.key = new THREE.DirectionalLight(this.sunColor, 3); this.handBox = new THREE.Mesh(beaconGeo(), vinyl); this.handBox.visible = false; if (!LITE) { this.flare = new THREE.PointLight('#ffb25c', 0, 3, 1.6); this.hands.add(this.flare); } this.hands.add(this.fill, this.key, this.handRoot, this.handBox); this.dress();
+    this.fill = new THREE.HemisphereLight('#eaf6ff', '#a08a68', lite ? 2.4 : 0.7); this.key = new THREE.DirectionalLight(this.sunColor, 3); this.handBox = beacon(); this.handBox.visible = false; if (!LITE) { this.flare = new THREE.PointLight('#ffb25c', 0, 3, 1.6); this.hands.add(this.flare); } this.hands.add(this.fill, this.key, this.handRoot, this.handBox); this.dress();
     this.resize(); addEventListener('resize', () => this.resize());
   }
   setMap(m: GameMap) {
@@ -92,7 +92,7 @@ export class Stage {
       });
     }
     const { group, fog, cover, sun, sky, details, props, surfaces } = buildLevel(m, this.renderer); this.map = m; this.props = props; this.surfaces = surfaces; this.sunLight = sun; this.sky = sky; this.details = details; this.shadowsAt(m.w, m.h, true); this.cover = cover; cover.sync(m); this.level = group; if (this.fx) { this.fx.map = m; this.fx.clean(); }
-    this.boxes = m.ammoSpots.map(([x, z], i) => { const b = new THREE.Mesh(ammoGeo(), vinyl); b.position.set(x, m.floorAt(x, z), z); b.rotation.y = i * 1.3; group.add(b); return b; }); this.clear = fog; this.scene.add(group);
+    this.boxes = m.ammoSpots.map(([x, z], i) => { const b = thing('ammo'); b.position.set(x, m.floorAt(x, z), z); b.rotation.y = i * 1.3; group.add(b); return b; }); this.clear = fog; this.scene.add(group);
     this.renderer.shadowMap.needsUpdate = true; this.cold = true; this.setFog(false); this.dress();
   }
   /** Light of the map on everything that stands in it, and on the weapon in the player's hands. */
@@ -200,8 +200,8 @@ export class Stage {
     this.free = Math.min(1, this.free + dt / (this.casting ? SHOW : THROW)); const act = this.free < 1 ? (this.casting ? showAt : tossAt)(this.free, home) : null, off = act?.on ?? 0, run = Math.min(1.3, this.rush);
     this.aimed += ((zoom > 1 && reload <= 0 ? 1 : 0) - this.aimed) * ease(13, dt);
     // Reload and work bring the hands to the middle of the view. Aiming lines the sights up just below the crosshair.
-    const a = this.aimed, busy = r.tilt, on = work >= 0; this.handWork += ((on ? 1 : 0) - this.handWork) * ease(9, dt); this.handWorkT = on ? this.handWorkT + dt : 0;
-    const w = this.handWork, calm = 1 - a * 0.8, tall = g.def.exit[1] > 0 ? 1 : 0, base: P3 = [(narrow ? 0.14 : 0.25) * (1 - a), -0.25 + 0.03 * a - tall * (0.045 + 0.15 * busy), -0.56 + 0.06 * a];
+    const a = this.aimed, busy = r.tilt; g.through = a > 0.6; const on = work >= 0; this.handWork += ((on ? 1 : 0) - this.handWork) * ease(9, dt); this.handWorkT = on ? this.handWorkT + dt : 0;
+    const w = this.handWork, calm = 1 - a * 0.8, tall = g.def.exit[1] > 0 ? 1 : 0, base: P3 = [(narrow ? 0.115 : 0.185) * (1 - a), -0.19 * (1 - a) - (g.def.sight + 0.004) * a - tall * (0.045 + 0.15 * busy), -0.43 + 0.11 * a];
     const hit = g.def.melee ? blow : 0, step = 0.011 * calm * (1 + 1.6 * run);
     this.handRoot.position.set(base[0] + v.stepX * step + v.turn * 0.045 * calm - hit * way.side * (narrow ? 0.12 : 0.26) - busy * (narrow ? 0.05 : 0.12) + twist * 0.012 * calm + off * 0.05 - over.up * (narrow ? 0.02 : 0.13),
       base[1] + busy * 0.035 + r.tap * 0.03 + v.stepY * 0.014 * calm * (1 + 0.7 * run) - v.tilt * 0.03 * calm - v.lift * 0.0045 * calm - away * 0.34 + hit * (0.13 - way.down * 0.06) - run * 0.05 - w * 0.7 - off * 0.05 + over.up * 0.07 + Math.sin(this.breath * 1.9) * 0.003 * (1 - a * 0.6),
@@ -225,18 +225,18 @@ export class Stage {
   /** The weapon that is still being put away, its ammunition, and how far down it is. */
   private handWeapon = -1; private handAmmo = 1; private lowered = 0; private side = 1; private looked = 9;
   /** What the left hand throws or shows, and how far along that is. */
-  private item = new THREE.Mesh(undefined, vinyl); private free = 1; private casting = false; private small = 1;
-  private take(geo: THREE.BufferGeometry, show: boolean) { this.item.geometry = geo; this.casting = show; this.free = 0; if (!this.item.parent) this.hands.add(this.item); }
-  handsToss(kind: number) { this.take(nadeGeo(kind), false); this.small = 0.5; }
-  private shown = new Map<number, THREE.BufferGeometry>();
+  private item = new THREE.Mesh(); private free = 1; private casting = false; private small = 1;
+  private take(m: THREE.Mesh, show: boolean) { this.item.geometry = m.geometry; this.item.material = m.material; this.casting = show; this.free = 0; if (!this.item.parent) this.hands.add(this.item); }
+  handsToss(kind: number) { this.take(nade(kind), false); this.small = 0.5; }
+  private shown = new Map<number, THREE.Mesh>();
   /** The gesture that goes with the skill of a class. */
-  handsCast(cls: number) { if (cls < 1 || cls > 3) { this.sway.kick.shot(0.7); return; } let g = this.shown.get(cls); if (!g) this.shown.set(cls, (g = castGeo(cls))); this.take(g, cls === 3); this.small = 1; }
+  handsCast(cls: number) { if (cls < 1 || cls > 3) { this.sway.kick.shot(0.7); return; } let g = this.shown.get(cls); if (!g) this.shown.set(cls, (g = castThing(cls))); this.take(g, cls === 3); this.small = 1; }
   /** Turns the weapon over to look at it. */
   handsLook() { if (this.looked > LOOK_OVER) this.looked = 0; }
   handsFire(size: number) { this.looked = Math.max(this.looked, LOOK_OVER - 0.2); this.side = Math.random() * 2 - 1; if (!this.handGun?.def.melee) { this.sway.kick.shot(size); this.sway.twist.shot(size); } this.handGun?.fire(); if (this.flare && this.handGun && !this.handGun.def.melee) { this.flare.intensity = 2.2; this.flare.position.set(0, 0.09, this.handGun.muzzle * 0.8).applyMatrix4(this.handRoot.matrix); } }
   /** A point on the first-person weapon, in the world. */
   private handWorld(p: P3) { return new THREE.Vector3(...p).applyMatrix4(this.handRoot.matrixWorld).applyQuaternion(this.cam.quaternion).add(this.cam.position); }
-  handMuzzleWorld() { return this.handWorld([0, 0.06, this.handGun?.muzzle ?? -0.5]); }
+  handMuzzleWorld() { return this.handWorld([0, this.handGun?.def.bore ?? 0.06, this.handGun?.muzzle ?? -0.5]); }
 
   items(boxes: number[], crates: number[][], jars: number[][], bomb: { s: string; x: number; y: number; z: number; t: number }, dt: number) {
     this.time += dt;
@@ -245,10 +245,10 @@ export class Stage {
     sync(this.crates, new Set(crates.map((c) => c[0]))); sync(this.jars, new Set(jars.map((c) => c[0])));
     for (const [id, x, z, y] of crates) {
       let g = this.crates.get(id);
-      if (!g) { g = new THREE.Group(); g.add(new THREE.Mesh(crateGeo(), vinyl)); const chute = new THREE.Mesh(new THREE.SphereGeometry(0.95, 14, 6, 0, 6.29, 0, 1.4), new THREE.MeshLambertMaterial({ color: '#7b8257', side: THREE.DoubleSide })); chute.position.y = 1.55; g.add(chute); this.crates.set(id, g); this.scene.add(g); }
+      if (!g) { g = new THREE.Group(); g.add(thing('supply')); const chute = new THREE.Mesh(new THREE.SphereGeometry(0.95, 14, 6, 0, 6.29, 0, 1.4), new THREE.MeshLambertMaterial({ color: '#5d6246', side: THREE.DoubleSide })); chute.position.y = 1.55; g.add(chute); this.crates.set(id, g); this.scene.add(g); }
       g.children[1].visible = y > 0; g.position.set(x, this.map.floorAt(x, z) + (y > 0 ? y : 0.1 + Math.sin(this.time * 2.5 + id) * 0.08), z); g.rotation.y = this.time * 0.9 + id;
     }
-    for (const [id, x, y, z, kind] of jars) { let m = this.jars.get(id); if (!m) { m = new THREE.Mesh(nadeGeo(kind ?? 0), vinyl); this.jars.set(id, m); this.scene.add(m); m.position.set(x, y, z); } m.position.lerp(new THREE.Vector3(x, y, z), ease(30, dt)); m.rotation.x += dt * 9; m.rotation.z += dt * 5; }
+    for (const [id, x, y, z, kind] of jars) { let m = this.jars.get(id); if (!m) { m = nade(kind ?? 0); this.jars.set(id, m); this.scene.add(m); m.position.set(x, y, z); } m.position.lerp(new THREE.Vector3(x, y, z), ease(30, dt)); m.rotation.x += dt * 9; m.rotation.z += dt * 5; }
     const on = bomb.s === 'dropped' || bomb.s === 'planted'; this.beam.visible = on; this.bomb.visible = on || bomb.s === 'menu';
     if (bomb.s === 'menu') this.bomb.rotation.y = Math.PI + 0.35; if (this.bomb.visible) { this.bomb.position.set(bomb.x, bomb.y, bomb.z); const p = bomb.s === 'planted' ? 1 + Math.max(0, Math.sin(this.time * (9 + (BOOM_TIME - bomb.t) * 0.35))) * 0.13 : 1; this.bomb.scale.set(1.2 / Math.sqrt(p), 1.2 * p, 1.2 / Math.sqrt(p)); this.beam.position.copy(this.bomb.position); }
   }
@@ -349,8 +349,8 @@ export class Thumbs {
   face(look: Look, role: Role) {
     return this.shoot(`f${role}${look}`, () => headMesh(role, look), () => { this.cam.position.set(0.30, 0.10, -0.86); this.cam.lookAt(0, 0.045, -0.02); });
   }
-  box(c: number) { return this.shoot(`c${c}`, () => new THREE.Mesh(caseGeo(CASES[c].colors[0], CASES[c].colors[1]), vinyl), () => { this.cam.position.set(1.7, 1.55, -2.75); this.cam.lookAt(0, 0.42, 0); }); }
-  nade(kind: number) { return this.shoot(`n${kind}`, () => new THREE.Mesh(nadeGeo(kind), vinyl), () => { this.cam.position.set(0.92, 0.4, -0.66); this.cam.lookAt(0, 0.03, 0); }); }
+  box(c: number) { return this.shoot(`c${c}`, () => thing('case', CASES[c].colors), () => { this.cam.position.set(1.7, 1.55, -2.75); this.cam.lookAt(0, 0.42, 0); }); }
+  nade(kind: number) { return this.shoot(`n${kind}`, () => nade(kind), () => { this.cam.position.set(0.92, 0.4, -0.66); this.cam.lookAt(0, 0.03, 0); }); }
   sentry() { return this.shoot('sentry', sentryModel, () => { this.cam.position.set(1.9, 1.3, -2.5); this.cam.lookAt(0, 0.44, -0.08); }); }
   /** Gives the graphics memory back before a match. Finished pictures stay. */
   rest() { this.r?.dispose(); this.r?.forceContextLoss(); this.r = null; this.cv = Object.assign(document.createElement('canvas'), { width: 280, height: 140 }); }

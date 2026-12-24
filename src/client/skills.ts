@@ -1,32 +1,18 @@
 // What the skills of the classes look like in the world: sentry guns, healing zones, shields and the recon pulse.
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { SQUAD_SIZE, SCAN_RANGE, SENTRY, SKILLS, ENGINEER, MEDIC } from '../sim/config.ts';
 import { FLAG, type FighterRow, type Snap } from '../sim/protocol.ts';
 import { angDiff } from '../sim/world.ts';
 import { ramp } from './anim.ts';
-import { Build } from './build.ts';
 import type { Fx } from './fx.ts';
-import { glow, lamp as shine, vinyl } from './look.ts';
-import { AMBER, BONE, GUN, INK, OLIVE, STEEL } from './palette.ts';
+import { lamp as shine } from './look.ts';
+import { thing } from './models.ts';
 
 const H = Math.PI / 2, OWN = '#6fe08a', FOE = '#ff4a2e', BLUE = '#7fd0ff';
 
-/** Three legs and a post. The head turns on top of it, at SENTRY.eye. */
-const legs = () => {
-  const b = new Build(); b.pipe(0.001, 0.001, 0.001, INK, [0, 0, 0]);
-  b.tube(0.05, 0.07, 0.3, GUN, [0, 0.42, 0]); b.tube(0.085, 0.085, 0.05, STEEL, [0, 0.56, 0], {}, 18); b.tube(0.1, 0.09, 0.08, OLIVE, [0, 0.29, 0], {}, 12);
-  for (let k = 0; k < 3; k++) { const a = k * 2.094 + H, x = Math.cos(a), z = Math.sin(a); b.soft(0.05, 0.36, 0.05, OLIVE, [x * 0.19, 0.17, z * 0.19], { r: [z * 0.75, 0, -x * -0.75] }, 0.016); b.soft(0.12, 0.04, 0.12, INK, [x * 0.32, 0.02, z * 0.32], { r: [0, -a, 0] }, 0.016); b.ball(0.03, STEEL, [x * 0.1, 0.3, z * 0.1], {}, 8); }
-  return b.geo();
-};
-const head = () => {
-  const b = new Build(); b.soft(0.24, 0.2, 0.32, OLIVE, [0, 0.05, 0.03], {}, 0.04); b.soft(0.26, 0.06, 0.26, GUN, [0, -0.04, 0.03], {}, 0.02); b.soft(0.18, 0.05, 0.2, GUN, [0, 0.165, 0.05], {}, 0.02);
-  // Armour plate in front with a gap for the barrels, an ammunition box on the side
-  for (const s of [-1, 1]) b.soft(0.1, 0.27, 0.035, OLIVE, [s * 0.135, 0.06, -0.17], { r: [0, s * 0.35, 0] }, 0.012); b.soft(0.12, 0.17, 0.2, GUN, [0.18, 0.02, 0.05], {}, 0.02); for (let k = 0; k < 3; k++) b.box(0.004, 0.012, 0.12, BONE, [0.242, 0.05 - k * 0.03, 0.05]);
-  for (const s of [-1, 1]) b.box(0.004, 0.035, 0.13, AMBER, [s * 0.121, 0.11, 0.03]); for (const s of [-1, 1]) for (let k = 0; k < 3; k++) b.box(0.005, 0.036, 0.018, INK, [s * 0.121, 0.11, -0.01 + k * 0.04], { r: [0.5, 0, 0] });
-  b.tube(0.006, 0.008, 0.22, INK, [-0.07, 0.29, 0.12], {}, 6); return b.geo();
-};
-const guns = () => { const b = new Build(); for (const s of [-1, 1]) { b.pipe(0.022, 0.022, 0.36, STEEL, [s * 0.042, 0.05, -0.3], 12); b.pipe(0.032, 0.032, 0.08, GUN, [s * 0.042, 0.05, -0.47], 12); b.pipe(0.017, 0.017, 0.004, INK, [s * 0.042, 0.05, -0.511], 10); } b.soft(0.15, 0.08, 0.08, GUN, [0, 0.05, -0.18], {}, 0.02); return b.geo(); };
-const lamp = (c: string) => { const b = new Build(); b.ball(0.028, c, [0, 0.21, 0.05], {}, 10); b.box(0.1, 0.018, 0.006, c, [0, 0.145, -0.135]); return b.geo(); };
+/** A light on the head that tells whose sentry it is. */
+const lampShape = () => mergeGeometries([new THREE.SphereGeometry(0.022, 12, 8).translate(0, 0.175, 0.06), new THREE.BoxGeometry(0.1, 0.014, 0.004).translate(0, 0.118, -0.117)]);
 
 interface Post { g: THREE.Group; head: THREE.Group; guns: THREE.Mesh; yaw: number; age: number; kick: number; hp: number; smoke: number }
 interface Pulse { g: THREE.Group; t: number; ring: THREE.MeshBasicMaterial; wall: THREE.MeshBasicMaterial }
@@ -40,14 +26,13 @@ void main(){ float f = pow(1. - abs(dot(normalize(vN), normalize(vE))), 2.2), a 
 
 export class Gadgets {
   private posts = new Map<number, Post>(); private zones = new Map<number, THREE.Group>(); private shells: (THREE.Mesh | null)[] = Array(SQUAD_SIZE * 2).fill(null); private strong = Array(SQUAD_SIZE * 2).fill(0); private pulses: Pulse[] = [];
-  private geo = { legs: legs(), head: head(), guns: guns(), own: lamp(OWN), foe: lamp(FOE) }; private t = 0;
+  private lamp = lampShape(); private lit = [OWN, FOE].map((color) => shine(new THREE.MeshBasicMaterial({ color }), 2.6)); private t = 0;
   private shape = new THREE.SphereGeometry(1, 28, 20).scale(0.72, 1.08, 0.72);
   private disc = new THREE.CircleGeometry(1, 40).rotateX(-H); private edge = new THREE.RingGeometry(0.93, 1, 48).rotateX(-H); private cross: THREE.BufferGeometry;
   private mats = [OWN, FOE].map((color) => ({ disc: new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.16, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 }), edge: shine(new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.85, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 }), 2), cross: shine(new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.8 }), 2) }));
-  private kit: THREE.BufferGeometry;
 
   constructor(private scene: THREE.Scene, private fx: Fx) {
-    const c = new Build(); c.box(0.09, 0.27, 0.05, '#fff', [0, 0, 0]); c.box(0.27, 0.09, 0.05, '#fff', [0, 0, 0]); this.cross = c.geo(); this.kit = medkit();
+    this.cross = mergeGeometries([new THREE.BoxGeometry(0.035, 0.12, 0.012), new THREE.BoxGeometry(0.12, 0.035, 0.012)]);
     for (let i = 0; i < 2; i++) {
       const mat = (opacity: number) => new THREE.MeshBasicMaterial({ color: BLUE, transparent: true, opacity, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, fog: false }), ring = mat(0.8), wall = mat(0.25), g = new THREE.Group();
       g.add(new THREE.Mesh(new THREE.RingGeometry(0.955, 1, 72).rotateX(-H), ring), new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 72, 1, true).translate(0, 0.5, 0), wall)); g.visible = false; scene.add(g); this.pulses.push({ g, t: 9, ring, wall });
@@ -71,7 +56,7 @@ export class Gadgets {
     for (const [id, p] of this.posts) if (!seen.has(id)) { this.scene.remove(p.g); this.posts.delete(id); }
     for (const [id, by, x, y, z, yaw, hp] of s.tu) {
       let p = this.posts.get(id); const own = (by < SQUAD_SIZE ? 0 : 1) === squad;
-      if (!p) { const g = new THREE.Group(), h = new THREE.Group(), gun = new THREE.Mesh(this.geo.guns, vinyl); h.position.y = SENTRY.eye - 0.05; h.add(new THREE.Mesh(this.geo.head, vinyl), gun, new THREE.Mesh(own ? this.geo.own : this.geo.foe, glow)); g.add(new THREE.Mesh(this.geo.legs, vinyl), h); g.traverse((o) => { o.castShadow = true; }); g.position.set(x, y, z); this.scene.add(g); p = { g, head: h, guns: gun, yaw, age: 0, kick: 0, hp, smoke: 0 }; this.posts.set(id, p); }
+      if (!p) { const g = new THREE.Group(), h = new THREE.Group(), gun = thing('sentryguns'); h.position.y = SENTRY.eye - 0.05; h.add(thing('sentryhead'), gun, new THREE.Mesh(this.lamp, this.lit[own ? 0 : 1])); g.add(thing('sentrylegs'), h); g.traverse((o) => { o.castShadow = true; }); g.position.set(x, y, z); this.scene.add(g); p = { g, head: h, guns: gun, yaw, age: 0, kick: 0, hp, smoke: 0 }; this.posts.set(id, p); }
       // Unfolds from the ground: the legs first, then the head.
       p.age += dt; p.kick *= Math.exp(-dt * 16); p.yaw += angDiff(yaw, p.yaw) * (1 - Math.exp(-dt * 14)); p.hp = hp; const up = ramp(p.age, 0, 0.28), out = ramp(p.age, 0.22, 0.6);
       p.g.scale.set(0.5 + 0.5 * up, 0.15 + 0.85 * up, 0.5 + 0.5 * up); p.head.scale.setScalar(0.25 + 0.75 * out); p.head.rotation.set(0.7 * (1 - out) + p.kick * 0.03, p.yaw + (1 - out) * 3 + Math.sin(this.t * 1.3 + id) * 0.02, 0); p.guns.position.z = 0.24 * (1 - out) + p.kick * 0.05;
@@ -92,7 +77,7 @@ export class Gadgets {
     for (const [id, g] of this.zones) if (!list.some((z) => z[0] === id)) { this.scene.remove(g); this.zones.delete(id); }
     for (const [id, , x, y, z, r, left, by] of list) {
       let g = this.zones.get(id);
-      if (!g) { const m = this.mats[(by < SQUAD_SIZE ? 0 : 1) === squad ? 0 : 1]; g = new THREE.Group(); g.position.set(x, y + 0.03, z); g.add(new THREE.Mesh(this.disc, m.disc), new THREE.Mesh(this.edge, m.edge), new THREE.Mesh(this.edge, m.edge), new THREE.Mesh(this.kit, vinyl)); for (let n = 0; n < 9; n++) g.add(new THREE.Mesh(this.cross, m.cross)); this.zones.set(id, g); this.scene.add(g); }
+      if (!g) { const m = this.mats[(by < SQUAD_SIZE ? 0 : 1) === squad ? 0 : 1]; g = new THREE.Group(); g.position.set(x, y + 0.03, z); g.add(new THREE.Mesh(this.disc, m.disc), new THREE.Mesh(this.edge, m.edge), new THREE.Mesh(this.edge, m.edge), thing('medkit')); for (let n = 0; n < 9; n++) g.add(new THREE.Mesh(this.cross, m.cross)); this.zones.set(id, g); this.scene.add(g); }
       const age = SKILLS[MEDIC].time - left, k = ramp(age, 0, 0.35) * ramp(left, 0, 0.4), beat = (this.t * 0.7) % 1;
       g.children[0].scale.setScalar(r * k); g.children[1].scale.setScalar(r * k); g.children[2].scale.setScalar(Math.max(0.01, r * k * beat)); g.children[2].position.y = 0.004; g.children[3].scale.setScalar(k * 1.1);
       for (let n = 0; n < 9; n++) { const c = g.children[4 + n], q = (this.t * 0.45 + n * 0.37) % 1, a = n * 2.4, d = r * (0.25 + 0.65 * ((n * 0.37) % 1)); c.position.set(Math.cos(a) * d, 0.2 + q * 1.9, Math.sin(a) * d); c.rotation.y = this.t * 1.4 + n; c.scale.setScalar(Math.max(0.01, k * Math.sin(q * Math.PI) * 0.85)); }
@@ -101,13 +86,9 @@ export class Gadgets {
   clean() { for (const p of this.posts.values()) this.scene.remove(p.g); for (const g of this.zones.values()) this.scene.remove(g); this.posts.clear(); this.zones.clear(); for (const m of this.shells) if (m) m.visible = false; this.strong.fill(0); for (const p of this.pulses) { p.t = 9; p.g.visible = false; } }
 }
 
-export const sentryModel = () => { const g = new THREE.Group(), h = new THREE.Group(); h.position.y = SENTRY.eye - 0.05; h.add(new THREE.Mesh(head(), vinyl), new THREE.Mesh(guns(), vinyl), new THREE.Mesh(lamp(OWN), glow)); g.add(new THREE.Mesh(legs(), vinyl), h); return g; };
-function medkit() { const b = new Build(); b.soft(0.34, 0.2, 0.24, BONE, [0, 0.1, 0], {}, 0.03); b.box(0.35, 0.02, 0.25, GUN, [0, 0.13, 0]); b.soft(0.12, 0.03, 0.03, INK, [0, 0.225, 0], {}, 0.01); for (const s of [-1, 1]) { b.box(0.11, 0.035, 0.004, '#3f8f5a', [0, 0.08, s * 0.122]); b.box(0.035, 0.11, 0.004, '#3f8f5a', [0, 0.08, s * 0.122]); } b.box(0.14, 0.004, 0.05, '#3f8f5a', [0.08, 0.202, 0.05]); return b.geo(); }
+export const sentryModel = () => { const g = new THREE.Group(), h = new THREE.Group(); h.position.y = SENTRY.eye - 0.05; h.add(thing('sentryhead'), thing('sentryguns'), new THREE.Mesh(lampShape(), new THREE.MeshBasicMaterial({ color: OWN }))); g.add(thing('sentrylegs'), h); return g; };
 /** What the left hand holds in first person while a skill starts, by class. */
-export const castGeo = (cls: number) => {
-  if (cls === MEDIC) return medkit().scale(0.55, 0.55, 0.55).translate(0, -0.03, 0);
-  const b = new Build();
-  if (cls === ENGINEER) { b.soft(0.17, 0.11, 0.14, OLIVE, [0, 0.05, 0], {}, 0.02); b.soft(0.18, 0.03, 0.15, GUN, [0, 0.05, 0], {}, 0.01); for (const s of [-1, 1]) b.pipe(0.011, 0.011, 0.1, STEEL, [s * 0.025, 0.07, -0.1], 8); b.ball(0.012, OWN, [0, 0.115, 0], {}, 8); return b.geo(); }
-  // Tablet with the picture of the recon pulse
-  b.soft(0.19, 0.13, 0.018, GUN, [0, 0.07, 0], {}, 0.008); b.box(0.165, 0.105, 0.004, '#12303a', [0, 0.07, 0.009]); for (const r of [0.018, 0.034, 0.049]) b.ring(r, 0.0016, BLUE, [0, 0.07, 0.0115]); b.box(0.1, 0.002, 0.003, BLUE, [0, 0.07, 0.0115]); b.box(0.002, 0.1, 0.003, BLUE, [0, 0.07, 0.0115]); for (const [x, y] of [[0.02, 0.095], [-0.03, 0.06], [0.036, 0.05]]) b.ball(0.005, FOE, [x, y, 0.012], {}, 6); return b.geo();
+export const castThing = (cls: number) => {
+  if (cls === MEDIC) { const m = thing('medkit'); m.geometry = m.geometry.clone().scale(0.55, 0.55, 0.55).translate(0, -0.03, 0); return m; }
+  return thing(cls === ENGINEER ? 'sentrybox' : 'tablet');
 };

@@ -6,7 +6,7 @@ import { clamp, plantAt, ramp, disarmAt, type P3 } from './anim.ts';
 import { bonesOf, clips, gripAt, limb, makeFighter, reachFor, type Limb, type Rigged } from './body.ts';
 import { LITTER, type Fx } from './fx.ts';
 import { GOLDEN, Gun } from './guns.ts';
-import { shapeOfBeacon } from './models.ts';
+import { beacon } from './models.ts';
 import { COUNT, J, Mix, UP } from './motion.ts';
 import { SUN } from './look.ts';
 import { ease } from './rig.ts';
@@ -218,7 +218,7 @@ export class FighterView {
 
       // --- Beacon ---
       const carried = job && plant; const show = p.carrier || (!!carried && p.using);
-      if (show && !this.pack) { this.pack = shapeOfBeacon(); this.parts.root.add(this.pack); }
+      if (show && !this.pack) { this.pack = beacon(); this.parts.root.add(this.pack); }
       if (this.pack) {
         this.pack.visible = show;
         if (carried) { this.pack.position.set(job.box[0], job.box[1] + hipAt[1], job.box[2]); this.pack.rotation.set(0, job.spin, 0); this.pack.scale.setScalar(0.85 + 0.35 * ramp(this.workK, 0.12, 0.36)); }

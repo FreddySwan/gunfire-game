@@ -38,7 +38,7 @@ vec3 pPattern(vec3 s, out float light){
 }`;
 
 /** What a figure or a weapon is dyed with: main colour, trim, two more for the pattern, its size, and the way fades run. */
-export interface Dye { kind: number; a: string; b: string; c: string; d: string; scale: number; axis: THREE.Vector4; cloth: boolean }
+export interface Dye { kind: number; a: string; b: string; c: string; d: string; scale: number; axis: THREE.Vector4; cloth: boolean; bare?: boolean; shine?: boolean }
 const CAMO = PATTERNS.length;
 /** Cloth of both sides: the ground, two larger shapes and small flecks. */
 const SUITS = [['#8f7350', '#77603f', '#544630', '#ab9470'], ['#4b545c', '#3d464d', '#2a3035', '#68737b']];
@@ -53,10 +53,12 @@ export const dyeOf = (p: Paint): Dye => ({ kind: PATTERNS.indexOf(p.p), a: p.c[0
 
 const made = new Map<string, THREE.Material>();
 export function gearMaterial(p: Dye) {
-  const key = `${p.kind}${p.a}${p.b}${p.c}${p.scale}${p.cloth}`, old = made.get(key); if (old) return old;
+  const key = `${p.kind}${p.a}${p.b}${p.c}${p.scale}${p.cloth}${p.bare}${p.shine}`, old = made.get(key); if (old) return old;
   // Neutral pictures are lightened, so that the colours of the models are what is seen
   const lift = new Float32Array(24).fill(1); for (const n of ['cloth', 'cordura', 'knit', 'leather', 'steel', 'polymer']) if (stuff.names.includes(n)) lift[stuff.layer(n)] = 2.63;
-  const own = { sa: { value: stuff.a }, sn: { value: stuff.n }, lift: { value: lift }, pA: { value: new THREE.Color(p.a) }, pB: { value: new THREE.Color(p.b) }, pC: { value: new THREE.Color(p.c) }, pD: { value: new THREE.Color(p.d) }, pKind: { value: p.kind }, pScale: { value: p.scale }, pTime: time, pAxis: { value: p.axis } };
+  // Scanned weapons are dark by themselves: a skin shows as strongly on them as on the others
+  const even = lift.slice(); for (const n of ['arms0', 'arms1', 'arms2']) if (stuff.names.includes(n)) even[stuff.layer(n)] = 9;
+  const own = { even: { value: even }, sa: { value: stuff.a }, sn: { value: stuff.n }, lift: { value: lift }, pA: { value: new THREE.Color(p.a) }, pB: { value: new THREE.Color(p.b) }, pC: { value: new THREE.Color(p.c) }, pD: { value: new THREE.Color(p.d) }, pKind: { value: p.kind }, pScale: { value: p.scale }, pTime: time, pAxis: { value: p.axis } };
   const m = LITE ? new THREE.MeshLambertMaterial() : new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0 });
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, own);
@@ -64,18 +66,18 @@ export function gearMaterial(p: Dye) {
       attribute vec4 mat; attribute vec4 tint; varying vec2 vSt; flat varying float vLay; varying vec4 vMat; varying vec3 vTint; flat varying float vPaint; varying vec3 vSpot;`)
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSpot = position; vSt = uv; vLay = mat.x; vMat = vec4(0., mat.yzw / 255.); vTint = tint.rgb / 100.; vPaint = tint.a;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-      precision highp sampler2DArray; uniform sampler2DArray sa; uniform sampler2DArray sn; uniform float lift[24]; varying vec2 vSt; flat varying float vLay; varying vec4 vMat; varying vec3 vTint; ${HEAD}`)
+      precision highp sampler2DArray; uniform sampler2DArray sa; uniform sampler2DArray sn; uniform float lift[24]; uniform float even[24]; varying vec2 vSt; flat varying float vLay; varying vec4 vMat; varying vec3 vTint; ${HEAD}`)
       .replace('#include <normal_pars_fragment>', `#include <normal_pars_fragment>\n${LITE ? '' : BUMP}`)
       .replace('#include <map_fragment>', `vec3 seen = texture(sa, vec3(vSt, vLay)).rgb * lift[int(vLay + .5)]; float pLight = 0.; vec3 pCol = vec3(0.);
       ${p.cloth ? `if (vPaint > .5) { pCol = pPattern(vSpot, pLight); ${p.kind === CAMO ? 'if (vPaint > 1.5) pCol *= .84;' : 'if (vPaint > 1.5) { pCol = pB * (.85 + .3 * pNoise(vSpot * 9.)); pLight = 0.; }'} diffuseColor.rgb = pCol * seen; } else diffuseColor.rgb = vTint * seen;`
-        : 'if (vPaint > 1.5) diffuseColor.rgb = pB * seen * vTint; else if (vPaint > .5) { pCol = pPattern(vSpot, pLight); diffuseColor.rgb = pCol * seen * vTint; } else diffuseColor.rgb = vTint * seen;'}
+        : p.bare ? 'diffuseColor.rgb = vTint * seen;' : 'if (vPaint > .5) { vec3 own = texture(sa, vec3(vSt, vLay)).rgb; seen = vec3(min(1.6, dot(own, vec3(.33)) * even[int(vLay + .5)])); }\n if (vPaint > 1.5) diffuseColor.rgb = pB * seen * vTint; else if (vPaint > .5) { pCol = pPattern(vSpot, pLight); diffuseColor.rgb = pCol * seen * vTint; } else diffuseColor.rgb = vTint * seen;'}
       // Dust gathers low down on people, and deep folds stay dark
       ${p.cloth ? 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.15, .125, .09), smoothstep(.40, .02, vSpot.y) * .22 * (.4 + .9 * pNoise(vSpot * 14.)) * step(.02, vSpot.y));' : ''}`)
       .replace('#include <roughnessmap_fragment>', 'vec3 bumps = texture(sn, vec3(vSt, vLay)).rgb; float roughnessFactor = clamp(bumps.b, .06, 1.);')
-      .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vMat.y;')
+      .replace('#include <metalnessmap_fragment>', `float metalnessFactor = vMat.y;${p.shine ? 'if (vPaint > .5) { metalnessFactor = 1.; roughnessFactor *= .6; }' : ''}`)
       .replace('#include <normal_fragment_maps>', LITE ? '' : '#include <normal_fragment_maps>\n normal = bump(normal, vSt, (bumps.rg * 2. - 1.) * .9);')
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += vTint * vMat.w * 9. + pCol * pLight;')
       .replace('#include <aomap_fragment>', LITE ? 'reflectedLight.indirectDiffuse *= .35 + .65 * vMat.z; reflectedLight.directDiffuse *= .5 + .5 * vMat.z;' : `reflectedLight.directDiffuse *= .35 + .65 * smoothstep(0., .6, vMat.z);${INDOORS.replace('AO', 'vMat.z')}`);
   };
-  m.customProgramCacheKey = () => `gear${p.cloth}${p.kind === CAMO}`; made.set(key, m); return m;
+  m.customProgramCacheKey = () => `gear${p.cloth}${p.kind === CAMO}${p.bare}${p.shine}`; made.set(key, m); return m;
 }

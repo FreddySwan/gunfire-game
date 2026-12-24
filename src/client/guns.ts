@@ -1,62 +1,65 @@
 // Weapons in somebody's hands: parts that move, and rounds that disappear as they are fired.
 import * as THREE from 'three';
 import { ITEMS, type Paint } from '../sim/items.ts';
-import { Build } from './build.ts';
-import { glow, vinyl } from './look.ts';
+import { stuff } from './body.ts';
+import { readPack, type Pack, type Shape } from './kit.ts';
 import { BLOWS, reloadAt, swingAt, type P3, type Reload } from './anim.ts';
-import { DEFS, INK, PAINT, type Def, type Shell } from './arsenal.ts';
+import { DEFS, PAINT, type Def, type Shell } from './arsenal.ts';
+import { dyeOf, gearMaterial } from './paint.ts';
+import url from './assets/guns.gz?url';
 
-const GOLD: Paint = { p: 'solid', c: ['#ffc928', '#fff2b0', '#ffc928'] };
+const GOLD: Paint = { p: 'solid', c: ['#ffc23a', '#c98a1c', '#ffc23a'] }, AS_IT_IS: Paint = { p: 'solid', c: ['#ffffff', '#ffffff', '#ffffff'] };
 /** Skin number for the golden weapon a card or crate can give. It always shows, so others are warned. */
 export const GOLDEN = -1;
 
-const PIPS = 5, PIP = ['#ff4a36', '#ffb02e', '#8df06a', '#8df06a', '#8df06a'];
-/** Geometry of steps that can be hidden from the end: `cut[n]` is how much to draw for the first n. */
-interface Steps { geo: THREE.BufferGeometry; cut: number[] }
-function steps(n: number, make: (b: Build, i: number) => void): Steps {
-  const b = new Build(), cut = [0]; for (let i = 0; i < n; i++) { make(b, i); cut.push(b.count); }
-  return { geo: b.geo(), cut };
+let pack: Pack & { cuts: Record<string, number[]> };
+/** Loads the models. Call it once, before the first weapon is made. Returns the surfaces they need. */
+export async function loadGuns() { pack = await readPack<{ cuts: Record<string, number[]> }>(url); return pack.surfaces; }
+/** A model with its surfaces found in the stack. */
+export function geometryOf(s: Shape, surfaces: string[]) {
+  const g = new THREE.BufferGeometry(), mat = s.mat.slice(); for (let i = 0; i < mat.length; i += 4) mat[i] = stuff.layer(surfaces[mat[i]]);
+  g.setAttribute('position', new THREE.BufferAttribute(s.position, 3)); g.setAttribute('normal', new THREE.BufferAttribute(s.normal, 4, true)); g.setAttribute('uv', new THREE.BufferAttribute(s.uv, 2));
+  g.setAttribute('mat', new THREE.BufferAttribute(mat, 4)); g.setAttribute('tint', new THREE.BufferAttribute(s.tint, 4)); g.setIndex(new THREE.BufferAttribute(s.index, 1)); g.computeBoundingSphere(); return g;
 }
-interface Model { body: THREE.BufferGeometry; far: THREE.BufferGeometry; clip: THREE.BufferGeometry; bolt: THREE.BufferGeometry | null; rounds: Steps; pips: Steps }
+interface Model { body: THREE.BufferGeometry[]; clip: THREE.BufferGeometry[]; bolt: THREE.BufferGeometry | null; rounds: THREE.BufferGeometry | null; glass: THREE.BufferGeometry | null; cut: number[] }
 const models = new Map<string, Model>();
 function model(id: string): Model {
   let q = models.get(id); if (q) return q;
-  const d = DEFS[id], make = (f: (b: Build, m: string, t: string) => void, coarse = false) => { const b = new Build(); b.coarse = coarse; b.main = '#3b3e41'; b.trims = ['#26282a']; f(b, b.main, b.trims[0]); return b.geo(); }, [x, y, z] = d.pips;
-  q = {
-    body: make((b, m, t) => { d.body(b, m, t); if (!d.melee) b.soft(0.04, 0.02, PIPS * 0.019 + 0.012, INK, [x, y - 0.008, z], {}, 0.006); }), far: make((b, m, t) => { d.body(b, m, t); d.bolt?.(b, m, t); }, true), clip: make(d.clip), bolt: d.bolt ? make(d.bolt) : null, rounds: steps(d.n || 1, d.melee ? (b) => b.box(0.004, 0.004, 0.004, INK, [0, 0, 0]) : d.round),
-    pips: steps(PIPS, (b, i) => b.box(0.026, 0.008, 0.013, PIP[i], [x, y + 0.003, z + ((PIPS - 1) / 2 - i) * 0.019])),
-  };
-  models.set(id, q); return q;
+  const of = (part: string) => (pack.models[`${id}-${part}`] ?? []).map((s) => geometryOf(s, pack.surfaces));
+  q = { body: of('body'), clip: of('clip'), bolt: of('bolt')[0] ?? null, rounds: of('round')[0] ?? null, glass: of('glass')[0] ?? null, cut: pack.cuts[id] ?? [0] }; models.set(id, q); return q;
 }
+/** Anything else from the same file, coarser when seen from far away. */
+export const modelOf = (name: string, far = false) => { const b = model(name).body; return b[far ? 1 : 0] ?? b[0]; };
 /** Same vertices, its own number of them to draw. */
-const own = (g: THREE.BufferGeometry) => { const q = new THREE.BufferGeometry(); for (const [k, a] of Object.entries(g.attributes)) q.setAttribute(k, a); q.boundingSphere = g.boundingSphere; return q; };
+const own = (g: THREE.BufferGeometry) => { const q = new THREE.BufferGeometry(); for (const [k, a] of Object.entries(g.attributes)) q.setAttribute(k, a); q.setIndex(g.index); q.boundingSphere = g.boundingSphere; return q; };
 
 /** One weapon in somebody's hands. */
 export class Gun {
   readonly mesh = new THREE.Group(); readonly muzzle: number; readonly def: Def;
-  private clip = new THREE.Group(); private body: THREE.Mesh; private bolt: THREE.Mesh | null = null; private away = false; private rounds: THREE.Mesh; private pips: THREE.Mesh; private m: Model;
-  private cycle = 9; private turn = 0; private shown = -1; private lit = -1; private was = 0; private thrown = true;
+  private clip = new THREE.Group(); private body: THREE.Mesh; private box: THREE.Mesh | null = null; private bolt: THREE.Mesh | null = null; private glass: THREE.Mesh | null = null; private away = false; private rounds: THREE.Mesh | null = null; private m: Model;
+  private cycle = 9; private turn = 0; private shown = -1; private was = 0; private thrown = true;
   /** Called when an empty case flies out, and when the old magazine drops. */
   onShell: ((kind: Shell) => void) | null = null; onDrop: ((clip: THREE.Object3D) => void) | null = null;
 
   constructor(id: string, skin = 0) {
     // Some skins of the melee weapon change its shape.
-    id = ITEMS[skin - 1]?.shape ?? id; this.def = DEFS[id]; this.m = model(id); this.muzzle = this.def.muzzle;
-    const [a, t] = PAINT[id] ?? PAINT.wrench, paint = vinyl; void a; void t; void GOLD;
-    this.rounds = new THREE.Mesh(own(this.m.rounds.geo), vinyl); this.pips = new THREE.Mesh(own(this.m.pips.geo), glow);
-    this.clip.add(new THREE.Mesh(this.m.clip, paint)); (this.def.fixed ? this.mesh : this.clip).add(this.rounds); this.clip.visible = !this.def.loose;
-    this.mesh.add(this.body = new THREE.Mesh(this.m.body, paint), this.clip, this.pips);
-    if (this.m.bolt) this.mesh.add(this.bolt = new THREE.Mesh(this.m.bolt, paint));
+    const item = ITEMS[skin - 1]; id = item?.shape ?? id; this.def = DEFS[id]; this.m = model(id); this.muzzle = this.def.muzzle;
+    const [a, t] = PAINT[id] ?? [], dye = dyeOf(skin === GOLDEN ? GOLD : item?.paint ?? (a ? { p: 'solid', c: [a, t, a] } : AS_IT_IS)); dye.bare = !a && skin !== GOLDEN && !item?.paint; dye.shine = skin === GOLDEN; const paint = gearMaterial(dye), mesh = (g: THREE.BufferGeometry) => new THREE.Mesh(g, paint);
+    if (this.m.rounds) { this.rounds = mesh(own(this.m.rounds)); (this.def.fixed ? this.mesh : this.clip).add(this.rounds); }
+    if (this.m.clip.length) this.clip.add(this.box = mesh(this.m.clip[0])); this.clip.visible = !this.def.loose;
+    this.mesh.add(this.body = mesh(this.m.body[0]), this.clip); if (this.m.bolt) this.mesh.add(this.bolt = mesh(this.m.bolt));
+    if (this.m.glass) this.mesh.add(this.glass = mesh(this.m.glass));
     this.fill(1);
   }
-  /** How many rounds and lights show for a share of the magazine. Never empty while one round is left. */
+  /** How many rounds show for a share of the magazine. Never empty while one round is left. */
   fill(share: number) {
-    const n = Math.min(this.def.n, Math.ceil(share * this.def.n - 1e-6)), l = Math.min(PIPS, Math.ceil(share * PIPS - 1e-6));
-    if (n !== this.shown) { this.shown = n; this.rounds.geometry.setDrawRange(0, this.m.rounds.cut[n]); this.rounds.visible = n > 0; }
-    if (l !== this.lit) { this.lit = l; this.pips.geometry.setDrawRange(0, this.m.pips.cut[l]); this.pips.visible = l > 0 && !this.away && !this.def.melee; }
+    if (!this.rounds) return; const all = this.m.cut.length - 1, n = Math.min(all, Math.ceil(share * all - 1e-6));
+    if (n !== this.shown) { this.shown = n; this.rounds.geometry.setDrawRange(0, this.m.cut[n]); this.rounds.visible = n > 0 && !this.away; }
   }
-  /** Far away the small parts are left out. */
-  set far(on: boolean) { if (on === this.away) return; this.away = on; this.body.geometry = on ? this.m.far : this.m.body; if (this.bolt) this.bolt.visible = !on; this.pips.visible = !on && this.lit > 0 && !this.def.melee; }
+  /** Seen from some way off, with fewer details and without the small parts. */
+  set far(on: boolean) { if (on === this.away) return; this.away = on; this.body.geometry = this.m.body[on ? 1 : 0] ?? this.m.body[0]; if (this.box) this.box.geometry = this.m.clip[on ? 1 : 0] ?? this.m.clip[0]; if (this.rounds) this.rounds.visible = !on && this.shown > 0; }
+  /** Looking through the sight: nothing in it is in the way. */
+  set through(on: boolean) { if (this.glass) this.glass.visible = !on; }
   private shots = 0; private dry = true;
   fire() { this.shots++; this.cycle = 0; this.thrown = false; }
   /** How far into a blow a melee weapon is, 0 for the others. */
@@ -77,8 +80,8 @@ export class Gun {
       else this.bolt.position.z = back;
     }
     if (reload > 0.2 && this.was <= 0.2 && !d.loose && this.onDrop) {
-      const old = this.clip.clone(), n = this.clip.children.indexOf(this.rounds);
-      if (n >= 0) { const g = own(this.m.rounds.geo); g.setDrawRange(0, this.m.rounds.cut[this.shown]); (old.children[n] as THREE.Mesh).geometry = g; }
+      const old = this.clip.clone(), n = this.rounds ? this.clip.children.indexOf(this.rounds) : -1;
+      if (n >= 0) { const g = own(this.m.rounds!); g.setDrawRange(0, this.m.cut[this.shown]); (old.children[n] as THREE.Mesh).geometry = g; }
       this.onDrop(old);
     }
     this.was = reload;
@@ -89,6 +92,6 @@ export class Gun {
   }
   /** Where cases leave, in the weapon's own space. */
   get port(): P3 { return this.def.port ?? [0, 0, 0]; }
-  dispose() { this.rounds.geometry.dispose(); this.pips.geometry.dispose(); }
+  dispose() { this.rounds?.geometry.dispose(); }
 }
 export type { Shell };
