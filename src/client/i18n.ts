@@ -156,6 +156,7 @@ export const UK: Record<string, string> = {
   "Your level, coins and skins are kept in an account.": "Рівень, монети та скіни зберігаються в акаунті.",
   "Coins only come from playing. Nothing here costs real money.": "Монети можна лише заробити в грі. Реальних грошей тут нічого не коштує.",
   "Tap to skip": "Торкнися, щоб пропустити",
+  "Version {s}": "Версія {s}", "Show frames per second": "Показувати кадри за секунду", "{n} fps": "{n} к/с",
   "Simple graphics for older phones": "Проста графіка для старіших телефонів",
   "Aim:": "Прицілювання:",
   "stand still or walk slowly for tight shots. Running and long bursts spread them, and every weapon kicks differently.": "стій або йди повільно, щоб влучати точно. Біг і довгі черги розкидають кулі, а віддача в кожної зброї своя.",

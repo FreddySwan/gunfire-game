@@ -19,7 +19,7 @@ import { paintWith, watchLoading } from './kit.ts';
 import { loadScenery } from './level.ts';
 import * as THREE from 'three';
 import logo from './logo.svg?raw';
-import { LITE } from './look.ts';
+import { LITE, TOUCH } from './look.ts';
 import { SQUAD_SIZE, SKILLS, CLASSES, ASSAULT, BY_NADE, BY_SENTRY, BODY_TOP, CLOAK_NEAR, HEAVY, MEDIC, SENTRY, SNIPER, loadTime, BTN, EYE, GRAVITY, HEAD_R, NADES, NADE_BITS, SLOT_BITS, SWITCH_TIME, HEAD_Y, LOOK, MATCH_TIME, SCORE_GOAL, TICK, WEAPONS, cleanLook, lookSize, ZONES, type Look, type Role } from '../sim/config.ts';
 import { dress, ITEMS, readProfile, type Gear, type Profile, type Reward, type Tally } from '../sim/items.ts';
 import { CELL, LARGEST, MAPS, RANDOM_MAP, type GameMap } from '../sim/map.ts';
@@ -36,6 +36,7 @@ import { collect, detect, getLang, setLang, t as tr, type Lang } from './i18n.ts
 import { Input, saveSettings, settings } from './input.ts';
 import { setMood, setMusic, sting } from './music.ts';
 import { strideOf } from './gait.ts';
+import { lookForUpdate, outdated, version } from './fresh.ts';
 import { onlineLink, soloLink, type Link } from './net.ts';
 import { drawMe, drawProfile, hideLevelUp, myPerson, openCard, setupProfile } from './profile.ts';
 import { did, drawMissionCount, drawProgress, matchStart, setupProgress } from './progress.ts';
@@ -308,20 +309,29 @@ function dropViews() { stage.fx.clean(); gadgets.clean(); hits.clean(); stage.pa
 
 stage.onTired = () => toast(tr('This device is slow, so the next match will use simple graphics.'));
 stage.fx.onClink = (x, z) => { if (playing) audio.play('shell', { x, z }); };
-let last = now();
+let last = now(), frames = 0, hudWait = 0; const walled: boolean[] = [];
+/** Milliseconds that a frame takes to prepare. A weak device that needs too long for 60 a second shows an even 30, which looks smoother than a rate that jumps. */
+let work = 8, half = false, shownAt = 0, counted = 0, since = 0, busy = 0, worst = 0;
 function frame(ts = performance.now()) {
   requestAnimationFrame(frame);
+  if (half && playing && ts - shownAt < 30) return; shownAt = ts;
+  const began = performance.now(); draw(ts); const took = performance.now() - began; busy += took; worst = Math.max(worst, took); if (!LITE || !playing || !snap) return;
+  work += (took - work) * 0.04; if (half ? work < 8 : work > 13) stage.half = half = !half;
+}
+/** Counts the frames of a second for the corner of the screen, with the usual and the longest time in milliseconds that the processor needed for one. Few frames with short times mean that the graphics card is what holds a device back. */
+function count(ts: number) { counted++; if (ts - since < 1000) return; if (ts - since < 3000) hud.rate(settings.stats ? Math.round((counted * 1000) / (ts - since)) : 0, Math.round(busy / counted), Math.round(worst)); counted = busy = worst = 0; since = ts; }
+function draw(ts: number) {
   // The browser's frame time is steadier than reading the clock here.
   const t = ts / 1000, dt = Math.max(0, Math.min(0.1, t - last)); last = t;
   if (playing && !snap && link?.solo) link.tick();
   // Between the start of a match and its first update the match's map is already in place. The menu scene would swap it out.
   if (playing && !snap) return;
   if (!playing || !snap) { setMood('menu'); menuScene(t, dt); return; }
-  stage.pace(dt);
+  stage.pace(dt); count(ts);
 
   setMood(mood(snap));
   // The playback clock runs at an even pace and is only nudged towards the server's.
-  const want = t + offset - (link!.solo ? TICK : every * TICK + Math.max(0.02, Math.min(0.16, late * 1.3 + 0.01))); clock += dt;
+  const want = t + offset - (!link!.far ? TICK : every * TICK + Math.max(0.02, Math.min(0.16, late * 1.3 + 0.01))); clock += dt;
   clock = Math.abs(want - clock) > 0.25 ? want : clock + (want - clock) * ease(2.5, dt);
   const rt = clock, rows = sample(rt), s = snap, alive = (s.f[you][8] & FLAG.alive) !== 0;
   if (wasAlive && !alive) { watch = you; outAt = t; } wasAlive = alive;
@@ -382,15 +392,18 @@ function frame(ts = performance.now()) {
   stage.cam.updateMatrixWorld();
   lastAim = alive ? aim(rows, eye) : null;
 
-  const mine = you < SQUAD_SIZE;
+  const mine = you < SQUAD_SIZE, viewYaw = eyes >= 0 ? f[4] : spYaw; frames++;
   for (const r of rows) {
     const i = r[0]; let v = views[i];
     if (!v) { v = views[i] = new FighterView(roleOf(i), looks[i], stage.blob, gears[i]); v.fx = stage.fx; v.simple = LITE; stage.scene.add(v.group); if ((i < SQUAD_SIZE) === mine && i !== you) v.setTag(hud.names[i], humans[i] ? '#ffe27a' : '#b9ffd0'); }
+    // Phones move the joints of others less often: every third frame out of sight, every second one further away.
+    if (LITE || TOUCH) { const c = stage.cam.position, x = r[1] - c.x, z = r[3] - c.z, behind = x * -Math.sin(viewYaw) + z * -Math.cos(viewYaw) < -2; v.every = i === you || i === focus ? 1 : behind || walled[i] ? 3 : LITE && v.detail > 1 ? 2 : 1; }
     v.update({ ...pose(r), even: other && i === focus }, dt);
     // Zooming in brings the details back.
     const away = Math.hypot(r[1] - stage.cam.position.x, r[3] - stage.cam.position.z) / zoom; v.detail = away > (LITE ? 14 : 30) ? 2 : away > (LITE ? 5 : 9) ? 1 : 0;
     v.group.visible = !(i === you && alive && firstPerson()) && i !== eyes && !(r[8] & FLAG.cloak && (i < SQUAD_SIZE) !== mine);
-    v.hidden = i !== you && stage.covered(r[1], r[2], r[3]);
+    if (!(LITE || TOUCH) || (i + frames) % 3 === 0) walled[i] = i !== you && stage.covered(r[1], r[2], r[3]);
+    v.hidden = walled[i];
     // Running can be heard. Walking slowly cannot.
     if (i !== you && r[8] & FLAG.alive && r[8] & FLAG.ground && s.ph === 'live') { if (steps[i] !== v.footfalls) { steps[i] = v.footfalls; if (v.pace > 3.4 && !(r[8] & FLAG.cloak)) audio.play('foot', at(i)); } }
   }
@@ -407,7 +420,7 @@ function frame(ts = performance.now()) {
   // The picture loses its colour while the player is out, and the edges redden when little health is left.
   stage.grey += ((alive || s.ph !== 'live' ? 0 : 0.75) - stage.grey) * ease(4, dt); stage.hurt += ((alive ? Math.max(0, 1 - s.f[you][6] / (CLASSES[s.me.cls].hp * 0.35)) : 0) - stage.hurt) * ease(6, dt);
   stage.render(showHands || eyes >= 0, dt); deploy.frame(s, you); drawSkill(s.me, alive);
-  hud.frame(s, dt, other ? f[4] : yaw, { x: f[1], z: f[3] }, you);
+  if ((hudWait += dt) > (LITE ? 0.06 : TOUCH ? 0.03 : 0)) { hud.frame(s, hudWait, other ? f[4] : yaw, { x: f[1], z: f[3] }, you); hudWait = 0; }
   hud.ring(s.ph === 'ready' ? 0 : loaded, reloadLeft);
   // The gap in the crosshair is the real shot spread, projected onto the screen.
   const wide = eyes >= 0 ? spreadOf(WEAPONS[f[9]], Math.hypot(vx, vz), onGround, false, 0, f[8] & FLAG.crouch ? 1 : 0) : spreadOf(w, Math.hypot(body.vx, body.vz), body.ground, input.zoom, heat, body.crouch); gap += (3 + (Math.tan(wide) / Math.tan((stage.cam.fov * Math.PI) / 360)) * innerHeight * 0.5 - gap) * ease(16, dt);
@@ -486,7 +499,7 @@ function startPlay() { stage.warm(); inMatch(true, map.name, LITE);
   show(''); $('hud').hidden = false; $('feed').replaceChildren(); input.clear(); input.active = true; viewLabel();
 }
 function stopPlay() { playing = false; inMatch(false); snap = null; input.active = false; input.clear(); dropViews(); $('hud').hidden = true; deploy.close(); document.exitPointerLock?.(); }
-function toMenu() { if (settings.lite !== LITE) return location.reload(); link?.close(); link = null; stopPlay(); hideLevelUp(); $('detail').hidden = true; drawMe(); show('menu'); try { history.replaceState(null, '', location.pathname); } catch { /* framed page */ } }
+function toMenu() { if (settings.lite !== LITE || outdated()) return location.reload(); link?.close(); link = null; stopPlay(); hideLevelUp(); $('detail').hidden = true; drawMe(); show('menu'); try { history.replaceState(null, '', location.pathname); } catch { /* framed page */ } }
 const viewLabel = () => { const first = watching ? watchFirst() : settings.first; $('b-view').textContent = tr(first ? '3rd' : '1st'); $('b-view').setAttribute('aria-label', tr(first ? 'Switch to third person' : 'Switch to first person')); hud.watchView(watchFirst()); };
 function seg(id: string, v: number, on: (v: number) => void, enabled = true) { for (const b of $(id).querySelectorAll('button')) { b.classList.toggle('on', +b.dataset.v! === v); b.setAttribute('aria-pressed', String(+b.dataset.v! === v)); b.disabled = !enabled; b.onclick = () => on(+b.dataset.v!); } }
 const pickLevel = (v: number) => { settings.level = v; saveSettings(); seg('level', v, pickLevel); };
@@ -498,7 +511,7 @@ const myName = () => { if (account.name) return account.name; settings.name = na
 function full() { audio.wake(); if (input.touch) document.documentElement.requestFullscreen?.().then(() => (screen.orientation as unknown as { lock?: (o: string) => Promise<void> }).lock?.('landscape')).catch(() => {}); }
 function solo(squad: 0 | 1) {
   full(); link?.close(); link = null; beginBots();
-  const paid = async (m: Tally) => { paying = true; const from = link, q = await endBots(m); if (link === from && !$('board').hidden) showReward(q.r, q.p, q.error ? 'The reward could not be saved.' : ''); }; const l: ServerMsg[] = []; let ready = false; const k = soloLink(myName(), squad, settings.level, settings.map, settings.look, (m) => (ready ? onMsg(m) : l.push(m)), myGear(), myPerson(), paid); link = k; ready = true; l.forEach(onMsg); }
+  const paid = async (m: Tally) => { paying = true; const from = link, q = await endBots(m); if (link === from && !$('board').hidden) showReward(q.r, q.p, q.error ? 'The reward could not be saved.' : ''); }; const l: ServerMsg[] = []; let ready = false; const k = soloLink({ name: myName(), squad, level: settings.level, map: settings.map, look: settings.look, gear: myGear(), person: myPerson() }, LITE, (m) => (ready ? onMsg(m) : l.push(m)), paid); link = k; ready = true; l.forEach(onMsg); }
 function online(code: string | null) {
   full(); $('err').textContent = tr('Connecting'); link?.close();
   link = onlineLink(myName(), code, settings.look, myPerson().badge, onMsg, (s) => { if (s === 'retry') toast(tr('Connection lost. Reconnecting')); if (s === 'lost') { toMenu(); $('err').textContent = tr('Could not reach the server.'); } });
@@ -571,14 +584,17 @@ hud.onPerson = (i) => { audio.play('click'); if (hud.people[i]) openCard(hud.peo
 const sens = $<HTMLInputElement>('sens'), auto = $<HTMLInputElement>('auto'), mute = $<HTMLInputElement>('mute'), musicV = $<HTMLInputElement>('musicv'), sfxV = $<HTMLInputElement>('sfxv');
 const sound = () => { audio.setVolume(settings.sfx, settings.mute); setMusic(settings.mute ? 0 : settings.music); };
 musicV.value = String(settings.music); sfxV.value = String(settings.sfx); musicV.oninput = () => { settings.music = +musicV.value; saveSettings(); audio.wake(); sound(); }; sfxV.oninput = () => { settings.sfx = +sfxV.value; saveSettings(); sound(); }; sfxV.onchange = () => { audio.wake(); audio.play('coin'); };
-sens.value = String(settings.sens); auto.checked = settings.auto; mute.checked = settings.mute; const lite = $<HTMLInputElement>('lite'); lite.checked = settings.lite; lite.onchange = () => { settings.lite = lite.checked; settings.fancy = true; saveSettings(); if (!playing) location.reload(); }; sound();
+sens.value = String(settings.sens); auto.checked = settings.auto; mute.checked = settings.mute; const stats = $<HTMLInputElement>('fpson'); stats.checked = settings.stats; stats.onchange = () => { settings.stats = stats.checked; saveSettings(); if (!settings.stats) hud.rate(0); }; const lite = $<HTMLInputElement>('lite'); lite.checked = settings.lite; lite.onchange = () => { settings.lite = lite.checked; settings.fancy = true; saveSettings(); if (!playing) location.reload(); }; sound();
 sens.oninput = () => { settings.sens = +sens.value; saveSettings(); }; auto.onchange = () => { settings.auto = auto.checked; saveSettings(); }; mute.onchange = () => { settings.mute = mute.checked; saveSettings(); sound(); };
 input.onDigit = (i) => { if (deploy.open) deploy.digit(i); else if (i < 3) input.slot = i; else hud.pickNade(i - 3); }; input.onDeploy = () => deploy.go(); deploy.onGo = (at) => { link?.send({ t: 'deploy', at }); if (!input.touch) input.lock(); }; input.onLook = () => stage.handsLook(); input.onSwap = () => { if (snap) input.slot = nextSlot(snap.me); }; input.onNade = (i) => hud.pickNade(i); hud.onNade = (i) => { input.nade = i; }; hud.onSlot = (i) => { input.slot = i; };
 input.onView = hud.onWatchView = () => { if (watching) settings.watchFirst = !watchFirst(); else settings.first = !settings.first; saveSettings(); viewLabel(); };
 // Whoever was shooting or running a moment ago does not mean to switch.
 input.onWatch = (step) => { if (now() - outAt > 0.8) switchMate(step); }; hud.onWatch = switchMate;
 input.onScore = (on) => { showScore = on; if (!on && playing && snap?.ph !== 'done') $('board').hidden = true; };
-document.addEventListener('visibilitychange', () => { if (document.hidden) input.clear(); audio.rest(document.hidden); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) input.clear(); audio.rest(document.hidden); if (!document.hidden) renew(); });
+/** Loads a newer version of the game, but never in the middle of something. A match in progress waits for the way back to the menu. */
+const renew = () => void lookForUpdate().then((on) => { if (on && !playing && !link && !$('menu').hidden && document.activeElement?.tagName !== 'INPUT') location.reload(); });
+setInterval(() => { if (!document.hidden) renew(); }, 5 * 60_000);
 // Browsers allow sound only after the first touch, so the music starts with it.
 for (const k of ['pointerup', 'keydown']) addEventListener(k, () => audio.wake(), { capture: true, passive: true });
 for (const k of ['touchmove', 'gesturestart', 'dblclick']) document.addEventListener(k, (e) => { if (!(e.target as HTMLElement).closest?.('.screen')) e.preventDefault(); }, { passive: false });
@@ -593,7 +609,7 @@ function fillMaps() {
   s.replaceChildren(...ORDER.map((i) => new Option(MAPS[i] ? tr(MAPS[i].name) : tr('Random map'), String(i)))); s.value = v; drawMapPick();
 }
 $<HTMLSelectElement>('mapsel2').onchange = (e) => link?.send({ t: 'map', map: +(e.target as HTMLSelectElement).value });
-function language(l: Lang) { setLang(l); $('lang').textContent = l === 'uk' ? 'EN' : 'УК'; $('lang').setAttribute('aria-label', l === 'uk' ? 'English' : 'Українська'); $('lang').lang = l === 'uk' ? 'en' : 'uk'; fillMaps(); viewLabel(); drawClass(); login?.relabel(); drawWallet(); drawMe(); }
+function language(l: Lang) { setLang(l); $('lang').textContent = l === 'uk' ? 'EN' : 'УК'; $('lang').setAttribute('aria-label', l === 'uk' ? 'English' : 'Українська'); $('lang').lang = l === 'uk' ? 'en' : 'uk'; $('version').textContent = version ? tr('Version {s}', { s: version }) : ''; fillMaps(); viewLabel(); drawClass(); login?.relabel(); drawWallet(); drawMe(); }
 collect(document.body); language(settings.lang || detect());
 $('logo').innerHTML = logo;
 $('lang').onclick = () => { settings.lang = getLang() === 'uk' ? 'en' : 'uk'; saveSettings(); $('err').textContent = ''; language(settings.lang); };
