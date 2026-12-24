@@ -2,6 +2,7 @@
 // Simple graphics keep the cheap ones.
 import * as THREE from 'three';
 import { settings } from './input.ts';
+import './rescue.ts';
 
 /** Simple graphics. Materials are made once, so a change needs a fresh page. */
 export const LITE = settings.lite;

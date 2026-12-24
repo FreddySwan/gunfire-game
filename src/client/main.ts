@@ -14,7 +14,7 @@ import './skill.css';
 import './deploy.css';
 import { drawSkill } from './skill.ts';
 import { loadMen } from './body.ts';
-import { watchLoading } from './kit.ts';
+import { paintWith, watchLoading } from './kit.ts';
 import { loadScenery } from './level.ts';
 import * as THREE from 'three';
 import logo from './logo.svg?raw';
@@ -38,18 +38,20 @@ import { strideOf } from './gait.ts';
 import { onlineLink, soloLink, type Link } from './net.ts';
 import { drawMe, drawProfile, hideLevelUp, myPerson, openCard, setupProfile } from './profile.ts';
 import { did, drawMissionCount, drawProgress, matchStart, setupProgress } from './progress.ts';
+import { fell, inMatch, watchCard } from './rescue.ts';
 import { ease } from './rig.ts';
 import { Steady, nextSeat } from './spectate.ts';
 import { heft } from './sway.ts';
 import { drawWallet, setupVault, showReward } from './vault.ts';
 import { SEATED } from './anim.ts';
 import { Gadgets } from './skills.ts';
-import { FighterView, STAND, Stage, Thumbs, type Pose } from './view.ts';
+import { FighterView, STAND, Stage, Thumbs, makeRenderer, type Pose } from './view.ts';
 import { beginBots, doAct, endBots, myGear, owned, setWallet, wallet } from './wallet.ts';
 
 const loading = $('load'); let far = 0; watchLoading((k) => { far = Math.max(far, k); loading.querySelector('i')!.style.width = `${far * 100}%`; });
+const renderer = makeRenderer($<HTMLCanvasElement>('view')); paintWith(renderer);
 try { await Promise.all([loadScenery(), loadMen()]); } catch (e) { loading.querySelector('p')!.textContent = tr('Please reload the page.'); throw e; }
-const stage = new Stage($<HTMLCanvasElement>('view')), hud = new Hud(), input = new Input($('view')), hits = new Hits(), deploy = new Deploy(), gadgets = new Gadgets(stage.scene, stage.fx);
+const stage = new Stage(renderer), hud = new Hud(), input = new Input($('view')), hits = new Hits(), deploy = new Deploy(), gadgets = new Gadgets(stage.scene, stage.fx);
 let link: Link | null = null, you = -1, humans: boolean[] = [], looks: Look[] = [], gears: Gear[] = [], pay: { r: Reward | null; p: Profile | null } | null = null, every = 2, playing = false, isHost = false;
 let snaps: { at: number; s: Snap }[] = [], snap: Snap | null = null, offset = -Infinity, late = 0.02, paying = false;
 let views: (FighterView | null)[] = Array(SQUAD_SIZE * 2).fill(null);
@@ -470,7 +472,7 @@ function menuScene(t: number, dt: number) {
 
 function show(id: string) { hideClasses(); for (const s of ['menu', 'lobby', 'board', 'pause', 'help', 'arsenal', 'wardrobe', 'account', 'inventory', 'shop', 'casev', 'profile', 'progress']) $(s).hidden = s !== id; if (id !== 'menu') $('err').textContent = ''; covered = ['inventory', 'shop', 'casev', 'profile', 'progress'].includes(id); }
 let covered = false;
-function startPlay() { stage.warm();
+function startPlay() { stage.warm(); inMatch(true);
   dressing = false; undress(); $('detail').hidden = true;
   WEAPONS.forEach((_, i) => { thumbs.gun(i); thumbs.gun(i, hud.skinOf(i)); thumbs.gun(i, -1); }); thumbs.rest();
   playing = true; snap = null; snaps = []; offset = -Infinity; late = 0.02; paying = false; hud.ping(0); pending = []; seq = 0; acc = 0; minutes = 0; wasAlive = true; lastAim = null; gap = 4; watching = input.watching = false; eyes = -1; steady.drop(); crossWas = ''; dropViews();
@@ -478,7 +480,7 @@ function startPlay() { stage.warm();
   hideLevelUp(); hud.outBy(-1); hud.watching(-1);
   show(''); $('hud').hidden = false; $('feed').replaceChildren(); input.clear(); input.active = true; viewLabel();
 }
-function stopPlay() { playing = false; snap = null; input.active = false; input.clear(); dropViews(); $('hud').hidden = true; deploy.close(); document.exitPointerLock?.(); }
+function stopPlay() { playing = false; inMatch(false); snap = null; input.active = false; input.clear(); dropViews(); $('hud').hidden = true; deploy.close(); document.exitPointerLock?.(); }
 function toMenu() { if (settings.lite !== LITE) return location.reload(); link?.close(); link = null; stopPlay(); hideLevelUp(); $('detail').hidden = true; drawMe(); show('menu'); try { history.replaceState(null, '', location.pathname); } catch { /* framed page */ } }
 const viewLabel = () => { const first = watching ? watchFirst() : settings.first; $('b-view').textContent = tr(first ? '3rd' : '1st'); $('b-view').setAttribute('aria-label', tr(first ? 'Switch to third person' : 'Switch to first person')); hud.watchView(watchFirst()); };
 function seg(id: string, v: number, on: (v: number) => void, enabled = true) { for (const b of $(id).querySelectorAll('button')) { b.classList.toggle('on', +b.dataset.v! === v); b.setAttribute('aria-pressed', String(+b.dataset.v! === v)); b.disabled = !enabled; b.onclick = () => on(+b.dataset.v!); } }
@@ -576,8 +578,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) input
 for (const k of ['pointerup', 'keydown']) addEventListener(k, () => audio.wake(), { capture: true, passive: true });
 for (const k of ['touchmove', 'gesturestart', 'dblclick']) document.addEventListener(k, (e) => { if (!(e.target as HTMLElement).closest?.('.screen')) e.preventDefault(); }, { passive: false });
 
-// The surfaces are kept on the graphics card only. When a phone takes them away, they have to be loaded again.
-stage.renderer.domElement.addEventListener('webglcontextrestored', () => location.reload());
+watchCard(renderer.domElement);
 const thumbs = hud.thumbs = new Thumbs(stage.renderer); hud.skinOf = (w) => myGear()[3 + w];
 setupClasses(thumbs, (i, arm) => { if (playing) link?.send({ t: 'class', i, arm }); }, () => playing); setupVault(thumbs, show); setupProgress(thumbs, show); setupProfile(thumbs, () => thumbs.face(dress(settings.look, myGear()), settings.side), show); wallet.changed = () => { drawWallet(); drawMe(); drawMissionCount(); if (!$('progress').hidden) drawProgress(); };
 for (const b of document.querySelectorAll<HTMLElement>('.gate button')) b.onclick = () => login?.open();
@@ -594,6 +595,7 @@ $('lang').onclick = () => { settings.lang = getLang() === 'uk' ? 'en' : 'uk'; sa
 
 const invited = new URLSearchParams(location.search).get('g');
 if (invited && !__SOLO__) { $<HTMLInputElement>('code').value = invited.slice(0, 5).toUpperCase(); pickMode(1); $('create').hidden = true; $('orjoin').hidden = true; $('joinform').querySelector('button')!.classList.add('big'); $('err').textContent = tr('You were invited. Enter a name and tap Join.'); }
+if (fell) $('err').textContent = tr('The last match broke off, so simple graphics are on now. You can change this in the settings.');
 void document.fonts?.ready.then(() => frame()); if (!document.fonts) frame();
 /** The Android app calls this for its back button. It answers whether there was something to go back from. */
 const BACK = [['levelup', 'lvgo'], ['cls', 'clsx'], ['pause', 'resume'], ['detail', 'detail'], ['wardrobe', 'dressx'], ['account', 'accx'], ['progress', 'progx'], ['inventory', 'invx'], ['shop', 'shopx'], ['profile', 'profx'], ['arsenal', 'armsx'], ['help', 'helpx'], ['board', 'quit'], ['lobby', 'leave'], ['hud', 'b-menu']];

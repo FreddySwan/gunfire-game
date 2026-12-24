@@ -49,31 +49,44 @@ export async function readPack<T = object>(url: string): Promise<Pack & T> {
   return { ...head, models };
 }
 
+let gpu: THREE.WebGLRenderer;
+/** Has to be called before the first surfaces are made. */
+export const paintWith = (r: THREE.WebGLRenderer) => { gpu = r; };
 /** Surfaces of a map in one stack each for colour and for bumps with roughness. Grey until the pictures arrive. */
 export class Surfaces {
   readonly a: THREE.DataArrayTexture; readonly n: THREE.DataArrayTexture; readonly names: string[]; private gone = false; readonly ready: Promise<void>;
-  constructor(names: string[], renderer?: THREE.WebGLRenderer) {
+  constructor(names: string[]) {
     // The first layer is plain: white and even, for glass, lamps and paint.
-    this.names = ['plain', ...new Set(names.filter((n) => n !== 'plain'))]; const s = SMALL ? 512 : 1024, L = this.names.length;
-    const make = (tone: number[], srgb: boolean) => { const d = new Uint8Array(4 * L * 16); for (let i = 0; i < d.length; i += 4) d.set(tone, i); return this.setup(new THREE.DataArrayTexture(d, 4, 4, L), srgb, renderer); };
-    this.a = make([120, 116, 108, 255], true); this.n = make([128, 128, 215, 255], false); this.ready = this.fill(s, L);
+    this.names = ['plain', ...new Set(names.filter((n) => n !== 'plain'))]; const s = SMALL ? 512 : 1024;
+    // Bumps need less detail than colours, and on a phone nobody can tell.
+    this.a = this.stack(s, [120, 116, 108, 255], true); this.n = this.stack(SMALL ? s / 2 : s, [128, 128, 215, 255], false); this.ready = this.fill();
   }
-  private setup(t: THREE.DataArrayTexture, srgb: boolean, r?: THREE.WebGLRenderer) {
-    t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = Math.min(r?.capabilities.getMaxAnisotropy() ?? 4, TOUCH ? 3 : 8); t.needsUpdate = true; return t;
+  /** Takes the place on the graphics card at once and paints it in one colour. The pictures go straight there later, so the page never holds all of them. */
+  private stack(s: number, tone: number[], srgb: boolean) {
+    const t = new THREE.DataArrayTexture(null, s, s, this.names.length); t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = Math.min(gpu.capabilities.getMaxAnisotropy(), TOUCH ? 3 : 8);
+    t.source.dataReady = false; t.needsUpdate = true; gpu.initTexture(t);
+    const d = new Uint8Array(s * s * 4), paint = (c: number[]) => { for (let i = 0; i < d.length; i += 4) d.set(c, i); }; paint(tone); for (let k = 1; k < this.names.length; k++) this.put(t, k, d); paint(srgb ? [255, 255, 255, 255] : [128, 128, 70, 255]); this.put(t, 0, d); this.shrink(t); return t;
   }
+  private bind(t: THREE.Texture) { const gl = gpu.getContext() as WebGL2RenderingContext; gpu.state.activeTexture(gl.TEXTURE0); gpu.state.bindTexture(gl.TEXTURE_2D_ARRAY, (gpu.properties.get(t) as { __webglTexture: WebGLTexture }).__webglTexture); return gl; }
+  private put(t: THREE.DataArrayTexture, layer: number, from: Uint8Array | HTMLCanvasElement) {
+    const gl = this.bind(t), s = t.image.width, S = gpu.state as unknown as { pixelStorei(name: number, value: number | boolean): void };
+    S.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); S.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); S.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE); S.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+    gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, layer, s, s, 1, gl.RGBA, gl.UNSIGNED_BYTE, from as HTMLCanvasElement);
+  }
+  /** Works out the smaller sizes for far away. */
+  private shrink(t: THREE.Texture) { const gl = this.bind(t); gl.generateMipmap(gl.TEXTURE_2D_ARRAY); gpu.state.unbindTexture(); }
   layer(name: string) { const k = this.names.indexOf(name); if (k < 0) throw new Error(`No surface ${name}`); return k; }
-  private async fill(s: number, L: number) {
-    const A = new Uint8Array(s * s * 4 * L), N = new Uint8Array(s * s * 4 * L), c = document.createElement('canvas'); c.width = c.height = s; const g = c.getContext('2d', { willReadFrequently: true })!;
-    A.fill(255, 0, s * s * 4); for (let i = 0; i < s * s * 4; i += 4) { N[i] = N[i + 1] = 128; N[i + 2] = 70; N[i + 3] = 255; }
-    const links = SMALL ? SURF_LO : SURF_HI;
-    await Promise.all(this.names.flatMap((name, k) => (k ? [['a', A], ['n', N]] as const : []).map(async ([tag, to]) => {
-      const p = new Image(); p.src = links[`${name}_${tag}`]; await p.decode(); if (this.gone) return; g.drawImage(p, 0, 0, s, s); to.set(g.getImageData(0, 0, s, s).data, k * s * s * 4);
-    })));
-    if (this.gone) return;
-    for (const [t, d] of [[this.a, A], [this.n, N]] as const) {
-      // Another size needs a new place on the graphics card
-      t.dispose(); (t as { image: unknown }).image = { data: d, width: s, height: s, depth: L }; t.needsUpdate = true; t.onUpdate = () => { if ((t.image as { data: Uint8Array | null }).data === d) { (t.image as { data: Uint8Array | null }).data = null; t.onUpdate = null; } };
-    }
+  private async fill() {
+    const links = SMALL ? SURF_LO : SURF_HI, jobs = this.names.flatMap((name, k) => (k ? [{ t: this.a, k, url: links[`${name}_a`] }, { t: this.n, k, url: links[`${name}_n`] }] : []));
+    const c = document.createElement('canvas'), g = c.getContext('2d', { willReadFrequently: true })!;
+    // A few at a time: every unpacked picture takes a megabyte until the browser tidies up.
+    const work = async () => {
+      for (let q = jobs.shift(); q && !this.gone; q = jobs.shift()) {
+        const p = new Image(), s = q.t.image.width; p.src = q.url; await p.decode(); if (this.gone) return;
+        if (c.width !== s) { c.width = c.height = s; g.imageSmoothingQuality = 'high'; } g.drawImage(p, 0, 0, s, s); this.put(q.t, q.k, c); p.src = '';
+      }
+    };
+    await Promise.all(Array.from({ length: 10 }, work)); if (this.gone) return; c.width = c.height = 0; this.shrink(this.a); this.shrink(this.n);
   }
   dispose() { this.gone = true; this.a.dispose(); this.n.dispose(); }
 }
