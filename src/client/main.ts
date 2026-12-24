@@ -32,6 +32,7 @@ import { Hits, type HitKind } from './hits.ts';
 import { collect, detect, getLang, setLang, t as tr, type Lang } from './i18n.ts';
 import { Input, saveSettings, settings } from './input.ts';
 import { setMood, setMusic, sting } from './music.ts';
+import { strideOf } from './gait.ts';
 import { onlineLink, soloLink, type Link } from './net.ts';
 import { drawMe, drawProfile, hideLevelUp, myPerson, openCard, setupProfile } from './profile.ts';
 import { did, drawMissionCount, drawProgress, matchStart, setupProgress } from './progress.ts';
@@ -260,7 +261,7 @@ function pump(rt: number, fire: boolean) {
     if (body.dash > rush) { audio.play('dash'); rushed(body.x, body.y, body.z, Math.atan2(-body.vx, -body.vz)); stage.handsCast(ASSAULT); }
     if (input.toss && s.me.nades[input.nade] > 0 && s.ph === 'live') { audio.play('toss'); stage.handsToss(input.nade); }
     if (g && !body.ground && body.vy > 2) audio.play('jump');
-    stepD += body.ground && body.slide <= 0 ? Math.hypot(body.x - prev.x, body.z - prev.z) : 0; if (stepD > (Math.hypot(body.vx, body.vz) > WALK * 1.1 ? 1.95 : 1.66)) { stepD = 0; audio.play('step'); }
+    stepD += body.ground && body.slide <= 0 ? Math.hypot(body.x - prev.x, body.z - prev.z) : 0; if (stepD > strideOf(Math.hypot(body.vx, body.vz)) / 2) { stepD = 0; audio.play('step'); }
     pending.push(c); if (pending.length > 60) pending.shift();
     // Own shots look and sound immediately; the server decides what they hit.
     const w = WEAPONS[s.f[you][9]]; fireT = Math.max(0, fireT - TICK);
