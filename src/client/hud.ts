@@ -34,6 +34,7 @@ export function toast(s: string) { const box = $('toast'); box.textContent = s; 
 export function drawMap(g2: HTMLCanvasElement, m: GameMap, letters = true) {
   const g = g2.getContext('2d')!, s = 5.5, W = m.w, H = m.h; g2.width = W * s * 2; g2.height = H * s * 2; g.setTransform(2, 0, 0, 2, 0, 0);
   for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { const c = j * W + i, h = m.heights[c]; if (h === 4) continue; g.fillStyle = !m.open(c) ? '#7b8068' : m.floor[c] ? (m.floor[c] > 1 ? '#ded6bb' : '#a89a74') : m.ground[c] === 1 ? '#9bdcf2' : m.ground[c] === 2 ? '#e9a92c' : '#c3b892'; g.fillRect(i * s, j * s, s + 0.5, s + 0.5); }
+  g.fillStyle = '#6b5f45'; for (const f of m.fences) g.fillRect(f.x * s - (f.side === 'w' ? 0.5 : 0), f.y * s - (f.side === 'n' ? 0.5 : 0), f.side === 'n' ? s : 1, f.side === 'n' ? 1 : s);
   if (!letters) return; g.font = "400 24px 'Russo One'"; g.textAlign = 'center'; g.fillStyle = '#1b1e1f';
   for (const q of m.sites) g.fillText(q.name, ((q.x0 + q.x1) / 2 / CELL) * s, ((q.z0 + q.z1) / 2 / CELL) * s + 9);
 }

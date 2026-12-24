@@ -1,6 +1,7 @@
 // Grid maps. Every cell has a height, so collision, bullets and bot navigation
 // all read from the same array. Maps have their own size and can have raised floors.
 
+import { FENCE } from './config.ts';
 import { grow } from './layout.ts';
 
 export const CELL = 2;
@@ -13,6 +14,8 @@ export const STEP = 0.35;
 
 export type Prop = 'crate' | 'tall' | 'barrel' | 'vat' | 'counter' | 'ride';
 export interface Box { x: number; y: number; prop: Prop; base: number }
+/** A fence stands on the west or north edge of a cell. Rails let bullets and looks through, a barrier stops both. */
+export interface Fence { x: number; y: number; side: 'w' | 'n'; solid: boolean }
 export interface Site { name: string; x0: number; z0: number; x1: number; z1: number }
 export interface Hit { t: number; nx: number; ny: number; nz: number }
 export type Cell = [number, number];
@@ -37,7 +40,7 @@ export interface MapDef {
   sites: [Rect, Rect];
   /** By role: Raiders, then Wardens. */
   spawns: [Cell[], Cell[]];
-  crates: Cell[]; ammo: Cell[]; middle: Rect; ice?: Rect[]; pads?: Cell[];
+  crates: Cell[]; ammo: Cell[]; middle: Rect; ice?: Rect[]; pads?: Cell[]; fences?: Fence[];
 }
 
 export class GameMap {
@@ -55,6 +58,9 @@ export class GameMap {
   readonly props: Box[] = [];
   readonly sites: Site[]; readonly spawns: [number, number][][]; readonly crateSpots: [number, number][]; readonly ammoSpots: [number, number][];
   readonly pads: Cell[]; readonly ice: Rect[];
+  readonly fences: Fence[];
+  /** West and north edge of every cell: 0 free, 1 rails, 2 a barrier. */
+  private edges: Uint8Array;
   readonly siteCells: number[][]; readonly midCells: number[];
   private fields = new Map<number, Uint16Array>();
   /** The same while props are missing. The ones above stay valid for every room. */
@@ -65,7 +71,7 @@ export class GameMap {
   broken = '';
 
   constructor(d: MapDef) {
-    this.def = d; this.id = d.id; this.name = d.name; this.blurb = d.blurb; this.k = d.grown ?? 1; this.pads = d.pads ?? []; this.ice = d.ice ?? [];
+    this.def = d; this.id = d.id; this.name = d.name; this.blurb = d.blurb; this.k = d.grown ?? 1; this.pads = d.pads ?? []; this.ice = d.ice ?? []; this.fences = d.fences ?? [];
     const W = this.w = d.size[0], H = this.h = d.size[1];
     this.heights = new Float32Array(W * H).fill(WALL); this.floor = new Float32Array(W * H); this.ground = new Uint8Array(W * H);
     const lay = ([x, y, w, h]: Rect, v: (i: number, j: number) => number) => { for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) this.heights[j * W + i] = this.floor[j * W + i] = v(i, j); };
@@ -78,6 +84,7 @@ export class GameMap {
     for (const [x, y, w, h] of d.blocks ?? []) for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) { this.heights[j * W + i] = WALL; this.floor[j * W + i] = 0; }
     for (const [prop, cells] of Object.entries(d.props) as [Prop, Cell[]][]) for (const [x, y] of cells) { const base = this.floor[y * W + x]; this.heights[y * W + x] = base + PROP_H[prop]; this.propIn.set(y * W + x, this.props.length); this.props.push({ x, y, prop, base }); }
     for (const [x, y, w, h] of this.ice) for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) this.ground[j * W + i] = 1;
+    this.edges = new Uint8Array(W * H * 2); for (const q of this.fences) this.edges[(q.y * W + q.x) * 2 + (q.side === 'w' ? 0 : 1)] = q.solid ? 2 : 1;
     for (const [x, y] of this.pads) this.ground[y * W + x] = 2;
     this.sites = d.sites.map(([x, y, w, h], i) => ({ name: 'AB'[i], x0: x * CELL, z0: y * CELL, x1: (x + w) * CELL, z1: (y + h) * CELL }));
     this.spawns = d.spawns.map((s) => s.map(mid)); this.crateSpots = d.crates.map(mid); this.ammoSpots = d.ammo.map(mid);
@@ -124,6 +131,19 @@ export class GameMap {
     const [nx, nz] = this.nextStep(x, z, this.midCells[Math.floor(this.midCells.length / 2)]);
     return Math.atan2(-(nx - x), -(nz - z));
   }
+  /** What stands between a cell and one next to it: 0 nothing, 1 rails, 2 a barrier. */
+  between(a: number, b: number) { const d = b - a; return this.edges[d === 1 ? b * 2 : d === -1 ? a * 2 : d > 0 ? b * 2 + 1 : a * 2 + 1] ?? 0; }
+  /** The closest fence within `r`: the nearest point on it, its top, how far away it is and which way it runs. */
+  fenceNear(x: number, z: number, r: number): { x: number; z: number; top: number; d: number; along: 'x' | 'z' } | null {
+    if (!this.fences.length) return null;
+    let best = null, bd = r; const W = this.w, H = this.h, i0 = Math.max(0, Math.floor((x - r) / CELL)), i1 = Math.min(W - 1, Math.floor((x + r) / CELL) + 1), j0 = Math.max(0, Math.floor((z - r) / CELL)), j1 = Math.min(H - 1, Math.floor((z + r) / CELL) + 1);
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) for (const n of [0, 1]) {
+      const c = j * W + i; if (!this.edges[c * 2 + n]) continue;
+      const px = n ? Math.max(i * CELL, Math.min(x, (i + 1) * CELL)) : i * CELL, pz = n ? j * CELL : Math.max(j * CELL, Math.min(z, (j + 1) * CELL)), d = Math.hypot(px - x, pz - z);
+      if (d < bd) { bd = d; best = { x: px, z: pz, top: Math.max(this.floor[c], this.floor[c - (n ? W : 1)]) + FENCE, d, along: n ? 'x' as const : 'z' as const }; }
+    }
+    return best;
+  }
   heightAt(x: number, z: number) { const c = this.cellAt(x, z); return c < 0 ? WALL : this.heights[c]; }
 
   /** Marches a ray through the grid. Returns the first solid surface within `max`. */
@@ -148,6 +168,9 @@ export class GameMap {
       }
       if (t1 >= max) return null;
       t0 = t1;
+      // A barrier on the edge that the ray crosses now
+      const c = j * W + i, to = tx < tz ? c + si : c + sj * W;
+      if (inside && this.edges[(tx < tz ? Math.max(c, to) * 2 : Math.max(c, to) * 2 + 1)] === 2 && oy + dy * t0 < Math.max(this.floor[c], this.floor[to]) + FENCE) return { t: t0, nx: tx < tz ? -si : 0, ny: 0, nz: tx < tz ? 0 : -sj };
       if (tx < tz) { i += si; tx += tdx; nx = -si; nz = 0; } else { j += sj; tz += tdz; nz = -sj; nx = 0; }
     }
     return null;
@@ -159,30 +182,34 @@ export class GameMap {
     return !this.raycast(ax, ay, az, dx / d, dy / d, dz / d, d - 0.05);
   }
 
-  /** Steps from every walkable cell to `target`, cached per target. Raised floors can be dropped off, but only climbed by stairs. */
+  /** Steps from every walkable cell to `target`, cached per target. Raised floors can be dropped off, but only climbed by stairs. A fence takes as long as a few steps. */
   distanceField(target: number): Uint16Array {
     const known = this.broken ? this.detours : this.fields; let f = known.get(target);
     if (f) return f;
     const W = this.w, H = this.h;
     f = new Uint16Array(W * H).fill(65535);
     f[target] = 0;
-    const q = [target];
-    for (let n = 0; n < q.length; n++) {
-      const c = q[n], x = c % W;
+    // Cells wait in the row of their distance, because a fence adds more than one step.
+    const rows: number[][] = [[target]];
+    for (let n = 0; n < rows.length; n++) for (const c of rows[n] ?? []) {
+      if (f[c] !== n) continue; const x = c % W;
       for (const [d, ok] of [[-1, x > 0], [1, x < W - 1], [-W, c >= W], [W, c < W * (H - 1)]] as [number, boolean][]) {
-        if (ok && this.open(c + d) && f[c + d] === 65535 && this.floor[c] - this.floor[c + d] <= STEP) { f[c + d] = f[c] + 1; q.push(c + d); }
+        if (!ok || !this.open(c + d) || this.floor[c] - this.floor[c + d] > STEP) continue; const to = n + this.cost(c, c + d); if (to < f[c + d]) { f[c + d] = to; (rows[to] ??= []).push(c + d); }
       }
     }
     known.set(target, f);
     return f;
   }
 
+  /** Steps from one cell to the next. */
+  private cost(a: number, b: number) { return this.between(a, b) ? 4 : 1; }
   /** True when a body can walk straight between two points on the floor. */
   clearWalk(ax: number, az: number, bx: number, bz: number, r = 0.5) {
     const d = Math.hypot(bx - ax, bz - az), n = Math.ceil(d / 0.4) || 1; let was = this.floorAt(ax, az);
     for (let k = 1; k <= n; k++) {
       const x = ax + ((bx - ax) * k) / n, z = az + ((bz - az) * k) / n;
       for (const [i, j] of [[-r, -r], [r, -r], [-r, r], [r, r]]) { const c = this.cellAt(x + i, z + j); if (!this.open(c) || this.floor[c] - was > STEP) return false; }
+      if (this.fenceNear(x, z, r * 0.9)) return false;
       was = this.floorAt(x, z);
     }
     return true;
@@ -201,7 +228,7 @@ export class GameMap {
     }
     let out = this.cellCenter(c), first = true;
     for (let n = 0; n < 7 && f[c] > 0; n++) {
-      for (const d of [-1, 1, -W, W]) if (f[c + d] === f[c] - 1 && walk(c, c + d)) { c += d; break; }
+      for (const d of [-1, 1, -W, W]) if (f[c + d] === f[c] - this.cost(c, c + d) && walk(c, c + d)) { c += d; break; }
       const p = this.cellCenter(c);
       if (!first && !this.clearWalk(x, z, p[0], p[1])) break;
       out = p; first = false;

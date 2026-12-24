@@ -1,8 +1,8 @@
 // Moves one fighter: recorded steps, falls and turns for the body, hands that reach for the weapon, and everything they do with them.
 import * as THREE from 'three';
-import { RAIDER, WEAPONS, type Look, type Role } from '../sim/config.ts';
+import { RAIDER, VAULT, WEAPONS, type Look, type Role } from '../sim/config.ts';
 import type { Gear } from '../sim/items.ts';
-import { clamp, plantAt, ramp, disarmAt, type P3 } from './anim.ts';
+import { clamp, over, plantAt, ramp, disarmAt, type P3 } from './anim.ts';
 import { bonesOf, clips, gripAt, legFor, limb, makeFighter, reachFor, type Limb, type Rigged } from './body.ts';
 import { LITTER, type Fx } from './fx.ts';
 import { GOLDEN, Gun } from './guns.ts';
@@ -15,7 +15,9 @@ import { Kick } from './sway.ts';
 
 export interface Pose {
   /** The place is smooth already, steps included. */ even?: boolean;
-  x: number; y: number; z: number; yaw: number; pitch: number; alive: boolean; ground: boolean; using: boolean; gold: boolean; carrier: boolean; weapon: number; reloading?: boolean; slide?: boolean; sprint?: boolean; blind?: boolean; guard?: boolean; dash?: boolean;
+  x: number; y: number; z: number; yaw: number; pitch: number; alive: boolean; ground: boolean; using: boolean; gold: boolean; carrier: boolean; weapon: number; reloading?: boolean; slide?: boolean; sprint?: boolean; blind?: boolean; guard?: boolean; dash?: boolean; crouch?: boolean; vault?: boolean;
+  /** Top of the fence next to somebody who vaults it. */
+  rail?: P3;
   /** Standing around with the weapon lowered, as in the menu. */
   calm?: boolean;
   /** Seconds that a reload takes. */
@@ -61,6 +63,8 @@ export class FighterView {
   private walk = Math.random(); private speed = 0; private lx = NaN; private lz = 0; private vx = 0; private vz = 0; private legYaw = 0; private back = 1; private time = Math.random() * 9;
   private kick = new Kick(); private ready = 0; private reload = 0; private slid = 0; private rush = 0; private daze = 0; private air = 0; private land = 0; private stair = 0; private fallV = 0; private wasY = 0; private work = 0; private workT = 0; private workK = 0; private dead = 0; private death = ''; private twist = 0; private slideT = 0;
   private jolt = { x: new Spring(), z: new Spring(), head: new Spring() }; private struck = { from: 0, at: -9, head: false };
+  /** Crouching, and going over a fence: how much of it shows, how far along it is, the way across, and the place of the free hand. */
+  private down = 0; private over = 0; private vaultT = 0; private leaping = false; private cross = 0; private rail = new THREE.Vector3();
   /** Way the feet point. They stay where they are until the body has turned too far, then step around. */
   private face = NaN; private stepping = false; private step = 0; private px = 0; private pz = 0; private gain = 0; private sway = 0; private braced = 0; private burst = 0; private behind = 0;
   /** Turns and places of all joints in the space of the figure. */
@@ -92,6 +96,8 @@ export class FighterView {
   get moving() { return { x: this.vx, y: this.fallV, z: this.vz }; }
   /** Counts every time a foot lands, for the sound of steps. */
   footfalls = 0;
+  /** A vault that is under way, for the view through these eyes. */
+  get vaulting() { return this.over > 0.02 ? { k: clamp(this.vaultT / VAULT.time), on: this.over, rail: this.rail } : null; }
   /** Whoever is far away is drawn with fewer corners: 0 close up, 1 at some distance, 2 far away. */
   set detail(n: number) { if (n === this.level) return; this.level = n; this.parts.skin.geometry = this.parts.lods[n]; if (this.gun) this.gun.far = n > 0; }
   get detail() { return this.level; }
@@ -118,12 +124,12 @@ export class FighterView {
   private posture(live: boolean, t: number, run: number, go: number, low: number, w: number, hold: number) {
     const c = clips, ph = this.walk, m = mix.start();
     if (!live) { const d = c.get(this.death), k = this.dead / d.sec * 1.15; m.add(d, k, 1, false); return m.end(); }
-    const move = Math.max(go, this.step * 0.55), slow = 1 - ramp(this.speed, 1.6, 3.2) , fast = this.rush * ramp(this.speed, 3.5, 5.5), legs = (1 - this.air) * (1 - this.slid) * (1 - w), up = 4;
+    const move = Math.max(go, this.step * 0.55), slow = 1 - ramp(this.speed, 1.6, 3.2) , fast = this.rush * ramp(this.speed, 3.5, 5.5), legs = (1 - this.air) * (1 - this.slid) * (1 - w), up = 4, sit = this.down * (1 - go);
     // The trunk swings along with running steps, but stays calm behind sights
     const calm = 0.55 * (1 - fast);
     const on = (n: string, k: number, s: number) => { m.add(c.get(n), k, s * (1 - calm), true, 1, up); m.add(c.get(n), k, s, true, 0, 1); m.add(c.get(n), k, s, true, 10, 14); m.add(c.get(n), k, s, true, 18, 22); m.add(c.get(n), k, s, true, 4, 10); m.add(c.get(n), k, s, true, 14, 18); };
     const aim = c.get('Rifle aim idle'), crouch = c.get('Crouch aim idle'), idle = legs * (1 - move);
-    m.add(aim, t / aim.sec, idle * (1 - low) * (1 - hold)); m.add(c.get('Rifle idle (low ready)'), t / 3, idle * (1 - low) * hold); m.add(crouch, t / crouch.sec, idle * low);
+    m.add(aim, t / aim.sec, idle * (1 - low) * (1 - hold)); m.add(c.get('Rifle idle (low ready)'), t / 3, idle * (1 - low) * hold); m.add(crouch, t / crouch.sec, idle * low * (1 - sit)); m.add(c.get('Crouch idle'), t / 3, idle * low * sit);
     on('Rifle walk (aiming)', ph, legs * move * slow * (1 - low)); on('Crouch walk (aiming)', ph, legs * move * low); on('Rifle run', ph + 0.12, legs * move * (1 - slow) * (1 - fast) * (1 - low)); on('Rifle sprint', ph + 0.12, legs * move * (1 - slow) * fast * (1 - low));
     m.add(aim, t / aim.sec, legs * move * calm, true, 1, up); m.add(c.get('Jump (in air)'), t / 0.8, this.air * (1 - this.slid)); m.add(c.get('Running slide'), 0.25 + 0.3 * clamp(this.slideT * 3), this.slid, false); m.add(c.get('Crouch idle'), t / 3, w * (1 - this.slid));
     void run; return m.end();
@@ -151,6 +157,7 @@ export class FighterView {
     this.speed = Math.hypot(this.vx, this.vz);
     const to = (v: number, on: boolean | undefined, rate: number) => v + ((on ? 1 : 0) - v) * ease(rate, dt), live = p.alive;
     this.slideT = p.slide ? this.slideT + dt : 0; this.slid = to(this.slid, p.slide && live, 13); this.rush = to(this.rush, p.sprint && live, 8); this.daze = to(this.daze, p.blind && live, 10); this.kick.update(dt); this.ready -= dt; this.braced = to(this.braced, p.guard && live, 9); this.burst = to(this.burst, p.dash && live, p.dash ? 24 : 6);
+    this.down = to(this.down, p.crouch && live && !p.slide, 14); if (p.vault && live) { if (this.over < 0.3 && !this.leaping) { this.vaultT = 0; this.leaping = true; } this.vaultT += dt; } else this.leaping = false; this.over = to(this.over, p.vault && live, p.vault ? 20 : 11); const leap = this.over, vk = clamp(this.vaultT / VAULT.time), high = Math.sin(Math.PI * vk) * leap; if (p.rail && live) this.rail.set(...p.rail);
     const jx = this.jolt.x.update(dt), jz = this.jolt.z.update(dt), jh = this.jolt.head.update(dt, 300, 14);
 
     // Landing bends the knees by as much as the fall was fast.
@@ -180,9 +187,9 @@ export class FighterView {
     let off = around(this.face - p.yaw); const planted = go < 0.35 && p.ground && live && w < 0.05 && this.slid < 0.05;
     if (!planted) { this.stepping = false; off *= Math.exp(-dt * 13); } else { if (Math.abs(off) > 0.8) this.stepping = true; if (this.stepping) { off -= clamp(off * ease(10, dt), -5 * dt, 5 * dt); if (Math.abs(off) < 0.07) this.stepping = false; } off = clamp(off, -1.25, 1.25); }
     this.face = p.yaw + off; this.step = to(this.step, this.stepping, 14);
-    const slow = 1 - ramp(this.speed, 1.6, 3.2), fast = this.rush * ramp(this.speed, 3.5, 5.5), runs = strideOf(this.speed, back < 0), stride = WALKS * slow + (1 - slow) * runs;
+    const slow = Math.max(1 - ramp(this.speed, 1.6, 3.2), this.down), fast = this.rush * ramp(this.speed, 3.5, 5.5), runs = strideOf(this.speed, back < 0), stride = WALKS * slow + (1 - slow) * runs;
     const was = Math.floor(this.walk * 2); this.walk += (this.speed * dt / stride) * back + this.step * dt * 1.1; if (Math.floor(this.walk * 2) !== was) this.footfalls++; this.walk -= Math.floor(this.walk);
-    const low = clamp(0.62 * this.land + 0.4 * this.braced + 0.25 * this.burst), relaxed = p.calm ? 1 : 0;
+    const low = clamp(0.62 * this.land + 0.4 * this.braced + 0.25 * this.burst + this.down), relaxed = p.calm ? 1 : 0;
     this.behind = to(this.behind, back < 0, 10); const drive = (1 + fast) * (1 - this.behind), duty = dutyOf(drive, runs), run = (1 - slow) * go * (1 - this.air) * (1 - this.slid) * (1 - w) * (1 - low) * (live ? 1 : 0), knee = kneeSide(this.walk) * run, way = this.legYaw + off;
     const m = this.posture(live, t, k, go, low, w, relaxed);
     for (let j = 0; j < COUNT; j++) g[j].fromArray(m.q, j * 4);
@@ -192,19 +199,31 @@ export class FighterView {
     // Runners lean into the way they go, more the faster they are
     const v = Math.max(this.speed, 1), dive = run * (0.12 + 0.22 * fast), ahead1 = ahead / v, side1 = side / v, tip = dive * (ahead1 > 0 ? ahead1 : ahead1 * 0.3), tilt = -dive * 0.6 * side1;
     g[0].premultiply(turnOf(-0.35 * tip, 0, 0.05 * run * Math.cos(2 * Math.PI * (this.walk - duty / 2)) + 0.3 * tilt)).premultiply(turnOf(0, hipYaw));
-    const lean = -0.05 * k * (1 - run) * Math.sign(ahead) * Math.min(1, Math.abs(ahead) / 3) - 0.65 * tip - this.gain - 0.25 * this.burst, bow = (p.pitch * 0.62 + jx + breath * 0.006 + this.kick.v * 0.045) * still + lean * still, bend = -0.16 * w;
+    // Over a fence the body leans on the left hand, across the way it goes
+    if (p.vault) this.cross = around(Math.atan2(-this.vx, -this.vz) - p.yaw); if (leap > 0.01) g[0].premultiply(turnOf(0, -this.cross)).premultiply(turnOf(-0.42 * high, 0, 0.62 * high)).premultiply(turnOf(0, this.cross));
+    const lean = -0.05 * k * (1 - run) * Math.sign(ahead) * Math.min(1, Math.abs(ahead) / 3) - 0.65 * tip - this.gain - 0.25 * this.burst - 0.24 * this.down * go, bow = (p.pitch * 0.62 + jx + breath * 0.006 + this.kick.v * 0.045) * still + lean * still, bend = -0.16 * w;
     const spin = (-hipYaw - busy * 0.18 + blow * 0.45 - (0.05 + 0.11 * this.rush) * knee) * still, roll = (0.7 * tilt - side * 0.008 * (1 - run) - this.sway) * still + jz;
     // Each of the three joints of the back takes a third
     for (const j of [1, 2, 3]) g[j].premultiply(turnOf((bow + bend) / 3, spin / 3, roll / 3));
     // From here on turns are given in the space of the figure
     for (let j = 1; j < COUNT; j++) g[j].premultiply(g[UP[j]]);
     // The legs keep to the ground under hips that turned
-    at[0].copy(bone[0]).add(tmp.set(m.hips[0], m.hips[1], m.hips[2]).applyQuaternion(turnOf(0, hipYaw))); if (moon && this.air > 0.5) at[0].y += 0.02 * Math.sin(t * 5);
+    at[0].copy(bone[0]).add(tmp.set(m.hips[0], m.hips[1], m.hips[2]).applyQuaternion(turnOf(0, hipYaw))); if (moon && this.air > 0.5) at[0].y += 0.02 * Math.sin(t * 5); at[0].y -= 0.3 * high;
+    // Crouched, the head is far ahead of the hips. The whole figure moves back, so that it stays where shots hit it.
+    at[0].z += 0.26 * this.down * (1 - this.slid);
     const chain = (from: number, end: number) => { for (let j = from; j < end; j++) at[j].copy(bone[j]).applyQuaternion(g[UP[j]]).add(at[UP[j]]); };
     chain(1, COUNT);
     if (live) { const sole = (n: number, toe: number) => Math.min(at[n].y - this.rested, at[toe].y - bonesOf(this.role)[toe][1]), lift = Math.min(sole(J.LeftFoot, J.LeftToeBase), sole(J.RightFoot, J.RightToeBase)) * (1 - this.air) * (1 - this.slid * 0.6); for (const v of at) v.y -= lift; }
 
     if (run > 0.01) this.gait(run, drive, duty, way, hipYaw, tip, chain);
+
+    if (leap > 0.01) {
+      const s = Math.sin(this.cross), c = Math.cos(this.cross), pole: P3 = [-s * 0.9 + c * 0.3, 0.5, -c * 0.9 - s * 0.3];
+      for (const [l, right] of [[this.legs.R, true], [this.legs.L, false]] as const) {
+        const [x, y, z] = over(vk, right); legFor(l, at[l.upper], v0.set(at[0].x + c * x - s * z, at[0].y + y, at[0].z - s * x - c * z), pole, q0, q1);
+        g[l.upper].slerp(q0, leap); g[l.fore].slerp(q1, leap); g[l.hand].slerp(q2.copy(g[l.fore]).multiply(turnOf(-0.35, 0)), leap); g[l.hand + 1].slerp(g[l.hand], leap); chain(l.fore, l.hand + 2);
+      }
+    }
 
     // --- Head: eyes on the target, cheek towards the sights ---
     const raise = clamp(this.ready * 3) * (1 - this.rush), sight = still * (1 - busy) * (1 - relaxed), headTurn = turnOf(p.pitch * 0.85 * still - 0.10 * sight * raise + jh - busy * 0.3 - 0.35 * w - 0.35 * this.daze, -busy * 0.28 + Math.sin(t * 7) * 0.14 * this.daze, -0.10 * sight * (0.4 + 0.6 * raise) - jz * 0.5);
@@ -217,7 +236,7 @@ export class FighterView {
       for (const [c, s] of [[J.RightShoulder, 1], [J.LeftShoulder, -1]] as const) { g[c].premultiply(turnOf(0, s * (s > 0 ? 0.12 : -0.3) * still * (1 - relaxed), 0)); }
       chain(J.LeftShoulder, J.LeftShoulder + 2); chain(J.RightShoulder, J.RightShoulder + 2);
       const chest = v0.copy(at[J.Neck]).lerp(at[J.Spine2], 0.28), swing = Math.sin(this.walk * Math.PI * 4) * k;
-      qa.copy(turnOf((p.pitch + jx * 0.5 + 0.08 * busy - 0.5 * this.rush * (1 - busy) - 0.35 * this.daze - 0.55 * relaxed) * still, (-busy * 0.55 + 0.75 * this.rush * (1 - busy) + 0.55 * relaxed) * still - (0.02 + 0.15 * this.rush) * knee * (1 - busy), 0.12 * this.rush * knee * (1 - busy)));
+      qa.copy(turnOf((p.pitch + jx * 0.5 + 0.08 * busy - 0.5 * this.rush * (1 - busy) - 0.35 * this.daze - 0.55 * relaxed + 0.75 * high) * still, (-busy * 0.55 + 0.75 * this.rush * (1 - busy) + 0.55 * relaxed) * still - (0.02 + 0.15 * this.rush) * knee * (1 - busy), 0.12 * this.rush * knee * (1 - busy)));
       // Swung out to the right while loading, where it can be seen past the body. Slung on the back while both hands are needed.
       v1.set((pistol ? 0.03 : 0.115) - 0.035 * this.rush * knee + 0.05 * busy + Math.sin(w * Math.PI) * 0.3 - 0.07 * relaxed, (pistol ? 0.02 : -0.035) + 0.05 * aimed + r.tap * 0.03 - 0.10 * this.rush - 0.16 * relaxed + swing * 0.008, (pistol ? -0.50 : melee ? -0.36 : -0.33) + this.kick.v * 0.055 - blow * 0.14 + 0.08 * this.rush);
       q.gun.position.copy(chest).add(v1.applyQuaternion(qa));
@@ -237,6 +256,8 @@ export class FighterView {
       v2.set(...r.hand).multiplyScalar(SIZE).applyQuaternion(q.gun.quaternion).add(q.gun.position); q0.copy(q.gun.quaternion);
       // Dazzled: an arm over the eyes.
       if (this.daze > 0.01) v2.lerp(tmp.set(-0.02, 0.02, -0.2).applyQuaternion(g[J.Head]).add(at[J.Head]), this.daze);
+      // Over a fence the free hand holds on to its top, a little to the left.
+      if (leap > 0.01) { const by = leap * ramp(vk, 0.06, 0.22) * (1 - ramp(vk, 0.6, 0.85)), dx = this.rail.x - p.x, dz = this.rail.z - p.z, s = Math.sin(p.yaw), c = Math.cos(p.yaw); v2.lerp(tmp.set(dx * c - dz * s - 0.3 * Math.cos(this.cross), this.rail.y - p.y + 0.03, dx * s + dz * c + 0.3 * Math.sin(this.cross)), by); q0.slerp(PRESS, by); }
       hand(-1, v2, q0, [-0.5, -1, 0.05], job?.left);
 
       // --- Beacon ---
