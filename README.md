@@ -102,6 +102,10 @@ The interface is in English and Ukrainian. It follows the browser's language, an
 
 A stylised military base with no real armies or flags. Colours shared by props, characters and maps are in `src/client/palette.ts`, the interface uses the same ones in `src/client/style.css`, and the logo is `src/client/logo.svg`. Raiders are sand and orange, Wardens are blue.
 
+## After a knockout
+
+The camera stays with a team-mate until the round ends. The arrows next to their name, a click, or A and D pick another one, and V or the button switches between their eyes and a view from behind. Enemies cannot be watched. `src/client/spectate.ts` evens out the movement of whoever is watched.
+
 ## Weapons, ammo and looks
 
 Wooden crates let bullets through with less force and fall apart, red barrels explode, everything else holds (`TOUGH` in `src/sim/config.ts`). Each match plays on its own copy of the map (`GameMap.fork()`), and everything stands again the next round.

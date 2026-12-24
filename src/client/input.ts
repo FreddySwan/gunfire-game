@@ -7,7 +7,7 @@ function weak() {
   const memory = (navigator as { deviceMemory?: number }).deviceMemory;
   return memory !== undefined && matchMedia('(pointer: coarse)').matches && (memory <= 3 || navigator.hardwareConcurrency <= 4);
 }
-export interface Settings { sens: number; auto: boolean; first: boolean; mute: boolean; name: string; level: number; map: number; lang: '' | 'en' | 'uk'; look: Look; lite: boolean; /** Glow and film colours. Turned off by itself on slow devices. */ fancy: boolean; music: number; sfx: number; side: 0 | 1; badge: Badge; cls: number }
+export interface Settings { sens: number; auto: boolean; first: boolean; /** View of team-mates after a knockout, once it was chosen. */ watchFirst?: boolean; mute: boolean; name: string; level: number; map: number; lang: '' | 'en' | 'uk'; look: Look; lite: boolean; /** Glow and film colours. Turned off by itself on slow devices. */ fancy: boolean; music: number; sfx: number; side: 0 | 1; badge: Badge; cls: number }
 export const settings: Settings = { sens: 1, auto: true, first: false, mute: false, name: '', level: 1, map: -1, lang: '', look: [0, 0, 0, 0], lite: weak(), fancy: true, music: 0.7, sfx: 0.8, side: 0, badge: [0, 0], cls: 0 };
 /** Pace while Shift is held, as a share of running speed. */
 export const STROLL = 0.45;
@@ -28,6 +28,8 @@ export class Input {
   /** Weapon to take out with the next command: 0 main, 1 pistol, 2 melee, -1 to keep the current one. */
   slot = -1;
   zoom = false; active = false;
+  /** Out of the round and watching a team-mate: clicks and side keys pick another one. */
+  watching = false; onWatch = (_: 1 | -1) => {};
   onView = () => {}; onCard = (_: number) => {}; onScore = (_: boolean) => {}; onNade = (_: number) => {}; onSwap = () => {};
   private keys = new Set<string>(); private move = -1; private mox = 0; private moy = 0; private looks = new Map<number, [number, number]>();
 
@@ -39,6 +41,7 @@ export class Input {
       if (e.pointerType === 'mouse') {
         this.mode(false);
         if (document.pointerLockElement !== surface) { try { (surface.requestPointerLock() as unknown as Promise<void> | undefined)?.catch?.(() => {}); } catch { /* not allowed in this frame */ } }
+        if (this.watching) { if (e.button === 0) this.onWatch(1); if (e.button === 2) this.onWatch(-1); return; }
         if (e.button === 0) this.down.fire = true;
         if (e.button === 2) this.zoom = true;
         this.looks.set(e.pointerId, [e.clientX, e.clientY]);
@@ -89,6 +92,7 @@ export class Input {
       this.mode(false); this.keys.add(e.code);
       if (e.code === 'KeyV') this.onView();
       if (/^Digit[1-7]$/.test(e.code)) this.onCard(+e.code[5] - 1);
+      if (this.watching) { if (['ArrowRight', 'KeyD', 'Space'].includes(e.code)) this.onWatch(1); if (['ArrowLeft', 'KeyA'].includes(e.code)) this.onWatch(-1); }
       if (e.code === 'KeyX') this.onSwap();
       if (e.code === 'KeyT') this.onLook();
       if (e.code === 'KeyQ') this.onNade(-1);
