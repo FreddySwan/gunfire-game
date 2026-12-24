@@ -50,7 +50,7 @@ export class Deploy {
         b.onclick = () => { play('click'); pick(i, 0); }; return b;
       }));
       armRow($('darms'), cls, arm, (a) => pick(cls, a));
-      const k = SKILLS[c.skill]; $('dabout').replaceChildren(el('b', '', `${t(c.blurb)}. `), `${t(k.name)}: ${t(k.blurb)}.`);
+      const k = SKILLS[c.skill]; $('dabout').replaceChildren(el('b', '', `${t(c.blurb)}. `), `${t(k.name)}: ${t(k.blurb)}.`, ...(c.flaw ? [el('em', 'flaw', `${t('Weakness')}: ${t(c.flaw)}.`)] : []));
       const home = this.map.spawns[squad].reduce((a, q) => [a[0] + q[0] / this.map.spawns[squad].length, a[1] + q[1] / this.map.spawns[squad].length], [0, 0]);
       const spot = (at: number, name: string, x: number, z: number, side: number) => {
         const b = el('button', `spot ${sideClass(side)}${at === this.at ? ' on' : ''}`, name) as HTMLButtonElement; b.style.left = `${(x / CELL / this.map.w) * 100}%`; b.style.top = `${(z / CELL / this.map.h) * 100}%`; b.disabled = !free(at); b.setAttribute('aria-pressed', String(at === this.at)); b.setAttribute('aria-label', at < 0 ? t('Base') : t('Point {s}', { s: name }));

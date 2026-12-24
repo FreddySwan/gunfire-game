@@ -67,7 +67,7 @@ let live: Played = { ko: 0, goals: 0, mins: 0, won: false, cls: noClasses() }, t
 export function matchStart() { live = { ko: 0, goals: 0, mins: 0, won: false, cls: noClasses() }; told = have().slice(); $('mnote').classList.remove('on'); }
 /** Counts what the player just did, or another minute of the match, and shows a note when a mission came closer. */
 export function did(what: 'ko' | 'goal' | 'min', cls: number) {
-  const as = live.cls![CLASSES[cls].skill] ?? [0, 0, 0]; if (what === 'ko') { live.ko++; as[1]++; } else if (what === 'goal') { live.goals++; as[2]++; } else { live.mins++; as[0]++; }
+  const as = live.cls![CLASSES[cls].kin] ?? [0, 0, 0]; if (what === 'ko') { live.ko++; as[1]++; } else if (what === 'goal') { live.goals++; as[2]++; } else { live.mins++; as[0]++; }
   if (!wallet.p) return;
   const h = have(); let show: HTMLElement | null = null;
   missionsOf(today()).forEach((q, n) => {

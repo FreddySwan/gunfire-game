@@ -101,7 +101,7 @@ describe('skills', () => {
   const cmd = (o = {}) => ({ seq: 0, mx: 0, mz: 0, yaw: 0, pitch: 0, ay: 0, ap: 0, b: BTN.skill, rt: 1e9, ...o }), run = (w: World, secs: number) => { for (let i = 0; i < secs * 30; i++) w.step(); };
   const live = (cls: number) => { const w = new World(names, 1, rng(5)); while (w.phase !== 'live') w.step(); w.fighters.forEach((f, i) => { f.human = true; f.queue = []; f.armor = 0; f.cls = 0; Object.assign(f, { x: 51 + i * 2, z: 7, y: 0, yaw: 0 }); }); w.crates = []; const a = w.fighters[0]; Object.assign(a, { ...LANE, cls }); w.arm(a, 2, false); w.events = []; return { w, a, foe: w.fighters[FOE] }; };
   it('gives every class its own second weapon and skill', () => {
-    expect(new Set(CLASSES.map((c) => c.p)).size).toBe(5); for (const c of CLASSES) { expect(WEAPONS[c.p].carried).toBe(true); expect(SKILLS[c.skill]).toBeDefined(); } expect(SKILLS.length).toBe(BASIC);
+    for (const c of CLASSES) { if (c.price) expect(c.p).toBe(-1); else expect(WEAPONS[c.p].carried).toBe(true); expect(SKILLS[c.skill]).toBeDefined(); expect(CLASSES[c.kin].price).toBe(0); } expect(new Set(CLASSES.map((c) => c.skill)).size).toBe(CLASSES.length); expect(SKILLS.length).toBe(CLASSES.length);
     for (let c = 0; c < 5; c++) { const { a } = live(c); expect(a.packs[1].w).toBe(CLASSES[c].p); }
   });
   it('dashes a few metres, stops at walls and needs time in between', () => {
@@ -283,7 +283,7 @@ it('keeps firing every weapon while the trigger is held', () => {
 describe('classes', () => {
   const at = (id: string) => CLASSES.findIndex((q) => q.id === id), weapon = (s: string) => WEAPONS.findIndex((g) => g.id === s);
   it('gives every class its own weapons', () => {
-    const all = CLASSES.flatMap((q) => q.arms); expect(new Set(all).size).toBe(all.length); for (const q of CLASSES) { expect(q.arms).toHaveLength(q.price ? 1 : 3); expect(q.w).toBe(q.arms[0]); for (const w of [...q.arms, q.p]) expect(WEAPONS[w]).toBeDefined(); }
+    const all = CLASSES.flatMap((q) => q.arms); expect(new Set(all).size).toBe(all.length); for (const q of CLASSES) { if (q.price) expect(q.arms).toHaveLength(1); else expect(q.arms.length).toBeGreaterThanOrEqual(3); expect(q.w).toBe(q.arms[0]); for (const w of q.price ? q.arms : [...q.arms, q.p]) expect(WEAPONS[w]).toBeDefined(); }
     expect(WEAPONS.filter((w, i) => !w.carried && !all.includes(i))).toEqual([]);
   });
   it('counts at once before the match and with the next life after that', () => {
@@ -326,4 +326,37 @@ describe('cover that breaks', () => {
     const { w, a, b, n } = across('barrel'); b.z += 1; a.z += 3; fire(w, a, 'chugger', 3, -0.17); expect(w.map.standing(n)).toBe(false); expect(b.hp).toBeLessThan(90);
   });
   it('is stopped by sandbags and walls', () => { const { w, a, b, n } = across('counter'); fire(w, a, 'ghost', 6, -0.2); expect(b.hp).toBe(100); expect(w.map.standing(n)).toBe(true); });
+});
+
+describe('classes for points', () => {
+  const at = (id: string) => CLASSES.findIndex((q) => q.id === id), cmd = (o = {}) => ({ seq: 0, mx: 0, mz: 0, yaw: 0, pitch: 0, ay: 0, ap: 0, b: 0, rt: 1e9, ...o });
+  /** Fighter 0 as the class, 3 metres south of an assault trooper who looks the same way unless told otherwise. */
+  const duel = (id: string, gap = 3) => {
+    const w = new World(names, 1, rng(9)); while (w.phase !== 'live') w.step(); w.crates = []; for (const f of w.fighters) { f.human = true; f.queue = []; f.safeT = 0; }
+    const [a] = w.fighters, b = w.fighters[FOE]; a.points = 1e4; b.cls = 0; a.nextCls = at(id); a.nextArm = 0; (w as unknown as { kit(f: typeof a): void }).kit(a); a.fireT = 0; Object.assign(a, { x: LANE.x, z: LANE.z, y: 0, trail: [], yaw: 0 }); Object.assign(b, { x: LANE.x, z: LANE.z - gap, y: 0, trail: [], hp: 100, armor: 0, yaw: 0 }); w.rand = () => 0.5; return { w, a, b };
+  };
+  const act = (w: World, f: World['fighters'][0], o: object, s: number) => { for (let i = 0; i < s * 30; i++) { w.apply(f, cmd(o), TICK); w.step(); } };
+  it('gives them one weapon, no grenades and a stated weakness', () => {
+    for (const c of CLASSES.filter((q) => q.price)) { expect(c.flaw).not.toBe(''); const { a } = duel(c.id); expect(a.nades).toEqual([0, 0, 0, 0]); expect(a.packs.filter((p) => WEAPONS[p.w].kind !== 'melee').length).toBeLessThan(2); expect([a.hp, a.armor]).toEqual([c.hp, c.armor]); }
+  });
+  it('lets the infiltrator cut somebody down at once from behind, in two blows from the front, and dodge in a dash', () => {
+    let { w, a, b } = duel('commando', 1.5); w.apply(a, cmd({ b: BTN.fire }), TICK); expect(b.alive).toBe(false);
+    ({ w, a, b } = duel('commando', 1.5)); b.yaw = Math.PI; w.apply(a, cmd({ b: BTN.fire }), TICK); expect(b.hp).toBe(25); a.fireT = 0; w.apply(a, cmd({ b: BTN.fire }), TICK); expect(b.alive).toBe(false);
+    w.apply(a, cmd({ b: BTN.skill }), TICK); w.hurt(a, b, 50, false, 0, 0, 0); expect(a.hp).toBe(100); act(w, a, {}, 0.5); w.hurt(a, b, 50, false, 0, 0, 0); expect(a.hp).toBe(50);
+    act(w, a, {}, 2.2); expect(a.cool).toBe(0);
+  });
+  it('hides the hunter until the shot, which shows them to everybody', () => {
+    const { w, a, b } = duel('hunter', 12); w.apply(a, cmd({ b: BTN.skill }), TICK); expect(w.cloaked(a)).toBe(true); expect(w.unseen(a, b.x, b.z)).toBe(true); expect(w.unseen(a, a.x, a.z - 3)).toBe(false);
+    w.apply(a, cmd({ b: BTN.fire }), TICK); expect(b.alive).toBe(false); expect(w.cloaked(a)).toBe(false); expect(a.markT).toBeGreaterThan(2); expect(a.ammo).toBe(0);
+    const h = duel('hunter'); h.w.apply(h.a, cmd({ b: BTN.skill }), TICK); h.w.hurt(h.a, h.b, 5, false, 0, 0, 0); expect(h.w.cloaked(h.a)).toBe(false);
+  });
+  it('lifts the rocketeer off the ground until the tank is empty, and takes no point from the air', () => {
+    const { w, a } = duel('rocketeer'), p = w.map.points[0]; Object.assign(a, { x: p.x, z: p.z }); for (let i = 0; i < 60; i++) w.apply(a, cmd({ b: BTN.skill }), TICK); expect(a.y).toBeGreaterThan(2.6); expect(a.y).toBeLessThan(3.6); w.step(); expect(w.flags[0].n[0]).toBe(0);
+    for (let i = 0; i < 90; i++) w.apply(a, cmd({ b: BTN.skill }), TICK); expect(a.y).toBeLessThan(1); act(w, a, {}, 1); expect(a.ground).toBe(true); expect(w.flags[0].n[0]).toBe(1); act(w, a, {}, 5); expect(a.cool).toBe(0);
+  });
+  it('protects the juggernaut from the front only', () => {
+    const { w, a, b } = duel('juggernaut'); w.hurt(a, b, 100, false, 0, 0, 0); expect([a.hp, a.armor]).toEqual([90, 110]); a.yaw = Math.PI; w.hurt(a, b, 50, false, 0, 0, 0); expect([a.hp, a.armor]).toEqual([10, 110]);
+    a.hp = 100; a.yaw = 0; w.apply(a, cmd({ b: BTN.jump }), TICK); expect(a.ground).toBe(true); w.apply(a, cmd({ b: BTN.skill }), TICK); const z = a.z; act(w, a, { mz: 1 }, 1); expect(Math.abs(a.z - z)).toBeLessThan(0.2);
+    act(w, a, {}, 5); const from = a.z; act(w, a, { mz: 1 }, 1); expect(from - a.z).toBeGreaterThan(1.5); expect(from - a.z).toBeLessThan(4);
+  });
 });

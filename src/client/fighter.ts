@@ -9,12 +9,15 @@ import { GOLDEN, Gun } from './guns.ts';
 import { dutyOf, footAt, hipsAt, kneeSide, strideOf } from './gait.ts';
 import { COUNT, J, Mix, UP } from './motion.ts';
 import { SUN } from './look.ts';
+import { outfit } from './outfit.ts';
 import { ease } from './rig.ts';
 import { Kick } from './sway.ts';
 
 export interface Pose {
   /** The place is smooth already, steps included. */ even?: boolean;
   x: number; y: number; z: number; yaw: number; pitch: number; alive: boolean; ground: boolean; gold: boolean; weapon: number; reloading?: boolean; slide?: boolean; sprint?: boolean; blind?: boolean; guard?: boolean; dash?: boolean; crouch?: boolean; vault?: boolean;
+  /** Number in CLASSES, for what is worn on top. */
+  cls?: number;
   /** Top of the fence next to somebody who vaults it. */
   rail?: P3;
   /** Standing around with the weapon lowered, as in the menu. */
@@ -103,6 +106,8 @@ export class FighterView {
   /** Simple graphics leave out the cast shadow. */
   set simple(on: boolean) { this.flat.visible = !on; }
 
+  private worn = -1; private extra: THREE.Mesh | null = null;
+  private wear(cls: number) { if (cls === this.worn) return; this.worn = cls; this.extra?.removeFromParent(); this.extra = outfit(cls); if (this.extra) this.parts.joints[J.Spine2].add(this.extra); }
   private arm(p: Pose) {
     const key = `${p.weapon}${p.gold}`; if (key === this.gunKey) return;
     this.gunKey = key; this.gun?.dispose(); const g = this.gun = new Gun(WEAPONS[p.weapon].id, p.gold ? GOLDEN : this.gear[3 + p.weapon]);
@@ -145,7 +150,7 @@ export class FighterView {
   }
 
   update(p: Pose, dt: number) {
-    const q = this.parts, t = (this.time += dt), { g, p: at, off: bone } = this; this.arm(p); const gun = this.gun!;
+    const q = this.parts, t = (this.time += dt), { g, p: at, off: bone } = this; this.arm(p); if (p.cls !== undefined) this.wear(p.cls); const gun = this.gun!;
     // On stairs the feet jump from step to step. The figure glides over them.
     const rise = p.y - this.wasY; if (!p.even && p.ground && this.air < 0.3 && Math.abs(rise) > 0.06 && Math.abs(rise) < 0.7) this.stair -= rise; this.stair *= Math.exp(-dt * 14);
     this.group.position.set(p.x, p.y + this.stair, p.z);

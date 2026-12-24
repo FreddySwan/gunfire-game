@@ -43,3 +43,5 @@ body:has(#koby:not([hidden])) #goal,body:has(#spec:not([hidden])) :is(#gun,#nade
  .touch #gun{left:var(--l);transform:none;bottom:calc(var(--b) + 74px);justify-items:start;gap:5px}.touch #nadebox{left:var(--l);transform:none;bottom:calc(var(--b) + 184px)}.touch #slots{gap:4px}.touch #slots button{width:44px;height:36px}.touch #slots img{width:46px}.touch #nades{gap:4px}.touch #nades button{width:32px}.touch #hpbox .bar{width:34px}#koby{max-width:95vw;gap:12px}#koby .with{padding-left:10px}#koby .with img{width:64px;height:32px}#koby .with small{max-width:92px}#koby{top:44%}#banner{top:24%}}
 @media(prefers-reduced-motion:reduce){#flags i,#marks u,#life.low #hpbox svg{animation:none}}
 @media(orientation:landscape) and (max-width:760px){.touch #slots button{width:44px}.touch #slots img{width:46px}}
+/* Classes for points carry no grenades, and some have no second weapon either */
+.bare #nades,.bare #nname{display:none}.bare #btns #b-jar{display:none}#btns button[hidden]{display:none}

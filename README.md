@@ -1,6 +1,6 @@
 # Gunfire
 
-A 6v6 team shooter for phone browsers. Raiders carry a strike beacon into a military base and plant it, Wardens stop them. Five classes, each with a weapon of its own. Play with friends through a room link, or solo against bots.
+An 8v8 team shooter for phone browsers. Raiders and Wardens fight over capture points on large maps, and whoever is knocked out is back in the fight seconds later. Nine classes: five are free, four cost points earned in the match. Play with friends through a room link, or solo against bots.
 
 The logo, the layout of the maps, most weapons and the music are original. Surfaces, skies and many props are photo scans from Poly Haven, and the soldiers wear simulated clothes over exported characters. Sounds are cut from free recordings of real weapons, impacts and instruments. Everything ships with the game; [CREDITS.md](CREDITS.md) lists sources and licences.
 
@@ -61,7 +61,7 @@ Bots have the same kind of profile, always the same one for the same nickname (`
 
 ## Classes
 
-Assault, Medic, Engineer, Sniper and Heavy are listed in `CLASSES` in `src/sim/config.ts`. Each has an advantage, a skill, a main weapon that never shows up on random cards, and its own second weapon. Pick a class in the menu, in a room, or before a round. A change during a round counts from the next one. The choice is remembered on the device.
+All classes are listed in `CLASSES` in `src/sim/config.ts`. The five free ones have an advantage, a skill, main weapons to choose from, a second weapon and grenades. Pick a class in the menu, in a room, or on the screen between two lives. A change during a life counts from the next one. The choice is remembered on the device.
 
 | Class | Skill | Second weapon |
 | --- | --- | --- |
@@ -70,6 +70,15 @@ Assault, Medic, Engineer, Sniper and Heavy are listed in `CLASSES` in `src/sim/c
 | Engineer | Sentry gun: fires at enemies by itself and can be destroyed | Stubby |
 | Sniper | Recon pulse: reveals enemies nearby | Marshal |
 | Heavy | Steel wall: a shield that takes most of the damage | Flare Gun |
+
+Better classes cost match points for every life (`price`). Basic classes can do a bit of everything. These do one thing far better, carry no grenades and no second weapon, and pay with a weakness (`flaw`):
+
+| Class | Points | Strength | Weakness |
+| --- | --- | --- | --- |
+| Infiltrator | 400 | Fastest, dashes every 2.5 seconds, a blade that needs two cuts or one from behind | No gun, no armor |
+| Hunter | 500 | Invisible from afar, one hit takes out almost anybody | 60 health, one round at a time, a shot shows them to everybody |
+| Rocketeer | 700 | Flies above the cover and fires rockets | 75 health, no cover in the air, the tank only fills on the ground |
+| Juggernaut | 900 | 200 armor in front that takes 90% of a hit, endless machine gun | Slow, cannot jump, no armor on the back |
 
 A skill is on F, or its button on a phone. Cooldowns and durations are `SKILLS` in `src/sim/config.ts`, the rules are in `src/sim/world.ts`, and what they look like is in `src/client/skills.ts`.
 

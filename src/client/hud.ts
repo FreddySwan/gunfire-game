@@ -20,7 +20,7 @@ export const el = (tag: string, cls = '', text = '') => { const e = document.cre
 const picture = (src: string, cls = '') => { const i = document.createElement('img'); i.src = src; i.alt = ''; i.className = cls; i.draggable = false; return i; };
 export const roleName = (r: number) => t(r === RAIDER ? 'Raiders' : 'Wardens');
 /** The weapon a tap on the switch button takes out: the next one that can be used. */
-export const nextSlot = (me: Snap['me']) => [1, 2].map((k) => (me.slot + k) % 3).find((k) => me.slots[k][1] < 0 || me.slots[k][1] + me.slots[k][2] > 0) ?? me.slot;
+export const nextSlot = (me: Snap['me']) => me.slots.map((_, k) => (me.slot + k) % me.slots.length).slice(1).find((k) => me.slots[k][1] < 0 || me.slots[k][1] + me.slots[k][2] > 0) ?? me.slot;
 const gunName = (w: number, gold: boolean) => (gold ? t('Golden {w}', { w: t(WEAPONS[w].name) }) : t(WEAPONS[w].name));
 
 /** Length of the reload ring, radius 18 in its own units. */
@@ -64,14 +64,15 @@ export class Hud {
     const left = Math.max(0, Math.ceil(s.pt)), over = s.ph === 'live' && left <= 0;
     set('time', over ? t('Overtime') : `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`); $('clock').classList.toggle('late', s.ph === 'live' && left <= 60); $('clock').classList.toggle('over', over);
 
-    const hp = Math.max(0, me[6]); set('hpn', String(hp)); width('hp', hp); width('ar', Math.min(100, me[7])); set('arn', String(me[7])); $('arbox').hidden = me[7] <= 0; $('life').classList.toggle('low', hp < 35);
+    const hp = Math.max(0, me[6]), full = CLASSES[s.me.cls].hp; set('hpn', String(hp)); width('hp', (hp / full) * 100); width('ar', (me[7] / Math.max(100, CLASSES[s.me.cls].armor)) * 100); set('arn', String(me[7])); $('arbox').hidden = me[7] <= 0; $('life').classList.toggle('low', hp < full * 0.35);
     // A pale bar follows the real one, so a loss can be seen.
-    this.lagHp = hp >= this.lagHp ? hp : Math.max(hp, this.lagHp - dt * 55); width('hplag', Math.round(this.lagHp));
+    this.lagHp = hp >= this.lagHp ? hp : Math.max(hp, this.lagHp - dt * 55); width('hplag', Math.round((this.lagHp / full) * 100));
     const state = `${s.me.cls}|${!alive ? '' : me[8] & FLAG.safe ? t('Protected') : me[8] & FLAG.slow ? t('Soaked!') : ''}`;
     if (last.get('perk') !== state) { last.set('perk', state); $('perk').replaceChildren(classIcon(s.me.cls), el('span', '', t(CLASSES[s.me.cls].name)), ...(state.endsWith('|') ? [] : [el('span', 'wet', state.split('|')[1])])); }
     set('pts', String(s.me.pts));
     set('gname', gunName(me[9], (me[8] & FLAG.gold) !== 0)); this.weapon(s, me); $('gun').classList.toggle('gold', (me[8] & FLAG.gold) !== 0);
-    const melee = s.me.slots[s.me.slot][1] < 0, next = s.me.slots[nextSlot(s.me)][0], none = s.me.slots[0][1] + s.me.slots[0][2] <= 0; set('ammo', melee ? '∞' : String(s.me.ammo)); set('spare', melee ? '' : `/ ${s.me.spare}`);
+    document.body.classList.toggle('bare', !!CLASSES[s.me.cls].price); $('b-swap').hidden = s.me.slots.length < 2; $('b-reload').hidden = $('b-zoom').hidden = s.me.slots[s.me.slot][1] < 0;
+    const melee = s.me.slots[s.me.slot][1] < 0, next = s.me.slots[nextSlot(s.me)][0], none = s.me.slots[0][1] >= 0 && s.me.slots[0][1] + s.me.slots[0][2] <= 0; set('ammo', melee ? '∞' : String(s.me.ammo)); set('spare', melee ? '' : `/ ${s.me.spare}`);
     if (last.get('swap') !== String(next)) { last.set('swap', String(next)); $<HTMLImageElement>('swappic').src = this.thumbs.gun(next); }
     $('gun').classList.toggle('low', !melee && s.me.ammo <= s.me.mag * 0.25); $('gun').classList.toggle('out', !melee && s.me.spare <= 0); this.nades(s.me.nades); const bl = Math.min(1, s.me.blind / 0.8).toFixed(2); if (last.get('blind') !== bl) { last.set('blind', bl); $('blind').style.opacity = bl; }
     // What to do next: take the point one stands on, or go to the closest one that is not held yet.
@@ -85,7 +86,7 @@ export class Hud {
     // The bar runs from the enemy's flag over none at all to the own one.
     const taking = !!here && s.ph === 'live' && !held && !both, bar = $('prog'); bar.style.display = taking ? 'block' : 'none';
     if (taking) { const freeing = here[0] === 1 - squad; (bar.firstElementChild as HTMLElement).style.width = `${Math.round(Math.max(0, freeing ? 1 + lean : lean) * 100)}%`; bar.lastElementChild!.textContent = t(foes > here[2 + squad] ? 'Losing {s}' : freeing ? 'Clearing {s}' : 'Taking {s}', { s: all[k].name }); }
-    this.hurtV = Math.max(0, this.hurtV - dt * 2.2); { const low = alive && s.ph === 'live' && hp < 35 ? 0.32 + 0.14 * Math.sin((this.beat += dt * 6)) : 0, v = Math.max(this.hurtV, low).toFixed(2); if (last.get('hurt') !== v) { last.set('hurt', v); $('hurt').style.opacity = v; } }
+    this.hurtV = Math.max(0, this.hurtV - dt * 2.2); { const low = alive && s.ph === 'live' && hp < full * 0.35 ? 0.32 + 0.14 * Math.sin((this.beat += dt * 6)) : 0, v = Math.max(this.hurtV, low).toFixed(2); if (last.get('hurt') !== v) { last.set('hurt', v); $('hurt').style.opacity = v; } }
     this.turnHits(s, yaw, pos, dt);
     document.body.classList.toggle('said', this.bannerT > 0);
     if (this.bannerT > 0 && (this.bannerT -= dt) <= 0) $('banner').textContent = '';
@@ -223,7 +224,7 @@ export class Hud {
       const sp = el('div', 'stat'); sp.append(el('span', '', t('Spare ammo')), el('span'), el('span', '', melee ? '∞' : String(w.mag * w.spare))); text.append(sp); d.append(picture(this.thumbs.gun(i)), text); return d;
     };
     for (const c of CLASSES) {
-      const h = el('h3', '', t(c.name)); if (c.price) h.append(el('b', 'pts', String(c.price))); list.push(h, el('p', 'note', `${t(c.blurb)}.`), ...c.arms.map((i) => row(i)));
+      const h = el('h3', '', t(c.name)); if (c.price) h.append(el('b', 'pts', String(c.price))); list.push(h, el('p', 'note', `${t(c.blurb)}.${c.flaw ? ` ${t('Weakness')}: ${t(c.flaw)}.` : ''}`), ...c.arms.map((i) => row(i)));
       if (!c.price) list.push(row(c.p, t('Second weapon')));
     }
     list.push(el('h3', '', t('Everybody carries')), row(MELEE));

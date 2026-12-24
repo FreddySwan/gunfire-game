@@ -30,7 +30,7 @@ export type ServerMsg =
 
 /** id, x, y, z, yaw, pitch, hp, armor, flags, weapon, kills, deaths, assists, magazine in tenths, class */
 export type FighterRow = number[];
-export const FLAG = { alive: 1, ground: 2, safe: 4, reloading: 8, gold: 16, rush: 64, slow: 128, marked: 256, slide: 512, sprint: 1024, blind: 2048, guard: 4096, dash: 8192, crouch: 16384, vault: 32768 } as const;
+export const FLAG = { alive: 1, ground: 2, safe: 4, reloading: 8, gold: 16, rush: 64, slow: 128, marked: 256, slide: 512, sprint: 1024, blind: 2048, guard: 4096, dash: 8192, crouch: 16384, vault: 32768, lift: 65536, cloak: 131072 } as const;
 
 export interface Snap {
   n: number; t: number; ph: Phase; pt: number; sc: [number, number];

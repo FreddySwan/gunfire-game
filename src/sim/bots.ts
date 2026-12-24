@@ -11,7 +11,7 @@ const SKILL = [
 
 export class Brain {
   private yaw = 0; private pitch = 0; private foe = -1; private seenT = 0; private lostT = 9; private lookT = 0;
-  private goal = -1; private holdT = 0; private aim = -1; private aimT = 0; private stayT = 0; private strafe = 1; private strafeT = 0; private duck = false; private ex = 0; private ey = 0; private errT = 0;
+  private goal = -1; private holdT = 0; private aim = -1; private aimT = 0; private stayT = 0; private strafe = 1; private strafeT = 0; private duck = false; private fly = false; private ex = 0; private ey = 0; private errT = 0;
   private stuckT = 0; private px = 0; private pz = 0; private sideT = 0; private wait = 0;
   private alarm: { x: number; z: number; t: number } | null = null; private nadeT = 0; private skillT = 0;
 
@@ -22,7 +22,7 @@ export class Brain {
   }
   /** Chooses a class for the next life. Usually takes the best one it can pay for, sometimes saves. */
   dress(w: World, f: Fighter) {
-    const rich = CLASSES.map((c, i) => (c.price && c.price <= f.points ? i : -1)).filter((i) => i >= 0), i = rich.length && w.rand() < 0.4 ? rich[rich.length - 1] : Math.floor(w.rand() * BASIC);
+    const rich = CLASSES.map((c, i) => (c.price && c.price <= f.points ? i : -1)).filter((i) => i >= 0), i = rich.length && w.rand() < 0.4 ? w.pick(rich) : Math.floor(w.rand() * BASIC);
     w.chooseClass(f, i, Math.floor(w.rand() * CLASSES[i].arms.length));
   }
   /** Somebody took a point. */
@@ -36,7 +36,10 @@ export class Brain {
     if ((this.wait -= dt) > 0) return c;
 
     const sk = SKILL[w.difficulty] ?? SKILL[1], gun = WEAPONS[f.weapon];
-    const seen = this.look(w, f, dt), foe = seen ?? this.sentry(w, f); this.nadeT -= dt; this.skillT -= dt; if (!seen && foe) this.seenT += dt;
+    let seen = this.look(w, f, dt);
+    // A blade is no use against somebody far away or behind something.
+    if (seen && gun.kind === 'melee' && (Math.hypot(seen.x - f.x, seen.z - f.z) > (Math.abs(angDiff(Math.atan2(-(f.x - seen.x), -(f.z - seen.z)), seen.yaw)) > 1 ? 18 : 12) || !w.map.clearWalk(f.x, f.z, seen.x, seen.z))) seen = null;
+    const foe = seen ?? this.sentry(w, f); this.nadeT -= dt; this.skillT -= dt; if (!seen && foe) this.seenT += dt;
     let wantYaw = this.yaw, wantPitch = 0, gx = f.x, gz = f.z, moving = false;
 
     if (foe) {
@@ -44,15 +47,17 @@ export class Brain {
       if ((this.errT -= dt) <= 0) {
         this.errT = 0.25 + w.rand() * 0.3;
         const calm = Math.hypot(f.vx, f.vz) < 1.5 ? 0.7 : 1;
-        const e = sk.err * calm * (1 + 1 / (0.6 + this.seenT));
+        // Whoever is faster than a runner is hard to follow with the sights.
+        const quick = 1 + Math.max(0, Math.hypot(foe.vx, foe.vz) - 6) * 0.35, e = sk.err * calm * quick * (gun.mag === 1 && gun.zoom > 2 ? 0.4 : 1) * (1 + 1 / (0.6 + this.seenT));
         this.ex = (w.rand() - 0.5) * 2 * e; this.ey = (w.rand() - 0.5) * e;
       }
       const drop = gun.shell ? d * 0.004 - 0.05 : gun.kind === 'lob' ? d * 0.012 : 0;
       wantYaw = Math.atan2(-dx, -dz) + this.ex;
-      wantPitch = Math.atan2(foe.y + 1 - lowOf(foe) * 0.6 - f.y - EYE + lowOf(f), d) + this.ey + drop;
+      // Rockets go for the ground at somebody's feet.
+      wantPitch = Math.atan2(foe.y + (gun.shell && gun.dmg > 100 && f.y > foe.y + 0.5 ? 0.2 : 1) - lowOf(foe) * 0.6 - f.y - EYE + lowOf(f), d) + this.ey + drop;
       const off = Math.abs(angDiff(wantYaw, this.yaw));
-      const close = gun.kind === 'melee', reach = close ? 2.2 : gun.kind === 'honk' ? gun.range * 0.8 : gun.range;
-      if (this.seenT > sk.react && off < 0.12 && d < reach && w.rand() < sk.burst) c.b |= BTN.fire;
+      const close = gun.kind === 'melee', reach = close ? gun.range * 0.88 : gun.kind === 'honk' ? gun.range * 0.8 : gun.range;
+      if (this.seenT > sk.react && off < (close ? 0.45 : 0.12) && d < reach && (close || w.rand() < sk.burst)) c.b |= BTN.fire;
       // Keep a comfortable distance while side-stepping.
       const like = close ? 0 : gun.kind === 'honk' ? 4 : gun.range < 20 ? 6 : gun.pellets > 1 ? 5 : gun.zoom > 2 ? 24 : 12;
       if ((this.strafeT -= dt) <= 0) { this.strafeT = 0.5 + w.rand() * 0.9; this.strafe = this.pickSide(w); const r = w.rand(); if (r < 0.08) c.b |= BTN.jump; else if (r < 0.2 && d > 5) c.b |= BTN.slide; this.duck = r > 0.7 && d > 9 && !close && w.map.canSee(f.x, f.y + EYE - CROUCH.low, f.z, foe.x, foe.y + 1.1, foe.z); }
@@ -76,13 +81,16 @@ export class Brain {
       if (f.ammo < w.magOf(f) * 0.4) c.b |= BTN.reload;
     }
 
+    // In the air as long as there is something to shoot at, then down to fill the tank.
+    const jet = SKILLS[CLASSES[f.cls].skill]; if (jet.id === 'jet') { this.fly = !!foe && f.cool < jet.cool * (this.fly ? 0.97 : 0.25); if (this.fly) c.b = (c.b | BTN.skill) & ~(BTN.crouch | BTN.slide); }
+
     const turn = sk.turn * dt;
     this.yaw += Math.max(-turn, Math.min(turn, angDiff(wantYaw, this.yaw) * Math.min(1, dt * 12)));
     this.pitch += (wantPitch - this.pitch) * Math.min(1, dt * 10);
     c.yaw = c.ay = this.yaw; c.pitch = c.ap = this.pitch;
 
     this.grenade(w, f, seen, c);
-    if (f.cool <= 0 && this.skillT <= 0) { this.skillT = 0.4 + w.rand() * 0.6; if (this.wants(w, f, seen, moving)) c.b |= BTN.skill; }
+    if (jet.id !== 'jet' && f.cool <= 0 && this.skillT <= 0) { this.skillT = jet.id === 'blitz' ? 0.1 : 0.4 + w.rand() * 0.6; if (this.wants(w, f, seen, moving)) c.b |= BTN.skill; }
 
     if (moving) {
       // A fence on the way is vaulted.
@@ -114,6 +122,9 @@ export class Brain {
   private wants(w: World, f: Fighter, foe: Fighter | null, moving: boolean) {
     const skill = SKILLS[CLASSES[f.cls].skill].id;
     if (skill === 'dash') return foe ? f.hurtT < 1 || w.rand() < 0.25 : false;
+    if (skill === 'blitz') return foe ? Math.hypot(foe.x - f.x, foe.z - f.z) > 3 : f.hurtT < 0.5;
+    if (skill === 'cloak') return foe ? f.reloadT > 0 || f.hurtT < 1 : moving && w.rand() < 0.35;
+    if (skill === 'siege') return !!foe && this.seenT > 0.6 && f.hurtT < 1.5;
     if (skill === 'heal') return w.mates(f).some((o) => o.alive && o.hp < 60 && Math.hypot(o.x - f.x, o.z - f.z) < 3.5);
     if (skill === 'sentry') return foe ? this.seenT > 0.3 && w.rand() < 0.5 : !moving && w.rand() < 0.4;
     if (skill === 'scan') return !foe && w.foes(f).some((o) => Math.hypot(o.x - f.x, o.z - f.z) < 26);
@@ -147,6 +158,7 @@ export class Brain {
     for (const o of w.foes(f)) {
       const d = Math.hypot(o.x - f.x, o.z - f.z);
       if (d >= bd) continue;
+      if (w.unseen(o, f.x, f.z)) continue;
       const a = Math.abs(angDiff(Math.atan2(-(o.x - f.x), -(o.z - f.z)), this.yaw));
       if (a > (o.id === this.foe ? 2 : 1.05) && d > 3) continue;
       if (!w.map.canSee(f.x, f.y + EYE - lowOf(f), f.z, o.x, o.y + 1.2 - lowOf(o), o.z) || veiled(clouds, f.x, f.y + EYE, f.z, o.x, o.y + 1, o.z)) continue;

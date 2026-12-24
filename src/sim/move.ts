@@ -1,5 +1,5 @@
 // Player movement. The server and the client's prediction run this same code.
-import { ASSAULT, BODY_R, BTN, CROUCH, DASH, JUMP_V, LEDGE, SKILLS, SLIDE, SPRINT, VAULT, WALK } from './config.ts';
+import { ASSAULT, BODY_R, BTN, CROUCH, DASH, JET, JUMP_V, LEDGE, SKILLS, SLIDE, SPRINT, VAULT, WALK } from './config.ts';
 import { CELL, STEP, TALL, WALL, type GameMap } from './map.ts';
 
 export interface Cmd {
@@ -20,8 +20,10 @@ export interface Body {
   crouch: number; vault: number;
   /** Seconds until the skill of the class is ready, and seconds of a dash left. They are here because a dash is predicted. */
   cool: number; dash: number;
+  /** A jetpack is lifting right now. */
+  lift?: boolean;
 }
-export interface MoveEnv { speed: number; gravity: number; jumps: number; frozen: boolean; /** Whether the skill button dashes. */ dash?: boolean }
+export interface MoveEnv { speed: number; gravity: number; jumps: number; frozen: boolean; /** Seconds between two dashes, when the skill is one. */ dash?: number; /** Seconds to fill the tank of a jetpack, and how long it lasts. */ jet?: { cool: number; time: number }; /** Too much armor to sprint, slide or jump. */ heavy?: boolean }
 
 const PAD_V = 10.5;
 
@@ -80,39 +82,45 @@ export function moveBody(map: GameMap, b: Body, c: Cmd, env: MoveEnv, dt: number
   }
 
   // Sprint: any shot, aim, turn away or slower pace ends it.
-  const straight = m > 0.9 && mz > 0.6 && !(c.b & (BTN.fire | BTN.zoom)) && !(c.b & BTN.crouch) && !env.frozen;
+  const straight = m > 0.9 && mz > 0.6 && !(c.b & (BTN.fire | BTN.zoom)) && !(c.b & BTN.crouch) && !env.frozen && !env.heavy;
   b.run = straight ? Math.min(SPRINT.after + SPRINT.ramp, b.run + dt) : 0;
   const down = (c.b & BTN.crouch) !== 0 && b.ground; b.crouch = Math.max(0, Math.min(1, b.crouch + (down ? dt : -dt) / CROUCH.time));
-  const v = WALK * env.speed * (1 + sprintOf(b) * SPRINT.boost) * (1 - (1 - CROUCH.speed) * b.crouch);
+  // The tank of a jetpack is `cool`: 0 is full. It only fills up on the ground.
+  const lift = b.lift = !!env.jet && !env.frozen && b.cool < env.jet.cool && ((c.b & BTN.skill) !== 0 || ((c.b & BTN.jump) !== 0 && !b.ground));
+  const v = WALK * env.speed * (lift ? JET.speed : 1) * (1 + sprintOf(b) * SPRINT.boost) * (1 - (1 - CROUCH.speed) * b.crouch);
   const tx = (mx * k - mz * s) * v, tz = (-mx * s - mz * k) * v;
 
   // Slide: a burst along the current direction that wears off by itself.
   if (b.slide > 0) { b.slide -= dt; if (b.slide <= 0 || env.frozen || !b.ground) b.slide = -SLIDE.wait; } else if (b.slide < 0) b.slide = Math.min(0, b.slide + dt);
   const pace = Math.hypot(b.vx, b.vz);
-  if ((c.b & BTN.slide) && b.slide === 0 && b.ground && !env.frozen && pace > SLIDE.need) {
+  if ((c.b & BTN.slide) && !env.heavy && b.slide === 0 && b.ground && !env.frozen && pace > SLIDE.need) {
     const want = Math.hypot(tx, tz), dx = want > 1 ? tx / want : b.vx / pace, dz = want > 1 ? tz / want : b.vz / pace, go = SLIDE.speed * Math.min(1.25, Math.max(0.8, env.speed));
     b.slide = SLIDE.time; b.vx = dx * go; b.vz = dz * go;
   }
 
   // Dash: full speed one way for a moment, then most of it is gone.
-  b.cool = Math.max(0, b.cool - dt);
+  if (!env.jet || b.ground) b.cool = Math.max(0, b.cool - dt);
   if (b.dash > 0 && ((b.dash -= dt) <= 1e-6 || env.frozen)) { b.dash = 0; b.vx *= 0.4; b.vz *= 0.4; }
   if (env.dash && (c.b & BTN.skill) && b.cool <= 0 && !env.frozen) {
     const want = Math.hypot(tx, tz), dx = want > 1 ? tx / want : -s, dz = want > 1 ? tz / want : -k;
-    b.vx = dx * DASH; b.vz = dz * DASH; b.dash = SKILLS[ASSAULT].time; b.cool = SKILLS[ASSAULT].cool; b.slide = Math.min(0, b.slide);
+    b.vx = dx * DASH; b.vz = dz * DASH; b.dash = SKILLS[ASSAULT].time; b.cool = env.dash; b.slide = Math.min(0, b.slide);
   }
 
   const floor = map.floorAt(b.x, b.z), g = b.ground && b.y < floor + 0.1 ? map.ground[Math.max(0, map.cellAt(b.x, b.z))] : 0;
-  const a = b.dash > 0 ? 0 : Math.min(1, dt * (b.slide > 0 ? 1.5 : g === 1 ? 2.6 : b.ground ? 14 : 3.5));
+  const a = b.dash > 0 ? 0 : Math.min(1, dt * (b.slide > 0 ? 1.5 : g === 1 ? 2.6 : b.ground ? 14 : lift ? 6 : 3.5));
   b.vx += (tx - b.vx) * a;
   b.vz += (tz - b.vz) * a;
 
   const jump = !env.frozen && (c.b & BTN.jump) !== 0, stood = b.ground;
   const aim = Math.hypot(tx, tz); if (jump && (!b.held || !b.ground) && !b.vault && vault(map, b, aim > 0.5 ? tx / aim : -s, aim > 0.5 ? tz / aim : -k)) { b.held = true; return; }
-  if (jump && !b.held && (b.ground || b.jumps < env.jumps)) {
+  if (jump && !b.held && !env.heavy && (b.ground || b.jumps < env.jumps)) {
     b.vy = JUMP_V; b.jumps = b.ground ? 1 : b.jumps + 1; b.ground = false;
   }
   b.held = jump;
+  if (lift) {
+    b.cool = Math.min(env.jet!.cool, b.cool + (dt * env.jet!.cool) / env.jet!.time); b.vy = Math.min(JET.climb, b.vy + (env.gravity + 16) * dt); b.ground = false;
+    const top = Math.max(JET.high, floor + 2); if (b.y > top - 1) b.vy = Math.min(b.vy, (top - b.y) * 4 + env.gravity * dt);
+  }
   if (g === 2 && !env.frozen) { b.vy = PAD_V; b.jumps = 1; b.ground = false; }
 
   let wall = 0;
