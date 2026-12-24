@@ -77,9 +77,14 @@ const tmp = new THREE.Vector3(), tmp2 = new THREE.Vector3(), mA = new THREE.Matr
 const basis = (m: THREE.Matrix4, d: THREE.Vector3, side: THREE.Vector3) => { const x = d.clone().normalize(), z = x.clone().cross(side).normalize(); return m.makeBasis(x, z.clone().cross(x), z); };
 export interface Limb { upper: number; fore: number; hand: number; a: number; b: number; d0: THREE.Vector3; d1: THREE.Vector3; n: THREE.Vector3 }
 /** Lengths and rest directions of an arm. `n` is the axis its elbow turns around. */
-export function limb(rest: P3[], side: 1 | -1): Limb {
-  const s = side > 0 ? 'Right' : 'Left', [u, f, h] = [J[`${s}Arm`], J[`${s}ForeArm`], J[`${s}Hand`]], v = (a: number, b: number) => new THREE.Vector3(rest[b][0] - rest[a][0], rest[b][1] - rest[a][1], rest[b][2] - rest[a][2]), d0 = v(u, f), d1 = v(f, h);
+export function limb(rest: P3[], side: 1 | -1, leg = false): Limb {
+  const s = side > 0 ? 'Right' : 'Left', [u, f, h] = leg ? [J[`${s}UpLeg`], J[`${s}Leg`], J[`${s}Foot`]] : [J[`${s}Arm`], J[`${s}ForeArm`], J[`${s}Hand`]], v = (a: number, b: number) => new THREE.Vector3(rest[b][0] - rest[a][0], rest[b][1] - rest[a][1], rest[b][2] - rest[a][2]), d0 = v(u, f), d1 = v(f, h);
   return { upper: u, fore: f, hand: h, a: d0.length(), b: d1.length(), d0, d1, n: d0.clone().cross(d1).normalize() };
+}
+/** Turns of a leg that stands or swings between hip and ankle. The knee points along `pole`. */
+export function legFor(l: Limb, hip: THREE.Vector3, ankle: THREE.Vector3, pole: P3, thigh: THREE.Quaternion, shin: THREE.Quaternion) {
+  const e = bend([hip.x, hip.y, hip.z], [ankle.x, ankle.y, ankle.z], pole, l.a, l.b), d0 = new THREE.Vector3(e[0] - hip.x, e[1] - hip.y, e[2] - hip.z), d1 = new THREE.Vector3(ankle.x - e[0], ankle.y - e[1], ankle.z - e[2]), n = tmp.set(...pole).cross(tmp2.copy(ankle).sub(hip)).clone();
+  thigh.setFromRotationMatrix(basis(mA, d0, n).multiply(basis(mB, l.d0, l.n).transpose())); shin.setFromRotationMatrix(basis(mA, d1, n).multiply(basis(mB, l.d1, l.n).transpose()));
 }
 /** Turns of an arm that reaches from `shoulder` to `wrist`, all in the space of the figure. The forearm follows the hand halfway around. */
 export function reachFor(l: Limb, shoulder: THREE.Vector3, wrist: THREE.Vector3, hand: THREE.Quaternion, pole: P3, upper: THREE.Quaternion, fore: THREE.Quaternion) {
