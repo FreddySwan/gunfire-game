@@ -15,7 +15,7 @@ import { paintTime } from './paint.ts';
 import { LOOK_OVER, SHOW, THROW, clamp, lookOver, path, ramp, showAt, tossAt, type P3 } from './anim.ts';
 import { castThing, sentryModel } from './skills.ts';
 import { headMesh, makeArms, makeFighter, type Arms } from './body.ts';
-import { Gun } from './guns.ts';
+import { Gun, modelOf } from './guns.ts';
 import { Sway, type Motion } from './sway.ts';
 import { LITE, TOUCH, SUN, lamp, shineBright } from './look.ts';
 import { Air } from './smoke.ts';
@@ -61,7 +61,7 @@ export class Stage {
   blob: THREE.Material; private flags: Flags; private crates = new Map<number, THREE.Group>(); private jars = new Map<number, THREE.Mesh>(); private fog = new THREE.Fog('#cfe9dc', 60, 230);
   /** Share of a full sprint or slide, which widens the view a little. */
   rush = 0;
-  private ratio = 1; private slow = 0; private frames = 0; shake = 0; private time = 0; rig = new Rig(); map: GameMap = MAPS[0]; private level: THREE.Group | null = null;
+  private ratio = LITE && TOUCH ? 0.8 : 1; private slow = 0; private spent = 0; private frames = 0; shake = 0; private time = 0; rig = new Rig(); map: GameMap = MAPS[0]; private level: THREE.Group | null = null;
 
   /** Glow, sun rays and film colours. Null on simple graphics and on devices that were too slow for them. */
   private post: Post | null = null; private env: THREE.WebGLRenderTarget | null = null; private sun = new THREE.Vector3(); private sunAt = new THREE.Vector2(); private key: THREE.DirectionalLight; private fill: THREE.HemisphereLight; private lit = 1; private sunColor = new THREE.Color(); private spin = new THREE.Quaternion();
@@ -125,8 +125,9 @@ export class Stage {
   }
   /** Shadows, sky and small things follow the camera. */
   private follow() {
-    const p = this.cam.position, reach = (LITE || TOUCH ? 42 : 85) * (Math.tan(0.6) / Math.tan((this.cam.fov * Math.PI) / 360)); this.shadowsAt(p.x, p.z); this.sky.position.set(p.x, 0, p.z);
+    const p = this.cam.position, reach = (LITE ? 26 : TOUCH ? 42 : 85) * (Math.tan(0.6) / Math.tan((this.cam.fov * Math.PI) / 360)); this.shadowsAt(p.x, p.z); this.sky.position.set(p.x, 0, p.z);
     this.props.update(p.x, p.z, Math.tan(0.6) / Math.tan((this.cam.fov * Math.PI) / 360));
+    for (const b of this.boxes) { const far = Math.hypot(b.position.x - p.x, b.position.z - p.z) > (LITE ? 6 : 12), g = modelOf('ammo', far); if (b.geometry !== g) b.geometry = g; }
     for (const m of this.details) { const s = m.geometry.boundingSphere!; m.visible = Math.hypot(s.center.x - p.x, s.center.z - p.z) < reach + s.radius; }
   }
   private cover!: Cover;
@@ -138,17 +139,23 @@ export class Stage {
   }
   /** Makes the picture simpler on phones that cannot hold a smooth frame rate: first a little less sharp, then without the effects, then less sharp again. */
   pace(dt: number) {
-    if (++this.frames <= 0) return; if (dt > 1 / 48) this.slow++;
-    if (this.frames < 90) return;
-    const share = this.slow / this.frames; this.frames = this.slow = 0; this.good = share < 0.04 ? this.good + 1 : 0;
+    if (++this.frames <= 0) return; if (dt > 1 / 48) this.slow++; this.spent += dt;
+    // A device that is far too slow shows few frames, so it is judged sooner and helped with a bigger step.
+    if (this.frames < 90 && (this.spent < 2 || this.frames < 12)) return;
+    const share = this.slow / this.frames, step = this.spent / this.frames > 1 / 28 ? 0.24 : 0.12; this.frames = this.slow = this.spent = 0; this.good = share < 0.04 ? this.good + 1 : 0;
     if (share > 0.35 && this.post && !this.post.lean && this.ratio < 0.8) {
       // Remembered, so the next visit starts at the right level.
       this.post.simplify(); settings.fancy = false; saveSettings(); this.ratio = 0.88; this.resize();
-    } else if (share > 0.35 && this.ratio > 0.5) { this.ratio = Math.max(0.5, this.ratio - 0.12); this.tries++; this.resize(); }
+    } else if (share > 0.5 && this.ratio <= 0.5 && TOUCH && !LITE && !settings.lite) {
+      // Nothing is left to leave out here. Simple graphics need a fresh page, so they start with the next match.
+      settings.lite = true; saveSettings(); this.onTired();
+    } else if (share > 0.35 && this.ratio > 0.5) { this.ratio = Math.max(0.5, this.ratio - step); this.tries++; this.resize(); }
     // Sharpen again after a long smooth stretch, for example once a hot phone has cooled down.
     else if (this.good > 12 * this.tries && this.ratio < 1) { this.ratio = Math.min(1, this.ratio + 0.12); this.good = 0; this.resize(); }
   }
   private good = 0; private tries = 1;
+  /** Called when this device turns out to be too slow for anything but simple graphics. */
+  onTired = () => {};
 
   third(x: number, y: number, z: number, yaw: number, pitch: number, zoom: number, dt: number) {
     const back = this.rig.third(this.map, x, y, z, yaw, pitch, zoom, dt);
@@ -225,7 +232,7 @@ export class Stage {
   }
   private breath = 0; private cold = true; private coldHands = true;
   /** Prepares everything that is in the scene by now before it is first drawn, and gives the speed check a fresh start. */
-  warm() { this.cold = this.coldHands = true; this.frames = -60; this.slow = 0; }
+  warm() { this.cold = this.coldHands = true; this.frames = -60; this.slow = this.spent = 0; }
  
   /** The weapon that is still being put away, its ammunition, and how far down it is. */
   private handWeapon = -1; private handAmmo = 1; private lowered = 0; private side = 1; private looked = 9;
@@ -337,12 +344,14 @@ export class Thumbs {
   constructor(private r: THREE.WebGLRenderer) {
     this.scene.add(new THREE.HemisphereLight('#fff', '#c9a87a', LITE ? 2.6 : 0.9)); const l = new THREE.DirectionalLight('#fff', LITE ? 2.4 : 3); l.position.set(2, 3, 1); this.scene.add(l);
   }
-  private shoot(key: string, make: () => THREE.Object3D, frame: (box: THREE.Box3) => void) {
+  private shoot(key: string, make: () => THREE.Object3D, frame: (box: THREE.Box3) => void, mine = false) {
     const have = this.done.get(key); if (have) return have;
     const r = this.r, W = 280, H = 140;
     if (!this.to) { this.to = new THREE.WebGLRenderTarget(W, H, { type: THREE.HalfFloatType, samples: 4 }); if (!LITE && !this.scene.environment) { const q = reflections(r, 'peak', () => {}); q.stop(); this.scene.environment = q.first.texture; } }
     const o = make(), was = r.getRenderTarget(), color = r.getClearColor(new THREE.Color()), alpha = r.getClearAlpha(), raw = new Uint16Array(W * H * 4); this.scene.add(o); o.updateMatrixWorld(true); frame(new THREE.Box3().setFromObject(o));
     r.setRenderTarget(this.to); r.setClearColor(0, 0); r.clear(); r.render(this.scene, this.cam); r.readRenderTargetPixels(this.to, 0, 0, W, H, raw); r.setRenderTarget(was); r.setClearColor(color, alpha); this.scene.remove(o);
+    // Figures and heads are made for one picture. Weapons and other things share their shapes with the match.
+    if (mine) o.traverse((q) => { if (q instanceof THREE.Mesh) q.geometry.dispose(); if (q instanceof THREE.SkinnedMesh) q.skeleton.dispose(); });
     const cv = document.createElement('canvas'); cv.width = W; cv.height = H; const g = cv.getContext('2d')!, pic = g.createImageData(W, H); develop(raw, pic.data, W, H); g.putImageData(pic, 0, 0);
     const url = cv.toDataURL('image/png'); this.done.set(key, url); return url;
   }
@@ -362,11 +371,11 @@ export class Thumbs {
     }, () => {
       const [y, d] = q.kind === 'suit' ? [1.12, 3.3] : q.kind === 'hat' ? [0.09, 1.05] : [0.03, 0.8];
       this.cam.position.set(d * 0.42, y + d * 0.12, -d * 0.9); this.cam.lookAt(0, y, 0);
-    });
+    }, true);
   }
   /** Somebody's head, for badges. */
   face(look: Look, role: Role) {
-    return this.shoot(`f${role}${look}`, () => headMesh(role, look), () => { this.cam.position.set(0.30, 0.10, -0.86); this.cam.lookAt(0, 0.045, -0.02); });
+    return this.shoot(`f${role}${look}`, () => headMesh(role, look), () => { this.cam.position.set(0.30, 0.10, -0.86); this.cam.lookAt(0, 0.045, -0.02); }, true);
   }
   box(c: number) { return this.shoot(`c${c}`, () => thing('case', CASES[c].colors), () => { this.cam.position.set(1.7, 1.55, -2.75); this.cam.lookAt(0, 0.42, 0); }); }
   nade(kind: number) { return this.shoot(`n${kind}`, () => nade(kind), () => { this.cam.position.set(0.92, 0.4, -0.66); this.cam.lookAt(0, 0.03, 0); }); }

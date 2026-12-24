@@ -305,6 +305,7 @@ const pose = (r: FighterRow): Pose => ({ x: r[1], y: r[2], z: r[3], yaw: r[4], p
 function groundBelow(x: number, y: number, z: number) { const h = map.heightAt(x, z); return h <= y + 0.3 ? h : map.floorAt(x, z); }
 function dropViews() { stage.fx.clean(); gadgets.clean(); hits.clean(); stage.patches([], PATCH); stage.aimArc(null, 0, false); for (const v of views) v?.dispose(); views = Array(SQUAD_SIZE * 2).fill(null); }
 
+stage.onTired = () => toast(tr('This device is slow, so the next match will use simple graphics.'));
 stage.fx.onClink = (x, z) => { if (playing) audio.play('shell', { x, z }); };
 let last = now();
 function frame(ts = performance.now()) {
@@ -475,7 +476,7 @@ function menuScene(t: number, dt: number) {
 
 function show(id: string) { hideClasses(); for (const s of ['menu', 'lobby', 'board', 'pause', 'help', 'arsenal', 'wardrobe', 'account', 'inventory', 'shop', 'casev', 'profile', 'progress']) $(s).hidden = s !== id; if (id !== 'menu') $('err').textContent = ''; covered = ['inventory', 'shop', 'casev', 'profile', 'progress'].includes(id); }
 let covered = false;
-function startPlay() { stage.warm(); inMatch(true);
+function startPlay() { stage.warm(); inMatch(true, map.name, LITE);
   dressing = false; undress(); $('detail').hidden = true;
   WEAPONS.forEach((_, i) => { thumbs.gun(i); thumbs.gun(i, hud.skinOf(i)); thumbs.gun(i, -1); }); thumbs.rest();
   playing = true; snap = null; snaps = []; offset = -Infinity; late = 0.02; paying = false; hud.ping(0); pending = []; seq = 0; acc = 0; minutes = 0; wasAlive = true; lastAim = null; gap = 4; watching = input.watching = false; eyes = -1; steady.drop(); crossWas = ''; dropViews();
@@ -598,7 +599,7 @@ $('lang').onclick = () => { settings.lang = getLang() === 'uk' ? 'en' : 'uk'; sa
 
 const invited = new URLSearchParams(location.search).get('g');
 if (invited && !__SOLO__) { $<HTMLInputElement>('code').value = invited.slice(0, 5).toUpperCase(); pickMode(1); $('create').hidden = true; $('orjoin').hidden = true; $('joinform').querySelector('button')!.classList.add('big'); $('err').textContent = tr('You were invited. Enter a name and tap Join.'); }
-if (fell) $('err').textContent = tr('The last match broke off, so simple graphics are on now. You can change this in the settings.');
+if (fell) $('err').textContent = tr('The last match broke off, so simple graphics are on now. You can change this in the settings.') + ` (${tr(fell.map)}, ${Math.floor(fell.s / 60)}:${String(fell.s % 60).padStart(2, '0')}, ${tr(fell.lite ? 'simple graphics' : 'full graphics')}, ${tr(fell.card ? 'graphics card' : 'page')})`;
 void document.fonts?.ready.then(() => frame()); if (!document.fonts) frame();
 /** The Android app calls this for its back button. It answers whether there was something to go back from. */
 const BACK = [['levelup', 'lvgo'], ['cls', 'clsx'], ['pause', 'resume'], ['detail', 'detail'], ['wardrobe', 'dressx'], ['account', 'accx'], ['progress', 'progx'], ['inventory', 'invx'], ['shop', 'shopx'], ['profile', 'profx'], ['arsenal', 'armsx'], ['help', 'helpx'], ['board', 'quit'], ['lobby', 'leave'], ['hud', 'b-menu']];

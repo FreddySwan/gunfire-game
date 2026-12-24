@@ -2,6 +2,8 @@
 import * as THREE from 'three';
 import { ITEMS, type Paint } from '../sim/items.ts';
 import { stuff } from './body.ts';
+import { crude } from './crude.ts';
+import { LITE, TOUCH } from './look.ts';
 import { readPack, type Pack, type Shape } from './kit.ts';
 import { BLOWS, reloadAt, swingAt, type P3, type Reload } from './anim.ts';
 import { DEFS, PAINT, type Def, type Shell } from './arsenal.ts';
@@ -21,15 +23,16 @@ export function geometryOf(s: Shape, surfaces: string[]) {
   g.setAttribute('position', new THREE.BufferAttribute(s.position, 3)); g.setAttribute('normal', new THREE.BufferAttribute(s.normal, 4, true)); g.setAttribute('uv', new THREE.BufferAttribute(s.uv, 2));
   g.setAttribute('mat', new THREE.BufferAttribute(mat, 4)); g.setAttribute('tint', new THREE.BufferAttribute(s.tint, 4)); g.setIndex(new THREE.BufferAttribute(s.index, 1)); g.computeBoundingSphere(); return g;
 }
-interface Model { body: THREE.BufferGeometry[]; clip: THREE.BufferGeometry[]; bolt: THREE.BufferGeometry | null; rounds: THREE.BufferGeometry | null; glass: THREE.BufferGeometry | null; cut: number[] }
+interface Model { body: THREE.BufferGeometry[]; /** For weak devices, from further away. */ rough: THREE.BufferGeometry | null; clip: THREE.BufferGeometry[]; bolt: THREE.BufferGeometry | null; rounds: THREE.BufferGeometry | null; glass: THREE.BufferGeometry | null; cut: number[] }
 const models = new Map<string, Model>();
 function model(id: string): Model {
   let q = models.get(id); if (q) return q;
   const of = (part: string) => (pack.models[`${id}-${part}`] ?? []).map((s) => geometryOf(s, pack.surfaces));
-  q = { body: of('body'), clip: of('clip'), bolt: of('bolt')[0] ?? null, rounds: of('round')[0] ?? null, glass: of('glass')[0] ?? null, cut: pack.cuts[id] ?? [0] }; models.set(id, q); return q;
+  const far = pack.models[`${id}-body`]?.[1];
+  q = { body: of('body'), rough: far && (LITE || TOUCH) ? geometryOf(crude(far, 420), pack.surfaces) : null, clip: of('clip'), bolt: of('bolt')[0] ?? null, rounds: of('round')[0] ?? null, glass: of('glass')[0] ?? null, cut: pack.cuts[id] ?? [0] }; models.set(id, q); return q;
 }
 /** Anything else from the same file, coarser when seen from far away. */
-export const modelOf = (name: string, far = false) => { const b = model(name).body; return b[far ? 1 : 0] ?? b[0]; };
+export const modelOf = (name: string, far = false) => { const m = model(name), b = m.body; return (far && m.rough) || (b[far || LITE ? 1 : 0] ?? b[0]); };
 /** Same vertices, its own number of them to draw. */
 const own = (g: THREE.BufferGeometry) => { const q = new THREE.BufferGeometry(); for (const [k, a] of Object.entries(g.attributes)) q.setAttribute(k, a); q.setIndex(g.index); q.boundingSphere = g.boundingSphere; return q; };
 
@@ -57,7 +60,7 @@ export class Gun {
     if (n !== this.shown) { this.shown = n; this.rounds.geometry.setDrawRange(0, this.m.cut[n]); this.rounds.visible = n > 0 && !this.away; }
   }
   /** Seen from some way off, with fewer details and without the small parts. */
-  set far(on: boolean) { if (on === this.away) return; this.away = on; this.body.geometry = this.m.body[on ? 1 : 0] ?? this.m.body[0]; if (this.box) this.box.geometry = this.m.clip[on ? 1 : 0] ?? this.m.clip[0]; if (this.rounds) this.rounds.visible = !on && this.shown > 0; }
+  set far(on: boolean) { if (on === this.away) return; this.away = on; this.body.geometry = (on && LITE && this.m.rough) || (this.m.body[on ? 1 : 0] ?? this.m.body[0]); if (this.glass && TOUCH) this.glass.visible = !on; if (this.bolt && TOUCH) this.bolt.visible = !on; if (this.box) this.box.geometry = this.m.clip[on ? 1 : 0] ?? this.m.clip[0]; if (this.rounds) this.rounds.visible = !on && this.shown > 0; }
   /** Looking through the sight: nothing in it is in the way. */
   set through(on: boolean) { if (this.glass) this.glass.visible = !on; }
   private shots = 0; private dry = true;

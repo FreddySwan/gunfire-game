@@ -63,7 +63,7 @@ export class Surfaces {
   }
   /** Takes the place on the graphics card at once and paints it in one colour. The pictures go straight there later, so the page never holds all of them. */
   private stack(s: number, tone: number[], srgb: boolean) {
-    const t = new THREE.DataArrayTexture(null, s, s, this.names.length); t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = Math.min(gpu.capabilities.getMaxAnisotropy(), TOUCH ? 3 : 8);
+    const t = new THREE.DataArrayTexture(null, s, s, this.names.length); t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = Math.min(gpu.capabilities.getMaxAnisotropy(), settings.lite ? 1 : TOUCH ? 3 : 8);
     t.source.dataReady = false; t.needsUpdate = true; gpu.initTexture(t);
     const d = new Uint8Array(s * s * 4), paint = (c: number[]) => { for (let i = 0; i < d.length; i += 4) d.set(c, i); }; paint(tone); for (let k = 1; k < this.names.length; k++) this.put(t, k, d); paint(srgb ? [255, 255, 255, 255] : [128, 128, 70, 255]); this.put(t, 0, d); this.shrink(t); return t;
   }
