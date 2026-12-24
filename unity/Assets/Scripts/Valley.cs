@@ -143,6 +143,8 @@ namespace Gunfire
 
         public Vector2 Center(int c) => new Vector2((c % w + 0.5f) * Cell, (c / w + 0.5f) * Cell);
 
+        /// The fence on the west (0) or north (1) edge of a cell.
+        public int Fenced(int c, int n) => edges[c * 2 + n];
         public float FloorAt(float x, float z) { int c = CellAt(x, z); return c < 0 ? 0 : floors[c]; }
 
         /// Top of whatever is under somebody: a prop they stand on, or the floor.

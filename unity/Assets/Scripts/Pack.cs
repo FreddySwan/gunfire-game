@@ -271,6 +271,7 @@ namespace Gunfire
         public static float Turn(float from, float to) { float d = (to - from) % Tau; return 2 * d % Tau - d; }
         public static float Between(float a, float b, float k) => a + Turn(a, b) * k;
         public static float Ease(float rate, float dt) => 1 - Mathf.Exp(-rate * dt);
+        public static int Wrap(int a, int b) => (a % b + b) % b;
         public static float Mod(float a, float b) { float r = a % b; return r < 0 ? r + b : r; }
         public static float Long(float x, float z) => Mathf.Sqrt(x * x + z * z);
         public static Color Hex(int v, float a = 1) => new Color((v >> 16 & 255) / 255f, (v >> 8 & 255) / 255f, (v & 255) / 255f, a);

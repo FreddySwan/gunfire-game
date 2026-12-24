@@ -1,29 +1,51 @@
 using System.Collections.Generic;
 using UnityEngine;
 using static Gunfire.Flat;
-using static Gunfire.Ui;
 using static Gunfire.Words;
 
 namespace Gunfire
 {
-    /// Everything flat during a fight: score, map, health, weapons, buttons, names, crosshair. The crosshair and signs are drawn for every picture,
-    /// messages twenty times a second and the panels ten times.
+    using Chip = Controls.Chip;
+
+    /// Everything flat during a fight. Places, sizes and colours are those of src/client/hud.css and hud.ts of the browser game, in the points of a page.
+    /// Only the buttons for thumbs lie elsewhere, see Layout. The crosshair and signs are drawn for every picture, messages, score and map twenty
+    /// times a second, health and weapons ten times.
     public class Hud
     {
-        static readonly Color[] Nades = { Num.Hex(0xa8b86a), Num.Hex(0xd5d8d6), Num.Hex(0xfff0b0), Num.Hex(0xff8a3c) };
-        static readonly Vector2[] Cross = { Vector2.up, Vector2.down, Vector2.left, Vector2.right }, Corners = { new(1, 1), new(-1, 1), new(1, -1), new(-1, -1) };
-        static readonly (Key key, string icon)[] Small = { (Key.Menu, "list"), (Key.View, "view"), (Key.Board, "badge_trophy") };
-        const float Quarter = Mathf.PI / 2;
+        static readonly Color G1 = Num.Hex(0x141811, 0.72f), G2 = Num.Hex(0x141811, 0.5f), Ink = Num.Hex(0x1b1e1f), Paper = Num.Hex(0xece6d3), Amber = Num.Hex(0xe9a92c), Btn = Num.Hex(0x56613d), Bad = Num.Hex(0xff6a4d),
+            Low = Num.Hex(0xff8a70), Ice = Num.Hex(0x8fd8ff), Line2 = Num.Hex(0xfff6de, 0.55f);
+        static readonly Color[] Held = { Num.Hex(0x5d6055), Num.Hex(0xb8561f), Num.Hex(0x2f6f9f) }, Leans = { Num.Hex(0xe6e1d0), Num.Hex(0xff9a5c), Num.Hex(0x8cc8f5) }, Mapped = { Num.Hex(0xe6e1d0), Num.Hex(0xd0682f), Num.Hex(0x4d8fc6) },
+            Runs = { Num.Hex(0xd0682f), Num.Hex(0x4d8fc6) }, Inks = { Num.Hex(0xf2b78c), Num.Hex(0xa5cfec) }, Heads = { Num.Hex(0xbb622c), Num.Hex(0x3f6f94) };
+        static readonly Vector2[] Corners = { new(1, 1), new(-1, 1), new(1, -1), new(-1, -1) };
+        const float Quarter = Mathf.PI / 2, Tau = Num.Tau;
+
+        /// What a hit did, from weakest to strongest. A stronger mark is not covered by a weaker one that comes right after it.
+        public enum Blow { Metal, Guard, Armor, Plain, Head, Lucky, Ko }
+        static readonly Color[] Marks = { Num.Hex(0xaeb4ac), Num.Hex(0x7fd0ff), Num.Hex(0xa9d4ff), Color.white, Num.Hex(0xff9d3c), Amber, Num.Hex(0xff4a2e) },
+            Cards = { Num.Hex(0xc9cec5), Num.Hex(0x7fd0ff), Num.Hex(0xb9dcff), Color.white, Num.Hex(0xff9d3c), Amber, Num.Hex(0xff5a3c) };
+        /// Seconds a number stays beside a target after the last hit. Hits within that time add up.
+        const float Stay = 1.25f;
+
+        class Card { public int id, sum; public float t, hp, ghost, armor, pop; public Blow kind; public Vector3 at; public bool gone; }
+        class Hit { public Vector3 from; public float t, wide; public bool armor; }
 
         readonly Game game;
         readonly Flat panels, messages, top;
-        float wait, turn, bannerT, toastT, gainT, markT, hurt, gap = 10, hp = 100, now;
-        int moved, gained;
-        string banner = "", sub = "", toast = "";
-        bool markHead, markKo;
-        readonly List<(Fighter by, Fighter to, int w, bool head, float end)> feed = new();
-        readonly List<(Vector3 at, string text, Color color, bool big, float end)> numbers = new();
-        readonly List<(Vector3 from, float end)> hits = new();
+        readonly Texture2D plan;
+        /// By place in the match.
+        readonly Person[] people = new Person[Match.Squad * 2];
+        readonly float[] run = new float[2];
+        float wait, turn, now, lag = 100, bannerT, toastT, gainT, gainAt, markT, markFor, markSize, hurt, beat, gap = 10, killedT, noteT, fullT, delay, w, h, l, r, b;
+        int moved, gained, killedW, killedHp;
+        string banner = "", sub = "", toast = "", note = "", noteText = "";
+        float noteK;
+        bool noteDone, full = true, tight, narrow, middle;
+        Blow mark;
+        Fighter killer;
+        readonly List<(Fighter by, Fighter to, int w, bool head, bool lucky, float at)> feed = new();
+        readonly List<Card> cards = new();
+        readonly List<Hit> hits = new();
+        readonly List<Vector2> taken = new();
         Matrix4x4 view;
 
         public Hud(Game g, Canvas canvas)
@@ -32,36 +54,106 @@ namespace Gunfire
             panels = new Flat(canvas, "Panels");
             messages = new Flat(canvas, "Messages");
             top = new Flat(canvas, "Hud");
-            Plan(g.valley);
+            plan = Plan(g.valley);
         }
 
-        /// The map from above, one point for each square.
-        static void Plan(Valley v)
+        /// The map from above, large enough to follow somebody around on. The menus keep a smaller one, one point for each square.
+        static Texture2D Plan(Valley v)
         {
-            var px = new Color32[v.w * v.h];
-            for (int c = 0; c < px.Length; c++)
-                px[c] = v.heights[c] == Valley.Wall ? Num.Hex(0x474d49) : v.heights[c] != v.floors[c] ? Num.Hex(0x6d6a50) : v.kinds[c] == 1 ? Num.Hex(0x8fc4d6) : v.floors[c] < 0.1f ? Num.Hex(0xa99d7c) : Num.Hex(0xbdb08c);
-            SetMap(v.w, v.h, px);
+            const int s = 8;
+            var tiny = new Color32[v.w * v.h];
+            var px = new Color32[tiny.Length * s * s];
+            void Fill(int x, int y, int w, int h, Color32 c)
+            {
+                // The first line of a texture is its lowest
+                for (int j = Mathf.Max(0, y); j < Mathf.Min(v.h * s, y + h); j++) for (int i = Mathf.Max(0, x); i < Mathf.Min(v.w * s, x + w); i++) px[(v.h * s - 1 - j) * v.w * s + i] = c;
+            }
+            for (int c = 0; c < tiny.Length; c++)
+            {
+                bool wall = v.heights[c] == Valley.Wall;
+                Color32 q = v.heights[c] != v.floors[c] ? Num.Hex(0x7b8068) : v.floors[c] > 0 ? (v.floors[c] > 1 ? Num.Hex(0xded6bb) : Num.Hex(0xa89a74)) : v.kinds[c] == 1 ? Num.Hex(0x9bdcf2) : v.kinds[c] == 2 ? Amber : Num.Hex(0xc3b892);
+                tiny[c] = wall ? Num.Hex(0x474d49) : q;
+                Fill(c % v.w * s, c / v.w * s, s, s, wall ? new Color32(32, 37, 27, 0) : q);
+            }
+            for (int c = 0; c < tiny.Length; c++)
+                for (int n = 0; n < 2; n++)
+                    if (v.Fenced(c, n) != 0) Fill(c % v.w * s - (n == 0 ? 1 : 0), c / v.w * s - (n == 1 ? 1 : 0), n == 1 ? s : 2, n == 1 ? 2 : s, Num.Hex(0x6b5f45));
+            SetMap(v.w, v.h, tiny);
+            var t = new Texture2D(v.w * s, v.h * s, TextureFormat.RGBA32, true) { wrapMode = TextureWrapMode.Clamp, anisoLevel = 0 };
+            t.SetPixels32(px);
+            t.Apply(true, true);
+            return t;
         }
 
         public void Hide() => panels.Visible = messages.Visible = top.Visible = false;
-        public void Remove() { panels.Remove(); messages.Remove(); top.Remove(); }
+        public void Remove() { panels.Remove(); messages.Remove(); top.Remove(); Object.Destroy(plan); }
 
-        public void Banner(string text, string more = "", float time = 1.8f) { banner = text; sub = more; bannerT = text != "" ? time : 0; }
+        /// Everybody's badge and level for this match.
+        public void Cast()
+        {
+            var all = game.fight.fighters;
+            var told = game.net?.go != null && game.net.go.TryGetValue("people", out var o) ? o as List<object> : null;
+            for (int k = 0; k < people.Length && k < all.Count; k++)
+            {
+                if (told != null && k < told.Count && told[k] is Dictionary<string, object> p) people[k] = Person.Of(p.GetValueOrDefault("badge"), Pack.I(p.GetValueOrDefault("level", 0.0)));
+                else if (all[k] == game.me && game.me.human) people[k] = Person.Of(game.bag.p?.GetValueOrDefault("badge"), game.bag.p != null ? Bag.LevelOf(game.bag.N("xp")) : 0);
+                else people[k] = Person.Bot(all[k].name);
+            }
+        }
+
+        public void Banner(string text, string more = "", float time = 2.5f) { banner = text; sub = more; bannerT = text != "" ? time : 0; turn = 0; }
         public void Toast(string text) { toast = text; toastT = 2.4f; }
         /// Points for something the player did.
-        public void Gain(int n) { gained = gainT > 0 ? gained + n : n; gainT = 1.6f; }
-        public void Feed(Fighter by, Fighter to, int w, bool head) { feed.Add((by, to, w, head, now + 6)); if (feed.Count > 4) feed.RemoveAt(0); }
-        public void Mark(bool head, bool ko) { markT = ko ? 0.35f : 0.2f; markHead = head; markKo = ko; }
-        public void Number(Vector3 at, float d, Color c, bool big = false) { numbers.Add((at, Mathf.RoundToInt(d).ToString(), c, big, now + 0.8f)); if (numbers.Count > 8) numbers.RemoveAt(0); }
-        public void Hurt(float d, Vector3 from) { hurt = Mathf.Min(1, hurt + 0.15f + d / 90); hits.Add((from, now + 1.2f)); if (hits.Count > 4) hits.RemoveAt(0); }
+        public void Gain(int n) { gained = gainT > 0 ? gained + n : n; gainT = 1.6f; gainAt = now; }
+        public void Feed(Fighter by, Fighter to, int w, bool head, bool lucky) { feed.Add((by, to, w, head, lucky, now)); if (feed.Count > 4) feed.RemoveAt(0); }
+        public void Hurt(float d) => hurt = Mathf.Min(1, hurt + 0.25f + d / 60);
+        /// Who knocked the player out, with what, and how much health they had left. Nobody hides it.
+        public void OutBy(Fighter by, int w = 0) { killer = by; killedW = w; killedHp = by == null ? 0 : Mathf.Max(0, Mathf.CeilToInt(by.hp)); killedT = by == null ? 0 : 4.5f; }
+        /// A mission came closer: how far it is, and what it asks for.
+        public void Note(string count, string text, float k, bool done) { note = count; noteText = text; noteK = k; noteDone = done; noteT = 2.6f; }
+
+        /// Remembers where a hit came from. An arc around the crosshair points there for a moment.
+        public void From(Vector3 at, float d, bool soaked)
+        {
+            var q = hits.Find(o => Num.Long(o.from.x - at.x, o.from.z - at.z) < 2);
+            if (q == null) hits.Add(q = new Hit());
+            (q.from, q.armor, q.wide, q.t) = (at, soaked, Mathf.Min(38, 12 + d * 0.45f) * Mathf.Deg2Rad, 0.9f + Mathf.Min(0.9f, d / 50));
+        }
+
+        /// Four ticks around the crosshair. They open wider the more a hit did.
+        public void Mark(Blow kind, float d = 20)
+        {
+            float hold = markFor - markT;
+            if (markT > 0 && kind < mark && hold < (mark == Blow.Ko ? 0.5f : mark >= Blow.Head ? 0.22f : 0.1f)) return;
+            mark = kind;
+            markSize = kind == Blow.Ko ? 1.5f : 0.85f + Mathf.Min(0.55f, d / 110);
+            markT = markFor = kind == Blow.Ko ? 0.55f : kind is Blow.Head or Blow.Lucky ? 0.4f : 0.32f;
+        }
+
+        /// A number beside a target. `left` and `armor` are what remains, from 0 to 1.
+        public void Number(int id, float d, Blow kind, Vector3 at, float left, float armor)
+        {
+            var c = cards.Find(q => q.id == id);
+            if (c == null) cards.Add(c = new Card { id = id, ghost = 1 });
+            c.sum += Mathf.RoundToInt(d);
+            (c.t, c.pop, c.kind, c.at, c.hp, c.armor, c.gone) = (Stay, 0.17f, kind, at, Mathf.Clamp01(left), Mathf.Clamp01(armor), false);
+        }
+
+        public void Out(int id)
+        {
+            var c = cards.Find(q => q.id == id);
+            if (c == null) return;
+            (c.t, c.gone, c.kind, c.hp, c.armor) = (0.8f, true, Blow.Ko, 0, 0);
+        }
 
         public void Reset()
         {
             feed.Clear();
-            numbers.Clear();
+            cards.Clear();
             hits.Clear();
-            bannerT = toastT = gainT = hurt = 0;
+            killer = null;
+            bannerT = toastT = gainT = hurt = markT = killedT = noteT = 0;
+            Cast();
         }
 
         /// Draws the panels again at once, after the window has changed.
@@ -74,224 +166,298 @@ namespace Gunfire
             toastT -= dt;
             gainT -= dt;
             markT -= dt;
-            hurt = Mathf.Max(0, hurt - dt * 1.2f);
+            killedT -= dt;
+            noteT -= dt;
+            fullT -= dt;
+            hurt = Mathf.Max(0, hurt - dt * 2.2f);
             float real = game.me.hp;
-            hp = real >= hp ? real : Mathf.Max(real, hp - dt * 55);
-            for (int k = feed.Count - 1; k >= 0; k--) if (feed[k].end <= now) feed.RemoveAt(k);
-            for (int k = numbers.Count - 1; k >= 0; k--) if (numbers[k].end <= now) numbers.RemoveAt(k);
-            for (int k = hits.Count - 1; k >= 0; k--) if (hits[k].end <= now) hits.RemoveAt(k);
+            lag = real >= lag ? real : Mathf.Max(real, lag - dt * 55);
+            if (game.net != null && game.net.ping > 0) delay = delay > 0 ? delay + (game.net.ping - delay) * Num.Ease(0.8f, dt) : game.net.ping;
+            feed.RemoveAll(q => q.at + 5.5f <= now);
+            foreach (var q in cards) { q.t -= dt; q.pop -= dt; q.ghost = Mathf.Max(q.hp, q.ghost - dt * 2.4f); }
+            cards.RemoveAll(q => q.t <= 0);
+            foreach (var q in hits) q.t -= dt;
+            hits.RemoveAll(q => q.t <= 0);
             if (moved != Moved) { moved = Moved; Again(); }
             // The screens for choosing a class and for the pause lie over all of this
             bool shown = !game.deploy.open && !game.Paused;
             if (panels.Visible != shown) { panels.Visible = messages.Visible = top.Visible = shown; Again(); }
             if (!shown) return;
+            Points();
+            Measure();
             wait -= dt;
             if (wait <= 0) { wait = 0.1f; Panels(panels); panels.Show(); }
             turn -= dt;
             if (turn <= 0) { turn = 0.05f; Messages(messages); messages.Show(); }
             Top(top, dt);
             top.Show();
+            Units();
         }
 
-        public static Color Of(int owner) => owner < 0 ? Num.Hex(0x6b6a5e) : Sides[owner];
+        /// The edges, and which of the rules for small screens hold.
+        void Measure()
+        {
+            w = Size.x;
+            h = Size.y;
+            l = Mathf.Max(12, Aside);
+            r = w - l;
+            b = h - Mathf.Max(12, Below);
+            tight = h <= 430 && w > h;
+            narrow = w <= 760;
+            middle = w >= 761 && w <= 900;
+        }
 
-        string Cause(int w) => w == Match.BySentry ? T("sentry") : w >= Match.ByNade ? T(game.rules.nades[w - Match.ByNade].name) : "";
+        const float U = 8;
+        bool Alive => game.me.alive;
+        bool Watching => !Alive && game.fight.phase == Phase.Live && game.focus != game.me;
+        /// The place of a side or of nobody in the lists of colours.
+        public static Color Of(int owner) => Held[owner + 1];
 
-        // --- Panels ---
+        string Cause(int w) => w == Match.BySentry ? T("Sentry gun") : w >= Match.ByNade ? T(game.rules.nades[w - Match.ByNade].name) : w >= 0 ? T(game.rules.guns[w].name) : "";
+
+        /// The picture of a weapon, a grenade or the sentry gun.
+        static void Tool(Flat on, int w, Rect at)
+        {
+            if (w == Match.BySentry) on.Small(Stage.SentryAt, at.center, at.height, Color.white);
+            else if (w >= Match.ByNade) on.Small(w - Match.ByNade, at.center, at.height, Color.white);
+            else on.Gun(w, at, Color.white);
+        }
+
+        /// The badge of somebody, with their level on it if there is room.
+        void Badge(Flat on, Fighter f, Vector2 at, float s, bool level = false, float a = 1)
+        {
+            var p = people[f.id];
+            var c = Person.Colors[p.color];
+            var box = new Rect(at.x - s / 2, at.y - s / 2, s, s);
+            float line = s * 0.055f + 1;
+            on.Plate(box, p.Frame.With(a), s * 0.3f);
+            var inner = new Rect(box.x + line, box.y + line, s - line * 2, s - line * 2);
+            on.Plate(inner, c.With(a), s * 0.3f - line * 0.6f);
+            if (p.icon == 0) on.Small(Stage.FacesAt + f.squad * game.rules.classes.Count + f.kind.num, at, inner.width, Color.white.With(a));
+            else on.Sign("badge_" + Person.Icons[p.icon], at, s * 0.62f, (p.color == 2 ? Ink : Paper).With(a));
+            if (!level || p.level <= 0) return;
+            float size = Mathf.Max(10, s * 0.27f), high = size * 1.45f, wide = Mathf.Max(s * 0.42f, Wide(Rubik, p.level.ToString(), size) + s * 0.14f), rim = Mathf.Max(1, s * 0.03f);
+            var tag = new Rect(box.xMax + s * 0.09f - wide, box.yMax + s * 0.09f - high, wide, high);
+            on.Plate(new Rect(tag.x - rim, tag.y - rim, wide + rim * 2, high + rim * 2), p.Frame.With(a), s * 0.14f);
+            on.Plate(tag, Ink.With(a), s * 0.14f);
+            on.Line(Rubik, tag.center, p.level.ToString(), size, Color.white.With(a), Side.Middle, false);
+        }
+
+        /// A bar whose filled part has round corners too.
+        static void Bar(Flat on, Rect at, float k, Color top, Color low, float round)
+        {
+            float wide = at.width * Mathf.Clamp01(k);
+            if (wide <= 0.5f) return;
+            on.Fade(new Rect(at.x + Mathf.Min(1.5f, round / 3), at.y, Mathf.Max(0.5f, wide - Mathf.Min(1.5f, round / 3)), at.height), top, low);
+        }
+
+        // --- Ten times a second ---
 
         void Panels(Flat on)
         {
-            var m = game.fight;
             var me = game.me;
             var c = game.controls;
-            float x0 = 14 + Inset, x1 = Size.x - 14 - Inset;
-            Score(on, Size.x / 2);
-            Map(on, new(x0, 14));
+            c.chips.Clear();
+            bool watching = Watching;
+            if (!watching)
+            {
+                Life(on);
+                Weapon(on);
+                if (c.touch) Buttons(on);
+                else Skill(on);
+            }
+            // The two buttons in the corner
+            foreach (var key in new[] { Key.View, Key.Menu })
+            {
+                var at = c.buttons[key].at;
+                on.Plate(new Rect(at.x - 21, at.y - 21, 42, 42), G1, 4);
+                if (key == Key.Menu) on.Sign("list", at, 26, Color.white);
+                else on.Line(Rubik, at, T(Prefs.first ? "3rd" : "1st"), 14, Color.white, Side.Middle);
+            }
+            // How it runs
+            var text = "";
             if (Prefs.rate)
             {
-                var meter = game.meter;
-                on.Box(x0 - 3, 200, 182, 44, Ink);
-                on.Text(Russo, new(x0 + 8, 231), meter.fps.ToString(), 28, meter.fps >= 40 ? Green : meter.fps >= 30 ? Amber : Red);
-                on.Text(Rubik, new(x0 + 66, 230), $"{T("fps")} · {meter.Scale * 100:0}%", 14, Paper.With(0.85f), Side.Left, false);
+                var m = game.meter;
+                text = $"{T("{n} fps", ("n", m.fps))} · CPU {(m.whole > 0 ? m.whole : m.mine):0}";
             }
-
-            // Who knocked out whom
-            float y = 92;
-            foreach (var q in feed)
-            {
-                var by = q.by ?? q.to;
-                string how = Cause(q.w);
-                float a = by != q.to ? Wide(Rubik, by.name, 16) : 0, b = Wide(Rubik, q.to.name, 16), h = how == "" ? 62 : Wide(Rubik, how, 14), skull = q.head ? 22 : 0, wide = a + b + h + skull + 40;
-                on.Box(x1 - wide, y, wide, 30, by != me ? Ink : new Color(0.35f, 0.25f, 0.05f, 0.85f));
-                on.Text(Rubik, new(x1 - 10, y + 21), q.to.name, 16, Sides[q.to.squad].Light(0.35f), Side.Right, false);
-                if (q.head) on.Sign("head", new(x1 - 30 - b, y + 15), 18, Red);
-                if (how != "") on.Text(Rubik, new(x1 - 20 - b - skull, y + 20), how, 14, Amber, Side.Right, false);
-                else on.Gun(q.w, new Rect(x1 - 20 - b - skull - h, y + 2, h, 26), Color.white);
-                if (by != q.to) on.Text(Rubik, new(x1 - wide + 10, y + 21), by.name, 16, Sides[by.squad].Light(0.35f), Side.Left, false);
-                y += 35;
-            }
-
-            c.chips.Clear();
-            if (me.alive)
-            {
-                Life(on, new(x0, Size.y));
-                Weapon(on, Size.x / 2, Size.y);
-                if (c.touch) Buttons(on);
-            }
-            if (c.touch)
-                foreach (var (key, icon) in Small)
-                {
-                    var at = c.buttons[key].at;
-                    on.Box(at.x - 30, at.y - 28, 60, 56, key == Key.View && Prefs.first ? Amber.With(0.5f) : Ink);
-                    on.Sign(icon, at, 30, Paper);
-                }
-            if (c[Key.Board]) Board(on);
+            if (game.net != null && delay > 0) text += (text != "" ? " · " : "") + T("{n} ms", ("n", Mathf.RoundToInt(delay)));
+            if (text != "") on.Line(Rubik, new(tight ? w / 2 - (narrow ? 66 : 80) : r - 100, U + (tight ? 48 : 12) + 8.4f), text, 12, delay > 150 ? Num.Hex(0xff9a80) : delay > 80 ? Amber : Num.Hex(0xb9ffd0), Side.Right);
+            // Points, below the map
+            float size = c.touch ? 19 : 22, y = c.touch ? U + 114 : U + Mathf.Clamp(w * 0.16f, 150, 236) * 1.125f + 8;
+            var points = me.points.ToString();
+            on.Plate(new Rect(l, y, 38 + Wide(Russo, points, size), size + 8), G2, 3);
+            on.Sign("badge_star", new(l + 16.5f, y + size / 2 + 4), 16, Amber);
+            on.Line(Russo, new(l + 29, y + size / 2 + 4), points, size, Amber);
         }
 
-        /// Score, clock and points.
-        void Score(Flat on, float mid)
-        {
-            var m = game.fight;
-            for (int side = 0; side < 2; side++)
-            {
-                bool a = side == 0;
-                float x = a ? mid - 300 : mid + 124, full = 152 * Mathf.Min(1, m.score[side] / (float)Match.Goal);
-                on.Box(x, 14, 176, 60, Ink);
-                on.Text(Russo, new(a ? x + 164 : x + 12, 47), m.score[side].ToString(), 32, side == game.me.squad ? Amber : Paper, a ? Side.Right : Side.Left);
-                on.Tight(Rubik, new(a ? x + 12 : x + 164, 44), T(a ? "Raiders" : "Wardens"), 15, 82, Paper.With(0.75f), a ? Side.Left : Side.Right);
-                on.Box(x + 12, 56, 152, 8, Color.white.With(0.16f));
-                on.Box(a ? x + 164 - full : x + 12, 56, full, 8, Sides[side]);
-            }
-            on.Box(mid - 118, 14, 236, 88, Ink);
-            int left = Mathf.Max(0, Mathf.CeilToInt(m.left));
-            on.Text(Russo, new(mid, 46), $"{left / 60}:{left % 60:00}", 30, m.phase == Phase.Live && left <= 60 ? Red : Paper, Side.Middle);
-            for (int k = 0; k < m.flags.Count; k++)
-            {
-                var q = m.flags[k];
-                var at = new Vector2(mid + (k - (m.flags.Count - 1) / 2f) * 43, 77);
-                on.Circle(at, 17, Of(q.owner), Color.white.With(0.35f), 1.5f);
-                if (q.lean != 0 && Mathf.Abs(q.lean) < 1) on.Arc(at, 19, -Quarter, -Quarter + Num.Tau * Mathf.Abs(q.lean), 24, Sides[q.lean < 0 ? 0 : 1], 4);
-                on.Text(Rubik, at + new Vector2(0, 6), game.valley.points[k].name, 17, Paper, Side.Middle, false);
-            }
-        }
-
-        /// Map around the player, north is up.
-        void Map(Flat on, Vector2 at)
-        {
-            var m = game.fight;
-            var me = game.me;
-            var v = game.valley;
-            var frame = new Rect(at.x, at.y, 176, 176);
-            const float cells = 46;
-            var here = new Vector2(game.focus.x, game.focus.z);
-            var corner = new Vector2(Mathf.Clamp(here.x / Valley.Cell - cells / 2, 0, v.w - cells), Mathf.Clamp(here.y / Valley.Cell - cells / 2, 0, v.h - cells));
-            float scale = frame.width / cells / Valley.Cell;
-            Vector2 On(float x, float z) => new((x - corner.x * Valley.Cell) * scale + frame.x, (z - corner.y * Valley.Cell) * scale + frame.y);
-            on.Box(frame.x - 3, frame.y - 3, 182, 182, Ink);
-            on.Map(frame, corner, cells);
-            void Square(Vector2 p, float r, Color c) => on.Box(p.x - r, p.y - r, r * 2, r * 2, c);
-            foreach (var c in m.crates)
-            {
-                var p = On(c.x, c.z);
-                if (!frame.Contains(p)) continue;
-                Square(p, 5, Color.black);
-                Square(p, 4, Amber);
-            }
-            foreach (var q in m.sentries)
-            {
-                var p = On(q.at.x, q.at.z);
-                if (frame.Contains(p) && m.fighters[q.by].squad == me.squad) Square(p, 4, Green);
-            }
-            for (int k = 0; k < m.flags.Count; k++)
-            {
-                var p = On(v.points[k].x, v.points[k].z);
-                p = new(Mathf.Clamp(p.x, frame.x + 11, frame.xMax - 11), Mathf.Clamp(p.y, frame.y + 11, frame.yMax - 11));
-                on.Circle(p, 11, Of(m.flags[k].owner), Color.black.With(0.4f), 1.5f);
-                on.Text(Rubik, p + new Vector2(0, 4), v.points[k].name, 12, Paper, Side.Middle, false);
-            }
-            foreach (var f in m.fighters)
-            {
-                if (!f.alive || f == me || (f.squad != me.squad && !game.spotted[f.id])) continue;
-                var p = On(f.x, f.z);
-                if (frame.Contains(p)) on.Circle(p, 4, f.squad == me.squad ? Green : Num.Hex(0xff4a33), Color.black.With(0.6f), 1);
-            }
-            var spot = On(here.x, here.y);
-            Vector2 d = new(-Mathf.Sin(game.yaw), -Mathf.Cos(game.yaw)), n = new(-d.y, d.x);
-            on.Quad(spot + d * 9, spot - d * 6 + n * 6, spot - d * 3, spot - d * 6 - n * 6, Color.white);
-        }
-
-        /// Health, armour, class and points. `at` is the corner on the lower left.
-        void Life(Flat on, Vector2 at)
+        /// Health, armour and class in the lower left corner.
+        void Life(Flat on)
         {
             var me = game.me;
-            float full = me.kind.hp, y = at.y - 74, x = at.x + 96, high = me.armor > 0 ? 18 : 32;
-            bool low = me.hp < full * 0.35f;
-            on.Box(at.x, y, 280, 58, Ink);
-            on.Text(Russo, new(at.x + 12, y + 41), Mathf.CeilToInt(me.hp).ToString(), 34, low ? Red : Paper);
-            on.Box(x, y + 13, 172, high, Color.white.With(0.14f));
-            on.Box(x, y + 13, 172 * Mathf.Clamp01(hp / full), high, Color.white.With(0.45f));
-            on.Box(x, y + 13, 172 * Mathf.Clamp01(me.hp / full), high, low ? Red : Green);
-            if (me.armor > 0)
+            bool touch = game.controls.touch;
+            float max = me.kind.hp, hp = Mathf.Max(0, Mathf.CeilToInt(me.hp));
+            bool low = hp < max * 0.35f;
+            float size = touch ? 28 : 34, pad = touch ? 4 : 6, x = l + (touch ? 8 : 10), high = size + pad * 2, y = b - high, mid = y + high / 2;
+            float num = Mathf.Max(touch ? 50 : 62, Wide(Russo, hp.ToString(), size)), bar = touch ? 84 : 118;
+            on.Plate(new Rect(l, y, x - l + 24 + 8 + num + 8 + bar + (touch ? 11 : 13), high), G1, 4);
+            on.Sign("heart", new(x + 12, mid), 24 * (low ? 1.12f + 0.12f * Mathf.Sin(now * 5.7f) : 1), low ? Bad : Num.Hex(0x7ed957));
+            on.Line(Russo, new(x + 32, mid), hp.ToString(), size, low ? Low : Paper);
+            var at = new Rect(x + 40 + num, mid - 7.5f, bar, 15);
+            on.Plate(at, Color.black.With(0.45f), 5);
+            Bar(on, at, lag / max, Num.Hex(0xffe9e0, 0.8f), Num.Hex(0xffe9e0, 0.8f), 5);
+            Bar(on, at, hp / max, low ? Num.Hex(0xff8a6e) : Num.Hex(0xa4ee7f), low ? Num.Hex(0xc23a24) : Num.Hex(0x6cc746), 5);
+            for (int k = 1; k <= 10; k++) on.Box(at.x + bar * k / 10 - 2, at.y, k < 10 ? 2 : 1, 15, Num.Hex(0x141811, 0.75f));
+
+            // The class above
+            y -= 5 + 20.8f;
+            mid = y + 10.4f;
+            on.Plate(new Rect(l, y + 0.4f, 20, 20), G2, 3);
+            on.Sign("class" + me.kind.num, new(l + 10, mid), 15, Amber);
+            float left = l + 25;
+            void Tag(string text, Color c)
             {
-                on.Box(x, y + 36, 172, 9, Color.white.With(0.14f));
-                on.Box(x, y + 36, 172 * Mathf.Min(1, me.armor / Mathf.Max(100, me.kind.armor)), 9, Num.Hex(0x7fb8e0));
+                float wide = Wide(Rubik, text, 12) + 16;
+                on.Plate(new Rect(left, y, wide, 20.8f), G2, 3);
+                on.Line(Rubik, new(left + 8, mid), text, 12, c);
+                left += wide + 5;
             }
-            x = at.x;
-            void Tag(string icon, string text, Color c)
-            {
-                if (text == "") return;
-                float wide = Wide(Rubik, text, 16) + (icon != "" ? 40 : 20);
-                on.Box(x, y - 34, wide, 28, Ink);
-                if (icon != "") on.Sign(icon, new(x + 17, y - 20), 20, c);
-                on.Text(Rubik, new(x + (icon != "" ? 31 : 10), y - 14), text, 16, c, Side.Left, false);
-                x += wide + 6;
-            }
-            Tag("class" + me.kind.num, T(me.kind.name), Paper);
-            Tag("badge_gem", me.points.ToString(), Amber);
-            Tag("", me.safe > 0 ? T("Protected") : me.slow > 0 ? T("Soaked!") : "", Sky);
+            Tag(T(me.kind.name), Paper);
+            if (me.alive && (me.safe > 0 || me.slow > 0)) Tag(T(me.safe > 0 ? "Protected" : "Soaked!"), Ice);
+            if (me.armor <= 0) return;
+            y -= 5 + 20;
+            mid = y + 10;
+            var armor = Mathf.CeilToInt(me.armor).ToString();
+            num = Mathf.Max(24, Wide(Russo, armor, 16));
+            on.Plate(new Rect(l, y, 10 + 16 + 8 + num + 8 + 74 + 10, 20), G2, 3);
+            on.Sign("armor", new(l + 18, mid), 17, Ice);
+            on.Line(Russo, new(l + 34, mid), armor, 16, Paper);
+            at = new Rect(l + 42 + num, mid - 3.5f, 74, 7);
+            on.Plate(at, Color.black.With(0.45f), 3.5f);
+            Bar(on, at, me.armor / Mathf.Max(100, me.kind.armor), Ice, Ice, 3.5f);
         }
 
         /// The weapon in the hands, the others next to it, and grenades. A tap takes one of them.
-        void Weapon(Flat on, float mid, float bottom)
+        void Weapon(Flat on)
         {
             var me = game.me;
             var c = game.controls;
             var arm = me.hand;
-            float y = bottom - 84, x = mid - 170;
+            bool touch = c.touch, row = touch && !narrow, blade = arm.w.kind == Way.Melee, few = !blade && arm.ammo <= arm.Mag * 0.25f;
             var name = arm.gold ? T("Golden {w}", ("w", T(arm.w.name))) : T(arm.w.name);
-            on.Box(x, y, 236, 70, Ink);
-            on.Gun(arm.w.num, new Rect(x + 6, y + 4, 106, 48), arm.gold ? Num.Hex(0xffd977) : Color.white);
-            on.Tight(Rubik, new(x + 10, y + 63), name, 13, 112, Paper.With(0.85f));
-            if (arm.w.kind == Way.Melee) on.Sign("inf", new(x + 176, y + 34), 44, Paper);
+            float pad = touch ? middle ? 9 : 12 : 14, big = touch ? 27 : 34, small = touch ? 12 : 13, line = small * 1.4f, mag = touch ? 6 : 7;
+            float spare = blade ? 0 : Wide(Rubik, "/ " + arm.spare, 16) + 6, count = spare + (blade ? 30 : Wide(Russo, arm.ammo.ToString(), big));
+            float inner = Mathf.Max(touch ? 92 : 112, Mathf.Max(Wide(Rubik, name, small), count)), wide = touch ? inner + pad * 2 : 8 + 104 + 8 + inner + 14, high = touch ? 65.2f : 76.6f;
+            // The boxes for all weapons
+            float each = touch ? narrow ? 44 : middle ? 47 : 58 : 70, tall = row ? 50 : 38, room = touch && middle ? 4 : 5, slots = me.packs.Count * (each + room) - room, between = row ? middle ? 5 : 7 : 6;
+            float x, sx, y = b - high, sy;
+            if (!touch) { x = r - wide; sx = r - slots; sy = y - between - tall; }
+            else if (row)
+            {
+                float all = slots + between + wide;
+                sx = middle ? r - 230 - all : w / 2 - all / 2;
+                x = sx + slots + between;
+                sy = b - tall;
+            }
+            else { x = w / 2 - wide / 2; sx = w / 2 - slots / 2; sy = y - between - tall; }
+
+            on.Plate(new Rect(x, y, wide, high), G1, 4);
+            if (!touch) on.Gun(arm.w.num, new Rect(x + 8, y + high / 2 - 25, 104, 50), arm.gold ? Num.Hex(0xffd977) : Color.white);
+            float right = x + wide - pad, top = y + (touch ? 5 : 6);
+            on.Line(Rubik, new(right, top + line / 2), name, small, arm.gold ? Amber : Paper, Side.Right);
+            float mid = top + line + big / 2 + 0.5f, foot = mid + big * 0.3235f;
+            if (blade) on.Sign("inf", new(right - 14, mid), 30, Paper);
             else
             {
-                on.Text(Russo, new(x + 180, y + 40), arm.ammo.ToString(), 34, arm.ammo <= arm.Mag * 0.25f ? Red : Paper, Side.Right);
-                on.Text(Rubik, new(x + 188, y + 39), "/" + arm.spare, 18, arm.spare <= 0 ? Red : Paper);
-                on.Box(x + 130, y + 52, 96, 7, Color.white.With(0.14f));
-                on.Box(x + 130, y + 52, 96f * arm.ammo / Mathf.Max(1, arm.Mag), 7, Amber);
+                on.Text(Rubik, new(right, foot), "/ " + arm.spare, 16, arm.spare <= 0 ? Low : Paper, Side.Right);
+                on.Line(Russo, new(right - spare, mid), arm.ammo.ToString(), big, few ? Low : Paper, Side.Right);
             }
-            // Weapons on the back
+            var bar = new Rect(right - inner, y + high - (touch ? 5 : 7) - mag, inner, mag);
+            on.Plate(bar, Color.black.With(0.45f), 2);
+            if (!blade)
+            {
+                on.Box(bar.x, bar.y, inner * Mathf.Clamp01(arm.ammo / (float)Mathf.Max(1, arm.Mag)), mag, few ? Bad : Amber);
+                int marks = Mathf.Min(40, arm.Mag);
+                for (int k = 1; k <= marks; k++) on.Box(bar.x + inner * k / marks - 1, bar.y, 1, mag, Num.Hex(0x141811, 0.9f));
+            }
+
             for (int k = 0; k < me.packs.Count; k++)
             {
                 var q = me.packs[k];
-                var at = new Rect(x + k * 80, y - 48, 76, 42);
-                bool none = q.ammo + q.spare <= 0;
-                on.Box(at, k == me.slot ? Amber.With(0.42f) : Ink);
-                on.Gun(q.w.num, new Rect(at.x + 4, at.y + 3, 68, 27), Color.white.With(none ? 0.35f : 1));
-                if (q.w.kind == Way.Melee) on.Sign("inf", new(at.x + 64, at.y + 34), 15, Paper);
-                else on.Text(Rubik, new(at.x + 71, at.y + 38), q.ammo.ToString(), 12, none ? Red : Paper, Side.Right, false);
-                c.chips.Add((at, false, k));
+                var at = new Rect(sx + k * (each + room), sy, each, tall);
+                bool pick = k == me.slot, sharp = q.w.kind == Way.Melee;
+                float a = sharp || q.ammo > 0 ? 1 : 0.45f, pic = touch ? narrow ? 46 : middle ? 48 : 56 : 62;
+                on.Plate(at, (pick ? G1 : G2).With((pick ? 0.72f : 0.5f) * a), 4);
+                on.clip = new Rect(at.x + 2, at.y + 2, each - 4, tall - 4);
+                on.Gun(q.w.num, new Rect(at.center.x - pic / 2, at.center.y - pic / 4, pic, pic / 2), (q.gold ? Num.Hex(0xffd977) : Color.white).With(a));
+                on.clip = null;
+                if (pick) on.Frame(at, Amber.With(a));
+                if (!touch) on.Line(Rubik, new(at.x + 7, at.y + 10), (k + 1).ToString(), 11, Color.white.With(a));
+                if (sharp) on.Sign("inf", new(at.xMax - 13, at.yMax - 9.5f), 13, Color.white.With(a));
+                else on.Line(Rubik, new(at.xMax - 7, at.yMax - 9.8f), q.ammo.ToString(), 12, Color.white.With(a), Side.Right);
+                c.chips.Add((at, Chip.Arm, k));
             }
-            // Grenades, two by two
+
+            // Grenades. Classes that cost points carry none
+            if (me.kind.price > 0) return;
+            if (me.nades[c.kind] <= 0) for (int k = 0; k < me.nades.Length; k++) if (me.nades[k] > 0) { c.kind = k; break; }
+            each = touch ? 38 : 46;
+            tall = touch ? 32 : 38;
+            room = 5;
+            float total = me.nades.Length * (each + room) - room;
+            x = touch ? w / 2 - total / 2 : r - total;
+            y = touch ? b - (narrow ? 112 : 68) - tall : NadesAt;
             for (int k = 0; k < me.nades.Length; k++)
             {
-                var at = new Rect(x + 244 + k % 2 * 48, y - 48 + k / 2 * 60, 44, 56);
-                bool some = me.nades[k] > 0;
-                on.Box(at, k == c.kind ? Amber.With(0.42f) : Ink);
-                on.Sign("nade" + k, new(at.x + 22, at.y + 21), 28, Nades[k].With(some ? 1 : 0.3f));
-                on.Text(Rubik, new(at.x + 22, at.y + 50), me.nades[k].ToString(), 14, Paper.With(some ? 1 : 0.4f), Side.Middle, false);
-                c.chips.Add((at, true, k));
+                var at = new Rect(x + k * (each + room), y, each, tall);
+                float a = me.nades[k] > 0 ? 1 : 0.28f;
+                bool pick = k == c.kind;
+                on.Plate(at, (pick ? G1 : G2).With((pick ? 0.72f : 0.5f) * a), 4);
+                on.Small(k, at.center, tall, Color.white.With(a));
+                if (pick) on.Frame(at, Amber.With(a));
+                if (me.nades[k] > 1) on.Line(Rubik, new(at.xMax - 5, at.yMax - 9), me.nades[k].ToString(), 12, Color.white, Side.Right);
+                c.chips.Add((at, Chip.Nade, k));
             }
+            if (!touch) on.Line(Rubik, new(r, NadesAt + 38 + 2 + 9.1f), T(game.rules.nades[c.kind].name), 13, Paper, Side.Right);
+        }
+
+        /// The upper edge of the grenades on a computer.
+        float NadesAt => b - 126 - 18.2f - 2 - 38;
+
+        /// How full the ring around the skill is, whether it is at work, and whether it can be used.
+        (float k, bool busy, bool ready) Skilled()
+        {
+            var me = game.me;
+            var s = me.kind.skill;
+            bool busy = me.act > 0, ready = !busy && (s.jet ? me.cool < s.cool * 0.9f : me.cool <= 0);
+            if (ready && !full) fullT = 0.7f;
+            full = ready;
+            return (Mathf.Clamp01(busy ? me.act / Mathf.Max(0.1f, s.time) : 1 - me.cool / Mathf.Max(0.1f, s.cool)), busy, ready);
+        }
+
+        /// The skill of the class: the ring fills while it recovers.
+        void Ring(Flat on, Vector2 at, float r, float icon, float fade)
+        {
+            var me = game.me;
+            var (k, busy, ready) = Skilled();
+            if (!me.alive) fade *= 0.45f;
+            if (fullT > 0) { float q = 1 - fullT / 0.7f; on.Circle(at, r + 26 * q, default, Amber.With(0.7f * (1 - q) * fade), 4); }
+            on.Arc(at, r + 0.5f, -Quarter, -Quarter + Tau, 48, Num.Hex(0xfff6de, 0.16f * fade), 3);
+            on.Arc(at, r + 0.5f, -Quarter, -Quarter + Tau * k, Mathf.CeilToInt(48 * k) + 1, (busy ? Color.white : Amber).With(fade), 3);
+            on.Sign(me.kind.skill.id, at, icon, (busy ? Color.white : Amber).With((busy || ready ? 1 : 0.32f) * fade));
+            if (!busy && !ready) on.Line(Russo, at, Mathf.CeilToInt(me.cool).ToString(), 20, Paper.With(fade), Side.Middle);
+        }
+
+        /// The skill beside the grenades on a computer.
+        void Skill(Flat on)
+        {
+            float y = (game.me.kind.price > 0 ? b - 126 - 2 : NadesAt - 2) - 5 - 23, size = tight ? 21 : 23;
+            var at = new Vector2(r - size, y);
+            on.Circle(at, size, G1, default);
+            Ring(on, at, size, 25, 1);
+            on.Plate(new Rect(r + 5 - 17, y + size + 4 - 16, 17, 16), Amber, 3);
+            on.Line(Rubik, new(r - 3.5f, y + size - 4), "F", 11, Ink, Side.Middle, false);
+            on.Line(Rubik, new(r - size * 2 - 8, y), T(game.me.kind.skill.name), 13, Paper, Side.Right);
         }
 
         void Buttons(Flat on)
@@ -300,108 +466,401 @@ namespace Gunfire
             var me = game.me;
             c.hidden.Clear();
             if (me.hand.w.kind == Way.Melee) { c.hidden.Add(Key.Reload); c.hidden.Add(Key.Zoom); }
-            if (me.packs.Count < 2) c.hidden.Add(Key.Swap);
-            foreach (var (key, (at, r)) in c.buttons)
+            if (me.kind.price > 0) c.hidden.Add(Key.Nade);
+            foreach (var (key, (at, size, fade)) in c.buttons)
             {
-                if (key is Key.Menu or Key.View or Key.Board || c.hidden.Contains(key)) continue;
-                bool held = c[key] || (key == Key.Zoom && c.zoom) || (key == Key.Slide && c[Key.Crouch]) || (key == Key.Skill && me.act > 0), off = (key == Key.Nade && me.nades[c.kind] <= 0) || (key == Key.Skill && me.cool > 0 && me.act <= 0);
-                var fill = key == Key.Fire ? new Color(0.82f, 0.36f, 0.12f, 0.72f) : new Color(0.078f, 0.094f, 0.066f, 0.5f);
-                on.Circle(at, r, held ? fill.Light(0.25f) : fill, held ? Amber : new Color(0.95f, 0.92f, 0.85f, off ? 0.2f : 0.55f));
-                float a = off ? 0.35f : 1;
-                switch (key)
+                if (key is Key.Menu or Key.View or Key.Stick || c.hidden.Contains(key)) continue;
+                bool held = key is Key.Fire or Key.Fire2 ? c[Key.Fire] : c[key] || (key == Key.Zoom && c.zoom) || (key == Key.Slide && c[Key.Crouch]);
+                if (key == Key.Skill)
                 {
-                    case Key.Swap:
-                        int n = game.NextSlot();
-                        on.Gun(me.packs[n > 0 ? n - 1 : me.slot].w.num, new Rect(at.x - 34, at.y - 22, 68, 44), Color.white.With(a));
-                        break;
-                    case Key.Skill:
-                        on.Sign(me.kind.skill.id, at, r * 1.05f, Amber.With(a));
-                        if (!off) break;
-                        on.Text(Russo, at + new Vector2(0, 9), Mathf.CeilToInt(me.cool).ToString(), 26, Paper, Side.Middle);
-                        on.Arc(at, r, -Quarter, -Quarter + Num.Tau * (1 - me.cool / Mathf.Max(0.1f, me.kind.skill.cool)), 40, Amber, 4);
-                        break;
-                    case Key.Nade: on.Sign("nade" + c.kind, at, r * 1.05f, Nades[c.kind].With(a)); break;
-                    default: on.Sign(key.ToString().ToLowerInvariant(), at, r * (key == Key.Fire ? 1.1f : 1), Paper.With(a)); break;
+                    on.Circle(at, size, Num.Hex(0x20251b, 0.58f * fade), default);
+                    Ring(on, at, size, size * 1.04f, fade);
+                    continue;
                 }
+                Thumb(on, key, at, size, fade, held, me, c.kind);
             }
         }
 
-        /// Everybody's knockouts and points.
-        void Board(Flat on)
+        /// One button for a thumb. Without a fighter it is drawn for the page where buttons are moved around.
+        public static void Thumb(Flat on, Key key, Vector2 at, float r, float fade, bool held, Fighter me, int nade)
         {
-            float wide = Mathf.Min(960, Size.x - 40), x = (Size.x - wide) / 2, col = wide / 2 - 32;
-            on.Box(x, 108, wide, 340, Deep);
-            for (int side = 0; side < 2; side++)
+            float k = r / 28;
+            bool fire = key is Key.Fire or Key.Fire2, dull = key == Key.Nade && me != null && me.nades[nade] <= 0;
+            if (key == Key.Stick) { Stick(on, at, Vector2.zero, r / 68, false, fade); return; }
+            float a = fade * (dull ? 0.45f : 1);
+            on.Circle(at, r, held ? Amber.With(0.9f * a) : fire ? Num.Hex(0xc4622c, 0.75f * a) : Num.Hex(0x20251b, 0.58f * a), default);
+            on.Arc(at, r - 1, 0, Tau, 44, Line2.With(0.55f * a), 2);
+            var ink = (held ? Ink : Color.white).With(a);
+            switch (key)
             {
-                float left = x + 16 + side * (wide / 2), y = 170;
-                on.Text(Rubik, new(left, 138), T(side == 0 ? "Raiders" : "Wardens"), 20, Sides[side].Light(0.3f), Side.Left, false);
-                for (int k = 0; k < 3; k++) on.Sign(k == 0 ? "fire" : k == 1 ? "badge_skull" : "badge_gem", new(left + col - (2 - k) * 62 - 12, 132), 20, Paper.With(0.7f));
-                foreach (var f in Table(game.fight, side))
-                {
-                    if (f == game.me) on.Box(left - 8, y - 22, col + 16, 31, Amber.With(0.25f));
-                    on.Sign("class" + f.kind.num, new(left + 10, y - 6), 19, Paper);
-                    on.Tight(Rubik, new(left + 28, y), f.name, 17, col - 220, Paper.With(f.alive ? 1 : 0.5f));
-                    for (int k = 0; k < 3; k++) on.Text(Rubik, new(left + col - (2 - k) * 62, y), (k == 0 ? f.kills : k == 1 ? f.deaths : f.points).ToString(), 17, Paper, Side.Right, false);
-                    y += 34;
-                }
+                case Key.Nade:
+                    on.Small(nade, at, 46 * k, Color.white.With(a));
+                    if (me == null) break;
+                    var tag = at + new Vector2(r * 0.72f, -r * 0.72f);
+                    on.Circle(tag, 10, Amber.With(a), default);
+                    on.Line(Rubik, tag, me.nades[nade].ToString(), 13, Ink.With(a), Side.Middle, false);
+                    break;
+                case Key.Skill: on.Sign("dash", at, 29 * k, Amber.With(a)); break;
+                default: on.Sign(fire ? "fire" : key.ToString().ToLowerInvariant(), at, (fire ? r * 0.62f : 28 * k), ink); break;
             }
         }
 
-        public static List<Fighter> Table(Match m, int side)
+        static void Stick(Flat on, Vector2 at, Vector2 knob, float k, bool run, float a)
         {
-            var all = m.fighters.FindAll(f => f.squad == side);
-            all.Sort((a, b) => (b.kills * 100 - b.deaths + b.assists * 30).CompareTo(a.kills * 100 - a.deaths + a.assists * 30));
-            return all;
+            on.Circle(at, 68 * k, Num.Hex(0x141811, 0.22f * a), default);
+            on.Arc(at, 68 * k - 1, 0, Tau, 56, (run ? Amber : Color.white).With((run ? 1 : 0.5f) * a), 2);
+            on.Circle(at, 46 * k, Color.white.With(0.16f * a), default);
+            on.Circle(at + knob * 52 * k, 25 * k, Num.Hex(0xfff6de, 0.85f * a), default);
         }
 
-        // --- Messages ---
+        // --- Twenty times a second ---
 
         void Messages(Flat on)
         {
-            var mid = Size / 2;
-            var me = game.me;
-            Task(on, mid);
+            Score(on);
+            Map(on);
+            Feed(on);
+            bool killed = killedT > 0 && killer != null;
+            if (!killed) Task(on);
+            if (gainT > 0)
+            {
+                bool touch = game.controls.touch;
+                float size = touch ? 19 : 22, y = touch ? U + 114 : U + Mathf.Clamp(w * 0.16f, 150, 236) * 1.125f + 8, at = 1 - gainT / 1.6f, a = at < 0.15f ? at / 0.15f : at > 0.75f ? (1 - at) * 4 : 1;
+                on.Line(Russo, new(l + 38 + Wide(Russo, game.me.points.ToString(), size) + 7 + 18 * Mathf.Max(0, 1 - at / 0.15f), y + size / 2 + 4), "+" + gained, size, Color.white.With(a));
+            }
+            if (noteT > 0) Mission(on);
+            if (killed) Killer(on);
+            if (Watching) Watched(on);
             if (bannerT > 0)
             {
-                float a = Mathf.Min(1, bannerT * 3);
-                on.Text(Russo, new(mid.x, Size.y * 0.29f), banner, 38, Paper.With(a), Side.Middle);
-                on.Text(Rubik, new(mid.x, Size.y * 0.29f + 30), sub, 19, Amber.With(a), Side.Middle);
+                float size = tight ? 30 : Mathf.Clamp(Mathf.Min(w, h) * 0.08f, 28, 50), wide = Mathf.Min(640, w * 0.94f), y = h * (tight ? 0.25f : 0.27f), pad = tight ? 5 : 9, high = size * 1.05f + pad * 2 + (sub != "" ? 22.4f : 0), x = w / 2 - wide / 2;
+                Color ink = Num.Hex(0x141811, 0.62f), none = ink.With(0);
+                void Part(float from, float to, Color a, Color c) => on.Quad(new(x + wide * from, y), new(x + wide * to, y), new(x + wide * to, y + high), new(x + wide * from, y + high), a, c);
+                Part(0, 0.24f, none, ink);
+                Part(0.24f, 0.76f, ink, ink);
+                Part(0.76f, 1, ink, none);
+                on.Line(Russo, new(w / 2, y + pad + size * 0.525f), banner, size, Amber, Side.Middle);
+                if (sub != "") on.Line(Rubik, new(w / 2, y + pad + size * 1.05f + 11.2f), sub, 16, Color.white, Side.Middle);
             }
-            if (toastT > 0) on.Text(Rubik, new(mid.x, Size.y * 0.66f), toast, 19, Paper.With(Mathf.Min(1, toastT * 3)), Side.Middle);
-            if (gainT > 0) on.Text(Russo, new(mid.x + 60, mid.y + 44), "+" + gained, 22, Amber.With(Mathf.Min(1, gainT * 3)));
-            if (!me.alive && game.focus != me && game.fight.phase == Phase.Live) on.Text(Rubik, new(mid.x, Size.y - 40), T("Watching {n}", ("n", game.focus.name)), 19, Paper, Side.Middle);
+            if (toastT > 0)
+            {
+                float a = Mathf.Min(1, Mathf.Min(toastT, 2.4f - toastT + 0.05f) * 5), wide = Wide(Rubik, toast, 16) + 32;
+                on.Plate(new Rect(w / 2 - wide / 2, h * 0.8f - 42.4f, wide, 42.4f), Paper.With(a), 4);
+                on.Line(Rubik, new(w / 2, h * 0.8f - 21.2f), toast, 16, Ink.With(a), Side.Middle, false);
+            }
+            if (game.controls[Key.Board]) Board(on, new Vector2(w, h), game, false);
+            if (game.controls.touch && game.controls[Key.Board]) game.controls.chips.Add((new Rect(w / 2 - 340, 0, 680, h), Chip.Board, 0));
+        }
+
+        /// A capture point: full in the colour of its owner, with a ring that grows while somebody takes it.
+        void Point(Flat on, int k, Vector2 at, float size, float letter, float a, bool shade)
+        {
+            var q = game.fight.flags[k];
+            int own = game.me.squad;
+            float s = size / 2;
+            bool fight = q.n[0] > 0 && q.n[1] > 0, lost = q.owner == own && q.n[1 - own] > 0;
+            if (fight || lost) { float p = Mathf.PingPong(now / 0.45f, 1); on.Arc(at, s + 2 * p, 0, Tau, 32, Num.Hex(0xfff6de, 0.75f * p * a), 4 * p); }
+            on.Circle(at, s, Num.Hex(0x141811, 0.8f * a), default);
+            float lean = Mathf.Abs(q.lean);
+            if (lean > 0.005f) on.Arc(at, s * 0.94f, -Quarter, -Quarter + Tau * lean, Mathf.CeilToInt(32 * lean) + 1, Leans[q.lean < 0 ? 1 : 2].With(a), s * 0.12f);
+            on.Circle(at, s * 0.88f, Held[q.owner + 1].With(a), default);
+            on.Line(Russo, at, game.valley.points[k].name, letter, Paper.With(a), Side.Middle, shade);
+        }
+
+        /// Score, clock and points at the top.
+        void Score(Flat on)
+        {
+            var m = game.fight;
+            int own = game.me.squad, count = m.flags.Count;
+            float ring = narrow ? 20 : 23, room = narrow ? 3 : 4, pad = narrow ? 6 : 9, side = Mathf.Clamp(w * 0.15f, 78, 190), rings = count * (ring + room) - room, time = narrow ? 18 : 21,
+                clock = Mathf.Max(narrow ? 74 : 92, rings + pad * 2), x = w / 2 - side - 4 - clock / 2, inner = narrow ? 7 : 10, head = narrow ? 4 : 5;
+            for (int k = 0; k < 2; k++)
+            {
+                float sx = k == 0 ? x : w / 2 + clock / 2 + 4, bar = side - inner * 2, size = narrow ? 20 : 24, high = size + 11, y = U + (44 - high) / 2;
+                on.Plate(new Rect(sx, U, side, 44), G1, 4);
+                on.Line(Russo, new(k == 0 ? sx + side - inner : sx + inner, y + size / 2), m.score[k].ToString(), size, k == own ? Amber : Paper, k == 0 ? Side.Right : Side.Left);
+                run[k] += (Mathf.Min(1, m.score[k] / (float)Match.Goal) - run[k]) * 0.3f;
+                on.Plate(new Rect(sx + inner, y + size + 4, bar, 7), Color.white.With(0.18f), 2);
+                on.Box(k == 0 ? sx + side - inner - bar * run[k] : sx + inner, y + size + 4, bar * run[k], 7, Runs[k]);
+            }
+            int left = Mathf.Max(0, Mathf.CeilToInt(m.left));
+            bool live = m.phase == Phase.Live, over = live && left <= 0;
+            on.Plate(new Rect(w / 2 - clock / 2, U, clock, head * 2 + 1 + time + 4 + ring), over ? Amber : G1, 4);
+            float mid = U + head + time / 2;
+            if (over) on.Line(Rubik, new(w / 2, mid), T("Overtime"), 14, Ink, Side.Middle, false);
+            else on.Line(Russo, new(w / 2, mid), $"{left / 60}:{left % 60:00}", time, live && left <= 60 ? Num.Hex(0xff9a80) : Paper, Side.Middle);
+            for (int k = 0; k < count; k++) Point(on, k, new(w / 2 - rings / 2 + ring / 2 + k * (ring + room), U + head + time + 4 + ring / 2), ring, narrow ? 11 : 13, 1, true);
+            // A tap opens the table of the match
+            game.controls.chips.RemoveAll(q => q.what == Chip.Board);
+            game.controls.chips.Add((new Rect(x, 0, w - x * 2, U + 59), Chip.Board, 0));
+        }
+
+        /// Map around the player, north is up. It is drawn on a sheet of 176 by 198, on which a square of the map takes 4.4.
+        void Map(Flat on)
+        {
+            var m = game.fight;
+            var v = game.valley;
+            float wide = game.controls.touch ? 96 : Mathf.Clamp(w * 0.16f, 150, 236), high = game.controls.touch ? 108 : wide * 198 / 176;
+            var box = new Rect(l, U, wide, high);
+            var inner = new Rect(l + 2, U + 2, wide - 4, high - 4);
+            const float cell = 4.4f, k = cell / Valley.Cell;
+            float s = inner.width / 176, sy = inner.height / 198, allX = v.w * cell, allY = v.h * cell;
+            static float Fit(float p, float view, float all) => all <= view ? (all - view) / 2 : Mathf.Clamp(p * k - view / 2, 0, all - view);
+            float ox = Fit(game.focus.x, 176, allX), oy = Fit(game.focus.z, 198, allY);
+            Vector2 On(float x, float z) => new(inner.x + (x * k - ox) * s, inner.y + (z * k - oy) * sy);
+            on.Picture(Texture2D.whiteTexture, inner, new Rect(0, 0, 1, 1), new Color(0.125f, 0.145f, 0.106f, 0.66f));
+            float x0 = Mathf.Max(0, ox), x1 = Mathf.Min(allX, ox + 176), y0 = Mathf.Max(0, oy), y1 = Mathf.Min(allY, oy + 198);
+            on.Picture(plan, new Rect(inner.x + (x0 - ox) * s, inner.y + (y0 - oy) * sy, (x1 - x0) * s, (y1 - y0) * sy), new Rect(x0 / allX, 1 - y1 / allY, (x1 - x0) / allX, (y1 - y0) / allY), Color.white.With(0.85f));
+            on.clip = inner;
+            void Square(Vector2 p, float a, float c, Color ink) => on.Box(p.x - a * s, p.y - c * s, a * 2 * s, c * 2 * s, ink);
+            foreach (var z in m.zones) on.Circle(On(z.at.x, z.at.z), z.r * k * s, z.kind == Match.Stuff.Flour ? Color.white.With(0.85f) : new Color(0.91f, 0.235f, 0.118f, 0.75f), default);
+            for (int n = 0; n < v.ammoSpots.Length; n++) if (m.boxes[n] <= 0) Square(On(v.ammoSpots[n].x, v.ammoSpots[n].y), 4, 3, Num.Hex(0x2f8a3a));
+            foreach (var c in m.crates) Square(On(c.x, c.z), 4, 4, Num.Hex(0x59633f));
+            // The points: how far each one reaches, in the colour of whoever holds it
+            for (int n = 0; n < m.flags.Count; n++)
+            {
+                var p = On(v.points[n].x, v.points[n].z);
+                var c = Mapped[m.flags[n].owner + 1];
+                float size = Valley.PointR * k * s;
+                on.Circle(p, size, c.With(0.4f), default);
+                on.Arc(p, size, 0, Tau, 36, c, 2 * s);
+                on.Text(Russo, p + new Vector2(0, 6 * s), v.points[n].name, 17 * s, Ink, Side.Middle, false);
+            }
+            var me = game.me;
+            foreach (var f in m.fighters)
+            {
+                if (!f.alive || f == game.focus || (f.squad != me.squad && !game.spotted[f.id])) continue;
+                var p = On(f.x, f.z);
+                on.Circle(p, 5.75f * s, Ink, default);
+                on.Circle(p, 4.25f * s, f.squad == me.squad ? Num.Hex(0x4fd17a) : Num.Hex(0xff3b1f), default);
+            }
+            on.clip = null;
+            var here = On(game.focus.x, game.focus.z);
+            Vector2 d = new(-Mathf.Sin(game.yaw), -Mathf.Cos(game.yaw)), side = new(-d.y, d.x);
+            void Arrow(float front, float back, float half, Color c) => on.Quad(here + d * front * s, here - d * back * s + side * half * s, here - d * back * s, here - d * back * s - side * half * s, c);
+            Arrow(12.6f, 8, 8.6f, Ink);
+            Arrow(8.6f, 6, 5.6f, Color.white);
+            on.Frame(box, Line2, 4);
+        }
+
+        /// Who knocked out whom.
+        void Feed(Flat on)
+        {
+            float y = U + 50;
+            var me = game.me;
+            foreach (var q in feed)
+            {
+                bool own = q.by == null || q.by == q.to;
+                var how = own ? "" : Cause(q.w);
+                float slip = Mathf.Clamp01((now - q.at) / 0.2f), a = slip, to = r + 30 * (1 - slip), mid = y + 13, x = to - 8;
+                string caught = own ? T("caught an explosion") : "", lucky = q.lucky ? T("critical") : "";
+                float Who(Fighter f) => 25 + Wide(Rubik, f.name, 13);
+                float wide = 16 + Who(q.to) + (own ? 7 + Wide(Rubik, caught, 13) : 7 + Who(q.by)) + (how != "" ? 49 : 0) + (q.head ? 22 : 0) + (lucky != "" ? 7 + Wide(Rubik, lucky, 13) : 0);
+                var box = new Rect(to - wide, y, wide, 26);
+                on.Plate(box, G1.With(0.72f * a), 3);
+                if (q.by == me || q.to == me) on.Frame(new Rect(box.x - 2, y - 2, wide + 4, 30), (q.by == me ? Amber : Bad).With(a), 4);
+                void Name(Fighter f)
+                {
+                    on.Line(Rubik, new(x, mid), f.name, 13, Inks[f.squad].With(a), Side.Right);
+                    x -= Who(f);
+                    Badge(on, f, new(x + 10, mid), 20, false, a);
+                    x -= 7;
+                }
+                if (own) { on.Line(Rubik, new(x, mid), caught, 13, Paper.With(a), Side.Right); x -= 7 + Wide(Rubik, caught, 13); }
+                Name(q.to);
+                if (lucky != "") { on.Line(Rubik, new(x, mid), lucky, 13, Amber.With(a), Side.Right); x -= 7 + Wide(Rubik, lucky, 13); }
+                if (q.head) { on.Sign("head", new(x - 7.5f, mid), 16, Num.Hex(0xffb39e, a)); x -= 22; }
+                if (how != "") { Tool(on, q.w, new Rect(x - 42, mid - 10.5f, 42, 21)); x -= 49; }
+                if (!own) Name(q.by);
+                y += 30;
+            }
         }
 
         /// What to do next, and how far somebody is with taking the point they stand on.
-        void Task(Flat on, Vector2 mid)
+        void Task(Flat on)
         {
             var m = game.fight;
             var me = game.me;
-            if (m.phase != Phase.Live || !me.alive || bannerT > 0) return;
-            int k = game.valley.PointAt(me.x, me.z);
-            string text = "";
-            bool hot = false;
-            if (me.packs[0].ammo + me.packs[0].spare <= 0 && me.packs[0].w.kind != Way.Melee) { text = T("No ammo! Find a green box"); hot = true; }
-            else if (k >= 0)
+            if (m.phase != Phase.Live || !me.alive) return;
+            int k = game.valley.PointAt(me.x, me.z), foes = 0;
+            string text;
+            if (k >= 0)
             {
                 var q = m.flags[k];
                 float lean = q.lean * (me.squad == 1 ? 1 : -1);
                 var name = ("s", (object)game.valley.points[k].name);
                 bool held = q.owner == me.squad && lean >= 1;
-                int foes = q.n[1 - me.squad];
-                if (foes > 0) { text = T("{s} is contested. Push them out!", name); hot = true; }
-                else if (held) text = T("Point {s} is yours", name);
+                foes = q.n[1 - me.squad];
+                text = foes > 0 ? T("{s} is contested. Push them out!", name) : held ? T("Point {s} is yours", name) : "";
                 if (!held && foes != q.n[me.squad])
                 {
                     bool freeing = q.owner == 1 - me.squad;
-                    on.Box(mid.x - 122, 142, 244, 26, Ink);
-                    on.Box(mid.x - 119, 145, 238 * Mathf.Clamp01(freeing ? 1 + lean : lean), 20, Sides[me.squad]);
-                    on.Text(Rubik, new(mid.x, 161), T(foes > q.n[me.squad] ? "Losing {s}" : freeing ? "Clearing {s}" : "Taking {s}", name), 15, Paper, Side.Middle);
+                    var bar = new Rect(w / 2 - 100, h * 0.63f, 200, 26);
+                    on.Plate(bar, Num.Hex(0x141811, 0.75f), 4);
+                    float full = 200 * Mathf.Clamp01(freeing ? 1 + lean : lean);
+                    if (full > 1) on.Plate(new Rect(bar.x, bar.y, full, 26), Btn, Mathf.Min(4, full / 2));
+                    on.Line(Rubik, bar.center, T(foes > q.n[me.squad] ? "Losing {s}" : freeing ? "Clearing {s}" : "Taking {s}", name), 14, Paper, Side.Middle);
                 }
             }
-            else if (m.flags[game.goal].owner == me.squad) text = T("Hold all points");
-            else text = T("Take point {s}", ("s", game.valley.points[game.goal].name));
-            on.Text(Rubik, new(mid.x, 128), text, 18, hot ? Amber : Paper, Side.Middle);
+            else text = m.flags[game.goal].owner == me.squad ? T("Hold all points") : T("Take point {s}", ("s", game.valley.points[game.goal].name));
+            if (me.packs[0].ammo + me.packs[0].spare <= 0 && me.packs[0].w.kind != Way.Melee) text = T("No ammo! Find a green box");
+            if (text == "" || (bannerT > 0 && foes == 0)) return;
+            float y = U + 74;
+            if (foes > 0)
+            {
+                float wide = Wide(Rubik, text, 15) + 28;
+                on.Plate(new Rect(w / 2 - wide / 2, y, wide, 31), Amber, 4);
+                on.Line(Rubik, new(w / 2, y + 15.5f), text, 15, Ink, Side.Middle, false);
+            }
+            else on.Line(Rubik, new(w / 2, y + 10.5f), text, 15, Paper, Side.Middle);
+        }
+
+        /// A mission of the day came closer.
+        void Mission(Flat on)
+        {
+            float a = Mathf.Clamp01(Mathf.Min(noteT, 2.6f - noteT) * 5), x = l - 24 * (1 - a), y = h * (tight ? 0.36f : 0.42f), first = Wide(Russo, note, 16) + 9, room = 216 - 26;
+            // The words go on in a second line where there is no room
+            var words = noteText.Split(' ');
+            var rows = new List<string> { "" };
+            foreach (var word in words)
+            {
+                var longer = rows[^1] == "" ? word : rows[^1] + " " + word;
+                if (rows[^1] != "" && Wide(Rubik, longer, 13) > (noteDone ? room : room - first)) rows.Add(word); else rows[^1] = longer;
+            }
+            float high = 14 + (noteDone ? 20 : 0) + rows.Count * 15.6f + 8;
+            on.Plate(new Rect(x, y, 216, high), noteDone ? new Color(0.36f, 0.3f, 0.08f, 0.92f * a) : G2.With(0.5f * a), 3);
+            on.Box(x, y, 4, high, Amber.With(a));
+            on.Line(Russo, new(x + 15, y + 15), note, 16, Amber.With(a));
+            for (int k = 0; k < rows.Count; k++) on.Line(Rubik, new(x + 15 + (noteDone ? 0 : first), y + 7 + 7.8f + (noteDone ? 20 : 0) + k * 15.6f), rows[k], 13, Paper.With(a));
+            on.Plate(new Rect(x + 15, y + high - 12, room, 5), Color.white.With(0.18f * a), 2);
+            on.Plate(new Rect(x + 15, y + high - 12, Mathf.Max(4, room * noteK), 5), Amber.With(a), 2);
+        }
+
+        string Rank(Person p) => p.level > 0 ? $"{T("Level {n}", ("n", p.level))} · {T(game.bag.TitleOf(p.level))}" : T("Guest");
+
+        /// Who knocked the player out, and with what.
+        void Killer(Flat on)
+        {
+            float a = Mathf.Clamp01((4.5f - killedT) * 4);
+            var p = people[killer.id];
+            string rank = Rank(p), how = Cause(killedW), left = T("{n} health left", ("n", killedHp));
+            float text = Mathf.Max(Wide(Rubik, T("Knocked out by"), 12), Mathf.Max(Wide(Russo, killer.name, 19), Wide(Rubik, rank, 13)));
+            bool one = Wide(Rubik, $"{how} · {left}", 12) <= 120;
+            float with = Mathf.Max(88, one ? Wide(Rubik, $"{how} · {left}", 12) : Mathf.Max(Wide(Rubik, how + " ·", 12), Wide(Rubik, left, 12)));
+            float wide = 5 + 11 + 54 + 15 + text + 15 + 15 + with + 16, inner = Mathf.Max(54, 42 + (one ? 14.4f : 28.8f)), high = inner + 18, x = w / 2 - wide / 2, y = h * (tight ? 0.46f : 0.49f) + 16 * (1 - a), mid = y + high / 2;
+            on.Plate(new Rect(x, y, wide, high), G1.With(0.72f * a), 5);
+            on.Box(x, y + 1, 5, high - 2, Bad.With(a));
+            x += 16;
+            Badge(on, killer, new(x + 27, mid), 54, true, a);
+            x += 69;
+            Who(on, new(x, mid), T("Knocked out by"), Num.Hex(0xffb39e, a), killer.name, rank, a);
+            x += text + 15;
+            on.Box(x, mid - inner / 2, 1, inner, Color.white.With(0.2f * a));
+            x += 15 + with / 2;
+            Tool(on, killedW, new Rect(x - 44, mid - inner / 2, 88, 42));
+            if (one) on.Line(Rubik, new(x, mid + inner / 2 - 7.2f), $"{how} · {left}", 12, Paper.With(a), Side.Middle);
+            else
+            {
+                on.Line(Rubik, new(x, mid + inner / 2 - 21.6f), how + " ·", 12, Paper.With(a), Side.Middle);
+                on.Line(Rubik, new(x, mid + inner / 2 - 7.2f), left, 12, Paper.With(a), Side.Middle);
+            }
+        }
+
+        static void Who(Flat on, Vector2 at, string over, Color ink, string name, string rank, float a)
+        {
+            on.Line(Rubik, at + new Vector2(0, -18.7f), over, 12, ink);
+            on.Line(Russo, at + new Vector2(0, -0.6f), name, 19, Paper.With(a));
+            if (rank != "") on.Line(Rubik, at + new Vector2(0, 18.1f), rank, 13, Paper.With(a));
+        }
+
+        /// The team-mate the camera follows while the player is out.
+        void Watched(Flat on)
+        {
+            var f = game.focus;
+            var c = game.controls;
+            var rank = tight ? "" : Rank(people[f.id]);
+            float face = tight ? 34 : 42, text = Mathf.Max(120, Mathf.Max(Wide(Russo, f.name, 19), Mathf.Max(Wide(Rubik, rank, 13), Wide(Rubik, T("Watching"), 12)))), room = tight ? 10 : 15, key = tight ? 42 : 46;
+            float wide = 46 * 3 + face + text + room * 4 + (tight ? 16 : 27), high = (tight ? 46 : 62) + (tight ? 8 : 18), x = w / 2 - wide / 2, y = b - (tight ? 0 : 8) - high, mid = y + high / 2;
+            on.Plate(new Rect(x, y, wide, high), G1, 5);
+            x += tight ? 8 : 11;
+            void Push(string sign, float size, int n)
+            {
+                var at = new Rect(x, mid - key / 2, 46, key);
+                on.Plate(at, G2, 4);
+                on.Line(Russo, at.center, sign, size, Color.white, Side.Middle);
+                c.chips.RemoveAll(q => q.what == Chip.Mate && q.n == n);
+                c.chips.Add((at, Chip.Mate, n));
+                x += 46 + room;
+            }
+            Push("<", 24, -1);
+            Badge(on, f, new(x + face / 2, mid), face, true);
+            x += face + room;
+            Who(on, new(x, mid - (tight ? 0 : 4)), T("Watching"), Amber, f.name, rank, 1);
+            var bar = new Rect(x, mid + (tight ? 14 : 24), text, 6);
+            on.Plate(bar, Color.black.With(0.45f), 3);
+            Bar(on, bar, f.hp / f.kind.hp, Num.Hex(0xa4ee7f), Num.Hex(0x6cc746), 3);
+            x += text + room;
+            Push(">", 24, 1);
+            Push(T(Prefs.first ? "3rd" : "1st"), 16, 0);
+            if (!c.touch) on.Line(Rubik, new(w / 2, y - 14), T("Click or A and D: another player, V: camera"), 13, Paper, Side.Middle);
+        }
+
+        // --- The table of the match ---
+
+        /// Everybody's knockouts, best first. Also used at the end of a match, where units are a little larger.
+        public static float Board(Flat on, Vector2 screen, Game game, bool final, float at = 0)
+        {
+            bool low = screen.y <= 430 && !final;
+            float wide = Mathf.Min(860, screen.x - 24), pad = final ? 0 : low ? 14 : 20, x = screen.x / 2 - wide / 2, line = low ? 29 : 40, cap = low ? 25 : 30, head = low ? 18 : 24, title = final ? 0 : low ? 36 : 50, col = low ? 55 : 62;
+            float high = pad + title + cap + head + Match.Squad * line + (low ? 8 : pad), y = final ? at : Mathf.Max(4, (screen.y - high) / 2);
+            if (!final)
+            {
+                on.Box(0, 0, screen.x, screen.y, Num.Hex(0x13160f, 0.6f));
+                on.Plate(new Rect(x, y, wide, high), Num.Hex(0x20251b, 0.93f), 6);
+                float size = low ? 22 : 28, mid = y + pad / 2 + title / 2 + (low ? -3 : 4);
+                for (int k = 0; k < 3; k++) { float sx = x + pad + k * size * 0.32f, half = size * 0.36f; on.Quad(new(sx + half * 0.6f, mid - half), new(sx + half * 0.6f + size * 0.17f, mid - half), new(sx + size * 0.17f - 1, mid + half), new(sx - 1, mid + half), Amber); }
+                on.Line(Russo, new(x + pad + size * 1.35f, mid), T("Scores"), size, Paper, Side.Left, false);
+            }
+            y += final ? 0 : pad / 2 + title;
+            float column = (wide - pad * 2 - 16) / 2;
+            Fighter best = null;
+            static float Worth(Fighter f) => f.kills * 2 + f.assists - f.deaths * 0.5f;
+            foreach (var f in game.fight.fighters) if (best == null || Worth(f) > Worth(best)) best = f;
+            for (int side = 0; side < 2; side++)
+            {
+                float left = x + pad + side * (column + 16), top = y;
+                on.Plate(new Rect(left, top, column, cap), Heads[side], 3);
+                on.Line(Russo, new(left + 6, top + cap / 2), T(side == 0 ? "Raiders" : "Wardens"), 20, Paper, Side.Left, false);
+                on.Line(Russo, new(left + column - 6, top + cap / 2), game.fight.score[side].ToString(), 20, Paper, Side.Right, false);
+                top += cap;
+                on.Line(Rubik, new(left + 6, top + head / 2), T("Player"), low ? 10.5f : 13, Paper, Side.Left, false);
+                string[] names = { "KO", "Help", "Out" };
+                for (int k = 0; k < 3; k++) on.Tight(Rubik, new(left + column - 4 - (2 - k) * col, top + head / 2 + 4), T(names[k]), low ? 10.5f : 11.5f, col - 4, Paper, Side.Right);
+                top += head;
+                foreach (var f in Table(game.fight, side))
+                {
+                    float mid = top + line / 2, a = final || f.alive ? 1 : 0.5f, face = low ? 24 : 28;
+                    on.Box(left, top, column, 1, Color.white.With(0.18f));
+                    if (f == game.me) on.Box(left, top, column, line, Amber.With(0.2f));
+                    game.hud.Badge(on, f, new(left + 6 + face / 2, mid), face, true, a);
+                    float text = left + 6 + face + (low ? 8 : 11), to = left + column - col * 3 - 4;
+                    bool star = final && f == best;
+                    on.Sign("class" + f.kind.num, new(to - 9, mid), low ? 14 : 18, Paper.With(0.75f * a));
+                    if (star) on.Sign("badge_star", new(to - 32, mid), 18, Amber);
+                    float size = low ? 14 : 16;
+                    on.Tight(Rubik, new(text, mid + size * 0.34f), f.name, size, to - 24 - text - (star ? 22 : 0), Paper.With(a));
+                    for (int k = 0; k < 3; k++) on.Line(Rubik, new(left + column - 6 - (2 - k) * col, mid), (k == 0 ? f.kills : k == 1 ? f.assists : f.deaths).ToString(), size, Paper.With(a), Side.Right, false);
+                    top += line;
+                }
+            }
+            return y + cap + head + Match.Squad * line;
+        }
+
+        static List<Fighter> Table(Match m, int side)
+        {
+            var all = m.fighters.FindAll(f => f.squad == side);
+            all.Sort((a, b) => (b.kills * 2 + b.assists - b.deaths * 0.5f).CompareTo(a.kills * 2 + a.assists - a.deaths * 0.5f));
+            return all;
         }
 
         // --- Every picture ---
@@ -410,87 +869,185 @@ namespace Gunfire
         bool Project(Vector3 p, out Vector2 q)
         {
             var c = view * new Vector4(p.x, p.y, p.z, 1);
-            q = new Vector2((c.x / c.w * 0.5f + 0.5f) * Size.x, (0.5f - c.y / c.w * 0.5f) * Size.y);
+            q = new Vector2((c.x / c.w * 0.5f + 0.5f) * w, (0.5f - c.y / c.w * 0.5f) * h);
             return c.w > 0.1f;
         }
 
         void Top(Flat on, float dt)
         {
-            var s = Size;
-            var mid = s / 2;
+            var mid = new Vector2(w / 2, h / 2);
             var me = game.me;
             var cam = game.camera;
             view = cam.projectionMatrix * cam.worldToCameraMatrix;
-            if (me.alive && me.blind > 0) on.Box(0, 0, s.x, s.y, new Color(1, 1, 0.96f, Mathf.Min(1, me.blind / 0.8f)));
-            bool low = me.alive && me.hp < me.kind.hp * 0.35f;
-            if (hurt > 0 || low)
+            Auras(on, dt);
+            Signs(on, mid);
+            foreach (var q in cards) Damage(on, q);
+            if (me.alive && game.fight.phase == Phase.Live) Aim(on, mid, dt);
+            if (markT > 0) Ticks(on, mid);
+            foreach (var q in hits)
             {
-                var full = new Color(0.75f, 0.06f, 0.03f, Mathf.Max(hurt * 0.5f, low ? 0.25f : 0));
-                on.Quad(new(0, 0), new(130, 0), new(130, s.y), new(0, s.y), full, full.With(0));
-                on.Quad(new(s.x, 0), new(s.x - 130, 0), new(s.x - 130, s.y), new(s.x, s.y), full, full.With(0));
-            }
-            if (!game.deploy.open) Signs(on, s);
-            foreach (var n in numbers)
-            {
-                float left = n.end - now;
-                if (Project(n.at, out var q)) on.Text(Russo, q + new Vector2(26, -30 - (0.8f - left) * 50), n.text, n.big ? 27 : 21, n.color.With(Mathf.Min(1, left * 3)), Side.Middle);
-            }
-            if (me.alive) Aim(on, mid, dt);
-            if (markT > 0) foreach (var d in Corners) on.Line(mid + d * 9, mid + d * 18, 3.5f, markKo ? Red : markHead ? Amber : Color.white);
-            foreach (var h in hits)
-            {
-                float a = Num.Turn(game.yaw, Mathf.Atan2(-(h.from.x - me.x), -(h.from.z - me.z)));
-                on.Arc(mid, 120, -Quarter - a - 0.28f, -Quarter - a + 0.28f, 14, new Color(1, 0.25f, 0.12f, Mathf.Min(0.9f, h.end - now)), 9);
+                float a = -Quarter - Num.Turn(game.yaw, Mathf.Atan2(-(q.from.x - me.x), -(q.from.z - me.z)));
+                on.Arc(mid, 82, a - q.wide, a + q.wide, 18, (q.armor ? Num.Hex(0x5cc8ff) : Num.Hex(0xff4a2e)).With(Mathf.Clamp01(q.t * 1.6f)), 9);
             }
             var c = game.controls;
-            if (!c.stickOn) return;
-            on.Circle(c.stick, Controls.Stick + 10, Color.black.With(0.2f), Color.white.With(0.35f), 2);
-            on.Circle(c.stick + c.knob * 52, 27, Color.white.With(0.45f), Color.white.With(0.8f), 2);
+            if (!c.touch || !me.alive) return;
+            var rest = c.buttons[Key.Stick];
+            if (c.stickOn) Stick(on, c.stick, c.knob, rest.r / 68, c.knob.magnitude >= 0.8f, 1);
+            else Stick(on, rest.at, Vector2.zero, rest.r / 68, false, 0.55f * rest.fade);
         }
 
-        /// Points as signs that show through walls, and names of the team.
-        void Signs(Flat on, Vector2 s)
+        /// Light and shade along the edges: pain, little health, and skills at work.
+        void Auras(Flat on, float dt)
+        {
+            var me = game.me;
+            if (!me.alive) { if (hurt > 0) on.Rim(112, new Color(0.784f, 0.204f, 0.118f, 0.75f * hurt)); return; }
+            if (me.Guarded) { on.Rim(78, Num.Hex(0x7fd0ff, 0.6f)); Edge(on, 3, Num.Hex(0x7fd0ff, 0.6f)); }
+            if (me.dash > 0) on.Rim(Mathf.Min(w, h) * 0.45f, Color.white.With(0.42f));
+            if (me.Uses("cloak")) on.Rim(112, Num.Hex(0xbedcd6, 0.55f));
+            if (me.hp < me.kind.hp)
+                foreach (var z in game.fight.zones)
+                    if (z.kind == Match.Stuff.Care && game.fight.fighters[z.by].squad == me.squad && Num.Long(z.at.x - me.x, z.at.z - me.z) < z.r) { on.Rim(74, Num.Hex(0x6fe08a, 0.5f)); break; }
+            bool low = game.fight.phase == Phase.Live && me.hp < me.kind.hp * 0.35f;
+            if (low) beat += dt * 6;
+            float red = Mathf.Max(hurt, low ? 0.32f + 0.14f * Mathf.Sin(beat) : 0);
+            if (red > 0.01f) on.Rim(112, new Color(0.784f, 0.204f, 0.118f, 0.75f * red));
+            if (me.blind > 0) on.Box(0, 0, w, h, Num.Hex(0xfdfbf4, Mathf.Min(1, me.blind / 0.8f)));
+        }
+
+        void Edge(Flat on, float t, Color c)
+        {
+            on.Box(0, 0, w, t, c);
+            on.Box(0, h - t, w, t, c);
+            on.Box(0, t, t, h - t * 2, c);
+            on.Box(w - t, t, t, h - t * 2, c);
+        }
+
+        /// The sum of the last hits beside the target, and what it has left.
+        void Damage(Flat on, Card q)
+        {
+            if (!q.gone && q.id < game.fight.fighters.Count)
+            {
+                // The card follows whoever can still be seen
+                var f = game.fight.fighters[q.id];
+                if (f.alive && game.Sees(game.me, f)) q.at = Vector3.Lerp(f.was, f.Place, 0.5f) + new Vector3(0, 1.45f - f.Low, 0);
+            }
+            if (!Project(q.at, out var p)) return;
+            float far = (q.at - game.camera.transform.position).magnitude, a = Mathf.Min(1, q.t * 4), x = Mathf.Min(w - 84, p.x + Mathf.Min(110, 26 + 210 / Mathf.Max(1, far))), y = Mathf.Max(60, p.y) - (q.gone ? (0.8f - q.t) * 26 : 0) - 22;
+            float size = q.kind == Blow.Lucky ? 31 : q.kind is Blow.Head or Blow.Ko ? 28 : 23, grow = 1 + Mathf.Max(0, q.pop / 0.17f) * (q.kind is Blow.Head or Blow.Lucky ? 0.7f : 0.35f);
+            var c = Cards[(int)q.kind];
+            var text = q.sum.ToString();
+            on.Line(Russo, new(x, y + size * 0.525f), text, size, c.With(a), Side.Left, true, grow);
+            if (q.kind is Blow.Lucky or Blow.Guard && !q.gone) on.Line(Rubik, new(x + Wide(Russo, text, size) * grow + 5, y + size * 0.62f), T(q.kind == Blow.Lucky ? "critical" : "Blocked"), 12, c.With(a));
+            if (q.gone && q.t < 0.45f) return;
+            y += size * 1.05f;
+            if (q.armor > 0) { on.Box(x, y, 64 * q.armor, 3, Num.Hex(0x7fb8ff, a)); y += 5; }
+            on.Box(x - 1, y - 1, 66, 7, Num.Hex(0x14160f, 0.72f * a));
+            on.Box(x, y, 64 * q.ghost, 5, Num.Hex(0xff4a2e, a));
+            on.Box(x, y, 64 * q.hp, 5, Color.white.With(a));
+        }
+
+        /// The mark of a hit around the crosshair.
+        void Ticks(Flat on, Vector2 mid)
+        {
+            bool ko = mark == Blow.Ko;
+            float at = 1 - markT / markFor, a, grow;
+            if (ko) { grow = at < 0.22f ? Mathf.Lerp(1.7f, 0.9f, at / 0.22f) : at < 0.7f ? Mathf.Lerp(0.9f, 1, (at - 0.22f) / 0.48f) : 1; a = at < 0.7f ? 1 : (1 - at) / 0.3f; }
+            else { grow = at < 0.35f ? Mathf.Lerp(1.35f, 1, at / 0.35f) : 1; a = at < 0.35f ? 1 : (1 - at) / 0.65f; }
+            float from = (15 * markSize - (ko ? 9 : 6)) * grow, to = (15 * markSize + (ko ? 8 : 6)) * grow, wide = (mark >= Blow.Head ? 4 : 3) * grow;
+            foreach (var d in Corners)
+            {
+                var n = d.normalized;
+                on.Line(mid + n * (from - 1), mid + n * (to + 1), wide + 2, Num.Hex(0x141612, 0.75f * a));
+                on.Line(mid + n * from, mid + n * to, wide, Marks[(int)mark].With(a));
+            }
+            if (!ko) return;
+            float ring = Mathf.Clamp01(at * 0.55f / 0.45f);
+            if (ring < 1) on.Arc(mid, 21 * Mathf.Lerp(0.6f, 1.7f, ring), 0, Tau, 40, Num.Hex(0xff4a2e, 0.9f * (1 - ring)), 2);
+        }
+
+        /// Points as signs that show through walls and are held at the edge of the screen, marked enemies, and names of the team.
+        void Signs(Flat on, Vector2 mid)
         {
             var m = game.fight;
-            for (int k = 0; k < m.flags.Count; k++)
+            var me = game.me;
+            taken.Clear();
+            if (m.phase == Phase.Live)
             {
-                var p = game.valley.points[k];
-                float far = Num.Long(p.x - game.focus.x, p.z - game.focus.z);
-                if (far < 5 || !Project(new Vector3(p.x, game.valley.FloorAt(p.x, p.z) + 7.4f, p.z), out var q) || q.x < 0 || q.x > s.x) continue;
-                q.y = Mathf.Clamp(q.y, 150, s.y * 0.6f);
-                bool goal = k == game.goal;
-                float a = goal ? 1 : 0.62f;
-                on.Circle(q, goal ? 20 : 16, Of(m.flags[k].owner).With(a), Color.black.With(0.45f * a));
-                on.Text(Rubik, q + new Vector2(0, 7), p.name, goal ? 20 : 16, Paper.With(a), Side.Middle, false);
-                on.Text(Rubik, q + new Vector2(0, 38), $"{far:0} {T("m")}", 14, Paper.With(a), Side.Middle);
+                bool touch = game.controls.touch;
+                for (int k = 0; k < m.flags.Count; k++)
+                {
+                    var p = game.valley.points[k];
+                    float far = Num.Long(p.x - game.focus.x, p.z - game.focus.z);
+                    var q = Edged(new Vector3(p.x, game.valley.FloorAt(p.x, p.z) + 7.6f, p.z), touch);
+                    // Letters never cover each other: a later one moves below
+                    foreach (var o in taken) if (Mathf.Abs(o.x - q.x) < 34 && Mathf.Abs(o.y - q.y) < 46) q.y = o.y + 46;
+                    // Not over the health, though: a new row begins beside them
+                    if (q.y > b - 78) q = new(q.x < w / 2 ? q.x + 44 : q.x - 44, touch ? 172 : 128);
+                    taken.Add(q);
+                    if (far < Valley.PointR) continue;
+                    float a = (q - mid).magnitude < 60 ? 0.35f : 1;
+                    Point(on, k, q - new Vector2(0, 7.5f), 32, 17, a, true);
+                    on.Line(Rubik, q + new Vector2(0, 16), $"{Mathf.RoundToInt(far)} {T("m")}", 13, (m.flags[k].owner == me.squad ? Color.white : Paper).With(a), Side.Middle);
+                }
+                if (me.alive)
+                    foreach (var f in m.fighters)
+                    {
+                        if (!f.alive || f.squad == me.squad || f.marked <= 0) continue;
+                        float far = Num.Long(f.x - game.focus.x, f.z - game.focus.z);
+                        if (far < 4) continue;
+                        var q = Edged(new Vector3(f.x, f.y + 2.2f, f.z), touch);
+                        float a = (q - mid).magnitude < 60 ? 0.35f : 1;
+                        on.Circle(q - new Vector2(0, 7.5f), 12, Num.Hex(0xc8402a, a), Color.white.With(a), 2);
+                        on.Line(Russo, q - new Vector2(0, 7.5f), "!", 15, Paper.With(a), Side.Middle);
+                        on.Line(Rubik, q + new Vector2(0, 12), $"{Mathf.RoundToInt(far)} {T("m")}", 13, Paper.With(a), Side.Middle);
+                    }
             }
             var eye = game.camera.transform.position;
             foreach (var f in m.fighters)
             {
-                if (f == game.me || f == game.focus || !f.alive || f.squad != game.me.squad) continue;
+                if (f == me || f == game.focus || !f.alive || f.squad != me.squad) continue;
                 var at = new Vector3(f.x, f.y + 2.05f, f.z);
                 if ((at - eye).sqrMagnitude > 900 || !game.town.InSight(f.x, f.z) || !Project(at, out var q)) continue;
-                on.Text(Rubik, q, f.name, 13, Num.Hex(0xb9ffd0, 0.95f), Side.Middle, false);
+                on.Line(Rubik, q, f.name, 12, Num.Hex(0xb9ffd0, 0.9f), Side.Middle);
             }
         }
 
-        /// The gap is the real spread of the shots.
+        /// A place in the world on the screen, or at the edge to turn to when it is out of sight.
+        Vector2 Edged(Vector3 p, bool touch)
+        {
+            var c = view * new Vector4(p.x, p.y, p.z, 1);
+            bool behind = c.w < 0.1f;
+            float x = behind ? (c.x < 0 ? -2 : 2) : c.x / c.w, y = behind ? 0.1f : c.y / c.w;
+            float px = Mathf.Clamp((x + 1) / 2 * w, 34, w - (touch ? 142 : 34)), over = !touch ? 128 : px < 110 ? 172 : 128;
+            return new Vector2(px, Mathf.Max(over, Mathf.Min(h * 0.62f, (1 - y) / 2 * h)));
+        }
+
+        /// The gap in the crosshair is the real spread of the shots. While reloading a ring takes its place.
         void Aim(Flat on, Vector2 mid, float dt)
         {
             var me = game.me;
-            var w = me.hand.w;
-            bool zoom = game.Zoomed;
-            var c = game.onFoe >= 0 ? Num.Hex(0xff5a3c) : Color.white;
-            float to = w.kind == Way.Melee ? 8 : 4 + Mathf.Tan(Match.SpreadOf(w, Num.Long(me.vx, me.vz), me.ground, zoom, me.heat, me.crouch)) / Mathf.Tan(game.camera.fieldOfView * Mathf.Deg2Rad / 2) * mid.y;
-            gap += (to - gap) * Num.Ease(20, dt);
-            if (!(zoom && game.eyes))
-                foreach (var d in Cross)
-                {
-                    on.Line(mid + d * gap, mid + d * (gap + 11), 4.5f, Color.black.With(0.5f));
-                    on.Line(mid + d * gap, mid + d * (gap + 11), 2.5f, c);
-                }
-            on.Box(mid.x - 1.5f, mid.y - 1.5f, 3, 3, c);
-            if (me.reload > 0) on.Arc(mid, 34, -Quarter, -Quarter + Num.Tau * (1 - me.reload / (w.reload * me.kind.load)), 40, Amber, 4);
+            var gun = me.hand.w;
+            float to = 3 + (gun.kind == Way.Melee ? 5 : Mathf.Tan(Match.SpreadOf(gun, Num.Long(me.vx, me.vz), me.ground, game.Zoomed, me.heat, me.crouch)) / Mathf.Tan(game.camera.fieldOfView * Mathf.Deg2Rad / 2) * mid.y);
+            gap += (to - gap) * Num.Ease(16, dt);
+            if (me.reload > 0)
+            {
+                float k = Mathf.Clamp01(1 - me.reload / (gun.reload * me.kind.load));
+                on.Circle(mid, 34, G2, default);
+                on.Arc(mid, 27.8f, 0, Tau, 40, Num.Hex(0x141811, 0.75f), 9.3f);
+                on.Arc(mid, 27.8f, -Quarter, -Quarter + Tau * k, Mathf.CeilToInt(40 * k) + 1, Amber, 7);
+                on.Line(Russo, mid, me.reload.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture), 19, Color.white, Side.Middle);
+                return;
+            }
+            float g = Mathf.Round(gap) + 1;
+            for (int pass = 0; pass < 2; pass++)
+            {
+                float e = pass == 0 ? 1.2f : 0;
+                var c = pass == 0 ? Color.black.With(0.42f) : Color.white;
+                on.Box(mid.x - 1 - e, mid.y - g - 8 - e, 2 + e * 2, 8 + e * 2, c);
+                on.Box(mid.x - 1 - e, mid.y + g - e, 2 + e * 2, 8 + e * 2, c);
+                on.Box(mid.x - g - 8 - e, mid.y - 1 - e, 8 + e * 2, 2 + e * 2, c);
+                on.Box(mid.x + g - e, mid.y - 1 - e, 8 + e * 2, 2 + e * 2, c);
+            }
         }
     }
 }

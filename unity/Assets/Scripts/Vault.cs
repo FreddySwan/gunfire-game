@@ -383,12 +383,14 @@ namespace Gunfire
 
         // --- Missions ---
 
+        public static string TextOf(Bag.Goal q, Rules rules) => T(Texts[q.goal], ("n", q.need), ("c", T(rules.classes[Mathf.Max(0, q.cls)].name)));
+
         static float Mission(Ui ui, Bag.Goal q, int now, Rules rules, float x, float y, float wide)
         {
             var on = ui.on;
             on.Plate(new Rect(x, y, wide, 62), Ink);
             on.Sign(q.cls >= 0 ? "class" + q.cls : Signs.GetValueOrDefault(q.goal, "badge_star"), new(x + 32, y + 31), 36, Color.white);
-            on.Tight(Rubik, new(x + 62, y + 29), T(Texts[q.goal], ("n", q.need), ("c", T(rules.classes[Mathf.Max(0, q.cls)].name))), 19, wide - 350, Paper);
+            on.Tight(Rubik, new(x + 62, y + 29), TextOf(q, rules), 19, wide - 350, Paper);
             Bar(on, new Rect(x + 62, y + 40, wide - 350, 9), now / (float)q.need);
             if (now >= q.need) Tick(on, new(x + wide - 212, y + 31));
             else on.Text(Russo, new(x + wide - 200, y + 39), $"{now}/{q.need}", 20, Amber, Side.Right, false);

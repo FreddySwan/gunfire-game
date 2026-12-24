@@ -95,6 +95,19 @@ namespace Gunfire
                 used.Add(m);
                 Add(n, m, new Vector3((n % 4 + 0.5f) * 2, -(n / 4) - 0.5f, 0), Quaternion.Euler(0, 90, 0), 1.86f, 0.92f);
             }
+            var from = Read(to);
+            var px = new Color32[from.Length];
+            // Weapons are nearly black, and so are the panels they are shown on
+            var up = new byte[256];
+            for (int k = 0; k < 256; k++) up[k] = (byte)(255 * Mathf.Min(1, 0.32f + Mathf.Pow(k / 255f, 0.7f) * 1.3f));
+            for (int k = 0; k < px.Length; k++) { var c = from[k]; px[k] = c.a > 0 ? new Color32(up[c.r], up[c.g], up[c.b], c.a) : c; }
+            Gunfire.Flat.AddGuns(px, count);
+            foreach (var m in used) Object.Destroy(m);
+        }
+
+        /// Draws the list into a picture and returns it with the upper line first. The picture is gone afterwards.
+        Color32[] Read(RenderTexture to)
+        {
             Graphics.ExecuteCommandBuffer(list);
             var read = new Texture2D(to.width, to.height, TextureFormat.RGBA32, false);
             var last = RenderTexture.active;
@@ -103,20 +116,71 @@ namespace Gunfire
             RenderTexture.active = last;
             var from = read.GetPixels32();
             var px = new Color32[from.Length];
-            // Weapons are nearly black, and so are the panels they are shown on
-            var up = new byte[256];
-            for (int k = 0; k < 256; k++) up[k] = (byte)(255 * Mathf.Min(1, 0.32f + Mathf.Pow(k / 255f, 0.7f) * 1.3f));
-            for (int y = 0; y < to.height; y++)
-                for (int x = 0; x < to.width; x++)
-                {
-                    var c = from[(to.height - 1 - y) * to.width + x];
-                    px[y * to.width + x] = c.a > 0 ? new Color32(up[c.r], up[c.g], up[c.b], c.a) : new Color32(255, 255, 255, 0);
-                }
-            Gunfire.Flat.AddGuns(px, count);
+            for (int y = 0; y < to.height; y++) System.Array.Copy(from, (to.height - 1 - y) * to.width, px, y * to.width, to.width);
+            for (int k = 0; k < px.Length; k++) if (px[k].a == 0) px[k] = new Color32(255, 255, 255, 0);
             Object.Destroy(read);
             to.Release();
             Object.Destroy(to);
-            foreach (var m in used) Object.Destroy(m);
+            return px;
+        }
+
+        /// Places of the small pictures: four grenades, the sentry gun, then the faces of all classes for one side after the other.
+        public const int SentryAt = 4, FacesAt = 5;
+
+        /// The small pictures for the messages of a match.
+        public void Thumbs()
+        {
+            int count = FacesAt + kit.arms.Count, down = (count + 7) / 8;
+            const int across = Gunfire.Flat.Thumb * 8;
+            var to = Sheet(across, Gunfire.Flat.Thumb * down);
+            Begin(to, new Vector3(0, 0, 20), Flat(8, down, 1));
+            var paint = Town.Make("Surface");
+            var men = new List<Soldier>();
+            Vector3 Place(int n) => new(n % 8 + 0.5f, -(n / 8) - 0.5f, 0);
+            void Thing(int n, Vector3 eye, float size, params (string id, float up)[] parts)
+            {
+                var way = Quaternion.Inverse(Quaternion.LookRotation(eye));
+                Bounds? room = null;
+                foreach (var (id, up) in parts)
+                    for (int c = 0; c < 8; c++)
+                    {
+                        // The shapes themselves are only kept by the graphics chip
+                        var b = kit.things[id].bounds;
+                        var q = way * (b.center + new Vector3(0, up, 0) + Vector3.Scale(b.extents, new Vector3(c % 2 * 2 - 1, c / 2 % 2 * 2 - 1, c / 4 * 2 - 1)));
+                        if (room is Bounds r) { r.Encapsulate(q); room = r; } else room = new Bounds(q, Vector3.zero);
+                    }
+                var box = room.Value;
+                float k = size / Mathf.Max(box.size.x, box.size.y);
+                foreach (var (id, up) in parts) list.DrawMesh(kit.things[id], Matrix4x4.TRS(Place(n) - box.center * k, way, Vector3.one * k) * Matrix4x4.Translate(new Vector3(0, up, 0)), paint, 0, 0);
+            }
+            for (int k = 0; k < 4; k++) Thing(k, new Vector3(0.92f, 0.37f, -0.66f), 0.74f, ("nade" + k, 0));
+            Thing(SentryAt, new Vector3(1.9f, 0.86f, -2.42f), 0.94f, ("sentrylegs", 0), ("sentryhead", Match.SentryEye - 0.05f), ("sentryguns", Match.SentryEye - 0.05f));
+            for (int n = FacesAt; n < count; n++)
+            {
+                int k = n - FacesAt, each = kit.arms.Count / 2;
+                var s = new Soldier(kit, Model(k % each, k / each), new int[3]);
+                men.Add(s);
+                s.Update(Vector3.zero, Mathf.PI + 0.33f, 0, 0, true, 1);
+                const float size = 2.75f;
+                var at = Place(n);
+                s.root.transform.localScale = Vector3.one * size;
+                s.root.transform.position = at - new Vector3(0, 1.63f * size, 0);
+                s.mat.EnableKeyword("CARD");
+                s.mat.SetVector("_Card", new Vector4(at.x - 0.5f, at.x + 0.5f, at.y - 0.5f, at.y + 0.5f));
+                Add(s, false);
+            }
+            var px = Read(to);
+            // Grenades are as dark as the panels behind them, faces are not
+            for (int y = 0; y < Gunfire.Flat.Thumb; y++)
+                for (int x = 0; x < Gunfire.Flat.Thumb * FacesAt; x++)
+                {
+                    int o = y * across + x;
+                    byte Up(byte v) => (byte)(255 * Mathf.Min(1, 0.1f + Mathf.Pow(v / 255f, 0.68f) * 1.25f));
+                    if (px[o].a > 0) px[o] = new Color32(Up(px[o].r), Up(px[o].g), Up(px[o].b), px[o].a);
+                }
+            Gunfire.Flat.AddThumbs(px, down);
+            Object.Destroy(paint);
+            foreach (var s in men) s.Remove();
         }
 
         Fighter Model(int kind, int side)

@@ -34,7 +34,7 @@ namespace Gunfire
         readonly Effects effects;
         readonly Gadgets gadgets;
         readonly Hands hands;
-        readonly Hud hud;
+        public readonly Hud hud;
         readonly Menu menu;
         public float yaw, pitch;
         /// Enemy below the crosshair, or -1, and the point to go for.
@@ -99,6 +99,7 @@ namespace Gunfire
             hands = new Hands(kit);
             sounds.ground = map is "peak" or "glacier" ? "snow" : map == "fair" ? "sand" : "";
             controls.menu = () => Pause(!paused);
+            controls.watch = n => { if (n == 0) controls.view(); else Watch(n); };
             controls.view = () => { Prefs.first = !Prefs.first; Prefs.Save(); rig.Reset(focus.y); };
             hud = new Hud(this, app.canvas);
             app.screen.Up();
@@ -137,6 +138,7 @@ namespace Gunfire
             won = false;
             for (int k = 0; k < 5; k++) byClass[k] = new int[3];
             prize = new Tally();
+            MissionsAnew();
             ended = false;
             System.Array.Fill(seenAt, -99);
             Face(me.yaw);
@@ -159,6 +161,7 @@ namespace Gunfire
                 gear = link.Wears(link.you);
             }
             focus = me;
+            hud.Cast();
             foreach (var f in fight.fighters) soldiers.Add(new Soldier(kit, f, link != null ? link.Wears(f.id) : f == me ? gear : null));
         }
 
@@ -176,6 +179,8 @@ namespace Gunfire
             if (fight.phase == Phase.Done && !on && !ended) return;
             paused = on;
             controls.Give(!on && !deploy.open);
+            // Nothing is drawn anew while the match waits
+            if (on) hud.Hide();
             if (on) menu.Open(T("Pause"), $"{T(valley.name)}. {(net?.room != null ? $"{T("Room code")}: {net.room["code"]}" : T("Play against bots"))}", false);
             else menu.open = false;
         }
@@ -275,9 +280,9 @@ namespace Gunfire
         /// Turns the view: input, help for thumbs, and the push of shots.
         void Look(float dt)
         {
-            bool help = controls.touch && me.alive && fight.phase == Phase.Live;
+            bool help = controls.touch && Prefs.help && me.alive && fight.phase == Phase.Live;
             assist += ((help && near >= 0 ? 1 : 0) - assist) * Num.Ease(9, dt);
-            float speed = Prefs.sens / (Zoomed ? me.hand.w.zoom : 1) * (1 - 0.4f * assist);
+            float speed = Prefs.sens * (Zoomed ? Prefs.scoped / me.hand.w.zoom : 1) * (1 - 0.4f * assist);
             var turn = controls.look * speed;
             controls.look = Vector2.zero;
             yawTo -= turn.x;
@@ -288,7 +293,7 @@ namespace Gunfire
                 pitchTo += nearOff.y * Num.Ease(2, dt) * assist;
             }
             pitchTo = Mathf.Clamp(pitchTo, -1.4f, 1.4f);
-            float far = Mathf.Min(1, Num.Long(yawTo - softYaw, pitchTo - softPitch) / 0.12f), k = Num.Ease(controls.touch ? 15 + 24 * far : 34 + 50 * far, dt);
+            float far = Mathf.Min(1, Num.Long(yawTo - softYaw, pitchTo - softPitch) / 0.12f), k = Num.Ease(controls.touch ? 28 + 44 * far : 34 + 50 * far, dt);
             softYaw += (yawTo - softYaw) * k;
             softPitch += (pitchTo - softPitch) * k;
             kickRest += dt;
@@ -335,6 +340,7 @@ namespace Gunfire
             if (fight is Link { recast: true }) Cast();
             foreach (var e in fight.events) Happened(e);
             if (net == null) Count();
+            if (fight.phase == Phase.Live && ++liveT % 1800 == 0) Did("min");
             plan++;
             if (net != null && net.broken && plan % 60 == 0) hud.Toast(T("Connection lost. Reconnecting"));
             if (plan % 6 == 0) Plan();
@@ -369,7 +375,7 @@ namespace Gunfire
             }
         }
 
-        bool Sees(Fighter eye, Fighter f)
+        public bool Sees(Fighter eye, Fighter f)
         {
             if (!eye.alive || f.Unseen(eye.x, eye.z)) return false;
             var to = new Vector3(f.x - eye.x, 0, f.z - eye.z);
@@ -437,6 +443,7 @@ namespace Gunfire
                     if (!mine) break;
                     focus = me;
                     hud.Banner("");
+                    hud.OutBy(null);
                     Face(me.yaw);
                     rig.Reset(me.y);
                     sounds.Own("deploy");
@@ -461,14 +468,15 @@ namespace Gunfire
                     Sparks(e.a, 6);
                     if (!mine) { sounds.At("metal", e.a); break; }
                     sounds.Own("metal");
-                    hud.Mark(false, false);
-                    hud.Number(e.a + new Vector3(0, 0.3f, 0), e.d, Num.Hex(0xb8c4cc));
+                    hud.Mark(Hud.Blow.Metal, e.d);
+                    int hit = e.to;
+                    hud.Number(1000 + hit, e.d, Hud.Blow.Metal, e.a + new Vector3(0, 0.3f, 0), (fight.sentries.Find(q => q.id == hit)?.hp ?? 0) / 110, 0);
                     break;
                 case What.Scrap:
                     effects.Boom(e.a, 1.6f);
                     effects.Pieces(e.a, 20, 4.5f, Metal);
                     sounds.At("scrap", e.a);
-                    if (mine) { hud.Mark(false, true); hud.Toast(T("Sentry gun destroyed")); }
+                    if (mine) { hud.Mark(Hud.Blow.Ko); hud.Toast(T("Sentry gun destroyed")); }
                     else if (to == me) hud.Toast(T("Your sentry gun was destroyed"));
                     break;
                 case What.Break: Broken(e.n); break;
@@ -486,11 +494,12 @@ namespace Gunfire
                     break;
                 case What.Chain: if (mine) hud.Banner(T(e.n == 2 ? "Double knockout!" : e.n == 3 ? "Triple knockout!" : "Unstoppable!"), T("Bonus points"), 1.6f); break;
                 case What.Assist: if (mine) hud.Toast(T("You helped knock out {n}", ("n", to.name))); break;
-                case What.Dazzled: if (mine) { hud.Mark(false, false); hud.Toast(T("{n} is dazzled", ("n", to.name))); } break;
+                case What.Dazzled: if (mine) { hud.Mark(Hud.Blow.Plain); hud.Toast(T("{n} is dazzled", ("n", to.name))); } break;
                 case What.Take:
                     bool ours = e.by == me.squad;
-                    hud.Banner(T(ours ? "Point {s} taken" : "Point {s} lost", ("s", valley.points[e.n].name)), ours && System.Array.IndexOf(e.who, me.id) >= 0 ? T("Well done") : "");
+                    hud.Banner(T(ours ? "Point {s} taken" : "Point {s} lost", ("s", valley.points[e.n].name)), ours && System.Array.IndexOf(e.who, me.id) >= 0 ? T("Well done") : "", 1.8f);
                     sounds.Own(ours ? "plant" : "dud", 0.7f);
+                    if (ours && System.Array.IndexOf(e.who, me.id) >= 0) Did("goal");
                     break;
                 case What.Free: if (e.by != me.squad && !deploy.open) hud.Toast(T("They are taking point {s}", ("s", valley.points[e.n].name))); break;
                 case What.Live:
@@ -581,29 +590,34 @@ namespace Gunfire
             }
             if (by == me && to.squad != me.squad)
             {
-                if (e.w != Match.BySentry) { hud.Mark(e.head || e.lucky, false); sounds.Own(kind); }
-                hud.Number(new Vector3(to.x, to.y + 1.5f, to.z), e.d, e.head || e.lucky ? Ui.Amber : kind != "hit" ? Ui.Sky : Ui.Paper, e.head || e.lucky);
+                var blow = kind switch { "lucky" => Hud.Blow.Lucky, "head" => Hud.Blow.Head, "guard" => Hud.Blow.Guard, "armor" => Hud.Blow.Armor, _ => Hud.Blow.Plain };
+                if (e.w != Match.BySentry) { hud.Mark(blow, e.d); sounds.Own(kind); }
+                hud.Number(to.id, e.d, blow, new Vector3(to.x, to.y + 1.45f, to.z), to.hp / to.kind.hp, to.armor / Mathf.Max(100, to.kind.armor));
             }
             if (to != me) return;
-            if (by != me) hud.Hurt(e.d - e.soak, from);
+            hud.Hurt(e.d - e.soak);
+            if (by != me) hud.From(from, e.d, soak);
             sounds.Own(e.guard ? "guard" : soak ? "armor" : "hurt");
             shake = Mathf.Min(1, shake + 0.12f + e.d / 130);
         }
 
         void Ko(in Happening e, Fighter by, Fighter to)
         {
-            hud.Feed(by, to, e.w, e.head || e.lucky);
+            hud.Feed(by, to, e.w, e.head, e.lucky);
             sounds.At("ko", new Vector3(to.x, to.y + 1, to.z));
             if (to == me)
             {
                 deploy.by = by != null && by != me ? by.name : "";
-                hud.Banner(T("Knocked out"), deploy.by != "" ? T("Knocked out by {n}", ("n", by.name)) : "", 2.2f);
+                hud.Banner(T("Knocked out"), "", 2.2f);
+                if (deploy.by != "") hud.OutBy(by, e.w);
                 controls.Clear();
                 focus = me;
             }
             else if (by == me)
             {
-                hud.Mark(e.head, true);
+                hud.Mark(Hud.Blow.Ko);
+                hud.Out(to.id);
+                Did("ko");
                 hud.Banner(T("Knockout!"), e.lucky ? T("Critical hit") : to.name, 1.1f);
                 sounds.Own("kill");
             }
@@ -632,6 +646,57 @@ namespace Gunfire
             effects.Pieces(at, q.what == "tall" ? 34 : 24, 3.4f, Wood);
             for (int k = 0; k < 6; k++) effects.Puff(at + new Vector3(Mathf.Cos(k) * 0.6f, -0.3f, Mathf.Sin(k) * 0.6f), new Vector3(Mathf.Cos(k), 0.9f, Mathf.Sin(k)), 0.45f, 1, new Color(0.6f, 0.52f, 0.38f, 0.6f));
             sounds.At("smash", at);
+        }
+
+        /// The next team-mate who is still standing.
+        void Watch(int step)
+        {
+            if (me.alive || focus == me) return;
+            for (int k = 1; k < Match.Squad; k++)
+            {
+                var f = fight.fighters[me.squad * Match.Squad + Num.Wrap(focus.id % Match.Squad + step * k, Match.Squad)];
+                if (f == me || !f.alive) continue;
+                focus = f;
+                rig.Reset(f.y);
+                sounds.Own("click");
+                return;
+            }
+        }
+
+        // --- Missions, as far as the player can tell during a match ---
+
+        int liveKo, liveGoals, liveMins, liveT;
+        readonly int[,] liveBy = new int[5, 3];
+        readonly int[] told = new int[3];
+
+        void MissionsAnew()
+        {
+            liveKo = liveGoals = liveMins = liveT = 0;
+            System.Array.Clear(liveBy, 0, liveBy.Length);
+            for (int k = 0; k < 3; k++) told[k] = bag.Done(k);
+        }
+
+        /// Counts a knockout, a point or a minute, and shows a note when a mission of the day came closer.
+        void Did(string what)
+        {
+            int kin = Mathf.Min(4, me.kind.kin);
+            if (what == "ko") { liveKo++; liveBy[kin, 1]++; } else if (what == "goal") { liveGoals++; liveBy[kin, 2]++; } else { liveMins++; liveBy[kin, 0]++; }
+            if (bag.p == null) return;
+            var list = bag.Missions(bag.day);
+            bool shown = false;
+            for (int k = 0; k < 3; k++)
+            {
+                var q = list[k];
+                int have = bag.Done(k), n = Mathf.Min(q.need, q.goal switch { "streak" => Mathf.Max(have, liveKo), "ko" => have + liveKo, "goals" => have + liveGoals, "mins" => have + liveMins, "class" => have + liveBy[Mathf.Clamp(q.cls, 0, 4), 0], _ => have });
+                if (n > told[k])
+                {
+                    bool done = n >= q.need;
+                    if (!shown || done) hud.Note(done ? "✓ " + T("Mission complete") : $"{n}/{q.need}", Vault.TextOf(q, rules), n / (float)q.need, done);
+                    shown = true;
+                    if (done) sounds.Own("coin");
+                }
+                told[k] = Mathf.Max(told[k], n);
+            }
         }
 
         Fighter Mate()
@@ -773,6 +838,7 @@ namespace Gunfire
             town.Remove();
             controls.Give(false);
             controls.menu = controls.view = () => { };
+            controls.watch = _ => { };
         }
     }
 }

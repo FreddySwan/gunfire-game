@@ -82,6 +82,7 @@ namespace Gunfire
             yield return null;
             stage = new Stage(kit, rules);
             stage.Guns();
+            stage.Thumbs();
             yield return null;
             sounds = new Sounds();
             music = new Music();
@@ -220,7 +221,8 @@ namespace Gunfire
         {
             if (ui == null) return;
             float dt = Time.unscaledDeltaTime;
-            if (Flat.Fit()) { resized = true; controls.Place(); }
+            if (Flat.Fit()) resized = true;
+            if (resized) controls.Place();
             controls.Update();
             net.Update(dt);
             if (now != null)

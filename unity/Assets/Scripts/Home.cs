@@ -61,6 +61,7 @@ namespace Gunfire
         public void Frame(float dt, bool resized)
         {
             app.music.Turn(Mood.Menu);
+            if (Layout.Open) { Layout.Draw(ui, app.controls); return; }
             var map = Map();
             var all = new Rect(0, 0, Size.x, Size.y);
             var photo = app.Card(net.room != null && page != null ? Picked() ?? map.id : map.id);
@@ -206,7 +207,7 @@ namespace Gunfire
         });
         readonly Dictionary<int, float> tall = new();
 
-        void Setup() => Sheet(T("Settings"), Front, (x, y, wide) => Settings.Draw(ui, app.meter, x + (wide - Mathf.Min(wide, 860)) / 2, y, Mathf.Min(wide, 860)));
+        void Setup() => Sheet(T("Settings"), Front, (x, y, wide) => Settings.Draw(ui, app.meter, app.controls.touch, x + (wide - Mathf.Min(wide, 860)) / 2, y, Mathf.Min(wide, 860)));
 
         void Help() => Sheet(T("How to play"), Front, (x, y, wide) =>
         {

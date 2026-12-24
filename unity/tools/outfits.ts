@@ -40,7 +40,8 @@ const cape = (top: number, low: number, h: number, y: number, z: number, color: 
 
 type Worn = Partial<Record<keyof typeof J, Shape[]>>;
 const WORN: Record<string, () => Worn> = {
-  assault: () => ({ Spine2: [box(0.3, 0.09, 0.1, 0, 0.2, 0.25, OLIVE), box(0.07, 0.16, 0.05, -0.13, 0.06, -0.2, DARK, 'plain'), tube(0.004, 0.006, 0.34, -0.15, 0.3, -0.18, DARK, 'plain')] }),
+  // A rolled mat on top of the pack, and a radio
+  assault: () => ({ Spine2: [tube(0.058, 0.058, 0.34, 0, 0.215, 0.215, OLIVE, 'cloth', Math.PI / 2), ...both((s) => [tube(0.061, 0.061, 0.024, s * 0.1, 0.215, 0.215, DARK, 'plain', Math.PI / 2)]), box(0.07, 0.16, 0.05, -0.13, 0.06, -0.2, DARK, 'plain'), tube(0.004, 0.006, 0.34, -0.15, 0.3, -0.18, DARK, 'plain')] }),
   // A white pack with a green cross and white bands
   medic: () => ({
     Spine2: [box(0.34, 0.4, 0.15, 0, -0.03, 0.29, WHITE), box(0.3, 0.12, 0.05, 0, -0.14, 0.385, WHITE), ...cross(0, 0.05, 0.371, 0.17)],
