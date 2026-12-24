@@ -19,7 +19,7 @@ it('opens badges with levels and refuses bad ones', () => {
   TITLES.forEach((q, i) => { expect(titleOf(q.level)).toBe(i); });
 });
 it('keeps a record of matches and survives a round trip', () => {
-  const p = newProfile(); for (const won of [true, true, false]) reward(p, { ko: won ? 9 : 2, out: 3, goals: 1, rounds: 6, won }, Math.random);
+  const p = newProfile(); for (const won of [true, true, false]) reward(p, { ko: won ? 9 : 2, out: 3, goals: 1, mins: 6, won }, Math.random);
   expect(p).toMatchObject({ played: 3, won: 2, ko: 20, out: 9, goals: 3, best: 9, row: 0, bestRow: 2 }); expect(p.recent[0].slice(0, 4)).toEqual([0, 2, 3, 1]); expect(readProfile(JSON.parse(JSON.stringify(p)))).toEqual(p);
   expect(readProfile({ xp: 500, played: 4, won: 2 })).toMatchObject({ played: 4, won: 2, ko: 0, recent: [], badge: [0, 0] });
 });

@@ -1,8 +1,9 @@
 // Animated fighters, cameras and everything that is drawn from a snapshot.
 import * as THREE from 'three';
 import { MAPS, type GameMap } from '../sim/map.ts';
-import { BOOM_TIME, EYE, NADE_GRAVITY, RAIDER, TICK, WEAPONS, type Look, type Role } from '../sim/config.ts';
+import { EYE, NADE_GRAVITY, TICK, WEAPONS, type Look, type Role } from '../sim/config.ts';
 import type { Cover } from './cover.ts';
+import { Flags } from './flags.ts';
 import { Fx, LITTER } from './fx.ts';
 import { THEMES, aimSun, buildLevel, reflections } from './level.ts';
 import type { Props } from './props.ts';
@@ -11,7 +12,7 @@ import { Rig, ease } from './rig.ts';
 import { fly } from '../sim/world.ts';
 import { CASES, ITEMS, type Gear, type Item } from '../sim/items.ts';
 import { paintTime } from './paint.ts';
-import { LOOK_OVER, PLANT_SIDE, SHOW, THROW, clamp, lookOver, path, plantAt, ramp, disarmAt, showAt, tossAt, type P3 } from './anim.ts';
+import { LOOK_OVER, SHOW, THROW, clamp, lookOver, path, ramp, showAt, tossAt, type P3 } from './anim.ts';
 import { castThing, sentryModel } from './skills.ts';
 import { headMesh, makeArms, makeFighter, type Arms } from './body.ts';
 import { Gun } from './guns.ts';
@@ -54,11 +55,11 @@ const blobTex = () => {
 export const STAND = { x: 67, z: 107 };
 export class Stage {
   renderer: THREE.WebGLRenderer; scene = new THREE.Scene(); cam = new THREE.PerspectiveCamera(70, 1, 0.08, 900); fx: Fx;
-  hands = new THREE.Scene(); handCam = new THREE.PerspectiveCamera(58, 1, 0.02, 10); private handRoot = new THREE.Group(); private handKey = ''; private handGun: Gun | null = null; private arms: Arms | null = null; private handBox: THREE.Mesh; private sway = new Sway(); /** Counts up while a weapon is brought into view. */ private drawn = 1; private aimed = 0; private handWork = 0; private handWorkT = 0; private boxes: THREE.Mesh[] = [];
-  blob: THREE.Material; bomb: THREE.Mesh; private crates = new Map<number, THREE.Group>(); private jars = new Map<number, THREE.Mesh>(); private fog = new THREE.Fog('#cfe9dc', 60, 230); private beam: THREE.Mesh;
+  hands = new THREE.Scene(); handCam = new THREE.PerspectiveCamera(58, 1, 0.02, 10); private handRoot = new THREE.Group(); private handKey = ''; private handGun: Gun | null = null; private arms: Arms | null = null; private sway = new Sway(); /** Counts up while a weapon is brought into view. */ private drawn = 1; private aimed = 0; private boxes: THREE.Mesh[] = [];
+  blob: THREE.Material; private flags: Flags; private crates = new Map<number, THREE.Group>(); private jars = new Map<number, THREE.Mesh>(); private fog = new THREE.Fog('#cfe9dc', 60, 230);
   /** Share of a full sprint or slide, which widens the view a little. */
   rush = 0;
-  private ratio = 1; private slow = 0; private frames = 0; shake = 0; private time = 0; rig = new Rig(); map: GameMap = MAPS[0]; private level: THREE.Group | null = null; private clear = '#cfe9dc';
+  private ratio = 1; private slow = 0; private frames = 0; shake = 0; private time = 0; rig = new Rig(); map: GameMap = MAPS[0]; private level: THREE.Group | null = null;
 
   /** Glow, sun rays and film colours. Null on simple graphics and on devices that were too slow for them. */
   private post: Post | null = null; private env: THREE.WebGLRenderTarget | null = null; private sun = new THREE.Vector3(); private sunAt = new THREE.Vector2(); private key: THREE.DirectionalLight; private fill: THREE.HemisphereLight; private lit = 1; private sunColor = new THREE.Color(); private spin = new THREE.Quaternion();
@@ -77,10 +78,8 @@ export class Stage {
     this.scene.fog = this.fog;
     this.setMap(MAPS[0]);
     this.blob = new THREE.MeshBasicMaterial({ map: blobTex(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 });
-    this.air = LITE ? null : new Air(this.scene); this.fx = new Fx(this.scene); this.fx.map = this.map;
-    this.bomb = beacon(); this.bomb.visible = false; this.scene.add(this.bomb);
-    this.beam = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 9, 8, 1, true).translate(0, 4.5, 0), new THREE.MeshBasicMaterial({ color: '#e9a92c', transparent: true, opacity: 0.4, depthWrite: false })); this.beam.visible = false; this.scene.add(this.beam);
-    this.fill = new THREE.HemisphereLight('#eaf6ff', '#a08a68', lite ? 2.4 : 0.7); this.key = new THREE.DirectionalLight(this.sunColor, 3); this.handBox = beacon(); this.handBox.visible = false; if (!LITE) { this.flare = new THREE.PointLight('#ffb25c', 0, 3, 1.6); this.hands.add(this.flare); } this.hands.add(this.fill, this.key, this.handRoot, this.handBox); this.dress();
+    this.flags = new Flags(this.scene, this.map); this.air = LITE ? null : new Air(this.scene); this.fx = new Fx(this.scene); this.fx.map = this.map;
+    this.fill = new THREE.HemisphereLight('#eaf6ff', '#a08a68', lite ? 2.4 : 0.7); this.key = new THREE.DirectionalLight(this.sunColor, 3); if (!LITE) { this.flare = new THREE.PointLight('#ffb25c', 0, 3, 1.6); this.hands.add(this.flare); } this.hands.add(this.fill, this.key, this.handRoot); this.dress();
     this.resize(); addEventListener('resize', () => this.resize());
   }
   setMap(m: GameMap) {
@@ -95,8 +94,8 @@ export class Stage {
       });
     }
     const { group, fog, cover, sun, sky, details, props, surfaces } = buildLevel(m, this.renderer); this.map = m; this.props = props; this.surfaces = surfaces; this.sunLight = sun; this.sky = sky; this.details = details; this.shadowsAt(m.w, m.h, true); this.cover = cover; cover.sync(m); this.level = group; if (this.fx) { this.fx.map = m; this.fx.clean(); }
-    this.boxes = m.ammoSpots.map(([x, z], i) => { const b = thing('ammo'); b.position.set(x, m.floorAt(x, z), z); b.rotation.y = i * 1.3; group.add(b); return b; }); this.clear = fog; this.scene.add(group);
-    this.renderer.shadowMap.needsUpdate = true; this.cold = true; this.setFog(false); this.dress();
+    this.boxes = m.ammoSpots.map(([x, z], i) => { const b = thing('ammo'); b.position.set(x, m.floorAt(x, z), z); b.rotation.y = i * 1.3; group.add(b); return b; }); this.scene.add(group);
+    this.renderer.shadowMap.needsUpdate = true; this.cold = true; [this.fog.near, this.fog.far] = THEMES[m.id].haze; this.fog.color.set(fog); this.flags?.plant(m); this.dress();
   }
   /** Light of the map on everything that stands in it, and on the weapon in the player's hands. */
   private dress() {
@@ -149,7 +148,6 @@ export class Stage {
     else if (this.good > 12 * this.tries && this.ratio < 1) { this.ratio = Math.min(1, this.ratio + 0.12); this.good = 0; this.resize(); }
   }
   private good = 0; private tries = 1;
-  setFog(thick: boolean) { const [a, b] = THEMES[this.map.id].haze; this.fog.near = thick ? 3 : a; this.fog.far = thick ? 19 : b; this.fog.color.set(thick ? '#b3b4a8' : this.clear); }
 
   third(x: number, y: number, z: number, yaw: number, pitch: number, zoom: number, dt: number) {
     const back = this.rig.third(this.map, x, y, z, yaw, pitch, zoom, dt);
@@ -184,8 +182,8 @@ export class Stage {
     this.cam.lookAt(STAND.x - (land ? 0.3 : 0.7), land ? 1.2 : 0.9, STAND.z - 1);
   }
 
-  /** The weapon and both arms as their owner sees them. `work` is the share of planting or disarming that is done, or -1. */
-  handsUpdate(role: Role, look: Look, gear: Gear, weapon: number, skin: number, dt: number, motion: Motion, reload: number, ammo: number, zoom: number, work: number) {
+  /** The weapon and both arms as their owner sees them. */
+  handsUpdate(role: Role, look: Look, gear: Gear, weapon: number, skin: number, dt: number, motion: Motion, reload: number, ammo: number, zoom: number) {
     const key = `${role},${weapon},${skin},${look[3]},${gear[2]}`;
     // Another weapon: the old one goes down first.
     const other = !this.handKey.startsWith(`${role},${weapon},`), gone = other && this.handGun && this.handWeapon >= 0;
@@ -202,30 +200,27 @@ export class Stage {
     const g = this.handGun!, arms = this.arms!, narrow = this.cam.aspect < 1, r = g.update(dt, ammo, reload);
     const v = this.sway; v.update(motion, dt); this.breath += dt; this.drawn = Math.min(1, this.drawn + dt / 0.3); const kick = v.kick.v, twist = v.twist.v * this.side, away = Math.max(1 - ramp(this.drawn, 0, 1), this.lowered ** 2), blow = g.swing, way = g.blow, home: P3 = [-0.3, -0.5, -0.2];
     // Turning the weapon over stops as soon as it is needed.
-    this.looked += dt; if (this.looked < LOOK_OVER - 0.3 && (reload > 0 || zoom > 1 || work >= 0 || this.free < 1 || this.rush > 0.6)) this.looked = LOOK_OVER - 0.3; const over = lookOver(this.looked);
+    this.looked += dt; if (this.looked < LOOK_OVER - 0.3 && (reload > 0 || zoom > 1 || this.free < 1 || this.rush > 0.6)) this.looked = LOOK_OVER - 0.3; const over = lookOver(this.looked);
     this.free = Math.min(1, this.free + dt / (this.casting ? SHOW : THROW)); const act = this.free < 1 ? (this.casting ? showAt : tossAt)(this.free, home) : null, off = act?.on ?? 0, run = Math.min(1.3, this.rush);
     this.aimed += ((zoom > 1 && reload <= 0 ? 1 : 0) - this.aimed) * ease(13, dt);
-    // Reload and work bring the hands to the middle of the view. Aiming lines the sights up just below the crosshair.
-    const a = this.aimed, busy = r.tilt; g.through = a > 0.6; const on = work >= 0; this.handWork += ((on ? 1 : 0) - this.handWork) * ease(9, dt); this.handWorkT = on ? this.handWorkT + dt : 0;
-    const w = this.handWork, calm = 1 - a * 0.8, tall = g.def.exit[1] > 0 ? 1 : 0, base: P3 = [(narrow ? 0.115 : 0.185) * (1 - a), -0.19 * (1 - a) - (g.def.sight + 0.004) * a - tall * (0.045 + 0.15 * busy), -0.43 + 0.11 * a];
+    // Reloading brings the hands to the middle of the view. Aiming lines the sights up just below the crosshair.
+    const a = this.aimed, busy = r.tilt; g.through = a > 0.6;
+    const calm = 1 - a * 0.8, tall = g.def.exit[1] > 0 ? 1 : 0, base: P3 = [(narrow ? 0.115 : 0.185) * (1 - a), -0.19 * (1 - a) - (g.def.sight + 0.004) * a - tall * (0.045 + 0.15 * busy), -0.43 + 0.11 * a];
     const hit = g.def.melee ? blow : 0, step = 0.011 * calm * (1 + 1.6 * run);
     this.handRoot.position.set(base[0] + v.stepX * step + v.turn * 0.045 * calm - hit * way.side * (narrow ? 0.12 : 0.26) - busy * (narrow ? 0.05 : 0.12) + twist * 0.012 * calm + off * 0.05 - over.up * (narrow ? 0.02 : 0.13),
-      base[1] + busy * 0.035 + r.tap * 0.03 + v.stepY * 0.014 * calm * (1 + 0.7 * run) - v.tilt * 0.03 * calm - v.lift * 0.0045 * calm - away * 0.34 + hit * (0.13 - way.down * 0.06) - run * 0.05 - w * 0.7 - off * 0.05 + over.up * 0.07 + Math.sin(this.breath * 1.9) * 0.003 * (1 - a * 0.6),
+      base[1] + busy * 0.035 + r.tap * 0.03 + v.stepY * 0.014 * calm * (1 + 0.7 * run) - v.tilt * 0.03 * calm - v.lift * 0.0045 * calm - away * 0.34 + hit * (0.13 - way.down * 0.06) - run * 0.05 - off * 0.05 + over.up * 0.07 + Math.sin(this.breath * 1.9) * 0.003 * (1 - a * 0.6),
       base[2] + kick * (0.07 - 0.03 * a) - busy * 0.04 - hit * way.push + run * 0.03);
     this.handRoot.rotation.set(kick * 0.13 * (1 - a * 0.6) - v.tilt * 0.05 * calm - away * 0.7 - hit * way.down * 0.72 + busy * (0.28 - 0.2 * tall) - r.tap * 0.08 - run * 0.1 + over.up * 0.12,
       0.05 * (1 - a) - v.turn * 0.06 * calm + busy * 0.42 + run * 0.46 + twist * 0.05 * (1 - a * 0.7) + hit * way.side * 0.75 + over.yaw, busy * -0.42 + v.turn * 0.07 * calm + hit * way.roll - twist * 0.09 * (1 - a * 0.6) + run * 0.14 + v.stepX * 0.05 * run - off * 0.12 + over.roll); this.handRoot.updateMatrix();
     // Over a fence the weapon goes up to the right shoulder, out of the way of the free hand.
     const vk = this.vault?.k ?? 0, von = (this.vault?.on ?? 0) * ramp(vk, 0, 0.18) * (1 - ramp(vk, 0.72, 1)); if (von > 0) { this.handRoot.position.add(new THREE.Vector3(0.07 * von, -0.07 * von, 0.05 * von)); this.handRoot.rotation.x += 0.5 * von; this.handRoot.rotation.z -= 0.35 * von; this.handRoot.updateMatrix(); }
     const M = this.handRoot.matrix, turn = new THREE.Quaternion().setFromRotationMatrix(M), press = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.95, 0, 0));
-    const kind = role === RAIDER, floor = -0.42 - 0.75 * (1 - ramp(w, 0.2, 1)), job = w > 0.02 ? (kind ? plantAt(Math.max(0.38, work), this.handWorkT, floor) : disarmAt(clamp(work), this.handWorkT, [0, floor, -0.62])) : null, from = kind ? 0.8 * (1 - ramp(work, 0.04, 0.34)) : 0, set = (p: P3): THREE.Vector3 => new THREE.Vector3(p[0] - (kind ? PLANT_SIDE : 0), p[1] - from, p[2] - 0.15);
-    this.handBox.visible = !!job && w > 0.05; if (job) { this.handBox.position.copy(set(job.box)); this.handBox.rotation.set(0.22, kind ? job.spin : Math.PI, 0); this.handBox.scale.setScalar(0.9); }
     const right = new THREE.Vector3(0, -0.062, 0.03).applyMatrix4(M), qr = turn.clone(), left = new THREE.Vector3(...r.hand).applyMatrix4(M), ql = turn.clone();
     // The left hand leaves a two-handed weapon to throw or to show something. Only then is it seen without one.
     if (act) { left.lerp(new THREE.Vector3(...act.hand), off); ql.slerp(this.casting ? new THREE.Quaternion() : press, off * 0.8); }
     if (von > 0) { const grip = path(vk, [[0, home], [0.24, [-0.2, -0.17, -0.62]], [0.52, [-0.24, -0.21, -0.46]], [0.8, [-0.32, -0.45, -0.15]], [1, home]]); left.lerp(new THREE.Vector3(...grip), von); ql.slerp(press, von); }
     this.item.visible = !!act?.held; if (act?.held) { this.item.scale.setScalar(this.casting ? 1 : this.small); this.item.position.set(act.hand[0], act.hand[1] + 0.045, act.hand[2] - 0.02); this.item.rotation.set(this.casting ? -0.25 : this.free * 5, this.casting ? 0.3 : 0, 0); }
-    if (job) { right.lerp(set(job.right), w); left.lerp(set(job.left), w); qr.slerp(press, w); ql.slerp(press, w); }
-    arms.place(1, [0.36 - a * 0.16, -0.5, -0.12], right, qr, [0.8, -1, 0.3]); arms.place(-1, [-0.12 * (1 - a) - 0.12 * w, -0.52, -0.3 + 0.1 * w], left, ql, [-0.8, -1, 0.1]);
+    arms.place(1, [0.36 - a * 0.16, -0.5, -0.12], right, qr, [0.8, -1, 0.3]); arms.place(-1, [-0.12 * (1 - a), -0.52, -0.3], left, ql, [-0.8, -1, 0.1]);
   }
   private breath = 0; private cold = true; private coldHands = true;
   /** Prepares everything that is in the scene by now before it is first drawn, and gives the speed check a fresh start. */
@@ -238,18 +233,18 @@ export class Stage {
   private take(m: THREE.Mesh, show: boolean) { this.item.geometry = m.geometry; this.item.material = m.material; this.casting = show; this.free = 0; if (!this.item.parent) this.hands.add(this.item); }
   handsToss(kind: number) { this.take(nade(kind), false); this.small = 0.5; }
   private shown = new Map<number, THREE.Mesh>();
-  /** The gesture that goes with the skill of a class. */
-  handsCast(cls: number) { if (cls < 1 || cls > 3) { this.sway.kick.shot(0.7); return; } let g = this.shown.get(cls); if (!g) this.shown.set(cls, (g = castThing(cls))); this.take(g, cls === 3); this.small = 1; }
+  /** The gesture that goes with a skill. */
+  handsCast(k: number) { if (k < 1 || k > 3) { this.sway.kick.shot(0.7); return; } let g = this.shown.get(k); if (!g) this.shown.set(k, (g = castThing(k))); this.take(g, k === 3); this.small = 1; }
   /** Turns the weapon over to look at it. */
   handsLook() { if (this.looked > LOOK_OVER) this.looked = 0; }
   /** Other hands from here on: nothing of the last ones is put away first. */
-  handsCut() { this.handWeapon = -1; this.handKey = ''; this.lowered = 0; this.free = 1; this.handWork = 0; }
+  handsCut() { this.handWeapon = -1; this.handKey = ''; this.lowered = 0; this.free = 1; }
   handsFire(size: number) { this.looked = Math.max(this.looked, LOOK_OVER - 0.2); this.side = Math.random() * 2 - 1; if (!this.handGun?.def.melee) { this.sway.kick.shot(size); this.sway.twist.shot(size); } this.handGun?.fire(); if (this.flare && this.handGun && !this.handGun.def.melee) { this.flare.intensity = 2.2; this.flare.position.set(0, 0.09, this.handGun.muzzle * 0.8).applyMatrix4(this.handRoot.matrix); } }
   /** A point on the first-person weapon, in the world. */
   private handWorld(p: P3) { return new THREE.Vector3(...p).applyMatrix4(this.handRoot.matrixWorld).applyQuaternion(this.cam.quaternion).add(this.cam.position); }
   handMuzzleWorld() { return this.handWorld([0, this.handGun?.def.bore ?? 0.06, this.handGun?.muzzle ?? -0.5]); }
 
-  items(boxes: number[], crates: number[][], jars: number[][], bomb: { s: string; x: number; y: number; z: number; t: number }, dt: number) {
+  items(boxes: number[], crates: number[][], jars: number[][], points: number[][], dt: number) {
     this.time += dt;
     this.boxes.forEach((b, i) => { b.visible = boxes[i] !== 0; });
     const sync = <T extends THREE.Object3D>(map: Map<number, T>, ids: Set<number>) => { for (const [id, m] of map) if (!ids.has(id)) { this.scene.remove(m); map.delete(id); } };
@@ -260,8 +255,7 @@ export class Stage {
       g.children[1].visible = y > 0; g.position.set(x, this.map.floorAt(x, z) + (y > 0 ? y : 0.1 + Math.sin(this.time * 2.5 + id) * 0.08), z); g.rotation.y = this.time * 0.9 + id;
     }
     for (const [id, x, y, z, kind] of jars) { let m = this.jars.get(id); if (!m) { m = nade(kind ?? 0); this.jars.set(id, m); this.scene.add(m); m.position.set(x, y, z); } m.position.lerp(new THREE.Vector3(x, y, z), ease(30, dt)); m.rotation.x += dt * 9; m.rotation.z += dt * 5; }
-    const on = bomb.s === 'dropped' || bomb.s === 'planted'; this.beam.visible = on; this.bomb.visible = on || bomb.s === 'menu';
-    if (bomb.s === 'menu') this.bomb.rotation.y = Math.PI + 0.35; if (this.bomb.visible) { this.bomb.position.set(bomb.x, bomb.y, bomb.z); const p = bomb.s === 'planted' ? 1 + Math.max(0, Math.sin(this.time * (9 + (BOOM_TIME - bomb.t) * 0.35))) * 0.13 : 1; this.bomb.scale.set(1.2 / Math.sqrt(p), 1.2 * p, 1.2 / Math.sqrt(p)); this.beam.position.copy(this.bomb.position); }
+    this.flags.update(points, dt);
   }
 
   private burned = 0; private spark = new THREE.Vector3(); private zones = new Map<number, THREE.Group>();
@@ -291,7 +285,7 @@ export class Stage {
 
   private arc: THREE.InstancedMesh | null = null; private spot: THREE.Mesh | null = null;
   /** Dots along the way a grenade would fly, with a ring where it ends up. Null hides them. */
-  aimArc(from: { x: number; y: number; z: number; vx: number; vy: number; vz: number } | null, fuse: number, lands: boolean, moon: boolean) {
+  aimArc(from: { x: number; y: number; z: number; vx: number; vy: number; vz: number } | null, fuse: number, lands: boolean) {
     if (!this.arc) {
       if (!from) return;
       const mat = new THREE.MeshBasicMaterial({ color: '#fff0a8', transparent: true, opacity: 0.9, fog: false });
@@ -299,7 +293,7 @@ export class Stage {
     }
     this.arc.visible = this.spot!.visible = !!from; if (!from) return;
     const j = { ...from }, m = new THREE.Matrix4(), dt = TICK; let n = 0;
-    for (let t = 0; t < fuse; t += dt) { const h = fly(this.map, j, moon ? 6 : NADE_GRAVITY, dt); if (n < 48) this.arc.setMatrixAt(n++, m.makeTranslation(j.x, j.y, j.z)); if (lands && h?.ny) break; }
+    for (let t = 0; t < fuse; t += dt) { const h = fly(this.map, j, NADE_GRAVITY, dt); if (n < 48) this.arc.setMatrixAt(n++, m.makeTranslation(j.x, j.y, j.z)); if (lands && h?.ny) break; }
     this.arc.count = n; this.arc.instanceMatrix.needsUpdate = true; this.spot!.position.set(j.x, Math.max(this.map.floorAt(j.x, j.z) + 0.05, j.y), j.z);
   }
 

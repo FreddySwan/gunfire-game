@@ -30,7 +30,7 @@ const MEDALS: Medal[] = [
   { name: 'First win', about: 'Win a match', icon: 'star', need: 1, have: (p) => p.won },
   { name: 'Marksman', about: 'Knock out 100 players', icon: 'flame', need: 100, have: (p) => p.ko },
   { name: 'Storm', about: 'Knock out 1000 players', icon: 'rocket', need: 1000, have: (p) => p.ko },
-  { name: 'On target', about: 'Plant or disarm 25 beacons', icon: 'beacon', need: 25, have: (p) => p.goals },
+  { name: 'On target', about: 'Take 25 points', icon: 'beacon', need: 25, have: (p) => p.goals },
   { name: 'One-person army', about: 'Knock out 15 players in one match', icon: 'bolt', need: 15, have: (p) => p.best },
   { name: 'On a roll', about: 'Win 5 matches in a row', icon: 'crown', need: 5, have: (p) => p.bestRow },
   { name: 'Long service', about: 'Finish 50 matches', icon: 'moon', need: 50, have: (p) => p.played },
@@ -50,7 +50,7 @@ export function drawProfile() {
     b.setAttribute('aria-label', locked ? t('Opens at level {n}', { n: q.level }) : `${t('Badge')} ${i + 1}`); b.setAttribute('aria-pressed', String(who.badge[0] === i)); b.onclick = () => (locked ? toast(t('Opens at level {n}', { n: q.level })) : void pick([i, who.badge[1]])); return b;
   }));
   $('colors').replaceChildren(...COLORS.map((c, i) => { const b = el('button', who.badge[1] === i ? 'on' : ''); b.style.background = c; b.setAttribute('aria-label', `${t('Colour')} ${i + 1}`); b.setAttribute('aria-pressed', String(who.badge[1] === i)); b.onclick = () => void pick([who.badge[0], i]); return b; }));
-  $('stats').hidden = !p; if (p) $('stats').replaceChildren(...numbers(who), stat(String(p.goals), 'Beacons'), stat(String(p.row), 'Wins in a row'));
+  $('stats').hidden = !p; if (p) $('stats').replaceChildren(...numbers(who), stat(String(p.goals), 'Points taken'), stat(String(p.row), 'Wins in a row'));
   $('recentbox').hidden = !p?.recent.length; if (p) $('recent').replaceChildren(...p.recent.map(([won, ko, out]) => { const d = el('div', won ? 'win' : ''); d.append(el('b', '', t(won ? 'Win' : 'Loss')), el('small', '', `${ko} / ${out}`)); return d; }));
   $('medals').replaceChildren(...MEDALS.map((m) => {
     const have = p ? Math.min(m.need, m.have(p)) : 0, d = el('div', have >= m.need ? 'medal got' : 'medal'), tx = el('div'), bar = el('div', 'xpbar'), fill = el('i'); fill.style.width = `${(have / m.need) * 100}%`; bar.append(fill);

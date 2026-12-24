@@ -29,7 +29,7 @@ it('sells only what is in the shop today', () => {
 });
 it('rewards matches and gives a case per level', () => {
   const p = newProfile(), rand = seeded(3); let cases = 1, items = 0;
-  for (let i = 0; i < 60; i++) { const r = reward(p, { ko: 6, goals: 1, rounds: 8, won: i % 2 === 0 }, rand); cases += r.bonus.length + (r.case === undefined ? 0 : 1); items += (r.item ? 1 : 0) + r.earned.length; }
+  for (let i = 0; i < 60; i++) { const r = reward(p, { ko: 6, goals: 1, mins: 8, won: i % 2 === 0 }, rand); cases += r.bonus.length + (r.case === undefined ? 0 : 1); items += (r.item ? 1 : 0) + r.earned.length; }
   expect(p.cases.reduce((a, b) => a + b)).toBe(cases); expect(Object.values(p.items).reduce((a, b) => a + b, 0)).toBe(items);
   expect(items).toBeGreaterThan(8); expect(levelOf(p.xp)).toBeGreaterThan(8); expect(levelOf(xpFor(7))).toBe(7); expect(levelOf(xpFor(7) - 1)).toBe(6);
 });
@@ -40,7 +40,7 @@ it('survives damaged or old stored profiles', () => {
 });
 it('pays out missions once, and class skins with mastery only', () => {
   const p = newProfile(), rand = seeded(8), cls = (n: number) => noClasses().map((q, i) => (i === n ? [8, 6, 1] : q)); let done = 0;
-  for (let i = 0; i < 40; i++) { const r = reward(p, { ko: 6, goals: 1, rounds: 8, won: true, cls: cls(2) }, rand); done += r.missions.filter((s) => s.done).length; }
+  for (let i = 0; i < 40; i++) { const r = reward(p, { ko: 6, goals: 1, mins: 8, won: true, cls: cls(2) }, rand); done += r.missions.filter((s) => s.done).length; }
   expect(done).toBeLessThanOrEqual(3); expect(masteryOf(p.mastery[2])).toBe(MASTERY_MAX); expect(p.mastery[0]).toBe(0);
   for (const q of ITEMS) if (q.earn) expect(!!p.items[q.id], q.id).toBe(q.earn.cls === 2);
   const own = ITEMS.find((q) => q.earn?.cls === 2)!; expect(act(p, { a: 'sell', id: own.id }, rand, 1).error).toBeTruthy(); expect(p.items[own.id]).toBe(1);

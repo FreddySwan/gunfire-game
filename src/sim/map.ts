@@ -110,7 +110,8 @@ export class GameMap {
     this.broken = mask;
     this.props.forEach((p, n) => { const c = p.y * this.w + p.x; this.heights[c] = this.standing(n) ? p.base + PROP_H[p.prop] : p.base; });
   }
-  breakProp(n: number) { const d = Array.from({ length: Math.ceil(this.props.length / 4) }, (_, i) => parseInt(this.broken[i] ?? '0', 16)); d[n >> 2] |= 1 << (n & 3); this.setBroken(d.map((v) => v.toString(16)).join('')); }
+  /** Takes one prop away, or puts it back. */
+  breakProp(n: number, gone = true) { const d = Array.from({ length: Math.ceil(this.props.length / 4) }, (_, i) => parseInt(this.broken[i] ?? '0', 16)); if (gone) d[n >> 2] |= 1 << (n & 3); else d[n >> 2] &= ~(1 << (n & 3)); this.setBroken(d.map((v) => v.toString(16)).join('')); }
   /** How far a ray that enters a prop at `t` travels until it comes out again. */
   through(n: number, ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, t: number) {
     const p = this.props[n], x = p.x * CELL, z = p.y * CELL, out = (o: number, d: number, a: number, b: number) => (d > 1e-9 ? (b - o) / d : d < -1e-9 ? (a - o) / d : Infinity);
@@ -449,3 +450,5 @@ export const MAPS: GameMap[] = [
 ];
 /** Map choice meaning "pick one at random when the match starts". */
 export const RANDOM_MAP = -1;
+/** The map a new player starts with. */
+export const LARGEST = MAPS.findIndex((m) => m.id === 'valley');

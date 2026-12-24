@@ -41,6 +41,7 @@ export const cleanLook = (v: unknown): Look => lookSize.map((n, i) => { const q 
 /** The two sides. */
 export const RAIDER = 0;
 export const WARDEN = 1;
+export type Role = 0 | 1;
 
 export const BTN = { fire: 1, jump: 2, reload: 4, jar: 16, zoom: 32, slide: 64, skill: 2048, crouch: 4096 } as const;
 /** The kind of grenade travels in the bits above the buttons. */
@@ -169,6 +170,8 @@ export const AURA = { range: 6, rate: 5 };
 export const loadTime = (w: number, cls: number) => WEAPONS[w].reload * CLASSES[cls].load;
 /** What a prop withstands. Wood lets bullets through with `left` of their force. Barrels go off. */
 export const TOUGH: Partial<Record<Prop, { hp: number; left: number; boom?: boolean }>> = { crate: { hp: 170, left: 0.55 }, tall: { hp: 260, left: 0.45 }, barrel: { hp: 45, left: 0, boom: true } };
+/** Seconds until a broken prop stands again, once nobody is close. */
+export const MEND_TIME = 75;
 export const BARREL = { r: 4.2, dmg: 75 };
 
 /** What everybody carries besides the two weapons of the class. */

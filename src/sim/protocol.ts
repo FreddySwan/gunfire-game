@@ -33,7 +33,7 @@ export type FighterRow = number[];
 export const FLAG = { alive: 1, ground: 2, safe: 4, reloading: 8, gold: 16, rush: 64, slow: 128, marked: 256, slide: 512, sprint: 1024, blind: 2048, guard: 4096, dash: 8192, crouch: 16384, vault: 32768 } as const;
 
 export interface Snap {
-  n: number; t: number; ph: Phase; pt: number; sc: [number, number]; win: number; why: string;
+  n: number; t: number; ph: Phase; pt: number; sc: [number, number];
   /** Grenades: id, x, y, z, kind. Patches: id, kind (0 smoke, 1 fire, 2 healing), x, y, z, radius, seconds left, owner. */
   f: FighterRow[]; j: number[][]; z: number[][]; c: number[][]; bx: number[]; rv: number[];
   /** Props that are gone, as in GameMap.broken. */
@@ -46,7 +46,7 @@ export interface Snap {
 }
 export interface Self {
   ack: number; x: number; y: number; z: number; vx: number; vy: number; vz: number; ground: boolean; jumps: number; held: boolean; slide: number; run: number; crouch: number; vault: number;
-  speed: number; gravity: number; mj: number; frozen: boolean;
+  speed: number; mj: number; frozen: boolean;
   ammo: number; spare: number; mag: number; reload: number; nades: number[]; blind: number;
   /** Match points. */
   pts: number;

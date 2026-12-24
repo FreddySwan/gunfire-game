@@ -6,7 +6,7 @@ const dt = 1 / 60;
 it('moves the camera evenly while walking past crates and corners', () => {
   for (const map of MAPS) {
     const rig = new Rig(), a = map.spawns[0][1]; let inside = 0, [x, z] = a, last: number[] | null = null, worst = 0, yaw = map.spawnYaw(x, z);
-    const goal = map.siteCells[0][5];
+    const goal = map.points[0].cells[5];
     for (let i = 0; i < 60 * 14; i++) {
       let turned = 0; const [nx, nz] = map.nextStep(x, z, goal), d = Math.hypot(nx - x, nz - z);
       if (d > 0.1) { x += ((nx - x) / d) * 5.4 * dt; z += ((nz - z) / d) * 5.4 * dt; const w = Math.atan2(-(nx - x), -(nz - z)); let q = w - yaw; q -= Math.round(q / (2 * Math.PI)) * 2 * Math.PI; turned = Math.abs(q * 0.06); yaw += turned * Math.sign(q); }

@@ -1,6 +1,6 @@
 // The progress screen: today's missions, mastery of every class and what the next levels bring.
 // Also the short notes during a match when a mission moves on.
-import { CLASSES } from '../sim/config.ts';
+import { BASIC, CLASSES } from '../sim/config.ts';
 import { ITEMS, MILESTONE, caseOf, itemAt, levelOf, today, xpFor, type Item, type Reward } from '../sim/items.ts';
 import { ICONS, TITLES } from '../sim/people.ts';
 import { MASTERY_MAX, masteryFor, masteryOf, missionsOf, noClasses, type Mission, type Played } from '../sim/progress.ts';
@@ -15,9 +15,9 @@ import { wallet } from './wallet.ts';
 let thumbs: Thumbs;
 const pic = (src: string) => { const i = document.createElement('img'); i.src = src; i.alt = ''; i.draggable = false; return i; };
 const bar = (k: number, was = k) => { const b = el('div', 'xpbar'), f = el('i'); f.style.width = `${was * 100}%`; if (was !== k) setTimeout(() => { f.style.width = `${k * 100}%`; }, 500); b.append(f); return b; };
-const TEXT: Record<Mission['goal'], string> = { ko: 'Knock out {n} players', goals: 'Plant or disarm {n} beacons', win: 'Win matches: {n}', match: 'Finish {n} matches', rounds: 'Play {n} rounds', streak: 'Knock out {n} in one match', class: 'Play {n} rounds as {c}' };
+const TEXT: Record<Mission['goal'], string> = { ko: 'Knock out {n} players', goals: 'Take {n} points', win: 'Win matches: {n}', match: 'Finish {n} matches', mins: 'Play for {n} minutes', streak: 'Knock out {n} in one match', class: 'Play for {n} minutes as {c}' };
 export const missionText = (q: Mission) => t(TEXT[q.goal], { n: q.need, c: q.cls === undefined ? '' : t(CLASSES[q.cls].name) });
-const ICON: Record<Mission['goal'], (typeof ICONS)[number]['id']> = { ko: 'bullet', goals: 'beacon', win: 'trophy', match: 'shield', rounds: 'moon', streak: 'flame', class: 'star' };
+const ICON: Record<Mission['goal'], (typeof ICONS)[number]['id']> = { ko: 'bullet', goals: 'beacon', win: 'trophy', match: 'shield', mins: 'moon', streak: 'flame', class: 'star' };
 
 /** Today's progress. Yesterday's counts for nothing. */
 const have = () => { const d = wallet.p?.daily; return d && d.day === today() ? d.have : [0, 0, 0]; };
@@ -49,7 +49,7 @@ function road() {
 export function drawProgress() {
   const h = have(), list = missionsOf(today()), left = 24 - new Date().getUTCHours(); $('proggate').hidden = !!wallet.p;
   $('misstime').textContent = t('New ones in {n} h', { n: left }); $('missions').replaceChildren(...list.map((q, n) => row(q, Math.min(q.need, h[n]))));
-  $('mastery').replaceChildren(...CLASSES.map((_, i) => classRow(i))); $('road').replaceChildren(...road());
+  $('mastery').replaceChildren(...CLASSES.slice(0, BASIC).map((_, i) => classRow(i))); $('road').replaceChildren(...road());
 }
 
 /** What the last match did for missions and classes, for the end of a match. */
@@ -63,15 +63,15 @@ export function stepsOf(r: Reward) {
 
 // --- During a match -------------------------------------------------------------
 
-let live: Played = { ko: 0, goals: 0, rounds: 0, won: false, cls: noClasses() }, told: number[] = [], timer = 0;
-export function matchStart() { live = { ko: 0, goals: 0, rounds: 0, won: false, cls: noClasses() }; told = have().slice(); $('mnote').classList.remove('on'); }
-/** Counts what the player just did and shows a note when a mission came closer. */
-export function did(what: 'ko' | 'goal' | 'round', cls: number) {
-  const as = live.cls![cls] ?? [0, 0, 0]; if (what === 'ko') { live.ko++; as[1]++; } else if (what === 'goal') { live.goals++; as[2]++; } else { live.rounds++; as[0]++; }
+let live: Played = { ko: 0, goals: 0, mins: 0, won: false, cls: noClasses() }, told: number[] = [], timer = 0;
+export function matchStart() { live = { ko: 0, goals: 0, mins: 0, won: false, cls: noClasses() }; told = have().slice(); $('mnote').classList.remove('on'); }
+/** Counts what the player just did, or another minute of the match, and shows a note when a mission came closer. */
+export function did(what: 'ko' | 'goal' | 'min', cls: number) {
+  const as = live.cls![CLASSES[cls].skill] ?? [0, 0, 0]; if (what === 'ko') { live.ko++; as[1]++; } else if (what === 'goal') { live.goals++; as[2]++; } else { live.mins++; as[0]++; }
   if (!wallet.p) return;
   const h = have(); let show: HTMLElement | null = null;
   missionsOf(today()).forEach((q, n) => {
-    const now = Math.min(q.need, q.goal === 'streak' ? Math.max(h[n], live.ko) : h[n] + { ko: live.ko, goals: live.goals, win: 0, match: 0, rounds: live.rounds, class: live.cls![q.cls ?? 0][0] }[q.goal]);
+    const now = Math.min(q.need, q.goal === 'streak' ? Math.max(h[n], live.ko) : h[n] + { ko: live.ko, goals: live.goals, win: 0, match: 0, mins: live.mins, class: live.cls![q.cls ?? 0][0] }[q.goal]);
     if (now > (told[n] ?? 0)) { const done = now >= q.need, d = el('div', done ? 'done' : ''); d.append(el('b', '', done ? `✓ ${t('Mission complete')}` : `${now}/${q.need}`), el('span', '', missionText(q)), bar(now / q.need, (told[n] ?? 0) / q.need)); if (!show || done) show = d; if (done) play('coin'); }
     told[n] = Math.max(told[n] ?? 0, now);
   });

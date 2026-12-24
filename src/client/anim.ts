@@ -93,26 +93,3 @@ export const stride = (ph: number, k: number): Leg => ({ thigh: (Math.sin(ph) * 
 export const squat = (drop: number): Leg => { const a = Math.acos(clamp(1 - drop / (THIGH + SHIN), 0, 1)); return { thigh: a, knee: a * 2 }; };
 /** How far the sole is below the hip. */
 export const reach = (l: Leg) => THIGH * Math.cos(l.thigh) + SHIN * Math.cos(l.thigh - l.knee) + SOLE;
-
-/** Setting the beacon down or switching it off, `k` from 0 to 1. The space is the kneeling person's: the floor in front is at `floor`. */
-export interface Work { kneel: number; box: P3; spin: number; right: P3; left: P3; onBack: boolean }
-/** The box goes down a little to the right, where the third-person camera sees it past the body. */
-export const PLANT_SIDE = 0.26;
-const BACK: P3 = [0, 0.17, 0.40];
-export function plantAt(k: number, t: number, floor: number): Work {
-  const front: P3 = [PLANT_SIDE, floor, -0.55], kneel = ramp(k, 0, 0.1);
-  const box = path(k, [[0, BACK], [0.1, BACK], [0.2, [0.62, 0.3, 0.1]], [0.31, [0.3, 0.12, -0.55]], [0.38, front], [1, front]]);
-  const tap = Math.max(0, Math.sin(t * 13)) * ramp(k, 0.46, 0.5), side = Math.sin(Math.floor((t * 13) / (Math.PI * 2)) * 2.3) * 0.15;
-  const onBox = (x: number, y: number, z = 0): P3 => [box[0] + x, box[1] + y, box[2] + z];
-  return {
-    kneel, box, spin: Math.PI + Math.sin(ramp(k, 0.1, 0.38) * Math.PI) * 0.7, onBack: k < 0.1,
-    // The right hand brings the box over the shoulder, presses the buttons and hits play. The left one steadies it and pulls the aerial out.
-    right: k < 0.1 ? mix([0.25, 0.05, -0.4], [0.24, 0.42, 0.3], kneel) : k < 0.4 ? onBox(0.2, 0.36) : mix(mix(onBox(0.2, 0.36), onBox(side, 0.47 - tap * 0.07, 0.14), ramp(k, 0.4, 0.47)), onBox(0, 0.4 + 0.22 * ramp(k, 0.9, 0.95) * (1 - ramp(k, 0.96, 0.99)), 0.14), ramp(k, 0.88, 0.92)),
-    left: k < 0.2 ? [-0.3, -0.1 * kneel, -0.25] : k < 0.38 ? mix([-0.3, -0.1, -0.25], onBox(-0.3, 0.28), ramp(k, 0.24, 0.34)) : path(k, [[0.38, onBox(-0.3, 0.28)], [0.44, onBox(-0.3, 0.46)], [0.54, onBox(-0.42, 0.72)], [0.62, onBox(-0.34, 0.34)], [1, onBox(-0.34, 0.34)]]),
-  };
-}
-export function disarmAt(k: number, t: number, box: P3): Work {
-  const kneel = ramp(k, 0, 0.07), pull = ramp(k, 0.9, 0.97), twist = Math.sin(t * 5), hold = ramp(k, 0.03, 0.1);
-  const on = (x: number, y: number, z: number): P3 => [box[0] + x, box[1] + y, box[2] + z], rest: P3 = [0.2, 0, -0.35];
-  return { kneel, box, spin: Math.PI, onBack: false, right: mix(rest, on(0.14 + twist * 0.03, 0.2 + Math.cos(t * 5) * 0.03 + pull * 0.35, 0.16 + pull * 0.3), hold), left: mix([-0.25, 0, -0.3], on(-0.24, 0.5 + Math.sin(t * 2.5) * 0.01, 0.02), hold) };
-}

@@ -11,6 +11,7 @@ import './classes.css';
 import './hits.css';
 import './progress.css';
 import './skill.css';
+import './deploy.css';
 import { drawSkill } from './skill.ts';
 import { loadMen } from './body.ts';
 import { watchLoading } from './kit.ts';
@@ -18,16 +19,17 @@ import { loadScenery } from './level.ts';
 import * as THREE from 'three';
 import logo from './logo.svg?raw';
 import { LITE } from './look.ts';
-import { SQUAD_SIZE, ASSAULT, BY_NADE, BY_SENTRY, BODY_TOP, HEAVY, MEDIC, SENTRY, SNIPER, loadTime, BTN, EYE, HEAD_R, NADES, NADE_BITS, SLOT_BITS, SWITCH_TIME, HEAD_Y, LOOK, RAIDER, TICK, WEAPONS, cleanLook, lookSize, ZONES, type Look, type Role } from '../sim/config.ts';
+import { SQUAD_SIZE, SKILLS, CLASSES, ASSAULT, BY_NADE, BY_SENTRY, BODY_TOP, HEAVY, MEDIC, SENTRY, SNIPER, loadTime, BTN, EYE, GRAVITY, HEAD_R, NADES, NADE_BITS, SLOT_BITS, SWITCH_TIME, HEAD_Y, LOOK, MATCH_TIME, SCORE_GOAL, TICK, WEAPONS, cleanLook, lookSize, ZONES, type Look, type Role } from '../sim/config.ts';
 import { dress, ITEMS, readProfile, type Gear, type Profile, type Reward, type Tally } from '../sim/items.ts';
-import { CELL, MAPS, RANDOM_MAP, type GameMap } from '../sim/map.ts';
+import { CELL, LARGEST, MAPS, RANDOM_MAP, type GameMap } from '../sim/map.ts';
 import { moveBody, sprintOf, type Body, type Cmd } from '../sim/move.ts';
-import { FLAG, type FighterRow, type ServerMsg, type Snap } from '../sim/protocol.ts';
+import { FLAG, type FighterRow, type Self, type ServerMsg, type Snap } from '../sim/protocol.ts';
 import { angDiff, dirOf, lowOf, rampOf, spreadOf, tossFrom, veiled, type GameEvent } from '../sim/world.ts';
 import { me as account, setupAccount } from './account.ts';
 import * as audio from './audio.ts';
-import { drawClass, hideClasses, myClass, setupClasses } from './classes.ts';
+import { drawClass, hideClasses, myArm, myClass, setupClasses } from './classes.ts';
 import { $, Hud, drawMap, nextSlot, toast } from './hud.ts';
+import { Deploy } from './deploy.ts';
 import { Hits, type HitKind } from './hits.ts';
 import { collect, detect, getLang, setLang, t as tr, type Lang } from './i18n.ts';
 import { Input, saveSettings, settings } from './input.ts';
@@ -47,7 +49,7 @@ import { beginBots, doAct, endBots, myGear, owned, setWallet, wallet } from './w
 
 const loading = $('load'); let far = 0; watchLoading((k) => { far = Math.max(far, k); loading.querySelector('i')!.style.width = `${far * 100}%`; });
 try { await Promise.all([loadScenery(), loadMen()]); } catch (e) { loading.querySelector('p')!.textContent = tr('Please reload the page.'); throw e; }
-const stage = new Stage($<HTMLCanvasElement>('view')), hud = new Hud(), input = new Input($('view')), hits = new Hits(), gadgets = new Gadgets(stage.scene, stage.fx);
+const stage = new Stage($<HTMLCanvasElement>('view')), hud = new Hud(), input = new Input($('view')), hits = new Hits(), deploy = new Deploy(), gadgets = new Gadgets(stage.scene, stage.fx);
 let link: Link | null = null, you = -1, humans: boolean[] = [], looks: Look[] = [], gears: Gear[] = [], pay: { r: Reward | null; p: Profile | null } | null = null, every = 2, playing = false, isHost = false;
 let snaps: { at: number; s: Snap }[] = [], snap: Snap | null = null, offset = -Infinity, late = 0.02, paying = false;
 let views: (FighterView | null)[] = Array(SQUAD_SIZE * 2).fill(null);
@@ -60,7 +62,8 @@ let yawTo = 0, pitchTo = 0, softYaw = 0, softPitch = 0;
 const kick = { y: 0, p: 0, toY: 0, toP: 0, rest: 9 };
 const steps: number[] = Array(SQUAD_SIZE * 2).fill(0); let gap = 4;
 const face = (y: number, p: number) => { yaw = yawTo = softYaw = spYaw = y; pitch = pitchTo = softPitch = spPitch = p; Object.assign(kick, { y: 0, p: 0, toY: 0, toP: 0 }); };
-let yaw = 0, pitch = 0, aimYaw = 0, aimPitch = 0, fireT = 0, fireHeld = false, heat = 0, reloadLeft = 0, reloadOf = -1, onFoe = 0, camBack = 3, watch = -1, stepD = 0, lastRound = 0, showScore = false, wasAlive = true;
+let prevPhase = '';
+let yaw = 0, pitch = 0, aimYaw = 0, aimPitch = 0, fireT = 0, fireHeld = false, heat = 0, reloadLeft = 0, reloadOf = -1, onFoe = 0, camBack = 3, watch = -1, stepD = 0, minutes = 0, showScore = false, wasAlive = true;
 const now = () => performance.now() / 1000;
 const muzzleTmp = new THREE.Vector3();
 /** After a knockout: the view of whoever is watched, whose eyes the picture shows (-1 for nobody's), and where that is. */
@@ -82,39 +85,45 @@ function onMsg(m: ServerMsg) {
     }
   } else if (m.t === 'go') {
     const fresh = !playing || you !== m.you; you = hud.you = m.you; every = m.every; humans = m.humans; looks = m.looks; gears = m.gear; 
-    map = MAPS[m.map].fork(); audio.setGround(map.id); stage.setMap(map); hud.setMap(map);
+    map = MAPS[m.map].fork(); audio.setGround(map.id); stage.setMap(map); hud.setMap(map); deploy.setMap(map);
     hud.cast(m.names, m.people, looks.map((l, i) => thumbs.face(l, i < SQUAD_SIZE ? 0 : 1)), humans);
     matchStart(); if (fresh) startPlay(); else { thumbs.rest(); dropViews(); }
-    link?.send({ t: 'class', i: myClass() });
+    link?.send({ t: 'class', i: myClass(), arm: myArm() });
   } else if (m.t === 'reward') { pay = m; if (m.p) setWallet(readProfile(m.p)); }
   else if (m.t === 'pong') hud.ping(performance.now() - m.n);
   else if (m.t === 'snap') onSnap(m.s);
   else if (m.t === 'error') { link = null; show('menu'); $('err').textContent = tr(m.m); }
 }
 
+/** What the player's own movement depends on, the same as in World.envOf. */
+const envOf = (me: Self) => ({ speed: me.speed, gravity: GRAVITY, jumps: me.mj, frozen: me.frozen, dash: SKILLS[CLASSES[me.cls].skill].id === 'dash' });
+
 function onSnap(s: Snap) {
   if (!playing) return;
   const at = now(), o = s.t - at; offset = o > offset ? o : offset + (o - offset) * 0.03;
   // How late updates tend to be. Rises fast after a bad moment and falls slowly.
   const slip = Math.min(0.25, offset - o); late += (slip - late) * (slip > late ? 0.2 : 0.012);
-  const first = !snap, newRound = s.r !== lastRound;
+  const first = !snap, back = s.ev.some((e) => e.e === 'spawn' && e.i === you), fresh = first || back || (s.ph === 'ready' && prevPhase !== 'ready');
+  prevPhase = s.ph;
   snaps.push({ at, s }); if (snaps.length > 30) snaps.shift();
   snap = s; map.setBroken(s.bk); if (stage.breakage()) hud.setMap(map);
   const ox = body.x, oy = body.y, oz = body.z, me = s.me;
   Object.assign(body, { x: me.x, y: me.y, z: me.z, vx: me.vx, vy: me.vy, vz: me.vz, ground: me.ground, jumps: me.jumps, held: me.held, slide: me.slide, run: me.run, crouch: me.crouch, vault: me.vault, cool: me.cool, dash: me.dash });
   pending = pending.filter((c) => c.seq > me.ack);
-  const env = { speed: me.speed, gravity: me.gravity, jumps: me.mj, frozen: me.frozen, dash: me.cls === ASSAULT };
+  const env = envOf(me);
   if (!pending.length) { prev.x += body.x - ox; prev.y += body.y - oy; prev.z += body.z - oz; }
   for (const c of pending) { prev = { x: body.x, y: body.y, z: body.z }; moveBody(map, body, c, env, TICK); }
-  if (first || newRound || Math.hypot(ox - body.x, oz - body.z) > 4) {
+  if (fresh || Math.hypot(ox - body.x, oz - body.z) > 4) {
     prev = { x: body.x, y: body.y, z: body.z }; err = { x: 0, y: 0, z: 0 };
   } else { err.x += ox - body.x; err.y += oy - body.y; err.z += oz - body.z; }
-  if (first || newRound) { lastRound = s.r; face(s.f[you][4], 0); stage.rig.reset(me.y); clock = 0; watch = -1; dropViews(); snaps = [{ at, s }]; $('board').hidden = true; input.zoom = false; }
+  if (fresh) { face(s.f[you][4], 0); stage.rig.reset(me.y); watch = -1; input.zoom = false; }
+  if (fresh && !back) { clock = 0; dropViews(); snaps = [{ at, s }]; $('board').hidden = true; }
+  const m = s.ph === 'live' ? Math.floor((MATCH_TIME - s.pt) / 60) : 0; if (m > minutes) did('min', me.cls); minutes = m;
   for (const e of s.ev) onEvent(e, s);
 }
 
 const at = (i: number) => ({ x: snap!.f[i][1], z: snap!.f[i][3] });
-const roleOf = (i: number) => snap!.roles[i < SQUAD_SIZE ? 0 : 1] as Role;
+const roleOf = (i: number): Role => (i < SQUAD_SIZE ? 0 : 1);
 
 /** Cards of sentry guns are numbered from here, after the fighters. */
 const GUNS = 1000;
@@ -160,8 +169,8 @@ function onEvent(e: GameEvent, s: Snap) {
       break;
     }
     case 'ko': {
-      const t = s.f[n('to')], by = n('by'), to = n('to'), w = n('w'); stage.fx.out(t[1], t[2] + 1, t[3]); audio.play('ko', at(to)); hud.feed(by, to, w, s.roles, !!e.l, !!e.h);
-      if (to === you) { hud.banner(tr('Knocked out'), '', 2.2); if (by >= 0 && by !== you) hud.outBy(by, Math.max(0, w), Math.max(0, s.f[by][6])); input.clear(); }
+      const t = s.f[n('to')], by = n('by'), to = n('to'), w = n('w'); stage.fx.out(t[1], t[2] + 1, t[3]); audio.play('ko', at(to)); hud.feed(by, to, w, !!e.l, !!e.h);
+      if (to === you) { hud.banner(tr('Knocked out'), '', 2.2); deploy.outBy(by >= 0 && by !== you ? hud.names[by] : ''); if (by >= 0 && by !== you) hud.outBy(by, Math.max(0, w), Math.max(0, s.f[by][6])); input.clear(); }
       else if (by === you) { hits.mark('ko'); hits.ko(to); audio.play('kill'); did('ko', s.me.cls); hud.banner(tr('Knockout!'), e.l ? tr('Critical hit') : hud.names[to], 1.1); }
       break;
     }
@@ -189,30 +198,25 @@ function onEvent(e: GameEvent, s: Snap) {
     case 'dazzled': if (n('by') === you) { hits.mark('plain'); toast(tr('{n} is dazzled', { n: hud.names[n('to')] })); } break;
     case 'throw': if (!mine) audio.play('toss', at(n('i'))); if (n('i') === eyes && e.k !== undefined) stage.handsToss(n('k')); break;
     case 'pop': { const x = n('x'), y = n('y'), z = n('z'), k = n('k'); if (k === 2) stage.fx.sparkle(x, y, z); audio.play(k === 1 ? 'flour' : k === 2 ? 'glitter' : 'burn', { x, z }); break; }
-    case 'wobble': if (mine) toast(tr('Second Wind saved you!')); else toast(tr('{n} is back up', { n: hud.names[n('i')] })); audio.play('spring', at(n('i'))); break;
     case 'boom': stage.fx.boom(n('x'), n('y'), n('z'), n('r')); audio.play('boom', { x: n('x'), z: n('z') }); stage.shake = Math.max(stage.shake, 1.2 - Math.hypot(n('x') - scene.x, n('z') - scene.z) / 14); break;
     case 'break': {
       const q = map.props[n('n')], x = (q.x + 0.5) * CELL, z = (q.y + 0.5) * CELL; stage.fx.release(x, z, q.base);
       if (q.prop !== 'barrel') { stage.fx.bitsOf(x, q.base + 0.7, z, q.prop === 'tall' ? 70 : 45, 3.4, ['#94794a', '#6f5a35', '#b5986a', '#4f5736'], 2.4); for (let k = 0; k < 7; k++) stage.fx.puff(x + Math.cos(k) * 0.6, q.base + 0.4, z + Math.sin(k) * 0.6, Math.cos(k), 0.9, Math.sin(k), 0.45, 1, '#c9b48c'); audio.play('smash', { x, z }); }
       break;
     }
-    case 'finale': for (let k = 0; k < 3; k++) stage.fx.boom(n('x'), n('y') + k, n('z'), 6 + k * 4); audio.play('finale', { x: n('x'), z: n('z') }); stage.shake = 2.5; break;
     case 'crate': stage.fx.confetti(n('x'), map.floorAt(n('x'), n('z')) + 0.8, n('z'), 26, 4); audio.play(e.loot === 'dud' ? 'dud' : e.loot === 'spring' ? 'spring' : 'crate', at(n('i'))); if (mine) hud.loot(e.loot as string); break;
-    case 'disarm': if (mine) did('goal', s.me.cls); break;
-    case 'plant': if (mine) did('goal', s.me.cls); stage.bomb.rotation.y = s.f[n('i')][4] + Math.PI; hud.banner(tr('Beacon planted'), tr('Site {s}', { s: n('site') ? 'B' : 'A' }), 2.4); audio.play('plant'); break;
+    case 'spawn': if (mine) { hud.outBy(-1); $('banner').textContent = ''; audio.play('deploy'); } break;
+    case 'take': case 'free': {
+      const k = n('k'), own = n('squad') === (you < SQUAD_SIZE ? 0 : 1), full = e.e === 'take', here = (e.who as number[]).includes(you), name = map.points[k].name;
+      if (full && here) did('goal', s.me.cls); if (full) hud.banner(tr(own ? 'Point {s} taken' : 'Point {s} lost', { s: name }), here ? tr('Well done') : '', 1.8); else if (!own) toast(tr('They are taking point {s}', { s: name }));
+      if (full) audio.play(own ? 'plant' : 'dud'); break;
+    }
     case 'ammo': if (mine) { toast(tr('Ammo refilled')); audio.play('ammo'); } else audio.play('ammo', at(n('i'))); break;
     case 'points': if (mine) { hud.gain(n('n')); if (s.ph === 'live') audio.play('coin'); } break;
     case 'bonk': if (!mine) { audio.shot(s.f[n('i')][9], at(n('i'))); views[n('i')]?.recoil(); if (n('i') === eyes) stage.handsFire(heft(WEAPONS[s.f[eyes][9]].kick)); } break;
-    case 'pickup': if (mine) hud.banner(tr('You carry the beacon!'), tr('Take it to A or B, then hold Plant'), 3); break;
-    case 'dropped': if (s.roles[you < SQUAD_SIZE ? 0 : 1] === RAIDER) toast(tr('The beacon was dropped')); break;
     case 'reload': if (mine) { const w = s.f[you][9], long = loadTime(w, s.me.cls) * 1000, later = (k: number, step: 'in' | 'act') => setTimeout(() => { if (playing && snap && snap.me.reload > 0) audio.reload(step, w); }, long * k); audio.reload('out', w); later(SEATED, 'in'); later(0.83, 'act'); } break;
-    case 'live': audio.play('live'); sting('go'); {
-      const b = s.b.by, raider = s.roles[you < SQUAD_SIZE ? 0 : 1] === RAIDER;
-      if (raider && b === you) hud.banner(tr('You carry the beacon!'), tr('Take it to A or B, then hold Plant'), 4); else hud.banner(tr('Go!'), raider && b >= 0 ? tr('{n} carries the beacon', { n: hud.names[b] }) : '', raider ? 2.4 : 0.9);
-      break;
-    }
-    case 'over': { did('round', s.me.cls); const w = n('squad') === (you < SQUAD_SIZE ? 0 : 1); hud.banner(tr(w ? 'Round won' : 'Round lost'), tr(e.reason as string), 4.6); hud.outBy(-1); sting(w ? 'roundwin' : 'roundlose'); break; }
-    case 'done': { const w = n('squad') === (you < SQUAD_SIZE ? 0 : 1); input.active = false; $('toast').classList.remove('on'); $('banner').textContent = ''; document.exitPointerLock?.(); hud.board(s, tr(w ? 'Your squad wins!' : 'The other squad wins'), true); showReward(pay?.r ?? null, pay?.p ?? null, paying ? 'Counting your reward' : ''); pay = null; paying = false; sting(w ? 'victory' : 'defeat'); if (w) for (let k = 0; k < 5; k++) stage.fx.confetti(body.x, body.y + 2, body.z, 60, 7); break; }
+    case 'live': audio.play('live'); sting('go'); hud.banner(tr('Go!'), tr('Take and hold the points'), 2.2); break;
+    case 'done': { const w = n('squad') === (you < SQUAD_SIZE ? 0 : 1); input.active = false; deploy.close(); $('toast').classList.remove('on'); $('banner').textContent = ''; document.exitPointerLock?.(); hud.board(s, `${tr(w ? 'Your squad wins!' : 'The other squad wins')} ${tr(e.reason as string)}.`, true); showReward(pay?.r ?? null, pay?.p ?? null, paying ? 'Counting your reward' : ''); pay = null; paying = false; sting(w ? 'victory' : 'defeat'); if (w) for (let k = 0; k < 5; k++) stage.fx.confetti(body.x, body.y + 2, body.z, 60, 7); break; }
   }
 }
 
@@ -224,7 +228,7 @@ const firstPerson = () => settings.first || camBack < 0.7;
 function aim(rows: FighterRow[], eye: { x: number; y: number; z: number }) {
   const c = stage.cam.position, [dx, dy, dz] = dirOf(yaw, pitch), skip = settings.first ? 0 : Math.max(0, (eye.x - c.x) * dx + (eye.y - c.y) * dy + (eye.z - c.z) * dz);
   const sx = c.x + dx * skip, sy = c.y + dy * skip, sz = c.z + dz * skip, wall = map.raycast(sx, sy, sz, dx, dy, dz, 90);
-  let t = wall ? wall.t : 90, foe = -1, near = -1, bestA = 0.12, dYaw = 0, dPitch = 0; const big = snap!.tw === 2 ? 2 : 1, clouds = snap!.z.filter((z) => !z[1]).map((z) => [z[2], z[3], z[4], z[5]]);
+  let t = wall ? wall.t : 90, foe = -1, near = -1, bestA = 0.12, dYaw = 0, dPitch = 0; const clouds = snap!.z.filter((z) => !z[1]).map((z) => [z[2], z[3], z[4], z[5]]);
   for (const f of rows) {
     if (!(f[8] & FLAG.alive) || (f[0] < SQUAD_SIZE) === (you < SQUAD_SIZE)) continue;
     const low = lowRow(f); if (clouds.length && veiled(clouds, eye.x, eye.y, eye.z, f[1], f[2] + 1, f[3])) continue;
@@ -232,7 +236,7 @@ function aim(rows: FighterRow[], eye: { x: number; y: number; z: number }) {
     const a = angDiff(Math.atan2(-lx, -lz), yaw), b = Math.atan2(ly, Math.hypot(lx, lz)) - pitch, gap = Math.hypot(a, b * 0.7);
     if (gap < bestA + 0.5 / d && map.canSee(eye.x, eye.y, eye.z, f[1], f[2] + 1.1, f[3])) { bestA = gap; near = f[0]; dYaw = a; dPitch = b; }
     const m = lx * dx + ly * dy + lz * dz, px = sx + dx * m - f[1], py = sy + dy * m - f[2], pz = sz + dz * m - f[3], r = Math.hypot(px, pz);
-    if (m < t && ((py > 0 && py < BODY_TOP - low && r < 0.5) || Math.hypot(r, py - HEAD_Y + low - HEAD_R * (big - 1)) < HEAD_R * big)) { t = m; foe = f[0]; }
+    if (m < t && ((py > 0 && py < BODY_TOP - low && r < 0.5) || Math.hypot(r, py - HEAD_Y + low) < HEAD_R)) { t = m; foe = f[0]; }
   }
   const ex = sx + dx * t - eye.x, ey = sy + dy * t - eye.y, ez = sz + dz * t - eye.z;
   if (Math.hypot(ex, ey, ez) > 0.8) { aimYaw = Math.atan2(-ex, -ez); aimPitch = Math.atan2(ey, Math.hypot(ex, ez)); } else { aimYaw = yaw; aimPitch = pitch; }
@@ -255,11 +259,11 @@ function pump(rt: number, fire: boolean) {
   const s = snap!, d = input.down, alive = (s.f[you][8] & FLAG.alive) !== 0;
   const c: Cmd = {
     seq: ++seq, mx: +input.mx.toFixed(2), mz: +input.mz.toFixed(2), yaw: +yaw.toFixed(4), pitch: +pitch.toFixed(4), ay: +aimYaw.toFixed(4), ap: +aimPitch.toFixed(4), rt: +rt.toFixed(3),
-    b: (fire ? BTN.fire : 0) | (d.jump ? BTN.jump : 0) | (d.reload ? BTN.reload : 0) | (d.use ? BTN.use : 0) | (input.toss ? BTN.jar | (input.nade << NADE_BITS) : 0) | (d.slide ? BTN.slide : 0) | (d.crouch ? BTN.crouch : 0) | (d.skill ? BTN.skill : 0) | (input.zoom ? BTN.zoom : 0) | ((input.slot + 1) << SLOT_BITS),
+    b: (fire ? BTN.fire : 0) | (d.jump ? BTN.jump : 0) | (d.reload ? BTN.reload : 0) | (input.toss ? BTN.jar | (input.nade << NADE_BITS) : 0) | (d.slide ? BTN.slide : 0) | (d.crouch ? BTN.crouch : 0) | (d.skill ? BTN.skill : 0) | (input.zoom ? BTN.zoom : 0) | ((input.slot + 1) << SLOT_BITS),
   };
   if (alive) {
     prev = { x: body.x, y: body.y, z: body.z }; const g = body.ground, was = body.slide, rush = body.dash, over = body.vault;
-    moveBody(map, body, c, { speed: s.me.speed, gravity: s.me.gravity, jumps: s.me.mj, frozen: s.me.frozen, dash: s.me.cls === ASSAULT }, TICK);
+    moveBody(map, body, c, envOf(s.me), TICK);
     if (body.slide > 0 && was <= 0) audio.play('slide');
     if (body.vault > 0 && over <= 0) audio.play('jump');
     if (over > 0) fire = false;
@@ -271,7 +275,7 @@ function pump(rt: number, fire: boolean) {
     pending.push(c); if (pending.length > 60) pending.shift();
     // Own shots look and sound immediately; the server decides what they hit.
     const w = WEAPONS[s.f[you][9]]; fireT = Math.max(0, fireT - TICK);
-    if (fire && fireT <= 0 && s.me.ammo > 0 && s.me.reload <= 0 && s.me.use <= 0 && s.ph !== 'draw') {
+    if (fire && fireT <= 0 && s.me.ammo > 0 && s.me.reload <= 0 && s.ph === 'live') {
       fireT = 1 / (w.rate * rampOf(w, heat)); audio.shot(s.f[you][9], null); views[you]?.recoil(); stage.handsFire(heft(w.kick)); if (w.kind !== 'melee') stage.fx.flash(firstPerson() ? stage.handMuzzleWorld() : views[you]!.muzzleAt());
       // Thumbs correct slower than a mouse, so touch gets a little less.
       const k = (input.zoom ? 0.7 : 1) * (input.touch ? 0.8 : 1) * (Math.hypot(body.vx, body.vz) > 3 ? 1.2 : 1) * (1 - 0.2 * body.crouch);
@@ -285,20 +289,16 @@ function pump(rt: number, fire: boolean) {
   link!.send({ t: 'cmd', c: [c] }); link!.tick();
 }
 
-/** The music follows the round: calm while people sneak, louder when time or players run out. */
-function mood(s: Snap) {
-  if (s.ph === 'done') return 'menu'; if (s.ph !== 'live') return s.ph; if (s.b.s === 'planted') return 'planted';
-  const left = (q: number) => s.f.filter((f) => (f[0] < SQUAD_SIZE ? 0 : 1) === q && f[8] & FLAG.alive).length;
-  return s.pt < 25 || Math.min(left(0), left(1)) < 2 ? 'hot' : 'live';
-}
+/** The music follows the match: calm at first, louder in the last minute or when a side has nearly won. */
+function mood(s: Snap) { return s.ph === 'done' ? 'menu' : s.ph === 'ready' ? 'draw' : s.pt < 60 || Math.max(...s.sc) > SCORE_GOAL * 0.88 ? 'hot' : 'live'; }
 
 /** How far somebody is lowered, and the top of the fence that a vaulting one goes over. */
 const lowRow = (r: FighterRow) => lowOf({ slide: r[8] & FLAG.slide ? 1 : 0, crouch: r[8] & FLAG.crouch ? 1 : 0 });
 const railOf = (r: FighterRow): [number, number, number] | undefined => { const f = r[8] & FLAG.vault ? map.fenceNear(r[1], r[3], 1.5) : null; return f ? [f.x, f.top, f.z] : undefined; };
-const pose = (r: FighterRow): Pose => ({ x: r[1], y: r[2], z: r[3], yaw: r[4], pitch: r[5], alive: (r[8] & 1) !== 0, ground: (r[8] & 2) !== 0, using: (r[8] & 4) !== 0, gold: (r[8] & 16) !== 0, carrier: (r[8] & 32) !== 0, weapon: r[9], load: loadTime(r[9], r[15]), reloading: (r[8] & 8) !== 0, slide: (r[8] & FLAG.slide) !== 0, sprint: (r[8] & FLAG.sprint) !== 0, blind: (r[8] & FLAG.blind) !== 0, guard: (r[8] & FLAG.guard) !== 0, dash: (r[8] & FLAG.dash) !== 0, crouch: (r[8] & FLAG.crouch) !== 0, vault: (r[8] & FLAG.vault) !== 0, rail: railOf(r), ammo: r[0] === you && snap ? snap.me.ammo / snap.me.mag : r[13] / 10, work: r[14] / 100, bomb: snap?.b.s === 'planted' ? [snap.b.x, snap.b.y, snap.b.z] : undefined, floor: groundBelow(r[1], r[2], r[3]) });
+const pose = (r: FighterRow): Pose => ({ x: r[1], y: r[2], z: r[3], yaw: r[4], pitch: r[5], alive: (r[8] & 1) !== 0, ground: (r[8] & 2) !== 0, gold: (r[8] & 16) !== 0, weapon: r[9], load: loadTime(r[9], r[14]), reloading: (r[8] & 8) !== 0, slide: (r[8] & FLAG.slide) !== 0, sprint: (r[8] & FLAG.sprint) !== 0, blind: (r[8] & FLAG.blind) !== 0, guard: (r[8] & FLAG.guard) !== 0, dash: (r[8] & FLAG.dash) !== 0, crouch: (r[8] & FLAG.crouch) !== 0, vault: (r[8] & FLAG.vault) !== 0, rail: railOf(r), ammo: r[0] === you && snap ? snap.me.ammo / snap.me.mag : r[13] / 10, floor: groundBelow(r[1], r[2], r[3]) });
 /** Top of whatever is under somebody: a prop they stand on, or the floor. */
 function groundBelow(x: number, y: number, z: number) { const h = map.heightAt(x, z); return h <= y + 0.3 ? h : map.floorAt(x, z); }
-function dropViews() { stage.fx.clean(); gadgets.clean(); hits.clean(); stage.patches([], PATCH); stage.aimArc(null, 0, false, false); for (const v of views) v?.dispose(); views = Array(SQUAD_SIZE * 2).fill(null); }
+function dropViews() { stage.fx.clean(); gadgets.clean(); hits.clean(); stage.patches([], PATCH); stage.aimArc(null, 0, false); for (const v of views) v?.dispose(); views = Array(SQUAD_SIZE * 2).fill(null); }
 
 stage.fx.onClink = (x, z) => { if (playing) audio.play('shell', { x, z }); };
 let last = now();
@@ -321,7 +321,7 @@ function frame(ts = performance.now()) {
   const zoom = input.zoom && alive ? WEAPONS[s.f[you][9]].zoom : 1;
 
   // Look, slowed down near a target on touch screens.
-  const assist = input.touch && alive && s.ph !== 'draw', near = lastAim?.near ?? -1;
+  const assist = input.touch && alive && s.ph === 'live', near = lastAim?.near ?? -1;
   assistK += ((assist && near >= 0 ? 1 : 0) - assistK) * ease(9, dt);
   const speed = (settings.sens / zoom) * (1 - 0.4 * assistK), turn = input.lookX * speed;
   yawTo -= turn; pitchTo -= input.lookY * speed; input.lookX = input.lookY = 0;
@@ -371,16 +371,15 @@ function frame(ts = performance.now()) {
   else if (eyes >= 0) { camBack = 0; stage.stepping(vx * Math.cos(f[4]) - vz * Math.sin(f[4]), Math.hypot(vx, vz), onGround, up, dt); stage.first(f[1], f[2], f[3], f[4], f[5], 1, dt); }
   // A camera that has just moved to somebody else settles at once instead of flying there.
   else camBack = stage.third(f[1], f[2], f[3], spYaw, spPitch, zoom, cut ? 1 : dt);
-  hud.watching(!alive && s.ph === 'live' && focus !== you ? focus : -1, s.f[focus][6]);
+  hud.watching(!alive && s.ph === 'live' && focus !== you && !deploy.open ? focus : -1, s.f[focus][6]);
   stage.cam.updateMatrixWorld();
   lastAim = alive ? aim(rows, eye) : null;
 
-  stage.setFog(s.tw === 7 && s.ph !== 'draw');
   const mine = you < SQUAD_SIZE;
   for (const r of rows) {
     const i = r[0]; let v = views[i];
     if (!v) { v = views[i] = new FighterView(roleOf(i), looks[i], stage.blob, gears[i]); v.fx = stage.fx; v.simple = LITE; stage.scene.add(v.group); if ((i < SQUAD_SIZE) === mine && i !== you) v.setTag(hud.names[i], humans[i] ? '#ffe27a' : '#b9ffd0'); }
-    v.update({ ...pose(r), even: other && i === focus }, dt, s.tw === 2 && s.ph !== 'draw', s.tw === 1);
+    v.update({ ...pose(r), even: other && i === focus }, dt);
     // Zooming in brings the details back.
     const away = Math.hypot(r[1] - stage.cam.position.x, r[3] - stage.cam.position.z) / zoom; v.detail = away > (LITE ? 14 : 30) ? 2 : away > (LITE ? 5 : 9) ? 1 : 0;
     v.group.visible = !(i === you && alive && firstPerson()) && i !== eyes;
@@ -388,33 +387,33 @@ function frame(ts = performance.now()) {
     // Running can be heard. Walking slowly cannot.
     if (i !== you && r[8] & FLAG.alive && r[8] & FLAG.ground && s.ph === 'live') { if (steps[i] !== v.footfalls) { steps[i] = v.footfalls; if (v.pace > 3.4) audio.play('foot', at(i)); } }
   }
-  stage.items(s.bx, s.c, s.j, s.b, dt); stage.patches(s.z.filter((q) => q[1] < 2), PATCH); gadgets.update(s, rows, dt, mine ? 0 : 1, you, alive && firstPerson() ? you : eyes);
+  stage.items(s.bx, s.c, s.j, s.p, dt); stage.patches(s.z.filter((q) => q[1] < 2), PATCH); gadgets.update(s, rows, dt, mine ? 0 : 1, you, alive && firstPerson() ? you : eyes);
   const toss = NADES[input.nade], aiming = alive && input.down.jar && s.ph === 'live' && s.me.nades[input.nade] > 0;
-  stage.aimArc(aiming ? tossFrom({ x: f[1], y: f[2], z: f[3], vx: body.vx, vz: body.vz, slide: body.slide, crouch: body.crouch }, aimYaw, aimPitch, toss.speed) : null, toss.fuse, !!toss.splat, s.tw === 1);
-  audio.setEar(f[1], f[3], other ? (eyes >= 0 ? f[4] : spYaw) : yaw); audio.groove(s.b.s === 'planted' && s.ph === 'live', s.b.t, { x: s.b.x, z: s.b.z });
+  stage.aimArc(aiming ? tossFrom({ x: f[1], y: f[2], z: f[3], vx: body.vx, vz: body.vz, slide: body.slide, crouch: body.crouch }, aimYaw, aimPitch, toss.speed) : null, toss.fuse, !!toss.splat);
+  audio.setEar(f[1], f[3], other ? (eyes >= 0 ? f[4] : spYaw) : yaw);
   const showHands = alive && firstPerson() && zoom < 2;
-  if (showHands) stage.handsUpdate(roleOf(you), looks[you], gears[you] ?? [], s.f[you][9], s.f[you][8] & FLAG.gold ? -1 : gears[you]?.[3 + s.f[you][9]] ?? 0, dt, { yaw: softYaw, pitch: softPitch, pace: Math.min(1, Math.hypot(body.vx, body.vz) / 5), ground: body.ground, up: body.vy }, loaded, s.me.ammo / s.me.mag, zoom, s.me.use > 0 ? s.me.use : -1);
+  if (showHands) stage.handsUpdate(roleOf(you), looks[you], gears[you] ?? [], s.f[you][9], s.f[you][8] & FLAG.gold ? -1 : gears[you]?.[3 + s.f[you][9]] ?? 0, dt, { yaw: softYaw, pitch: softPitch, pace: Math.min(1, Math.hypot(body.vx, body.vz) / 5), ground: body.ground, up: body.vy }, loaded, s.me.ammo / s.me.mag, zoom);
   else if (eyes >= 0) {
-    watchLoad = f[8] & FLAG.reloading ? Math.min(0.99, watchLoad + dt / loadTime(f[9], f[15])) : 0;
-    stage.handsUpdate(roleOf(eyes), looks[eyes], gears[eyes] ?? [], f[9], f[8] & FLAG.gold ? -1 : gears[eyes]?.[3 + f[9]] ?? 0, dt, { yaw: f[4], pitch: f[5], pace: Math.min(1, Math.hypot(vx, vz) / 5), ground: onGround, up }, watchLoad, f[13] / 10, 1, f[8] & FLAG.using ? f[14] / 100 : -1);
+    watchLoad = f[8] & FLAG.reloading ? Math.min(0.99, watchLoad + dt / loadTime(f[9], f[14])) : 0;
+    stage.handsUpdate(roleOf(eyes), looks[eyes], gears[eyes] ?? [], f[9], f[8] & FLAG.gold ? -1 : gears[eyes]?.[3 + f[9]] ?? 0, dt, { yaw: f[4], pitch: f[5], pace: Math.min(1, Math.hypot(vx, vz) / 5), ground: onGround, up }, watchLoad, f[13] / 10, 1);
   }
   // The picture loses its colour while the player is out, and the edges redden when little health is left.
   stage.grey += ((alive || s.ph !== 'live' ? 0 : 0.75) - stage.grey) * ease(4, dt); stage.hurt += ((alive ? Math.max(0, 1 - s.f[you][6] / 35) : 0) - stage.hurt) * ease(6, dt);
-  stage.render(showHands || eyes >= 0, dt); drawSkill(s.me, alive);
+  stage.render(showHands || eyes >= 0, dt); deploy.frame(s, you); drawSkill(s.me, alive);
   hud.frame(s, dt, other ? f[4] : yaw, { x: f[1], z: f[3] }, you);
-  hud.ring(s.ph === 'draw' ? 0 : loaded, reloadLeft);
+  hud.ring(s.ph === 'ready' ? 0 : loaded, reloadLeft);
   // The gap in the crosshair is the real shot spread, projected onto the screen.
   const wide = eyes >= 0 ? spreadOf(WEAPONS[f[9]], Math.hypot(vx, vz), onGround, false, 0, f[8] & FLAG.crouch ? 1 : 0) : spreadOf(w, Math.hypot(body.vx, body.vz), body.ground, input.zoom, heat, body.crouch); gap += (3 + (Math.tan(wide) / Math.tan((stage.cam.fov * Math.PI) / 360)) * innerHeight * 0.5 - gap) * ease(16, dt);
-  cross(((alive && !loaded) || (eyes >= 0 && !watchLoad)) && s.ph !== 'draw', Math.round(gap));
+  cross(((alive && !loaded) || (eyes >= 0 && !watchLoad)) && s.ph === 'live', Math.round(gap));
   hud.signs(s, you, alive, onScreen);
   hits.frame(dt, (id) => spot(id, rows, eye), onView);
   const cl = document.body.classList; cl.toggle('guarding', alive && (s.f[you][8] & FLAG.guard) !== 0); cl.toggle('dashing', alive && body.dash > 0);
   cl.toggle('healing', alive && s.f[you][6] < 100 && s.z.some((q) => q[1] === 2 && (q[7] < SQUAD_SIZE) === mine && Math.hypot(q[2] - f[1], q[4] - f[3]) < q[5]));
   if (showScore && $('board').hidden && s.ph !== 'done') hud.board(s, tr('Scores'), false);
 }
-/** The next team-mate who is still in the round, or -1. */
+/** The next team-mate who is still standing, or -1. */
 const mate = (step: 1 | -1) => nextSeat(watch === you ? -1 : watch, step, you < SQUAD_SIZE ? 0 : SQUAD_SIZE, SQUAD_SIZE, (i) => i !== you && (snap!.f[i][8] & FLAG.alive) !== 0);
-function switchMate(step: 1 | -1) { if (!watching || snap?.ph !== 'live') return; const m = mate(step); if (m >= 0 && m !== watch) { watch = m; audio.play('click'); } }
+function switchMate(step: 1 | -1) { if (!watching || deploy.open || snap?.ph !== 'live') return; const m = mate(step); if (m >= 0 && m !== watch) { watch = m; audio.play('click'); } }
 /** Whether team-mates are seen through their own eyes. The same as the player's own view until chosen. */
 const watchFirst = () => settings.watchFirst ?? settings.first;
 /** Where a target stands, as long as the player can see it. */
@@ -444,24 +443,24 @@ let lastAim: ReturnType<typeof aim> | null = null;
 // --- Menu scene ---------------------------------------------------------------
 
 const CAST_LOOKS: Look[] = [[0, 0, 0, 0], [2, 0, 0, 0], [4, 2, 1, 4], [1, 5, 3, 7]];
-const cast = [[-1.4, -0.6, 0, 0, 2, -0.35], [0.5, -1, 1, 1, 6, 0.3], [-3, -2.3, 0, 1, 3, -0.6], [2.3, -2.2, 1, 0, 5, 0.55]].map(([x, z, role, v, weapon, turn]) => ({ v: new FighterView(role as Role, CAST_LOOKS[role ? v + 1 : v ? 3 : 0], stage.blob), p: { x: STAND.x + x, y: 0, z: STAND.z + z, yaw: Math.PI + turn, pitch: 0, alive: true, ground: true, using: false, gold: false, carrier: false, weapon, calm: true } }));
+const cast = [[-1.4, -0.6, 0, 0, 2, -0.35], [0.5, -1, 1, 1, 6, 0.3], [-3, -2.3, 0, 1, 3, -0.6], [2.3, -2.2, 1, 0, 5, 0.55]].map(([x, z, role, v, weapon, turn]) => ({ v: new FighterView(role as Role, CAST_LOOKS[role ? v + 1 : v ? 3 : 0], stage.blob), p: { x: STAND.x + x, y: 0, z: STAND.z + z, yaw: Math.PI + turn, pitch: 0, alive: true, ground: true, gold: false, weapon, calm: true } }));
 let castIn = false, dressing = false, dressSide: Role = 0, model: FighterView | null = null, modelKey = '';
 function undress() { model?.dispose(); model = null; modelKey = ''; for (const c of cast) c.v.group.visible = true; }
 function menuScene(t: number, dt: number) {
   stage.hurt = stage.grey = 0;
   // These screens cover everything, so drawing the scene behind them would only cost battery.
   if (covered) return;
-  if (!castIn) { castIn = true; map = MAPS[0]; stage.setMap(map); hud.setMap(map); stage.shake = 0; for (const c of cast) stage.scene.add(c.v.group); stage.setFog(false); }
+  if (!castIn) { castIn = true; map = MAPS[0]; stage.setMap(map); hud.setMap(map); stage.shake = 0; for (const c of cast) stage.scene.add(c.v.group); }
   if (dressing) {
     const gear = myGear(), key = `${dressSide}${settings.look}${gear}`;
     if (key !== modelKey) { undress(); modelKey = key; model = new FighterView(dressSide, dress(settings.look, gear), stage.blob, gear); stage.scene.add(model.group); }
     for (const c of cast) c.v.group.visible = false;
-    model!.update({ x: STAND.x, y: 0, z: STAND.z, yaw: Math.PI + Math.sin(t * 0.7) * 0.9, pitch: 0, alive: true, ground: true, using: false, gold: false, carrier: false, weapon: dressSide ? 9 : 7, calm: true }, dt, false, false);
-    stage.items([], [], [], { s: 'none', x: 0, y: 0, z: 0, t: 0 }, dt); stage.mirror(); stage.render(false, dt); return;
+    model!.update({ x: STAND.x, y: 0, z: STAND.z, yaw: Math.PI + Math.sin(t * 0.7) * 0.9, pitch: 0, alive: true, ground: true, gold: false, weapon: dressSide ? 9 : 7, calm: true }, dt);
+    stage.items([], [], [], [], dt); stage.mirror(); stage.render(false, dt); return;
   }
   if (model) undress();
-  cast.forEach((c, i) => { c.p.pitch = Math.sin(t * 1.3 + i) * 0.06; c.p.yaw += Math.sin(t * 0.8 + i * 2) * 0.0006; c.v.update(c.p, dt, false, false); });
-  stage.items([], [], [], { s: 'menu', x: STAND.x - 0.4, y: 0, z: STAND.z + 0.4, t: 28 }, dt); stage.orbit(t); stage.render(false, dt);
+  cast.forEach((c, i) => { c.p.pitch = Math.sin(t * 1.3 + i) * 0.06; c.p.yaw += Math.sin(t * 0.8 + i * 2) * 0.0006; c.v.update(c.p, dt); });
+  stage.items([], [], [], [], dt); stage.orbit(t); stage.render(false, dt);
 }
 
 // --- Screens ------------------------------------------------------------------
@@ -471,12 +470,12 @@ let covered = false;
 function startPlay() { stage.warm();
   dressing = false; undress(); $('detail').hidden = true;
   WEAPONS.forEach((_, i) => { thumbs.gun(i); thumbs.gun(i, hud.skinOf(i)); thumbs.gun(i, -1); }); thumbs.rest();
-  playing = true; snap = null; snaps = []; offset = -Infinity; late = 0.02; paying = false; hud.ping(0); pending = []; seq = 0; acc = 0; lastRound = 0; wasAlive = true; lastAim = null; gap = 4; watching = input.watching = false; eyes = -1; steady.drop(); crossWas = ''; dropViews();
+  playing = true; snap = null; snaps = []; offset = -Infinity; late = 0.02; paying = false; hud.ping(0); pending = []; seq = 0; acc = 0; minutes = 0; wasAlive = true; lastAim = null; gap = 4; watching = input.watching = false; eyes = -1; steady.drop(); crossWas = ''; dropViews();
   for (const c of cast) stage.scene.remove(c.v.group); castIn = false;
   hideLevelUp(); hud.outBy(-1); hud.watching(-1);
   show(''); $('hud').hidden = false; $('feed').replaceChildren(); input.clear(); input.active = true; viewLabel();
 }
-function stopPlay() { playing = false; snap = null; input.active = false; input.clear(); dropViews(); $('hud').hidden = true; $('draw').hidden = true; document.exitPointerLock?.(); }
+function stopPlay() { playing = false; snap = null; input.active = false; input.clear(); dropViews(); $('hud').hidden = true; deploy.close(); document.exitPointerLock?.(); }
 function toMenu() { if (settings.lite !== LITE) return location.reload(); link?.close(); link = null; stopPlay(); hideLevelUp(); $('detail').hidden = true; drawMe(); show('menu'); try { history.replaceState(null, '', location.pathname); } catch { /* framed page */ } }
 const viewLabel = () => { const first = watching ? watchFirst() : settings.first; $('b-view').textContent = tr(first ? '3rd' : '1st'); $('b-view').setAttribute('aria-label', tr(first ? 'Switch to third person' : 'Switch to first person')); hud.watchView(watchFirst()); };
 function seg(id: string, v: number, on: (v: number) => void, enabled = true) { for (const b of $(id).querySelectorAll('button')) { b.classList.toggle('on', +b.dataset.v! === v); b.setAttribute('aria-pressed', String(+b.dataset.v! === v)); b.disabled = !enabled; b.onclick = () => on(+b.dataset.v!); } }
@@ -498,10 +497,11 @@ const pickSide = (v: 0 | 1) => { settings.side = v; saveSettings(); for (const [
 $('soloR').onclick = () => { audio.play('click'); pickSide(0); drawMe(); }; $('soloW').onclick = () => { audio.play('click'); pickSide(1); drawMe(); }; pickSide(settings.side); $('go').onclick = () => solo(settings.side);
 const pickMode = (v: number) => { seg('mode', v, pickMode); $('solo').hidden = v === 1; $('online').hidden = v !== 1 || __SOLO__; $('nonet').hidden = v !== 1 || !__SOLO__; $('err').textContent = ''; };
 pickMode(0);
-const ORDER = [RANDOM_MAP, ...MAPS.keys()], plans = new Map<number, HTMLCanvasElement>();
+/** The largest map comes first. */
+const ORDER = [LARGEST, RANDOM_MAP, ...[...MAPS.keys()].filter((i) => i !== LARGEST)], plans = new Map<number, HTMLCanvasElement>();
 function drawMapPick() {
   const i = settings.map; $('mapname').textContent = tr(MAPS[i]?.name ?? 'Random'); $('mapkind').textContent = tr(MAPS[i]?.blurb ?? 'a different map every match');
-  let c = plans.get(i); if (!c && MAPS[i]) { c = document.createElement('canvas'); drawMap(c, MAPS[i], false); plans.set(i, c); }
+  let c = plans.get(i); if (!c && MAPS[i]) { c = document.createElement('canvas'); drawMap(c, MAPS[i]); plans.set(i, c); }
   if (c) $('mappic').replaceChildren(c); else $('mappic').textContent = '?';
 }
 const stepMap = (by: number) => { audio.wake(); audio.play('click'); const k = ORDER.indexOf(settings.map); settings.map = ORDER[((k < 0 ? 0 : k) + by + ORDER.length) % ORDER.length]; saveSettings(); drawMapPick(); };
@@ -563,7 +563,7 @@ const sound = () => { audio.setVolume(settings.sfx, settings.mute); setMusic(set
 musicV.value = String(settings.music); sfxV.value = String(settings.sfx); musicV.oninput = () => { settings.music = +musicV.value; saveSettings(); audio.wake(); sound(); }; sfxV.oninput = () => { settings.sfx = +sfxV.value; saveSettings(); sound(); }; sfxV.onchange = () => { audio.wake(); audio.play('coin'); };
 sens.value = String(settings.sens); auto.checked = settings.auto; mute.checked = settings.mute; const lite = $<HTMLInputElement>('lite'); lite.checked = settings.lite; lite.onchange = () => { settings.lite = lite.checked; settings.fancy = true; saveSettings(); if (!playing) location.reload(); }; sound();
 sens.oninput = () => { settings.sens = +sens.value; saveSettings(); }; auto.onchange = () => { settings.auto = auto.checked; saveSettings(); }; mute.onchange = () => { settings.mute = mute.checked; saveSettings(); sound(); };
-hud.onCard = (i) => link?.send({ t: 'card', i }); hud.onBuy = (i) => link?.send({ t: 'buy', i }); input.onCard = (i) => { if (snap?.ph === 'draw') hud.choose(i); else if (i < 3) input.slot = i; else hud.pickNade(i - 3); }; input.onLook = () => stage.handsLook(); input.onSwap = () => { if (snap) input.slot = nextSlot(snap.me); }; input.onNade = (i) => hud.pickNade(i); hud.onNade = (i) => { input.nade = i; }; hud.onSlot = (i) => { input.slot = i; };
+input.onDigit = (i) => { if (deploy.open) deploy.digit(i); else if (i < 3) input.slot = i; else hud.pickNade(i - 3); }; input.onDeploy = () => deploy.go(); deploy.onGo = (at) => { link?.send({ t: 'deploy', at }); if (!input.touch) input.lock(); }; input.onLook = () => stage.handsLook(); input.onSwap = () => { if (snap) input.slot = nextSlot(snap.me); }; input.onNade = (i) => hud.pickNade(i); hud.onNade = (i) => { input.nade = i; }; hud.onSlot = (i) => { input.slot = i; };
 input.onView = hud.onWatchView = () => { if (watching) settings.watchFirst = !watchFirst(); else settings.first = !settings.first; saveSettings(); viewLabel(); };
 // Whoever was shooting or running a moment ago does not mean to switch.
 input.onWatch = (step) => { if (now() - outAt > 0.8) switchMate(step); }; hud.onWatch = switchMate;
@@ -576,7 +576,7 @@ for (const k of ['touchmove', 'gesturestart', 'dblclick']) document.addEventList
 // The surfaces are kept on the graphics card only. When a phone takes them away, they have to be loaded again.
 stage.renderer.domElement.addEventListener('webglcontextrestored', () => location.reload());
 const thumbs = hud.thumbs = new Thumbs(stage.renderer); hud.skinOf = (w) => myGear()[3 + w];
-setupClasses(thumbs, (i) => { if (playing) link?.send({ t: 'class', i }); }, () => playing); setupVault(thumbs, show); setupProgress(thumbs, show); setupProfile(thumbs, () => thumbs.face(dress(settings.look, myGear()), settings.side), show); wallet.changed = () => { drawWallet(); drawMe(); drawMissionCount(); if (!$('progress').hidden) drawProgress(); };
+setupClasses(thumbs, (i, arm) => { if (playing) link?.send({ t: 'class', i, arm }); }, () => playing); setupVault(thumbs, show); setupProgress(thumbs, show); setupProfile(thumbs, () => thumbs.face(dress(settings.look, myGear()), settings.side), show); wallet.changed = () => { drawWallet(); drawMe(); drawMissionCount(); if (!$('progress').hidden) drawProgress(); };
 for (const b of document.querySelectorAll<HTMLElement>('.gate button')) b.onclick = () => login?.open();
 
 function fillMaps() {

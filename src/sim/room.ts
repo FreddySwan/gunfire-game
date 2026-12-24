@@ -4,7 +4,7 @@ import { AUTO_DEPLOY, CLASSES, RESPAWN_TIME, SQUAD_SIZE, TICK, WEAPONS, cleanLoo
 import { noClasses } from './progress.ts';
 import { NO_GEAR, dress, type Gear, type Profile, type Reward, type Tally } from './items.ts';
 import { BOT_NAMES, botPerson, cleanBadge, nobody, type Person } from './people.ts';
-import { MAPS, RANDOM_MAP } from './map.ts';
+import { LARGEST, MAPS, RANDOM_MAP } from './map.ts';
 import { sprintOf, type Cmd } from './move.ts';
 import { FLAG, type ClientMsg, type ServerMsg, type Snap } from './protocol.ts';
 import { BACKLOG, World, type Fighter } from './world.ts';
@@ -20,6 +20,7 @@ const noTally = (): Tally => ({ ko: 0, out: 0, goals: 0, mins: 0, won: false, cl
 
 const num = (v: unknown, lo: number, hi: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : 0);
 const r2 = (v: number) => Math.round(v * 100) / 100;
+const r4 = (v: number) => Math.round(v * 1e4) / 1e4;
 /** Steps in a minute. */
 const MINUTE = Math.round(60 / TICK);
 export const cleanName = (s: unknown) => String(s ?? '').replace(/[^\p{L}\p{N} _.-]/gu, '').trim().slice(0, 14) || 'Player';
@@ -27,7 +28,7 @@ export const cleanName = (s: unknown) => String(s ?? '').replace(/[^\p{L}\p{N} _
 export class Room {
   players: Player[] = [];
   world: World | null = null;
-  level = 1; map = RANDOM_MAP; host = 0; emptySince = 0;
+  level = 1; map = LARGEST; host = 0; emptySince = 0;
   /** Called for every player who finished a match. Returns null when the answer comes another way. */
   onReward: ((p: Player, m: Tally) => { r: Reward | null; p: Profile | null } | null) | null = null;
   readonly code: string;
@@ -183,7 +184,7 @@ export class Room {
 
   private shared(w: World): Omit<Snap, 'me' | 'ev'> {
     return {
-      n: this.tickN, t: +w.t.toFixed(3), ph: w.phase, pt: r2(Math.max(0, w.phaseT)), sc: w.score, win: w.winner, why: w.reason,
+      n: this.tickN, t: +w.t.toFixed(3), ph: w.phase, pt: r2(Math.max(0, w.phaseT)), sc: w.score,
       f: w.fighters.map((f) => [
         f.id, r2(f.x), r2(f.y), r2(f.z), r2(f.yaw), r2(f.pitch), Math.ceil(f.hp), f.armor,
         (f.alive ? FLAG.alive : 0) | (f.ground ? FLAG.ground : 0) | (f.safeT > 0 ? FLAG.safe : 0) | (f.reloadT > 0 ? FLAG.reloading : 0) | (f.gold ? FLAG.gold : 0) | (f.rushT > 0 ? FLAG.rush : 0) | (f.slowT > 0 ? FLAG.slow : 0) | (f.markT > 0 ? FLAG.marked : 0) | (f.slide > 0 ? FLAG.slide : 0) | (sprintOf(f) > 0.5 ? FLAG.sprint : 0) | (f.blindT > 0.5 ? FLAG.blind : 0) | (w.guarded(f) ? FLAG.guard : 0) | (f.dash > 0 ? FLAG.dash : 0) | (f.crouch > 0.5 ? FLAG.crouch : 0) | (f.vault > 0 ? FLAG.vault : 0),
@@ -201,8 +202,8 @@ export class Room {
   private self(w: World, f: Fighter): Snap['me'] {
     const e = w.envOf(f);
     return {
-      ack: f.ack, x: f.x, y: f.y, z: f.z, vx: f.vx, vy: f.vy, vz: f.vz, ground: f.ground, jumps: f.jumps, held: f.held, slide: f.slide, run: f.run, crouch: f.crouch, vault: f.vault,
-      speed: e.speed, gravity: e.gravity, mj: e.jumps, frozen: e.frozen,
+      ack: f.ack, x: r4(f.x), y: r4(f.y), z: r4(f.z), vx: r4(f.vx), vy: r4(f.vy), vz: r4(f.vz), ground: f.ground, jumps: f.jumps, held: f.held, slide: r4(f.slide), run: r4(f.run), crouch: r4(f.crouch), vault: r4(f.vault),
+      speed: e.speed, mj: e.jumps, frozen: e.frozen,
       ammo: f.ammo, spare: f.spare, mag: w.magOf(f), reload: r2(f.reloadT), nades: f.nades, blind: r2(f.blindT),
       pts: f.points, cls: f.cls, arm: f.arm, next: f.nextCls, narm: f.nextArm, wait: f.alive ? 0 : r2(Math.max(0, RESPAWN_TIME - f.downT)), auto: f.alive ? 0 : r2(Math.max(0, AUTO_DEPLOY - f.downT)), ready: f.ready, at: f.at, cool: +f.cool.toFixed(3), act: r2(f.actT), dash: +f.dash.toFixed(4), slot: f.slot, slots: w.carried(f).map((p) => [p.w, WEAPONS[p.w].kind === 'melee' ? -1 : p.ammo, p.spare]),
     };

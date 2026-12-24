@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { SQUAD_SIZE } from '../src/sim/config.ts';
+import { CLASSES, SQUAD_SIZE } from '../src/sim/config.ts';
 import type { ServerMsg, Snap } from '../src/sim/protocol.ts';
 import { Room, cleanName, type Player } from '../src/sim/room.ts';
 
@@ -9,7 +9,7 @@ function client(room: Room, name: string) {
   return { p, got, snap: () => got.filter((m) => m.t === 'snap').at(-1) as { t: 'snap'; s: Snap } };
 }
 const cmd = (seq: number, o = {}) => ({ seq, mx: 0, mz: 0, yaw: 0, pitch: 0, ay: 0, ap: 0, b: 0, rt: 0, ...o });
-function toLive(room: Room) { let n = 0; while (room.world!.phase === 'draw' && n++ < 1000) room.tick(); }
+function toLive(room: Room) { let n = 0; while (room.world!.phase === 'ready' && n++ < 1000) room.tick(); }
 
 describe('room', () => {
   it('splits squads, fills with bots and only lets the host start', () => {
@@ -49,11 +49,16 @@ describe('room', () => {
     r.handle(a, { t: 'start' }); const go = got.find((m) => m.t === 'go') as Extract<ServerMsg, { t: 'go' }>;
     expect(go.looks[a.seat]).toEqual([2, 3, 0, 0]); expect(go.looks.length).toBe(SQUAD_SIZE * 2);
   });
+  it('passes on the class, the weapon and the place of the next life', () => {
+    const r = new Room('AAAAA'), a = client(r, 'A'); r.handle(a.p, { t: 'start' }); r.handle(a.p, { t: 'class', i: 3, arm: 1 }); r.handle(a.p, { t: 'deploy', at: -1 });
+    for (let i = 0; i < 90 && r.world!.phase === 'ready'; i++) r.tick(); expect(r.world!.phase).toBe('live');
+    r.tick(); r.tick(); r.tick(); const { s } = a.snap(); expect([s.me.cls, s.me.arm, s.me.slots[0][0], s.f[a.p.seat][14]]).toEqual([3, 1, CLASSES[3].arms[1], 3]);
+  });
   it('survives malformed input', () => {
     const r = new Room('AAAAA'), a = client(r, 'A');
     r.handle(a.p, { t: 'start' }); toLive(r);
     for (const c of [null, {}, { seq: 'x' }, cmd(1, { yaw: NaN, mx: 1e9, b: -5 }), cmd(2, { yaw: Infinity })]) r.handle(a.p, { t: 'cmd', c: [c as never] });
-    r.handle(a.p, { t: 'card', i: 99 }); r.handle(a.p, { t: 'nope' } as never);
+    r.handle(a.p, { t: 'class', i: 99, arm: -4 }); r.handle(a.p, { t: 'deploy', at: 1e9 }); r.handle(a.p, { t: 'nope' } as never);
     for (let i = 0; i < 60; i++) r.tick();
     const f = r.world!.fighters[a.p.seat]; expect(Number.isFinite(f.x + f.z + f.yaw)).toBe(true);
     expect(cleanName('<b>Аня</b> ')).toBe('bАняb');
@@ -70,7 +75,7 @@ describe('room', () => {
 
 it('pays out a finished match once per account, and nothing for standing still', () => {
   const room = new Room('PAYDY'), got: [string, number, boolean][] = [], paid: string[] = [];
-  room.onReward = (p, m) => { got.push([p.name, m.rounds, m.won]); return { r: null, p: null }; };
+  room.onReward = (p, m) => { got.push([p.name, m.mins, m.won]); return { r: null, p: null }; };
   const send = (name: string) => (m: ServerMsg) => { if (m.t === 'reward') paid.push(name); };
   const a = room.join('Ann', 'token-ann-1', send('Ann'), null, { account: 1 }) as Player, twin = room.join('Twin', 'token-ann-2', send('Twin'), null, { account: 1 }) as Player, idle = room.join('Idle', 'token-idle', send('Idle'), null, { account: 2 }) as Player;
   room.handle(a, { t: 'start' });
@@ -86,5 +91,5 @@ it('a finished message carries the same snapshot as an object', () => {
   const room = new Room('RAWWW'), texts: string[] = [];
   const p = room.join('Ann', 'token-ann-1', () => {}, null, { raw: (s) => texts.push(s) }) as Player;
   room.handle(p, { t: 'start' }); room.tick(); room.tick();
-  const m = JSON.parse(texts[0]); expect(m.t).toBe('snap'); expect(m.s.f).toHaveLength(SQUAD_SIZE * 2); expect(m.s.me.cards).toHaveLength(3); expect(m.s.ev).toBeInstanceOf(Array);
+  const m = JSON.parse(texts[0]); expect(m.t).toBe('snap'); expect(m.s.f).toHaveLength(SQUAD_SIZE * 2); expect(m.s.p.length).toBeGreaterThan(2); expect(m.s.ev).toBeInstanceOf(Array);
 });

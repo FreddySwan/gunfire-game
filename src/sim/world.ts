@@ -1,7 +1,7 @@
 // The authoritative match. No rendering, no networking, no timers of its own:
 // call step() at TICK and read the state back.
 import {
-  AMMO_RESPAWN, ASSIST_TIME, AURA, AUTO_DEPLOY, BARREL, BODY_R, BODY_TOP, BTN, BY_NADE, BY_SENTRY, CHAIN_TIME, CLASSES, CRATE_LOOT, CROUCH, DAZZLE, EYE, GRAVITY, GUARD, HEAD_R, HEAD_Y, HEAL_RATE, HOLD_EVERY, LUCK, MATCH_TIME, MEDIC, MELEE, NADES, NADE_BITS, NADE_GRAVITY,
+  AMMO_RESPAWN, ASSIST_TIME, AURA, AUTO_DEPLOY, BARREL, BODY_R, BODY_TOP, BTN, BY_NADE, BY_SENTRY, CHAIN_TIME, CLASSES, CRATE_LOOT, CROUCH, DAZZLE, EYE, GRAVITY, GUARD, HEAD_R, HEAD_Y, HEAL_RATE, HOLD_EVERY, LUCK, MATCH_TIME, MEDIC, MELEE, MEND_TIME, NADES, NADE_BITS, NADE_GRAVITY,
   POINT, POINTS, RAIDER, READY_TIME, RESPAWN_TIME, REST, SAFE_TIME, SCAN_RANGE, SCORE_GOAL, SENTRY, SKILLS, SLIDE, SLOT_BITS, SNIPER, SQUAD_SIZE, SWITCH_TIME, TICK, TOUGH, WARDEN, WEAPONS, ZONES, loadTime, lookSize, type Look,
 } from './config.ts';
 import { CELL, MAPS, type GameMap } from './map.ts';
@@ -98,6 +98,8 @@ export class World {
   private nextId = 1; private crateT = 0; private held = [0, 0];
   /** Damage every prop can still take, 0 for those that cannot break. */
   private tough: number[] = [];
+  /** Broken props and the seconds until they stand again. */
+  private mends: [number, number][] = [];
 
   constructor(names: string[], difficulty = 1, rand: () => number = Math.random, map: GameMap = MAPS[0]) {
     this.map = map.fork(); this.flags = map.points.map(() => ({ owner: -1, lean: 0, n: [0, 0] }));
@@ -219,7 +221,7 @@ export class World {
       if (f.cls === MEDIC && f.alive && this.phase === 'live') for (const o of this.fighters) if (o !== f && o.alive && o.squad === f.squad && o.hp < 100 && Math.hypot(o.x - f.x, o.y - f.y, o.z - f.z) < AURA.range) o.hp = Math.min(100, o.hp + AURA.rate * dt);
     }
     this.stepJars(dt);
-    if (this.phase === 'live') { this.stepFlags(dt); this.stepCrates(dt); this.stepZones(dt); this.stepSentries(dt); this.checkEnd(); }
+    if (this.phase === 'live') { this.stepFlags(dt); this.stepCrates(dt); this.stepZones(dt); this.stepSentries(dt); this.stepProps(dt); this.checkEnd(); }
     this.reveal = this.reveal.map((r) => Math.max(0, r - dt));
   }
 
@@ -234,6 +236,15 @@ export class World {
   private checkEnd() {
     const [a, b] = this.score, lead = a > b ? RAIDER : WARDEN;
     if (Math.max(a, b) >= SCORE_GOAL && a !== b) this.finish(lead, 'Score reached'); else if (this.phaseT <= 0 && a !== b) this.finish(lead, 'Time ran out');
+  }
+
+  /** Broken cover comes back after a while, but never on top of somebody. */
+  private stepProps(dt: number) {
+    this.mends = this.mends.filter((q) => {
+      if ((q[1] -= dt) > 0) return true; const p = this.map.props[q[0]], [x, z] = this.map.cellCenter(p.y * this.map.w + p.x);
+      if (this.fighters.some((f) => f.alive && Math.hypot(f.x - x, f.z - z) < 4) || this.sentries.some((o) => Math.hypot(o.x - x, o.z - z) < 2)) return true;
+      this.map.breakProp(q[0], false); this.tough[q[0]] = TOUGH[p.prop]?.hp ?? 0; return false;
+    });
   }
 
   // --- Capture points -------------------------------------------------------
@@ -374,7 +385,7 @@ export class World {
   /** Damages a prop. Wood falls apart, a barrel goes off and can set off its neighbours. */
   private chip(n: number, dmg: number, by: Fighter) {
     if (n < 0 || !(this.tough[n] > 0) || (this.tough[n] -= dmg) > 0) return;
-    const p = this.map.props[n], [x, z] = this.map.cellCenter(p.y * this.map.w + p.x); this.tough[n] = 0; this.map.breakProp(n); this.emit('break', { n });
+    const p = this.map.props[n], [x, z] = this.map.cellCenter(p.y * this.map.w + p.x); this.tough[n] = 0; this.map.breakProp(n); this.mends.push([n, MEND_TIME]); this.emit('break', { n });
     if (TOUGH[p.prop]!.boom) this.explode(x, p.base + 0.6, z, BARREL.r, BARREL.dmg, by, BY_NADE);
   }
 
