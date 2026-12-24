@@ -2,7 +2,7 @@
 
 A 6v6 team shooter for phone browsers. Raiders carry a strike beacon into a military base and plant it, Wardens stop them. Five classes, each with a weapon of its own. Play with friends through a room link, or solo against bots.
 
-Characters, weapons, maps and all sound are original and generated in code, so there are no asset files to download.
+The logo, the layout of the maps, most weapons and all sound are original. Surfaces, skies and many props are photo scans from Poly Haven, and the soldiers wear simulated clothes over exported characters. Everything ships with the game; [CREDITS.md](CREDITS.md) lists sources and licences.
 
 ## Run it
 
@@ -104,7 +104,7 @@ A stylised military base with no real armies or flags. Colours shared by props, 
 
 Wooden crates let bullets through with less force and fall apart, red barrels explode, everything else holds (`TOUGH` in `src/sim/config.ts`). Each match plays on its own copy of the map (`GameMap.fork()`), and everything stands again the next round.
 
-Seven weapons are shared, and each side has two of its own: Buzzsaw and Lance for Raiders, Tracker and Cryojet for Wardens. Ammo is limited. Green boxes on the map refill it and return after 18 seconds. All stats and descriptions live in `src/sim/config.ts`, and the Arsenal screen is built from them. Models are in `src/client/arsenal.ts`. Weapon ids are older than the names (`organ` is the Warhammer), because saved skins refer to them.
+Seven weapons are shared, and each side has two of its own: Buzzsaw and Lance for Raiders, Tracker and Cryojet for Wardens. Ammo is limited. Green boxes on the map refill it and return after 18 seconds. All stats and descriptions live in `src/sim/config.ts`, and the Arsenal screen is built from them. Where hands, sights and magazines sit is in `src/client/arsenal.ts`, and the models themselves come from `tools/art/arsenal.py`. Weapon ids are older than the names (`organ` is the Warhammer), because saved skins refer to them.
 
 Players choose a hat, face, skin and detail colour. The server checks the choice and shares it with the room.
 
@@ -124,12 +124,19 @@ Three missions a day, the same for everybody, are drawn in `missionsOf` in `src/
 
 There are three levels. The full one draws into a target that holds more than white and finishes it in `src/client/post.ts`: glow, sun rays, film colours, sharpening. If the frame rate stays low, `Stage.pace` lowers the resolution first, then drops that step and remembers it. "Simple graphics" in the settings uses cheap materials without shadows (`LITE` in `src/client/look.ts`).
 
-Surfaces reflect the sky of their map (`reflections` in `src/client/level.ts`). Models use `finish()`, anything that shines by itself uses `lamp()`. Smoke, dust and fire are one draw call in `src/client/smoke.ts`. The scene keeps a fixed number of lights, because adding one makes the picture stall.
+Surfaces reflect the sky of their map (`reflections` in `src/client/level.ts`). People and weapons share one material with all surfaces in one stack of pictures (`src/client/paint.ts`), maps use another (`src/client/surface.ts`), and anything that shines by itself uses `lamp()`. The surfaces stay on the graphics card only, so the page loads again when a phone takes them away. Smoke, dust and fire are one draw call in `src/client/smoke.ts`. The scene keeps a fixed number of lights, because adding one makes the picture stall.
+
+Phones get smaller pictures and simpler models: about 8 MB in the first download, against 14 MB on a computer.
+
+### Models and pictures
+
+The files in `src/client/assets` are built by the scripts in `tools/art`, which run in Blender's Python module (`pip install bpy`). Each script says at its top how to run it: `textures.py` packs surfaces, `props.py` what stands on the maps, `guns.py` weapons and gadgets, `cloth.py`, `heads.py`, `clips.py` and `soldier.py` the fighters. The game itself does not need them.
 
 ## Layout
 
 - `src/sim` is the whole game without graphics: balance (`config.ts`), map, movement, rules (`world.ts`), bots and rooms. The server and solo play run the same code.
 - `src/server` serves the client and hosts rooms over WebSocket.
+- `tools/art` builds the models and pictures.
 - `android` is the Android app around the client.
 - `src/client` holds rendering, models, input, sound and screens.
 

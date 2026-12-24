@@ -63,7 +63,7 @@ export const THEMES: Record<string, Theme> = {
   bazaar: {
     kind: 'fair', floor: { base: ['cobblestone_04', 2, 0.95], dirt: ['dry_ground_rocks', 4, 0.8], slab: ['concrete_pavement', 1.8, 0.8], wet: 0.1 },
     style: { walls: [T('damaged_plaster', 2.2, 1.05), T('rough_plaster_broken', 1.8, 1.1), T('cracked_concrete_wall', 1.5, 0.95), T('sandstone_blocks_05', 3, 0.95), T('blue_plaster_weathered', 2.2, 1.05), T('damaged_plaster', 2.2, 1.1, [1.15, 1, 0.82])], trim: T('sandstone_blocks_05', 3, 0.85), base: T('sandstone_blocks_05', 3, 0.7), roof: T('dry_ground_rocks', 4, 0.8), paints: [[0.2, 0.36, 0.4], [0.42, 0.24, 0.14], [0.24, 0.34, 0.24], [0.5, 0.38, 0.22]], frame: [0.26, 0.2, 0.15], tall: 0.62, lit: 0.55, halls: 0.15 },
-    sun: [152, 26, '#ff9f66', 2.6], sky: 0.72, fog: '#b49a98', haze: [30, 380], land: ['dry_ground_rocks', [0.6, 0.55, 0.5]],
+    sun: [152, 26, '#ff9f66', 2.6], sky: 0.86, fog: '#b49a98', haze: [30, 380], land: ['dry_ground_rocks', [0.6, 0.55, 0.5]],
     extra: (map, S, D) => { cloths(map, D, 0.1, [[0.8, 0.32, 0.22], [0.95, 0.8, 0.5], [0.3, 0.46, 0.5], [0.9, 0.86, 0.76]]); wires(map, D, 0.16, [1, 0.62, 0.26]); for (const [x, z] of [[-10, 30], [map.w * 2 + 12, 90], [80, -14]]) { silo(S, x, z, 2.6, 24, T('sandstone_blocks_05', 3)); silo(S, x, z, 3.3, 17, T('sandstone_blocks_05', 3)); } },
   },
   glacier: {
