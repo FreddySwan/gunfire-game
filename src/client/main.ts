@@ -364,7 +364,7 @@ function frame(ts = performance.now()) {
     v.group.visible = !(i === you && alive && firstPerson());
     v.hidden = i !== you && stage.covered(r[1], r[2], r[3]);
     // Running can be heard. Walking slowly cannot.
-    if (i !== you && r[8] & FLAG.alive && r[8] & FLAG.ground && s.ph === 'live') { const v2 = v.pace; if (v2 > 3.4 && (steps[i] += v2 * dt) > 2.4) { steps[i] = 0; audio.play('foot', at(i)); } }
+    if (i !== you && r[8] & FLAG.alive && r[8] & FLAG.ground && s.ph === 'live') { if (steps[i] !== v.footfalls) { steps[i] = v.footfalls; if (v.pace > 3.4) audio.play('foot', at(i)); } }
   }
   stage.items(s.bx, s.c, s.j, s.b, dt); stage.patches(s.z.filter((q) => q[1] < 2), PATCH); gadgets.update(s, rows, dt, mine ? 0 : 1, you, alive && firstPerson() ? you : -1);
   const toss = NADES[input.nade], aiming = alive && input.down.jar && s.ph === 'live' && s.me.nades[input.nade] > 0;
