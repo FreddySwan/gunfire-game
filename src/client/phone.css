@@ -1,0 +1,18 @@
+/* Phones on their side, where the address bar of the browser takes some of the height. Loaded last. The deploy screen has its own rules in deploy.css. */
+/* Weapons and ammo end where the buttons for the right thumb begin. */
+@media(orientation:landscape) and (min-width:761px) and (max-width:900px){.touch #gun{left:auto;right:calc(var(--r) + 230px);transform:none;gap:5px}.touch #slots{gap:4px}.touch #slots button{width:47px}.touch #slots img{width:48px}.touch #gunbox{padding:5px 9px}}
+@media(max-height:430px) and (orientation:landscape){
+ /* Settings: sliders on the left, switches on the right, everything in one view */
+ #pause .panel{width:min(700px,100%);grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:6px 24px;align-items:center}#pause h2{grid-column:1/-1;font-size:24px}#pause .sliders{grid-area:2/1/5/2}#pause .chk{font-size:14.5px;line-height:1.2}#pause .chk input{flex:none}#pause #pcls,#pause .row{min-height:48px;margin-top:4px}#pause .row{flex-wrap:nowrap}#pause .row .big{font-size:18px}
+ /* Room: the choices for the match and the buttons share a row */
+ #lobby .panel{width:100%;grid-template-columns:minmax(0,1fr) auto;gap:6px 12px}#lobby .panel>:not(.opts,.row){grid-column:1/-1}#lobby .note{font-size:13px}#lobby .opts,#lobby .row{flex-wrap:nowrap}#lobby .opts{justify-content:flex-start}#lobby .seg button{padding:4px 9px;min-height:34px}#lobby select{min-width:0;flex:0 1 170px}#lobby .row .big{font-size:18px}
+ /* Scores: narrower numbers, wider names */
+ #board th:nth-child(n+2){width:55px;font-size:10.5px;padding-inline:2px}td .pl{min-height:25px;padding:0;gap:8px}
+ /* Classes */
+ #cls .note{display:none}#clsarms .arm{grid-template-columns:62px minmax(0,1fr);gap:7px;padding:4px 7px 4px 4px}#clsarms .arm img{width:62px}#clsarms .arm b{font-size:14px}
+}
+@media(max-height:430px) and (orientation:landscape) and (max-width:900px){.cls{padding:8px}.clstop{gap:5px}.clstop b,.elite .clstop>b:not(.pts){font-size:14px}.clstop .clsi{font-size:19px}#clsgrid{gap:7px}#mcls img{display:none}#mcls{padding:4px 11px;gap:8px}}
+/* The smallest phones */
+@media(max-height:430px) and (orientation:landscape) and (max-width:760px){.deploying .sc{width:56px}#deploy #dtop .pts{font-size:13px;margin-right:98px}#deploy #dtop h2{font-size:16px}#deploy #dcls button{font-size:11px;padding-inline:1px}#lobby .note{display:none}#lobby .seg button{padding:4px 7px;font-size:13px}#lobby #invite{font-size:14px;padding:6px 10px}#lobby .row button{padding-inline:12px}}
+/* Upright, narrow phones: whole class names */
+@media(orientation:portrait) and (max-width:480px){#dcls{gap:4px}#dcls button{font-size:9.8px;padding-inline:1px}}

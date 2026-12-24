@@ -21,7 +21,7 @@ export class Deploy {
   private at = -1; private chosen = false; private shown = ''; private sec = -1; private by = '';
 
   constructor() { $('dgo').onclick = () => this.go(); }
-  setMap(m: GameMap) { this.map = m; drawMap($<HTMLCanvasElement>('dplan'), m); $('dmap').style.setProperty('--w', String(m.w / m.h)); }
+  setMap(m: GameMap) { this.map = m; drawMap($<HTMLCanvasElement>('dplan'), m); $('deploy').style.setProperty('--w', String(m.w / m.h)); }
   /** Who knocked the player out, for the line under the heading. */
   outBy(name: string) { this.by = name; }
   close() { this.open = false; $('deploy').hidden = true; document.body.classList.remove('deploying'); }
@@ -33,7 +33,7 @@ export class Deploy {
   frame(s: Snap, you: number) {
     const ready = s.ph === 'ready', me = s.me, dead = s.ph === 'live' && !(s.f[you][8] & FLAG.alive), on = ready || (dead && me.wait < RESPAWN_TIME - LOOK_BACK);
     if (on !== this.open) {
-      this.open = on; $('deploy').hidden = !on; document.body.classList.toggle('deploying', on);
+      this.open = on; $('deploy').hidden = !on; $('deploy').classList.toggle('ready', ready); document.body.classList.toggle('deploying', on);
       if (on) { this.want = null; this.went = false; this.chosen = false; this.shown = ''; this.sec = -1; this.you = you; document.exitPointerLock?.(); }
     }
     if (!on) return;
