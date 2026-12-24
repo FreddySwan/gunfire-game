@@ -16,12 +16,15 @@ let onShare: ((share: number) => void) | null = null; const tally = { got: 0, al
 export const watchLoading = (f: (share: number) => void) => { onShare = f; };
 /** Unpacks a gzipped file. */
 export async function unpack(url: string) {
+  // The offline page carries its files inside itself, and pages that embed it may not allow fetching those
+  if (url.startsWith('data:')) return open(Uint8Array.from(atob(url.slice(url.indexOf(',') + 1)), (c) => c.charCodeAt(0)));
   const r = await fetch(url); if (!r.ok || !r.body) throw new Error(`${url}: ${r.status}`);
   const parts: Uint8Array<ArrayBuffer>[] = [], from = r.body.getReader(); tally.all += +(r.headers.get('content-length') ?? 0);
   for (let q = await from.read(); !q.done; q = await from.read()) { parts.push(q.value); tally.got += q.value.length; if (tally.all) onShare?.(Math.min(1, tally.got / tally.all)); }
-  const raw = await new Blob(parts).arrayBuffer(), b = new Uint8Array(raw); if (b[0] !== 0x1f || b[1] !== 0x8b) return raw;
-  return new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+  return open(new Uint8Array(await new Blob(parts).arrayBuffer()));
 }
+/** Some servers unpack such files on the way already. */
+const open = (b: Uint8Array<ArrayBuffer>): Promise<ArrayBuffer> | ArrayBuffer => (b[0] !== 0x1f || b[1] !== 0x8b ? b.buffer : new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
 
 /** Corners of one model: place in metres, normal, picture position, and `mat`: surface, metal, light that reaches it, glow. `tint` is a colour times 100 and dirt. */
 export interface Shape { position: Float32Array; normal: Int8Array; uv: Float32Array; mat: Uint8Array; tint: Uint8Array; index: Uint16Array | Uint32Array;
