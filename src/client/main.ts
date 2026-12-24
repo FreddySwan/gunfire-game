@@ -39,6 +39,7 @@ import { strideOf } from './gait.ts';
 import { lookForUpdate, outdated, version } from './fresh.ts';
 import { onlineLink, soloLink, type Link } from './net.ts';
 import { drawMe, drawProfile, hideLevelUp, myPerson, openCard, setupProfile } from './profile.ts';
+import { Preview } from './preview.ts';
 import { did, drawMissionCount, drawProgress, matchStart, setupProgress } from './progress.ts';
 import { fell, inMatch, watchCard } from './rescue.ts';
 import { ease } from './rig.ts';
@@ -47,6 +48,7 @@ import { heft } from './sway.ts';
 import { drawWallet, setupVault, showReward } from './vault.ts';
 import { SEATED } from './anim.ts';
 import { Gadgets } from './skills.ts';
+import { Turn, hold } from './turn.ts';
 import { FighterView, STAND, Stage, Thumbs, makeRenderer, type Pose } from './view.ts';
 import { beginBots, doAct, endBots, myGear, owned, setWallet, wallet } from './wallet.ts';
 
@@ -468,9 +470,11 @@ let lastAim: ReturnType<typeof aim> | null = null;
 const CAST_LOOKS: Look[] = [[0, 0, 0, 0], [2, 0, 0, 0], [4, 2, 1, 4], [1, 5, 3, 7]];
 const cast = [[-1.4, -0.6, 0, 0, 2, -0.35], [0.5, -1, 1, 1, 6, 0.3], [-3, -2.3, 0, 1, 3, -0.6], [2.3, -2.2, 1, 0, 5, 0.55]].map(([x, z, role, v, weapon, turn]) => ({ v: new FighterView(role as Role, CAST_LOOKS[role ? v + 1 : v ? 3 : 0], stage.blob), p: { x: STAND.x + x, y: 0, z: STAND.z + z, yaw: Math.PI + turn, pitch: 0, alive: true, ground: true, gold: false, weapon, calm: true } }));
 let castIn = false, dressing = false, dressSide: Role = 0, model: FighterView | null = null, modelKey = '';
+const spin = new Turn(matchMedia('(prefers-reduced-motion:reduce)').matches); hold($('wardrobe'), spin);
 function undress() { model?.dispose(); model = null; modelKey = ''; for (const c of cast) c.v.group.visible = true; }
 function menuScene(t: number, dt: number) {
   stage.hurt = stage.grey = 0;
+  if (preview.frame(dt)) return;
   // These screens cover everything, so drawing the scene behind them would only cost battery.
   if (covered) return;
   if (!castIn) { castIn = true; map = MAPS[0]; stage.setMap(map); hud.setMap(map); stage.shake = 0; for (const c of cast) stage.scene.add(c.v.group); }
@@ -478,7 +482,8 @@ function menuScene(t: number, dt: number) {
     const gear = myGear(), key = `${dressSide}${settings.look}${gear}`;
     if (key !== modelKey) { undress(); modelKey = key; model = new FighterView(dressSide, dress(settings.look, gear), stage.blob, gear); stage.scene.add(model.group); }
     for (const c of cast) c.v.group.visible = false;
-    model!.update({ x: STAND.x, y: 0, z: STAND.z, yaw: Math.PI + Math.sin(t * 0.7) * 0.9, pitch: 0, alive: true, ground: true, gold: false, weapon: dressSide ? 9 : 7, calm: true }, dt);
+    model!.update({ x: STAND.x, y: 0, z: STAND.z, yaw: Math.PI, pitch: 0, alive: true, ground: true, gold: false, weapon: dressSide ? 9 : 7, calm: true }, dt);
+    spin.update(dt); model!.group.rotation.y = spin.angle;
     stage.items([], [], [], [], dt); stage.mirror(); stage.render(false, dt); return;
   }
   if (model) undress();
@@ -491,7 +496,7 @@ function menuScene(t: number, dt: number) {
 function show(id: string) { hideClasses(); for (const s of ['menu', 'lobby', 'board', 'pause', 'help', 'arsenal', 'wardrobe', 'account', 'inventory', 'shop', 'casev', 'profile', 'progress']) $(s).hidden = s !== id; if (id !== 'menu') $('err').textContent = ''; covered = ['inventory', 'shop', 'casev', 'profile', 'progress'].includes(id); }
 let covered = false;
 function startPlay() { stage.warm(); inMatch(true, map.name, LITE);
-  dressing = false; undress(); $('detail').hidden = true;
+  dressing = false; undress(); $('detail').hidden = true; preview.close();
   WEAPONS.forEach((_, i) => { thumbs.gun(i); thumbs.gun(i, hud.skinOf(i)); thumbs.gun(i, -1); }); thumbs.rest();
   playing = true; snap = null; snaps = []; offset = -Infinity; late = 0.02; paying = false; hud.ping(0); pending = []; seq = 0; acc = 0; minutes = 0; wasAlive = true; lastAim = null; gap = 4; watching = input.watching = false; eyes = -1; steady.drop(); crossWas = ''; dropViews();
   for (const c of cast) stage.scene.remove(c.v.group); castIn = false;
@@ -566,7 +571,7 @@ function outfit() {
   $('opts').replaceChildren(row('Headgear', stepper(1, LOOK.hat, 'Headgear', 'hat')), row('Face', stepper(2, LOOK.face, 'Face', 'face')), row('Suit', stepper(-1, ['Work clothes'], 'Suit', 'suit')), row('Skin', swatches(0, LOOK.skin, 'Skin')), row('Details', swatches(3, LOOK.accent, 'Details')));
 }
 settings.look = cleanLook(settings.look);
-$('dress').onclick = () => { dressing = true; outfit(); show('wardrobe'); }; $('dressx').onclick = () => { dressing = false; drawMe(); show('menu'); login?.saveLook(); };
+$('dress').onclick = () => { dressing = true; spin.reset({ yaw: 0, pitch: 0, zoom: 1, low: 0, high: 0, near: 1 }); outfit(); show('wardrobe'); }; $('dressx').onclick = () => { dressing = false; drawMe(); show('menu'); login?.saveLook(); };
 $('mix').onclick = () => { settings.look = lookSize.map((n) => Math.floor(Math.random() * n)) as Look; saveSettings(); outfit(); };
 const login = __SOLO__ ? null : setupAccount(() => nameBox.value.trim(), () => settings.look, (m) => {
   setWallet(m.profile ? readProfile(m.profile) : null, m.day);
@@ -600,8 +605,8 @@ for (const k of ['pointerup', 'keydown']) addEventListener(k, () => audio.wake()
 for (const k of ['touchmove', 'gesturestart', 'dblclick']) document.addEventListener(k, (e) => { if (!(e.target as HTMLElement).closest?.('.screen')) e.preventDefault(); }, { passive: false });
 
 watchCard(renderer.domElement);
-const thumbs = hud.thumbs = new Thumbs(stage.renderer); hud.skinOf = (w) => myGear()[3 + w];
-setupClasses(thumbs, (i, arm) => { if (playing) link?.send({ t: 'class', i, arm }); }, () => playing); setupVault(thumbs, show); setupProgress(thumbs, show); setupProfile(thumbs, () => thumbs.face(dress(settings.look, myGear()), settings.side), show); wallet.changed = () => { drawWallet(); drawMe(); drawMissionCount(); if (!$('progress').hidden) drawProgress(); };
+const thumbs = hud.thumbs = new Thumbs(stage.renderer); hud.skinOf = (w) => myGear()[3 + w]; const preview = new Preview(stage, thumbs);
+setupClasses(thumbs, (i, arm) => { if (playing) link?.send({ t: 'class', i, arm }); }, () => playing); setupVault(thumbs, preview, show); setupProgress(thumbs, show); setupProfile(thumbs, () => thumbs.face(dress(settings.look, myGear()), settings.side), show); wallet.changed = () => { drawWallet(); drawMe(); drawMissionCount(); if (!$('progress').hidden) drawProgress(); };
 for (const b of document.querySelectorAll<HTMLElement>('.gate button')) b.onclick = () => login?.open();
 
 function fillMaps() {
