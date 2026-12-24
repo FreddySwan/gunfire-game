@@ -6,16 +6,32 @@ export type P3 = [number, number, number];
 /** A surface: name, metres until it repeats, shade, metal, glow. */
 export interface Look { s: string; size?: number; c?: P3; metal?: number; glow?: number }
 
+/** Numbers in a row that take as little memory as they will on the graphics card. Plain arrays need several times more, and a large map has millions of them. */
+class Row<T extends Float32Array | Int8Array | Uint8Array | Uint32Array> {
+  length = 0;
+  constructor(private a: T) {}
+  push(...v: number[]) {
+    const n = this.length + v.length; if (n > this.a.length) { const b = new (this.a.constructor as new (n: number) => T)(Math.max(n, this.a.length * 2)); b.set(this.a); this.a = b; }
+    for (let i = 0; i < v.length; i++) this.a[this.length + i] = v[i]; this.length = n;
+  }
+  /** Exactly what was put in. The row is empty afterwards. */
+  take(): T { const q = this.a.slice(0, this.length) as T; this.a = this.a.slice(0, 0) as T; this.length = 0; return q; }
+}
+/** Forgets the numbers of a shape once the graphics card has them. For shapes that never change and are never measured again. */
+export function sent(g: THREE.BufferGeometry) {
+  g.boundingSphere ?? g.computeBoundingSphere(); for (const a of [...Object.values(g.attributes), g.index]) if (a) (a as THREE.BufferAttribute).onUpload(function (this: THREE.BufferAttribute) { this.array = new (this.array.constructor as new (n: number) => THREE.TypedArray)(0); }); return g;
+}
+
 export class Soup {
-  private pos: number[] = []; private nor: number[] = []; private uv: number[] = []; private mat: number[] = []; private tint: number[] = []; private ix: number[] = [];
+  private pos = new Row(new Float32Array(192)); private nor = new Row(new Int8Array(256)); private uv = new Row(new Float32Array(128)); private mat = new Row(new Uint8Array(256)); private tint = new Row(new Uint8Array(256)); private ix = new Row(new Uint32Array(96));
   constructor(private s: Surfaces) {}
   get empty() { return !this.ix.length; }
   /** Four corners against the clock as seen from outside, their places in the picture in metres, light 0..1 and dirt 0..1. */
   quad(p: P3[], n: P3, st: [number, number][], look: Look, ao: number[] = [1, 1, 1, 1], dirt: number[] = [0, 0, 0, 0]) {
     const at = this.pos.length / 3, k = 1 / (look.size ?? 2), c = look.c ?? [1, 1, 1], lay = this.s.layer(look.s);
     for (let i = 0; i < 4; i++) {
-      this.pos.push(...p[i]); this.nor.push(n[0] * 127, n[1] * 127, n[2] * 127, 0); this.uv.push(st[i][0] * k, st[i][1] * k); this.mat.push(lay, (look.metal ?? 0) * 255, ao[i] * 255, (look.glow ?? 0) * 255);
-      this.tint.push(Math.min(255, c[0] * 100), Math.min(255, c[1] * 100), Math.min(255, c[2] * 100), dirt[i] * 255);
+      this.pos.push(...p[i]); this.nor.push(n[0] * 127, n[1] * 127, n[2] * 127, 0); this.uv.push(st[i][0] * k, st[i][1] * k); this.mat.push(lay, Math.round((look.metal ?? 0) * 255), Math.round(ao[i] * 255), Math.round((look.glow ?? 0) * 255));
+      this.tint.push(Math.round(Math.min(255, c[0] * 100)), Math.round(Math.min(255, c[1] * 100)), Math.round(Math.min(255, c[2] * 100)), Math.round(dirt[i] * 255));
     }
     if (ao[0] + ao[2] > ao[1] + ao[3]) this.ix.push(at, at + 1, at + 2, at, at + 2, at + 3); else this.ix.push(at + 1, at + 2, at + 3, at + 1, at + 3, at);
   }
@@ -32,18 +48,18 @@ export class Soup {
     const A = new THREE.Vector3(...a), d = new THREE.Vector3(...b).sub(A), l = d.length(); d.normalize(); const u = new THREE.Vector3(Math.abs(d.y) > 0.9 ? 1 : 0, Math.abs(d.y) > 0.9 ? 0 : 1, 0).cross(d).normalize(), v = d.clone().cross(u), at = this.pos.length / 3, k = 1 / (look.size ?? 2), c = look.c ?? [1, 1, 1], lay = this.s.layer(look.s);
     for (let i = 0; i <= seg; i++) for (const e of [0, 1]) {
       const t = (i / seg) * Math.PI * 2, n = u.clone().multiplyScalar(Math.cos(t)).addScaledVector(v, Math.sin(t)); this.pos.push(A.x + d.x * l * e + n.x * r, A.y + d.y * l * e + n.y * r, A.z + d.z * l * e + n.z * r); this.nor.push(n.x * 127, n.y * 127, n.z * 127, 0);
-      this.uv.push((i / seg) * 6.283 * r * k, -l * e * k); this.mat.push(lay, (look.metal ?? 0) * 255, ao * 255, (look.glow ?? 0) * 255); this.tint.push(c[0] * 100, c[1] * 100, c[2] * 100, 0);
+      this.uv.push((i / seg) * 6.283 * r * k, -l * e * k); this.mat.push(lay, Math.round((look.metal ?? 0) * 255), Math.round(ao * 255), Math.round((look.glow ?? 0) * 255)); this.tint.push(Math.round(c[0] * 100), Math.round(c[1] * 100), Math.round(c[2] * 100), 0);
     }
     for (let i = 0; i < seg; i++) { const q = at + i * 2; this.ix.push(q, q + 2, q + 1, q + 1, q + 2, q + 3); }
   }
   /** Any triangles: corners as x, y, z. */
   tris(pos: number[], nor: number[], uv: number[], look: Look, ao = 1) {
     const at = this.pos.length / 3, n = pos.length / 3, c = look.c ?? [1, 1, 1], lay = this.s.layer(look.s), k = 1 / (look.size ?? 2);
-    for (let i = 0; i < n; i++) { this.pos.push(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]); this.nor.push(nor[i * 3] * 127, nor[i * 3 + 1] * 127, nor[i * 3 + 2] * 127, 0); this.uv.push(uv[i * 2] * k, uv[i * 2 + 1] * k); this.mat.push(lay, (look.metal ?? 0) * 255, ao * 255, 0); this.tint.push(c[0] * 100, c[1] * 100, c[2] * 100, 0); this.ix.push(at + i); }
+    for (let i = 0; i < n; i++) { this.pos.push(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]); this.nor.push(nor[i * 3] * 127, nor[i * 3 + 1] * 127, nor[i * 3 + 2] * 127, 0); this.uv.push(uv[i * 2] * k, uv[i * 2 + 1] * k); this.mat.push(lay, Math.round((look.metal ?? 0) * 255), Math.round(ao * 255), 0); this.tint.push(Math.round(c[0] * 100), Math.round(c[1] * 100), Math.round(c[2] * 100), 0); this.ix.push(at + i); }
   }
   geo() {
-    const g = new THREE.BufferGeometry(), n = this.pos.length / 3; g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(new Int8Array(this.nor), 4, true)); g.setAttribute('uv', new THREE.Float32BufferAttribute(this.uv, 2));
-    g.setAttribute('mat', new THREE.BufferAttribute(new Uint8Array(this.mat.map(Math.round)), 4)); g.setAttribute('tint', new THREE.BufferAttribute(new Uint8Array(this.tint.map(Math.round)), 4)); g.setIndex(n > 65535 ? new THREE.Uint32BufferAttribute(this.ix, 1) : new THREE.Uint16BufferAttribute(this.ix, 1)); g.computeBoundingSphere(); return g;
+    const g = new THREE.BufferGeometry(), n = this.pos.length / 3; g.setAttribute('position', new THREE.BufferAttribute(this.pos.take(), 3)); g.setAttribute('normal', new THREE.BufferAttribute(this.nor.take(), 4, true)); g.setAttribute('uv', new THREE.BufferAttribute(this.uv.take(), 2));
+    const ix = this.ix.take(); g.setAttribute('mat', new THREE.BufferAttribute(this.mat.take(), 4)); g.setAttribute('tint', new THREE.BufferAttribute(this.tint.take(), 4)); g.setIndex(new THREE.BufferAttribute(n > 65535 ? ix : new Uint16Array(ix), 1)); return sent(g);
   }
 }
 /** One soup per square of the map, so that whatever is behind the camera is not drawn. */

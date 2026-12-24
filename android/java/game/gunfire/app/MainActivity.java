@@ -14,6 +14,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
+import android.webkit.RenderProcessGoneDetail;
 import android.webkit.ValueCallback;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
@@ -35,7 +36,7 @@ public final class MainActivity extends Activity {
   /** After this long in the background the app looks for a new version of the game. */
   private static final long AWAY = 10 * 60 * 1000;
 
-  private long left;
+  private long left, gone;
   private WebView web; private GameFiles files; private String origin, host;
 
   @Override protected void onCreate(Bundle state) {
@@ -46,7 +47,11 @@ public final class MainActivity extends Activity {
     setVolumeControlStream(AudioManager.STREAM_MUSIC);
     useCutout();
     if ((getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0) WebView.setWebContentsDebuggingEnabled(true);
+    open();
+  }
 
+  /** Puts a fresh page on the screen. */
+  private void open() {
     web = new WebView(this); web.setBackgroundColor(Color.rgb(32, 37, 26)); web.setOverScrollMode(View.OVER_SCROLL_NEVER);
     web.setVerticalScrollBarEnabled(false); web.setHorizontalScrollBarEnabled(false); web.setHapticFeedbackEnabled(false);
     WebSettings s = web.getSettings();
@@ -109,6 +114,18 @@ public final class MainActivity extends Activity {
   }
 
   private final class Client extends WebViewClient {
+    /**
+     * Android ended the part of the WebView that draws, usually because memory ran out. Without this the whole app would close.
+     * The page starts again and notices by itself that a match broke off. Twice within half a minute is a sign that it will not work.
+     * Android 8 added this method. The build knows older classes only, so there is no Override, and android/stubs holds the missing type.
+     */
+    public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) {
+      if (v != web || isDestroyed()) return true;
+      ((ViewGroup) v.getParent()).removeView(v); v.destroy();
+      long now = SystemClock.elapsedRealtime(); boolean again = gone > 0 && now - gone < 30000; gone = now;
+      open(); if (again) finish(); return true;
+    }
+
     private boolean ours(WebResourceRequest r) { return "https".equals(r.getUrl().getScheme()) && host.equals(r.getUrl().getHost()); }
 
     @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {

@@ -53,6 +53,8 @@ const blobTex = () => {
 /** The glow and the smoothing of edges cost phones a lot, and their pixels are tiny. */
 /** Middle of the menu's picture, on the first map. */
 export const STAND = { x: 67, z: 107 };
+/** Made before anything else, because pictures go straight to the graphics card. */
+export const makeRenderer = (canvas: HTMLCanvasElement) => new THREE.WebGLRenderer({ canvas, antialias: !LITE && !settings.fancy, stencil: true, powerPreference: 'high-performance' });
 export class Stage {
   renderer: THREE.WebGLRenderer; scene = new THREE.Scene(); cam = new THREE.PerspectiveCamera(70, 1, 0.08, 900); fx: Fx;
   hands = new THREE.Scene(); handCam = new THREE.PerspectiveCamera(58, 1, 0.02, 10); private handRoot = new THREE.Group(); private handKey = ''; private handGun: Gun | null = null; private arms: Arms | null = null; private sway = new Sway(); /** Counts up while a weapon is brought into view. */ private drawn = 1; private aimed = 0; private boxes: THREE.Mesh[] = [];
@@ -68,9 +70,8 @@ export class Stage {
   /** Muzzle flash on the player's own weapon. */
   private flare: THREE.PointLight | null = null;
 
-  constructor(canvas: HTMLCanvasElement) {
-    const lite = LITE, fancy = !lite && settings.fancy;
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: !lite && !fancy, stencil: true, powerPreference: 'high-performance' });
+  constructor(renderer: THREE.WebGLRenderer) {
+    const lite = LITE, fancy = !lite && settings.fancy; this.renderer = renderer;
     if (fancy && Post.can(this.renderer)) this.post = new Post(this.renderer, TOUCH ? 2 : 4);
     // The same curve as in Post, for pictures drawn straight to the screen.
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping; this.renderer.toneMappingExposure = lite ? 0.95 : 0.78; shineBright(!!this.post);
@@ -93,7 +94,7 @@ export class Stage {
         if ((o as THREE.DirectionalLight).isDirectionalLight) (o as THREE.DirectionalLight).dispose();
       });
     }
-    const { group, fog, cover, sun, sky, details, props, surfaces } = buildLevel(m, this.renderer); this.map = m; this.props = props; this.surfaces = surfaces; this.sunLight = sun; this.sky = sky; this.details = details; this.shadowsAt(m.w, m.h, true); this.cover = cover; cover.sync(m); this.level = group; if (this.fx) { this.fx.map = m; this.fx.clean(); }
+    const { group, fog, cover, sun, sky, details, props, surfaces } = buildLevel(m); this.map = m; this.props = props; this.surfaces = surfaces; this.sunLight = sun; this.sky = sky; this.details = details; this.shadowsAt(m.w, m.h, true); this.cover = cover; cover.sync(m); this.level = group; if (this.fx) { this.fx.map = m; this.fx.clean(); }
     this.boxes = m.ammoSpots.map(([x, z], i) => { const b = thing('ammo'); b.position.set(x, m.floorAt(x, z), z); b.rotation.y = i * 1.3; group.add(b); return b; }); this.scene.add(group);
     this.renderer.shadowMap.needsUpdate = true; this.cold = true; [this.fog.near, this.fog.far] = THEMES[m.id].haze; this.fog.color.set(fog); this.flags?.plant(m); this.dress();
   }
@@ -132,7 +133,7 @@ export class Stage {
   /** Shows which crates and barrels still stand. */
   breakage() { if (!this.cover.sync(this.map)) return false; this.renderer.shadowMap.needsUpdate = true; return true; }
   resize() {
-    const w = innerWidth, h = innerHeight; this.renderer.setPixelRatio(Math.min(devicePixelRatio, LITE ? 1 : this.post && TOUCH ? 1.6 : 2) * this.ratio); this.renderer.setSize(w, h, false); const px = this.renderer.getDrawingBufferSize(new THREE.Vector2()); this.post?.size(px.x, px.y);
+    const w = innerWidth, h = innerHeight; this.renderer.setPixelRatio(Math.min(devicePixelRatio, LITE ? 1 : TOUCH ? 1.6 : 2) * this.ratio); this.renderer.setSize(w, h, false); const px = this.renderer.getDrawingBufferSize(new THREE.Vector2()); this.post?.size(px.x, px.y);
     this.cam.aspect = this.handCam.aspect = w / h; this.handCam.fov = w < h ? 74 : 58; this.cam.updateProjectionMatrix(); this.handCam.updateProjectionMatrix();
   }
   /** Makes the picture simpler on phones that cannot hold a smooth frame rate: first a little less sharp, then without the effects, then less sharp again. */
@@ -140,9 +141,9 @@ export class Stage {
     if (++this.frames <= 0) return; if (dt > 1 / 48) this.slow++;
     if (this.frames < 90) return;
     const share = this.slow / this.frames; this.frames = this.slow = 0; this.good = share < 0.04 ? this.good + 1 : 0;
-    if (share > 0.35 && this.post && this.ratio < 0.8) {
+    if (share > 0.35 && this.post && !this.post.lean && this.ratio < 0.8) {
       // Remembered, so the next visit starts at the right level.
-      this.post.dispose(); this.post = null; shineBright(false); this.fx.light?.removeFromParent(); this.fx.light = null; settings.fancy = false; saveSettings(); this.ratio = 0.88; this.resize(); this.cold = this.coldHands = true;
+      this.post.simplify(); settings.fancy = false; saveSettings(); this.ratio = 0.88; this.resize();
     } else if (share > 0.35 && this.ratio > 0.5) { this.ratio = Math.max(0.5, this.ratio - 0.12); this.tries++; this.resize(); }
     // Sharpen again after a long smooth stretch, for example once a hot phone has cooled down.
     else if (this.good > 12 * this.tries && this.ratio < 1) { this.ratio = Math.min(1, this.ratio + 0.12); this.good = 0; this.resize(); }

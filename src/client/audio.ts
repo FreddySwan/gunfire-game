@@ -1,6 +1,7 @@
 // Plays the sound effects. They are cut from recordings by tools/audio/effects.py into one file.
 import url from './assets/sound/effects.mp3?url';
 import table from './assets/sound/effects.json';
+import { TOUCH } from './look.ts';
 import { bank, type Bank, type Table } from './sound.ts';
 
 let ctx: AudioContext | null = null, master: GainNode;
@@ -14,7 +15,8 @@ export const onWake = (f: () => void) => { woken = f; };
 let takes: Bank | null = null, coming = false;
 function load() {
   if (takes || coming) return; coming = true;
-  bank(url, 44100).then((q) => { takes = q; }, (e) => console.warn('No sound effects yet', e)).finally(() => { coming = false; });
+  // Two minutes of sounds take 44 MB at full quality, too much for a phone.
+  bank(url, TOUCH ? 32000 : 44100, TOUCH).then((q) => { takes = q; }, (e) => console.warn('No sound effects yet', e)).finally(() => { coming = false; });
 }
 // Ready before the first touch. If this fails, the next touch tries again.
 if (typeof OfflineAudioContext !== 'undefined') load();

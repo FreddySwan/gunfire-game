@@ -8,7 +8,7 @@ import { Surfaces, readPack, skyPicture, type Pack } from './kit.ts';
 import { LITE, SUN, TOUCH } from './look.ts';
 import { AMBER, INK } from './palette.ts';
 import { Props } from './props.ts';
-import { Grid, type Look, type P3 } from './soup.ts';
+import { Grid, sent, type Look, type P3 } from './soup.ts';
 import { NOISE, groundMaterial, surfaceMaterial, type Floor } from './surface.ts';
 import { container, plots, rnd, town, type Style, type Thing } from './town.ts';
 
@@ -172,9 +172,9 @@ function fences(map: GameMap, kind: Theme['kind'], S: Grid, things: Thing[]) {
   }
 }
 
-export function buildLevel(map: GameMap, renderer: THREE.WebGLRenderer) {
+export function buildLevel(map: GameMap) {
   const scene = new THREE.Group(), theme = THEMES[map.id], { w: W, h: H } = map, { style, floor } = theme; aimSun(map.id);
-  const used = [...style.walls, style.trim, style.base, style.roof].map((l) => l.s), S = new Surfaces([floor.base[0], floor.dirt[0], floor.slab[0], theme.land[0], ...used, 'weathered_planks', 'worn_corrugated_iron', 'container_side', 'rusty_painted_metal', ...(theme.hills ? ['rock_face'] : []), ...kit.surfaces], renderer);
+  const used = [...style.walls, style.trim, style.base, style.roof].map((l) => l.s), S = new Surfaces([floor.base[0], floor.dirt[0], floor.slab[0], theme.land[0], ...used, 'weathered_planks', 'worn_corrugated_iron', 'container_side', 'rusty_painted_metal', ...(theme.hills ? ['rock_face'] : []), ...kit.surfaces]);
   const mat = surfaceMaterial(S, { snow: style.snow ? 1 : 0 }), big = new Grid(S, 13 * CELL), small = new Grid(S, 13 * CELL), things: Thing[] = [], houses = plots(map, style);
   town(map, style, houses, big, small, things); theme.extra?.(map, big, small, things); fences(map, theme.kind, small, things);
 
@@ -190,8 +190,8 @@ export function buildLevel(map: GameMap, renderer: THREE.WebGLRenderer) {
     }
   }
   function flat(i0: number, j0: number, i1: number, j1: number, y: number) { const k = at.length / 3; at.push(i0 * CELL, y, j1 * CELL, i1 * CELL, y, j1 * CELL, i1 * CELL, y, j0 * CELL, i0 * CELL, y, j0 * CELL); ix.push(k, k + 1, k + 2, k, k + 2, k + 3); }
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(at, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(at.map((_, i) => (i % 3 === 1 ? 1 : 0)), 3)); g.setIndex(ix); const earth = new THREE.Mesh(g, ground); earth.receiveShadow = true; earth.matrixAutoUpdate = false; scene.add(earth);
-  const rim = new THREE.Mesh(land(map, theme, S), surfaceMaterial(S)); rim.matrixAutoUpdate = false; scene.add(rim);
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(at, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(at.map((_, i) => (i % 3 === 1 ? 1 : 0)), 3)); g.setIndex(ix); const earth = new THREE.Mesh(sent(g), ground); earth.receiveShadow = true; earth.matrixAutoUpdate = false; scene.add(earth);
+  const rim = new THREE.Mesh(sent(land(map, theme, S)), surfaceMaterial(S)); rim.matrixAutoUpdate = false; scene.add(rim);
 
   // Slippery ice
   for (const [i, j, w, h] of map.ice) { const ice = new THREE.Mesh(new THREE.PlaneGeometry(w * CELL, h * CELL), LITE ? new THREE.MeshPhongMaterial({ color: '#8fb4c4', shininess: 160, transparent: true, opacity: 0.8, polygonOffset: true, polygonOffsetFactor: -1 }) : iceMaterial()); ice.rotation.x = -Math.PI / 2; ice.position.set((i + w / 2) * CELL, 0.015, (j + h / 2) * CELL); ice.receiveShadow = true; scene.add(ice); }
@@ -208,6 +208,8 @@ export function buildLevel(map: GameMap, renderer: THREE.WebGLRenderer) {
   const sun = new THREE.DirectionalLight(warm, power * (LITE ? 0.8 : 1)); sun.castShadow = true; const span = TOUCH ? 42 : 60, res = TOUCH ? 2048 : 4096; sun.shadow.mapSize.set(res, res);
   // The shadows cover the surroundings of the player and move along, see Stage.shadowsAt.
   Object.assign(sun.shadow.camera, { left: -span, right: span, top: span, bottom: -span, near: 1, far: 150 }); sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.035; sun.shadow.radius = 2; scene.add(sun, sun.target);
+  // The library would take 8 bytes for every point of the shadows. Half of that is a colour nobody reads, and 16 bits of depth are 2 mm here.
+  const dark = sun.shadow.map = new THREE.WebGLRenderTarget(res, res, { format: THREE.RedFormat, generateMipmaps: false, depthTexture: new THREE.DepthTexture(res, res, THREE.UnsignedShortType) }), depth = dark.depthTexture!; depth.compareFunction = THREE.LessEqualCompare; depth.minFilter = depth.magFilter = THREE.LinearFilter; sun.shadow.camera.updateProjectionMatrix();
   const sky = new THREE.Mesh(new THREE.SphereGeometry(800, 32, 20), skyMaterial(map.id)); sky.renderOrder = -1; sky.frustumCulled = false; scene.add(sky);
   return { group: scene, fog: theme.fog, cover, theme, sun, sky, details, props, surfaces: S };
 }

@@ -46,18 +46,22 @@ export class Post {
     this.quad.frustumCulled = false; this.scene.add(this.quad);
   }
   get target() { return this.main; }
-  size(w: number, h: number) { this.main.setSize(w, h); this.down.forEach((d, i) => d.setSize(Math.max(2, w >> (i + 2)), Math.max(2, h >> (i + 2)))); this.rays.setSize(Math.max(2, w >> 2), Math.max(2, h >> 2)); }
+  /** Without glow, sun rays and smooth edges, for phones that are too slow. The picture still goes through here: drawing straight to the screen needs other shaders for everything, and building those during a match freezes a phone for seconds. */
+  lean = false;
+  simplify() { this.lean = true; const { width, height } = this.main; this.main.dispose(); this.main.samples = 0; this.main.setSize(width, height); for (const t of [this.rays, ...this.down]) { t.setSize(2, 2); this.r.setRenderTarget(t); this.r.clear(); } this.r.setRenderTarget(null); }
+  size(w: number, h: number) { this.main.setSize(w, h); if (this.lean) return; this.down.forEach((d, i) => d.setSize(Math.max(2, w >> (i + 2)), Math.max(2, h >> (i + 2)))); this.rays.setSize(Math.max(2, w >> 2), Math.max(2, h >> 2)); }
   tint(sun: THREE.Color) { (this.last.uniforms.glare.value as THREE.Color).copy(sun).lerp(new THREE.Color('#fff'), 0.35); }
   private run(m: THREE.ShaderMaterial, to: THREE.WebGLRenderTarget | null) { this.quad.material = m; this.r.setRenderTarget(to); this.r.render(this.scene, this.cam); }
 
   /** `sun` is where the sun is on the screen from 0 to 1, or null when it is behind. `hurt` and `grey` go from 0 to 1. */
   finish(sun: THREE.Vector2 | null, hurt: number, grey: number, time: number) {
-    const { bright, shrink, grow, beam, last, down, main } = this, d0 = down[0];
+    const { bright, shrink, grow, beam, last, down, main } = this, d0 = down[0]; let ray = 0;
+    if (!this.lean) {
     bright.uniforms.t.value = main.texture; bright.uniforms.px.value.set(1 / main.width, 1 / main.height); this.run(bright, d0);
-    let ray = 0;
     if (sun) { const off = Math.max(Math.abs(sun.x - 0.5), Math.abs(sun.y - 0.5)); ray = Math.max(0, Math.min(1, (0.85 - off) * 3)); if (ray > 0) { beam.uniforms.t.value = d0.texture; beam.uniforms.sun.value.copy(sun); beam.uniforms.aspect.value = main.width / main.height; this.run(beam, this.rays); } }
     for (let i = 1; i < STEPS; i++) { shrink.uniforms.t.value = down[i - 1].texture; shrink.uniforms.px.value.set(1 / down[i - 1].width, 1 / down[i - 1].height); this.run(shrink, down[i]); }
     for (let i = STEPS - 1; i > 0; i--) { grow.uniforms.t.value = down[i].texture; grow.uniforms.px.value.set(1 / down[i].width, 1 / down[i].height); this.run(grow, down[i - 1]); }
+    }
     const q = last.uniforms; q.t.value = main.texture; q.g.value = d0.texture; q.r.value = this.rays.texture; q.px.value.set(1 / main.width, 1 / main.height); q.ray.value = ray * 0.5; q.hurt.value = hurt; q.grey.value = grey; q.time.value = time % 61; this.run(last, null);
   }
   dispose() { for (const t of [this.main, this.rays, ...this.down]) t.dispose(); for (const m of [this.bright, this.shrink, this.grow, this.beam, this.last]) m.dispose(); }
