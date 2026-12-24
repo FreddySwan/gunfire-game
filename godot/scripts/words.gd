@@ -8,6 +8,7 @@ const UK := {
 	"40 and more: {n}% of the time": "40 і більше кадрів: {n}% часу", "cost {n}": "ціна {n}", "Weapon": "Зброя", "Where to come back": "Куди повернутися", "free": "безкоштовно", "Return in {n}": "Повернення через {n}",
 	"blast": "вибух", "sentry": "турель", "fire": "вогонь", "Armor": "Броня", "Enemies on the map for {n} s": "Ворогів видно ще {n} с", "Player": "Гравець", "Points": "Очки", "Help": "Допомога", "You": "Ти",
 	"Trial on Godot": "Версія на Godot", "Bots play for both sides, you against them": "Боти грають за обидві сторони", "m": "м", "Watching {n}": "Дивимося за: {n}", "Look around": "Огляд",
+	"Clothes": "Одяг", "Coins": "Монети", "At least 8 characters. There is no way to recover it yet, so write it down.": "Щонайменше 8 символів. Відновити пароль поки не можна, тож запиши його.",
 	"Create a room and send its code to your friends. Bots take the empty places.": "Створи кімнату й надішли друзям її код. Порожні місця займуть боти.", "Create a room": "Створити кімнату",
 	"Bots fill the empty spots, eight on each side.": "Порожні місця займуть боти, по вісім на кожному боці.", "Switch side": "Перейти сюди", "Copy the code": "Копіювати код",
 	"Play against bots": "Грати з ботами", "{n} points on the map": "точок на мапі: {n}", "Hold {s}": "Утримуй точку {s}", "The map could not be loaded. Check the connection": "Не вдалося завантажити мапу. Перевір зʼєднання", "Start": "Старт", "Skills": "Навички", "Knocked out {a}, was out {b} times": "Нокаутів: {a}, програно сутичок: {b}",

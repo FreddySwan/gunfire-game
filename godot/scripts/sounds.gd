@@ -1,5 +1,6 @@
 class_name Sounds extends Node3D
 ## Plays the sounds of the browser game. Loudness by distance is worked out here, the engine only adds left and right.
+## In a browser the page plays them itself, see web/shell.html.
 ## Follows src/client/audio.ts.
 
 ## Sounds that are heard from further away than nine metres.
@@ -10,6 +11,8 @@ const KIND := [0, 0, 1, 3, 2, 3, -1, 0, 2, 1, -1, -1, 2, 3, 0, -1, 1, 0, 3, -1, 
 const LOADS := [0, 1, 1, 3, 2, 3, 4, 4, 2, 1, 4, 1, 4, 4, 0, -1, 1, 1, 1, 2, 4, 0, 3, 3, 3, -1]
 const MELEE := 15
 const VOICES := 22
+## So many sounds of others start with one picture.
+const MOST := 4
 const NEAR := 9.0
 ## The engine plays the clips a little louder than a browser does.
 const ALL := 0.62
@@ -23,15 +26,25 @@ var _flat: Array[AudioStreamPlayer] = []
 var _next := 0
 var _flat_next := 0
 var _hit_at := 0
+## Sounds of others since the last picture: how loud, which clip, where.
+var _wish: Array = []
+## What is on the right of the listener.
+var right := Vector3.RIGHT
+var _page: JavaScriptObject
 
 
 func _init() -> void:
+	if OS.has_feature("web"):
+		_page = JavaScriptBridge.get_interface("gunfireSound")
 	var table: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://baked/sounds.json"))
 	for name: String in table:
 		var all := []
 		for n in int(table[name]):
-			all.append(load("res://baked/sound/%s_%d.wav" % [name, n]))
+			var clip := "%s_%d" % [name, n]
+			all.append(clip if _page else load("res://baked/sound/%s.wav" % clip))
 		_clips[name] = all
+	if _page:
+		return
 	for k in VOICES:
 		var p := AudioStreamPlayer3D.new()
 		p.attenuation_model = AudioStreamPlayer3D.ATTENUATION_DISABLED
@@ -45,7 +58,8 @@ func _init() -> void:
 		_flat.append(p)
 
 
-func _any(name: String) -> AudioStream:
+## The clip, or its name when the page plays it.
+func _any(name: String) -> Variant:
 	var clips: Array = _clips.get(name, [])
 	return clips[randi() % clips.size()] if clips else null
 
@@ -66,8 +80,11 @@ func own(name: String, loud := 0.9) -> void:
 	if name == "step":
 		name += ground
 		loud *= 0.38
-	var clip := _any(name)
+	var clip: Variant = _any(name)
 	if Prefs.effects <= 0.0 or not clip or _burst(name):
+		return
+	if _page:
+		_page.play(clip, loud * Prefs.effects * ALL, 0.0, randf_range(0.97, 1.03))
 		return
 	var p := _flat[_flat_next]
 	_flat_next = (_flat_next + 1) % _flat.size()
@@ -85,16 +102,28 @@ func at(name: String, place: Vector3, ear: Vector3, loud := 0.9, carry := 0.0) -
 	var v := loud / (1.0 + pow(place.distance_to(ear) / carry, 1.6))
 	if v < 0.02 or Prefs.effects <= 0.0 or _burst(name):
 		return
-	var clip := _any(name)
+	var clip: Variant = _any(name)
 	if not clip:
 		return
-	var p := _voices[_next]
-	_next = (_next + 1) % VOICES
-	p.stream = clip
-	p.volume_db = linear_to_db(v * Prefs.effects * ALL)
-	p.pitch_scale = randf_range(0.96, 1.04)
-	p.position = place
-	p.play()
+	_wish.append([v, clip, place])
+
+
+## Starts the loudest sounds of the last moment. In a large fight nobody hears the others anyway.
+func update(ear: Vector3) -> void:
+	if _wish.size() > MOST:
+		_wish.sort_custom(func(a: Array, b: Array) -> bool: return a[0] > b[0])
+	for k in mini(MOST, _wish.size()):
+		if _page:
+			_page.play(_wish[k][1], _wish[k][0] * Prefs.effects * ALL, (_wish[k][2] - ear).normalized().dot(right) * 0.8, randf_range(0.96, 1.04))
+			continue
+		var p := _voices[_next]
+		_next = (_next + 1) % VOICES
+		p.stream = _wish[k][1]
+		p.volume_db = linear_to_db(_wish[k][0] * Prefs.effects * ALL)
+		p.pitch_scale = randf_range(0.96, 1.04)
+		p.position = _wish[k][2]
+		p.play()
+	_wish.clear()
 
 
 ## A shot sounds sharp close by and dull from afar.

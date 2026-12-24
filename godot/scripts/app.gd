@@ -6,6 +6,7 @@ var rules: Rules
 var meter: Meter
 var music := Music.new()
 var net := Net.new()
+var bag: Bag
 var _now: Node
 var _cover := CanvasLayer.new()
 var _text: Label
@@ -38,6 +39,8 @@ func _ready() -> void:
 	meter.choose(Prefs.sharp)
 	add_child(music)
 	add_child(net)
+	bag = Bag.new(kit.items)
+	add_child(bag)
 	net.lobby.connect(_lobby)
 	net.started.connect(_go)
 	net.failed.connect(func(why: String) -> void: home(why))
@@ -75,7 +78,7 @@ func home(why := "") -> void:
 	Input.emulate_mouse_from_touch = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	music.turn("menu")
-	var h := Home.new(kit, rules, meter, net)
+	var h := Home.new(kit, rules, meter, net, bag)
 	h.why = why
 	h.play.connect(fight)
 	_put(h)
@@ -112,6 +115,7 @@ func fight(id := Prefs.map, online: Net = null) -> void:
 		_cover.visible = false
 		return
 	var g := Game.new(id, kit, rules, music, meter, online)
+	g.bag = bag
 	g.left.connect(func() -> void:
 		net.leave()
 		home())

@@ -28,6 +28,11 @@ uniform float gold = 0.;
 /// Whoever cannot be seen well is drawn with holes
 uniform float faint = 0.;
 
+#ifdef CARD
+/// Left, right, lower and upper end of the picture, in the world
+uniform vec4 card = vec4(-1e6, 1e6, -1e6, 1e6);
+#endif
+
 /// How much a joint follows the aim, from the hips to the weapon
 const float AIM[23] = float[23](0., .2, .4, .62, .75, .85, .7, .9, 1., 1., 0., 0., 0., 0., .7, .9, 1., 1., 0., 0., 0., 0., 1.);
 
@@ -127,6 +132,9 @@ vec4 pattern(int kind, float size, float fade, vec3 a, vec3 b, vec3 c, vec3 s) {
 }
 
 void fragment() {
+#ifdef CARD
+	if (at.x < card.x || at.x > card.y || at.y < card.z || at.y > card.w) { discard; }
+#endif
 	if (faint > .001 && fract(52.9829189 * fract(dot(FRAGCOORD.xy, vec2(.06711056, .00583715)))) < faint) { discard; }
 	vec3 raw = seen(texture(pictures, vec3(UV, layer)).rgb), glow = vec3(0.);
 	vec3 c = raw * tint.rgb;

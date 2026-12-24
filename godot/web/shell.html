@@ -33,20 +33,21 @@ button:focus-visible { outline: 3px solid #efa62f; outline-offset: 3px; }
 	<p id="turn">Поверніть телефон боком</p>
 </div>
 <script>
-// Large files can lie on the server in pieces (tools/split.mjs). The engine asks for whole ones.
+// Large files lie on the server in pieces, and every piece has its content in its name (tools/split.mjs). The engine asks for whole ones.
 const PARTS = {};
 {
 	const whole = window.fetch.bind(window);
 	window.fetch = (what, how) => {
-		const name = String(what.url || what).split('?')[0].split('/').pop(), n = PARTS[name];
-		if (!n) return whole(what, how);
+		const name = String(what.url || what).split('?')[0].split('/').pop(), files = PARTS[name];
+		if (!files) return whole(what, how);
+		if (files.length === 1) return whole(files[0], how);
 		let k = 0, from = null;
 		const body = new ReadableStream({
 			async pull(to) {
 				for (;;) {
 					if (!from) {
-						if (k === n) { to.close(); return; }
-						const r = await whole(`${name.replace('.', '-')}-${k++}.bin`);
+						if (k === files.length) { to.close(); return; }
+						const r = await whole(files[k++]);
 						if (!r.ok) throw new Error(`${name}: ${r.status}`);
 						from = r.body.getReader();
 					}
@@ -59,6 +60,31 @@ const PARTS = {};
 		return Promise.resolve(new Response(body, { headers: { 'content-type': name.endsWith('.wasm') ? 'application/wasm' : 'application/octet-stream' } }));
 	};
 }
+</script>
+<script>
+// Plays the short sounds of the game. The engine builds a dozen audio parts for every shot, which is too much for a phone in a large fight.
+window.gunfireSound = {
+	ctx: null, list: {}, playing: 0,
+	// After a tap, because browsers allow no sound before it
+	async open() {
+		const ctx = this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+		for (const e of ['touchend', 'pointerup', 'keydown']) addEventListener(e, () => { if (ctx.state !== 'running') ctx.resume(); }, { capture: true, passive: true });
+		document.addEventListener('visibilitychange', () => { if (document.hidden) ctx.suspend(); else ctx.resume(); });
+		const raw = await (await fetch('sounds.bin')).arrayBuffer(), long = new DataView(raw).getUint32(0, true), all = new Int16Array(raw, 4 + long);
+		for (const [name, [at, n, rate]] of Object.entries(JSON.parse(new TextDecoder().decode(new Uint8Array(raw, 4, long))))) {
+			const b = ctx.createBuffer(1, n, rate), to = b.getChannelData(0);
+			for (let k = 0; k < n; k++) to[k] = all[at + k] / 32768;
+			this.list[name] = b;
+		}
+	},
+	// `side` goes from -1 on the left to 1 on the right
+	play(name, loud, side, pitch) {
+		const { ctx } = this, b = this.list[name]; if (!b || ctx.state !== 'running' || this.playing > 28) return;
+		const from = ctx.createBufferSource(), gain = ctx.createGain(); from.buffer = b; from.playbackRate.value = pitch; gain.gain.value = loud; from.connect(gain);
+		let last = gain; if (side) { last = ctx.createStereoPanner(); last.pan.value = side; gain.connect(last); }
+		last.connect(ctx.destination); this.playing++; from.onended = () => { this.playing--; last.disconnect(); }; from.start();
+	},
+};
 </script>
 <script src="$GODOT_URL"></script>
 <script>
@@ -76,7 +102,7 @@ const PARTS = {};
 			$('say').textContent = 'Гру завантажено'; $('bar').hidden = true; $('go').hidden = false;
 			// Browsers allow sound and the full screen only after a tap
 			$('go').onclick = async () => {
-				$('go').hidden = true; $('say').textContent = 'Починаємо…';
+				$('go').hidden = true; $('say').textContent = 'Починаємо…'; gunfireSound.open().catch((e) => console.warn(e));
 				try { await document.documentElement.requestFullscreen?.(); await screen.orientation?.lock?.('landscape'); } catch { /* an iPhone allows neither */ }
 				requestAnimationFrame(() => setTimeout(() => engine.start({ args: ['--main-pack', `${config.executable}.pck`], onExit: () => location.reload() }).then(() => { $('cover').hidden = true; $('canvas').focus(); }, fail), 30));
 			};

@@ -6,7 +6,10 @@ on the screen, and the pause and the end of a match say how smooth it was.
 
 Friends play together through the same server as the browser game: one opens a room, the others enter its code (`scripts/net.gd`, `scripts/link.gd`).
 
-Not in it yet: accounts, the shop, skins and missions. The browser game does not depend on this folder.
+Accounts are the same as in the browser game, with level, coins, inventory, shop, crates, missions and class mastery. The server decides everything about them
+(`scripts/bag.gd`, `scripts/vault.gd`). Without a server the menu leaves them out.
+
+Not in it yet: badges and profiles of other players. The browser game does not depend on this folder.
 
 ## How it works
 
@@ -15,6 +18,7 @@ Not in it yet: accounts, the shop, skins and missions. The browser game does not
 - `scripts/match.gd`, `fighter.gd` and `brain.gd` follow `src/sim/` with the same rules and numbers. They draw nothing and can run without a screen.
 - `scripts/app.gd` loads what everything shares, then goes back and forth between `home.gd` (menu) and `game.gd` (a match).
 - In browsers the maps are not part of the game file. Each is loaded when somebody wants to play on it.
+- In browsers the page plays all short sounds itself (`web/shell.html`), because the engine builds a dozen audio parts for every shot. `tools/split.mjs` puts them into one file.
 - The sun never moves, so there are no lamps and no shadow maps. A picture says how high the shadow reaches at every place.
 - Joints of the soldiers lie in a picture too. The graphics chip moves the figures by itself.
 - GDScript and the Compatibility renderer (OpenGL ES 3) keep all platforms open: Android, iPhone, computers and browsers.
@@ -29,5 +33,7 @@ godot --headless --path godot -s res://tests/match.gd               # bots play 
 godot --path godot -s res://tests/look.gd -- --home /tmp/menu               # pictures of the menu
 godot --headless --path godot --fixed-fps 30 -s res://tests/touch.gd # buttons, pause, end of a match
 godot --headless --path godot -s res://tests/online.gd -- --server=http://localhost:8099 # two players on a server started with PORT=8099 npm run dev:server
+godot --headless --path godot -s res://tests/bag.gd -- --server=http://localhost:8099    # an account, a case, the shop
+godot --path godot -s res://tests/crowd.gd -- --demo                # what a frame costs while everybody fights in one place
 godot --path godot -s res://tests/look.gd -- --demo --touch /tmp/out 10 40  # pictures at these seconds
 ```

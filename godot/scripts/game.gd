@@ -3,6 +3,9 @@ class_name Game extends Node3D
 
 signal left
 
+## So many soldiers are drawn in every detail at the same time.
+const FINE := 4
+
 var valley: Valley
 var town: Town
 var rules: Rules
@@ -52,6 +55,13 @@ var _foe_t := 0.0
 var _foe_far := 0.0
 var _rush := 0.0
 var _shake := 0.0
+var bag: Bag
+## What the player did in a match against bots, for the reward: totals, then minutes, knockouts and points for each free class.
+var _tally := {}
+var _live := 0
+var _moved := 0
+## What the match has brought.
+var _prize := {}
 var _paused := false
 var _ended := false
 ## When somebody of the team last saw an enemy, in steps.
@@ -87,6 +97,10 @@ func _ready() -> void:
 	add_child(effects)
 	gadgets = Gadgets.new(town, effects, _kit)
 	add_child(gadgets)
+	if bag:
+		gear = bag.gear()
+	if net:
+		net.paid.connect(paid)
 	sounds.ground = "snow" if _map in ["peak", "glacier"] else "sand" if _map == "fair" else ""
 	camera.near = 0.05
 	camera.far = 1500.0
@@ -125,6 +139,12 @@ func _start() -> void:
 		if me.human:
 			fight.choose(me, Prefs.kind, Prefs.arm)
 		_cast()
+	_tally = {ko = 0, out = 0, goals = 0, mins = 0, won = false, cls = range(5).map(func(_k: int) -> Array: return [0, 0, 0])}
+	_live = 0
+	_moved = 0
+	_prize = {}
+	if bag and not net:
+		bag.begin()
 	_ended = false
 	_seen_at.resize(Match.SQUAD * 2)
 	_seen_at.fill(-99)
@@ -227,6 +247,8 @@ func _process(raw: float) -> void:
 	var k := clampf(_acc / Match.TICK, 0.0, 1.0)
 	_watch(k, dt)
 	_draw_all(k, dt)
+	sounds.right = camera.basis.x
+	sounds.update(camera.position)
 	hud.update(dt)
 	deploy.update(dt)
 	if _paused:
@@ -236,13 +258,17 @@ func _process(raw: float) -> void:
 		_over += dt
 		if _over > 2.0 and not _ended:
 			_ended = true
-			var won := fight.winner == me.squad
-			_paused = true
-			controls.clear()
-			controls.active = false
-			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-			menu.open(tr("Your squad wins!" if won else "The other squad wins."), tr("Knocked out {a}, was out {b} times").format({a = me.kills, b = me.deaths}), true)
+			_finish()
 	meter.frame(raw, (Time.get_ticks_usec() - began) / 1000.0, _sim_ms, fight.phase == "live")
+
+
+func _finish() -> void:
+	var won := fight.winner == me.squad
+	_paused = true
+	controls.clear()
+	controls.active = false
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	menu.open(tr("Your squad wins!" if won else "The other squad wins."), tr("Knocked out {a}, was out {b} times").format({a = me.kills, b = me.deaths}), true, Vault.reward(_prize, bag, rules) if bag else null)
 
 
 func _mood() -> String:
@@ -315,6 +341,8 @@ func _step() -> void:
 		_cast()
 	for e in fight.events:
 		_event(e)
+	if not net:
+		_note()
 	_plan_t += 1
 	if net and net.broken and _plan_t % 60 == 0:
 		hud.toast(tr("Connection lost. Reconnecting"))
@@ -355,6 +383,42 @@ func _scout() -> void:
 				_seen_at[f.id] = fight.tick
 		if f.alive and fight.tick - _seen_at[f.id] < 54:
 			spotted[f.id] = true
+
+
+## Counts what the player did, as the server does it in matches online.
+func _note() -> void:
+	var mine: Array = _tally.cls[me.kind.kin]
+	if fight.phase == "live":
+		_live += 1
+		_moved += int(me.mx != 0.0 or me.mz != 0.0)
+		if _live % 1800 == 0:
+			_tally.mins += 1
+			mine[0] += 1
+	for e in fight.events:
+		if e.e == "ko" and e.by == me.id and e.to != me.id:
+			_tally.ko += 1
+			mine[1] += 1
+		elif e.e == "ko" and e.to == me.id:
+			_tally.out += 1
+		elif e.e == "take" and me.id in e.who:
+			_tally.goals += 1
+			mine[2] += 1
+		elif e.e == "done":
+			_tally.won = e.squad == me.squad
+			# Whoever only stood around has not earned anything
+			if bag and _tally.mins and _moved >= 150 * _tally.mins:
+				paid(await bag.finish(_tally))
+			else:
+				paid({})
+
+
+## The reward can come after the last screen has opened.
+func paid(m: Dictionary) -> void:
+	_prize = m
+	if _prize.get("p"):
+		bag.p = _prize.p
+	if _ended and is_inside_tree():
+		_finish()
 
 
 func _event(e: Dictionary) -> void:
@@ -723,6 +787,13 @@ func _draw_all(k: float, dt: float) -> void:
 	var c := camera.position
 	var look := -camera.basis.z
 	var near := me.hand.w.zoom if zoomed() else 1.0
+	# In a crowd only the closest ones are drawn in every detail
+	var fars := PackedFloat32Array()
+	for s in _soldiers:
+		if s.visible:
+			fars.append(s.position.distance_squared_to(c))
+	fars.sort()
+	var fine := sqrt(fars[FINE]) if fars.size() > FINE else INF
 	for s in _soldiers:
 		var f := s.f
 		var own := f == me and f.alive and me.human
@@ -737,7 +808,7 @@ func _draw_all(k: float, dt: float) -> void:
 		var veil := 0.0
 		if f.uses("cloak"):
 			veil = 0.55 if f.squad == me.squad else 0.97 if f.unseen(focus.x, focus.z) else 0.7
-		s.update(at, yaw if own else lerp_angle(f.was_yaw, f.yaw, k), pitch if own else lerpf(f.was_pitch, f.pitch, k), dt, seen, to.length() / near, veil)
+		s.update(at, yaw if own else lerp_angle(f.was_yaw, f.yaw, k), pitch if own else lerpf(f.was_pitch, f.pitch, k), dt, seen, to.length() / near if to.length() < fine else INF, veil)
 		if s.stepped:
 			if own:
 				sounds.own("step")

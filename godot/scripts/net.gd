@@ -112,6 +112,8 @@ func _dial() -> void:
 	_ws = WebSocketPeer.new()
 	_ws.inbound_buffer_size = 1 << 20
 	_ws.max_queued_packets = 4096
+	if Prefs.key and not OS.has_feature("web"):
+		_ws.handshake_headers = PackedStringArray(["Cookie: gunfire=" + Prefs.key])
 	if _ws.connect_to_url(address().replace("http", "ws") + "/ws") != OK:
 		_ws = null
 		_wait = 1.0

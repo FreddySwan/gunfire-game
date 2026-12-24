@@ -1,6 +1,6 @@
 class_name Hud extends Control
 ## Everything flat during a fight: score, map, health, weapons, buttons, names, crosshair. This part is drawn every frame,
-## the panels below it a few times a second.
+## messages twenty times a second, and the panels a few times.
 
 const INK := Ui.INK
 const PAPER := Ui.PAPER
@@ -19,6 +19,8 @@ var russo: FontFile
 var _words: Array = []
 var _panels := Control.new()
 var _wait := 0.0
+var _messages := Control.new()
+var _turn := 0.0
 var _map: ImageTexture
 var _feed: Array = []
 var _banner := ""
@@ -44,15 +46,17 @@ func _init(g: Game) -> void:
 	rubik = Ui.rubik
 	russo = Ui.russo
 	_panels.draw.connect(_draw_panels)
+	_messages.draw.connect(_draw_messages)
 
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_panels.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_panels.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_panels.show_behind_parent = true
-	add_child(_panels)
+	for q: Control in [_messages, _panels]:
+		q.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		q.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		q.show_behind_parent = true
+		add_child(q)
 	_map = plan(game.valley)
 
 
@@ -139,6 +143,10 @@ func update(dt: float) -> void:
 			if list[k][-1] <= 0.0:
 				list.remove_at(k)
 	queue_redraw()
+	_turn -= dt
+	if _turn <= 0.0:
+		_turn = 0.05
+		_messages.queue_redraw()
 	_wait -= dt
 	if _wait <= 0.0:
 		_wait = 0.1
@@ -435,6 +443,29 @@ static func table(m: Match, side: int) -> Array:
 	return all
 
 
+# --- Messages, twenty times a second ----------------------------------------------------------------
+
+func _draw_messages() -> void:
+	if game.deploy.visible:
+		return
+	var on := _messages
+	var s := size
+	var mid := s / 2.0
+	var me := game.me
+	_task(on, mid)
+	if _banner_t > 0.0:
+		var a := minf(1.0, _banner_t * 3.0)
+		_text(russo, Vector2(mid.x, s.y * 0.29), _banner, 38, Color(PAPER, a), C)
+		_text(rubik, Vector2(mid.x, s.y * 0.29 + 30), _sub, 19, Color(AMBER, a), C)
+	if _toast_t > 0.0:
+		_text(rubik, Vector2(mid.x, s.y * 0.66), _toast, 19, Color(PAPER, minf(1.0, _toast_t * 3.0)), C)
+	if _gain_t > 0.0:
+		_text(russo, Vector2(mid.x + 60, mid.y + 44), "+%d" % _gain, 22, Color(AMBER, minf(1.0, _gain_t * 3.0)))
+	if not me.alive and game.focus != me and game.fight.phase == "live":
+		_text(rubik, Vector2(mid.x, s.y - 40), tr("Watching {n}").format({n = game.focus.name}), 19, PAPER, C)
+	_say(on)
+
+
 # --- Every frame ------------------------------------------------------------------------------------
 
 func _draw() -> void:
@@ -471,20 +502,6 @@ func _draw() -> void:
 	if game.controls.stick_on:
 		Ui.circle(self, game.controls.stick, Controls.STICK + 10, Color(0, 0, 0, 0.2), Color(1, 1, 1, 0.35), 2.0)
 		Ui.circle(self, game.controls.stick + game.controls.knob * 52.0, 27, Color(1, 1, 1, 0.45), Color(1, 1, 1, 0.8), 2.0)
-	if game.deploy.visible:
-		_words.clear()
-		return
-	_task(mid)
-	if _banner_t > 0.0:
-		var a := minf(1.0, _banner_t * 3.0)
-		_text(russo, Vector2(mid.x, s.y * 0.29), _banner, 38, Color(PAPER, a), C)
-		_text(rubik, Vector2(mid.x, s.y * 0.29 + 30), _sub, 19, Color(AMBER, a), C)
-	if _toast_t > 0.0:
-		_text(rubik, Vector2(mid.x, s.y * 0.66), _toast, 19, Color(PAPER, minf(1.0, _toast_t * 3.0)), C)
-	if _gain_t > 0.0:
-		_text(russo, Vector2(mid.x + 60, mid.y + 44), "+%d" % _gain, 22, Color(AMBER, minf(1.0, _gain_t * 3.0)))
-	if not me.alive and game.focus != me and m.phase == "live":
-		_text(rubik, Vector2(mid.x, s.y - 40), tr("Watching {n}").format({n = game.focus.name}), 19, PAPER, C)
 	_say(self)
 
 
@@ -514,7 +531,7 @@ func _signs(s: Vector2) -> void:
 		var at := Vector3(f.x, f.y + 2.05, f.z)
 		if at.distance_squared_to(cam.position) > 900.0 or cam.is_position_behind(at) or not game.town.in_sight(f.x, f.z):
 			continue
-		_text(rubik, cam.unproject_position(at), f.name, 13, Color("b9ffd0", 0.85), C)
+		_text(rubik, cam.unproject_position(at), f.name, 13, Color("b9ffd0", 0.95), C, false)
 
 
 ## The gap is the real spread of the shots.
@@ -538,7 +555,7 @@ func _cross(mid: Vector2) -> void:
 
 
 ## What to do next, and how far somebody is with taking the point they stand on.
-func _task(mid: Vector2) -> void:
+func _task(on: Control, mid: Vector2) -> void:
 	var m := game.fight
 	var me := game.me
 	if m.phase != "live" or not me.alive or _banner_t > 0.0:
@@ -563,8 +580,8 @@ func _task(mid: Vector2) -> void:
 		if not held and foes != q.n[me.squad]:
 			var freeing := q.owner == 1 - me.squad
 			var part := clampf(1.0 + lean if freeing else lean, 0.0, 1.0)
-			Ui.box(self, Rect2(mid.x - 122, 142, 244, 26), INK)
-			Ui.box(self, Rect2(mid.x - 119, 145, 238.0 * part, 20), SIDES[me.squad])
+			Ui.box(on, Rect2(mid.x - 122, 142, 244, 26), INK)
+			Ui.box(on, Rect2(mid.x - 119, 145, 238.0 * part, 20), SIDES[me.squad])
 			_text(rubik, Vector2(mid.x, 161), tr("Losing {s}" if foes > q.n[me.squad] else "Clearing {s}" if freeing else "Taking {s}").format({s = name}), 15, PAPER, C)
 	elif m.flags[game.goal].owner == me.squad:
 		text = tr("Hold all points")

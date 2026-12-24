@@ -21,8 +21,10 @@ static var rate := true
 ## Step of the sharpness, or -1 for a picture that adapts by itself.
 static var sharp := -1
 static var token := ""
+## The login of the account. Browsers keep it themselves.
+static var key := ""
 
-const KEYS := ["name", "map", "level", "side", "kind", "arm", "lang", "sens", "auto", "first", "music", "effects", "rate", "sharp", "token"]
+const KEYS := ["name", "map", "level", "side", "kind", "arm", "lang", "sens", "auto", "first", "music", "effects", "rate", "sharp", "token", "key"]
 
 
 static func read() -> void:

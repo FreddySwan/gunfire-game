@@ -9,6 +9,8 @@ var kit: Soldier.Kit
 var rules: Rules
 var meter: Meter
 var net: Net
+var bag: Bag
+var vault: Vault
 ## What went wrong with the connection.
 var why := ""
 var _fighter: Fighter
@@ -22,9 +24,10 @@ var _inside := false
 var _maps: Array = JSON.parse_string(FileAccess.get_file_as_string("res://baked/maps.json"))
 
 
-func _init(k: Soldier.Kit, r: Rules, m: Meter, n: Net) -> void:
+func _init(k: Soldier.Kit, r: Rules, m: Meter, n: Net, b: Bag) -> void:
 	kit = k
 	net = n
+	bag = b
 	rules = r
 	meter = m
 
@@ -56,7 +59,12 @@ func _ready() -> void:
 	cam.position = Vector3(-0.85, 1.22, 4.3)
 	add_child(cam)
 	add_child(_flat)
+	vault = Vault.new(self, bag)
 	_dress()
+	bag.changed.connect(func() -> void:
+		_dress()
+		if not _inside:
+			front())
 	net.lobby.connect(func() -> void:
 		if net.busy():
 			_online()
@@ -81,7 +89,7 @@ func _dress() -> void:
 	var arm := Fighter.Arm.new()
 	arm.w = rules.guns[_fighter.kind.arms[clampi(Prefs.arm, 0, _fighter.kind.arms.size() - 1)]]
 	_fighter.hand = arm
-	_soldier = Soldier.new(kit, _fighter)
+	_soldier = Soldier.new(kit, _fighter, bag.gear())
 	add_child(_soldier)
 
 
@@ -191,7 +199,30 @@ func front() -> void:
 	more.add_child(Menu._wide(Ui.button(tr("How to play"), _help, false, 52)))
 	all.add_child(more)
 	root.add_child(_margin(Ui.scroll(all), 470.0))
+	_corner(root)
 	_show(root)
+
+
+## The account, and what belongs to it, on the right.
+func _corner(root: Control) -> void:
+	var edge := 26.0 + Ui.inset(get_viewport())
+	# Accounts live on the server, so without one there is nothing to show
+	if not bag.known and not net.there:
+		return
+	var side := Ui.column(10)
+	side.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	side.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	side.offset_left = -edge - 230
+	side.offset_right = -edge
+	side.offset_top = 18
+	if bag.p:
+		side.add_child(_field(bag.who, tr("Level {n}").format({n = Bag.level_of(bag.p.xp)}), vault.profile))
+	else:
+		side.add_child(Ui.button(tr("Log in"), vault.account, false, 52))
+	var left := bag.missions_left() if bag.p else 0
+	for q: Array in [["Inventory", vault.inventory], ["Shop", vault.shop], ["Progress", vault.progress]]:
+		side.add_child(Ui.button(tr(q[0]) + (" (%d)" % left if q[0] == "Progress" and left else ""), q[1], false, 52))
+	root.add_child(side)
 
 
 func _map() -> Dictionary:

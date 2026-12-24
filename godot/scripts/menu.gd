@@ -25,7 +25,7 @@ func _ready() -> void:
 	middle.add_child(Ui.scroll(_box))
 
 
-func open(title: String, sub: String, over: bool) -> void:
+func open(title: String, sub: String, over: bool, prize: Control = null) -> void:
 	for q in _box.get_children():
 		_box.remove_child(q)
 		q.queue_free()
@@ -46,6 +46,8 @@ func open(title: String, sub: String, over: bool) -> void:
 	if not over:
 		row.add_child(_wide(Ui.button(tr("Resume"), func() -> void: game.pause(false), true)))
 	_box.add_child(row)
+	if prize:
+		_box.add_child(prize)
 	if over:
 		_box.add_child(_board())
 	else:

@@ -16,6 +16,7 @@ const client = {
     // Pictures are packed separately. Here a surface is only a name with a number.
     b.onLoad({ filter: /client\/kit\.ts$/ }, (a) => ({ loader: 'ts', contents: readFileSync(a.path, 'utf8').replace(/import\.meta\.glob\([^)]*\)/g, '({})').replace('export class Surfaces', 'class PaintedSurfaces')
       + `\nexport class Surfaces { static all = ['plain']; a = null as never; n = null as never; ready = Promise.resolve(); get names() { return Surfaces.all; } constructor(names: string[]) { for (const n of names) if (!Surfaces.all.includes(n)) Surfaces.all.push(n); } layer(name: string) { const k = Surfaces.all.indexOf(name); if (k < 0) throw new Error('No surface ' + name); return k; } dispose() {} }\nvoid PaintedSurfaces;` }));
+    b.onLoad({ filter: /client\/guns\.ts$/ }, (a) => ({ loader: 'ts', contents: readFileSync(a.path, 'utf8') + '\nexport { model };' }));
     b.onLoad({ filter: /client\/level\.ts$/ }, (a) => ({ loader: 'ts', contents: readFileSync(a.path, 'utf8') + '\nexport { land, plan, fences, BARRIER, TURNS };' }));
   },
 };

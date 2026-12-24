@@ -2,7 +2,7 @@ class_name Soldier extends Node3D
 ## Draws one fighter: chooses the rows of the picture with all movements, the rest happens in man.gdshader.
 
 const FADE := 0.16
-## From this far on a rougher figure is drawn.
+## From this far on a rougher figure and weapon are drawn.
 const ROUGH := 7.0
 const GOLD := ["#f7cd78", "#4a4136", "#f7cd78"]
 const SIDES: Array[Color] = [Color("957048"), Color("485a6b")]
@@ -14,6 +14,10 @@ class Kit:
 	var reach: Dictionary
 	var bodies: Array = [[], []]
 	var arms: Array = []
+	## Bodies without a head, and heads and hats for whoever wears something special there.
+	var torsos: Array = []
+	var faces := {}
+	var hats := {}
 	var outfits: Array = []
 	var things := {}
 	## Every weapon, then the shapes that skins give to the melee weapon.
@@ -42,6 +46,11 @@ class Kit:
 		for m in d.men:
 			bodies[int(m.role)].append(m.lods.map(p.mesh))
 		arms = d.arms.map(p.mesh)
+		torsos = d.torsos.map(p.mesh)
+		for id: String in d.faces:
+			faces[id] = p.mesh(d.faces[id])
+		for id: String in d.hats:
+			hats[id] = p.mesh(d.hats[id])
 		outfits = d.outfits.map(p.mesh)
 		for id: String in d.things:
 			things[id] = p.mesh(d.things[id])
@@ -65,6 +74,7 @@ class Kit:
 			s.hold = hold(s.clips.idle.at)
 			guns.append(s)
 			shapes[g.id] = k
+		shapes.machete = shapes.blade
 		_raw = PackedByteArray()
 
 	## Place of the weapon in the first row of a movement.
@@ -128,6 +138,7 @@ class Kit:
 
 class Shape:
 	var id := ""
+	## For the player's own hands, for others close by, and for further away.
 	var lods: Array
 	var melee := false
 	var dye: Variant
@@ -149,6 +160,8 @@ var gear: Array = []
 var _body := MeshInstance3D.new()
 var _gun := MeshInstance3D.new()
 var _extra := MeshInstance3D.new()
+## Head and hat apart, only for whoever wears a special one.
+var _head: Array[MeshInstance3D] = []
 var _mat: ShaderMaterial
 var _lods: Array
 var _shape: Shape
@@ -181,7 +194,15 @@ func _init(k: Kit, who: Fighter, wears: Array = []) -> void:
 	_lods = kit.bodies[f.squad][f.id % kit.bodies[f.squad].size()]
 	_mat = kit.material()
 	kit.dye_suit(_mat, f.squad, _skin(2))
-	for m: MeshInstance3D in [_body, _gun, _extra]:
+	var parts: Array[MeshInstance3D] = [_body, _gun, _extra]
+	if _skin(0) or _skin(1):
+		for n in 2:
+			var worn := _skin(1 - n)
+			var m := MeshInstance3D.new()
+			m.mesh = [kit.faces, kit.hats][n]["%d-%d" % [f.squad, kit.items[worn - 1].model if worn else 0]]
+			_head.append(m)
+		parts.append_array(_head)
+	for m in parts:
 		m.material_override = _mat
 		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		# Movements reach further than the figure at rest
@@ -346,8 +367,10 @@ func update(at: Vector3, yaw: float, pitch: float, dt: float, seen: bool, far: f
 	var lod := 1 if far > ROUGH else 0
 	if lod != _lod:
 		_lod = lod
-		_body.mesh = _lods[lod]
-		_gun.mesh = _shape.lods[lod]
+		_body.mesh = _lods[lod] if lod or _head.is_empty() else kit.torsos[f.squad]
+		for m in _head:
+			m.visible = lod == 0
+		_gun.mesh = _shape.lods[1 + lod]
 	if f.kind.num != _kind:
 		_kind = f.kind.num
 		_extra.mesh = kit.outfits[_kind]

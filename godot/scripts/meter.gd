@@ -27,13 +27,19 @@ var _sim := 0.0
 var _slow := 0
 var _fast := 0
 var _failed := {}
+## Step and rate before the picture was made coarser.
+var _from := -1
+var _had := 0
+## The device never shows more than 30, for example an iPhone that saves its battery. A coarser picture does not help then.
+var capped := false
 var _clock := 0.0
 var _rest := 0.0
 
 
 func _init(port: Viewport, mobile: bool) -> void:
 	_port = port
-	RenderingServer.viewport_set_measure_render_time(port.get_viewport_rid(), true)
+	# Asking a browser's graphics chip for the time makes everything wait for its answer
+	RenderingServer.viewport_set_measure_render_time(port.get_viewport_rid(), not OS.has_feature("web"))
 	step = 1 if mobile else 0
 	_apply()
 
@@ -82,6 +88,8 @@ func frame(dt: float, script_ms: float, match_ms: float, counts: bool) -> void:
 	worst = _long * 1000.0
 	if counts and fixed < 0 and _rest <= 0.0:
 		_decide()
+	if fps > 33:
+		_from = -1
 	_t = 0.0
 	_n = 0
 	_long = 0.0
@@ -93,10 +101,22 @@ func frame(dt: float, script_ms: float, match_ms: float, counts: bool) -> void:
 func _decide() -> void:
 	# Fewer points on the screen do not help when it is the processor that is late
 	var busy := mine * fps / 1000.0 > 0.8
-	_slow = _slow + 1 if fps < GOAL + 6 and not busy else 0
+	if capped and fps > 33:
+		capped = false
+	_slow = _slow + 1 if fps < (27.0 if capped else GOAL + 6) and not busy else 0
+	if _from >= 0 and step - _from >= 2 and _slow >= 2 and _had >= 28 and _had <= 31 and absi(fps - _had) <= 1:
+		capped = true
+		step = _from
+		_from = -1
+		_slow = 0
+		_apply()
+		return
 	_fast = _fast + 1 if fps >= GOAL + 16 else 0
 	if _slow >= 2 and step < STEPS.size() - 1:
 		_failed[step] = _clock
+		if _from < 0:
+			_from = step
+			_had = fps
 		step += 1 if fps > 33 else 2
 		step = mini(step, STEPS.size() - 1)
 		_slow = 0

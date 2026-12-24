@@ -54,12 +54,12 @@ func _init(p: Pack, v: Valley) -> void:
 	_nx = d.nx
 	_seen = p.bytes(d.seen)
 	_count = d.squares.size()
-	_on.resize(_count * 3)
+	_on.resize(_count * 2)
 	for q in d.squares:
 		var b: Variant = q.box
 		_box.append(AABB() if b == null else AABB(Vector3(b[0], b[1], b[2]), Vector3(b[3] - b[0], b[4] - b[1], b[5] - b[2])))
 		var shapes := {}
-		for part in ["walls", "near", "far"]:
+		for part in ["near", "far"]:
 			var m := p.mesh(q[part])
 			shapes[part] = m
 			var node := RID()
@@ -288,7 +288,8 @@ func square(x: float, z: float) -> int:
 
 
 func in_sight(x: float, z: float) -> bool:
-	return _on[square(x, z) * 3] == 1
+	var k := square(x, z) * 2
+	return _on[k] + _on[k + 1] > 0
 
 
 ## Works out what can be seen from here. Only does something when the camera has moved a little.
@@ -315,9 +316,8 @@ func look(eye: Vector3) -> void:
 			var b := _box[k]
 			var p := eye.clamp(b.position, b.end)
 			close = p.distance_squared_to(eye) < NEAR * NEAR
-		_show(k * 3, see)
-		_show(k * 3 + 1, close)
-		_show(k * 3 + 2, see and not close)
+		_show(k * 2, close)
+		_show(k * 2 + 1, see and not close)
 
 
 func _show(n: int, on: bool) -> void:
