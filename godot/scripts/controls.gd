@@ -11,7 +11,7 @@ var zoom := false
 ## Asked for once, taken by the next step.
 var swap := false
 var toss := false
-var touch := OS.has_feature("mobile") or DisplayServer.is_touchscreen_available()
+var touch := OS.has_feature("mobile") or OS.has_feature("web_ios") or OS.has_feature("web_android") or DisplayServer.is_touchscreen_available()
 var active := true
 ## Where the stick was put down and where the thumb is now.
 var stick := Vector2.ZERO

@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<title>Gunfire на Godot</title>
+<meta name="claude:search" content="A playable test build of a third person team shooter with bots, made with the Godot engine. The player runs, shoots and captures points on a desert map with touch buttons or a keyboard and mouse, and the frame rate stays on the screen.">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+$GODOT_HEAD_INCLUDE
+<style>
+html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; background: #141811; color: #f3ead6; font: 17px/1.4 system-ui, sans-serif; touch-action: none; -webkit-user-select: none; user-select: none; }
+canvas { display: block; outline: none; touch-action: none; }
+#cover { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 16px; padding: 16px; text-align: center; background: #141811; }
+h1 { margin: 0; font-size: 34px; line-height: 1.05; }
+p { margin: 0; max-width: 34em; }
+#bar { width: min(320px, 80vw); height: 8px; background: #2c3327; }
+#fill { width: 0; height: 100%; background: #efa62f; }
+button { min-height: 52px; padding: 0 36px; border: 0; background: #d4642c; color: #fff; font: 700 19px system-ui, sans-serif; }
+button:focus-visible { outline: 3px solid #efa62f; outline-offset: 3px; }
+[hidden] { display: none !important; }
+#turn { display: none; color: #efa62f; }
+@media (orientation: portrait) and (pointer: coarse) { #turn { display: block; } }
+</style>
+</head>
+<body>
+<canvas id="canvas" tabindex="0"></canvas>
+<div id="cover">
+	<h1>Залізна долина</h1>
+	<p id="say">Завантаження…</p>
+	<div id="bar"><div id="fill"></div></div>
+	<button id="go" hidden>Грати</button>
+	<p id="turn">Поверніть телефон боком</p>
+</div>
+<script>
+// Large files can lie on the server in pieces (tools/split.mjs). The engine asks for whole ones.
+const PARTS = {};
+{
+	const whole = window.fetch.bind(window);
+	window.fetch = (what, how) => {
+		const name = String(what.url || what).split('?')[0].split('/').pop(), n = PARTS[name];
+		if (!n) return whole(what, how);
+		let k = 0, from = null;
+		const body = new ReadableStream({
+			async pull(to) {
+				for (;;) {
+					if (!from) {
+						if (k === n) { to.close(); return; }
+						const r = await whole(`${name.replace('.', '-')}-${k++}.bin`);
+						if (!r.ok) throw new Error(`${name}: ${r.status}`);
+						from = r.body.getReader();
+					}
+					const { done, value } = await from.read();
+					if (!done) { to.enqueue(value); return; }
+					from = null;
+				}
+			},
+		});
+		return Promise.resolve(new Response(body, { headers: { 'content-type': name.endsWith('.wasm') ? 'application/wasm' : 'application/octet-stream' } }));
+	};
+}
+</script>
+<script src="$GODOT_URL"></script>
+<script>
+{
+	const $ = (id) => document.getElementById(id), config = $GODOT_CONFIG;
+	const engine = new Engine(config);
+	const fail = (e) => { $('cover').hidden = false; $('bar').hidden = true; $('go').hidden = true; $('say').textContent = `Не вдалося запустити гру: ${e && e.message || e}`; };
+	const missing = Engine.getMissingFeatures({ threads: $GODOT_THREADS_ENABLED });
+	if (missing.length) fail(missing.join(', '));
+	else {
+		const sizes = config.fileSizes || {}, all = Object.values(sizes).reduce((a, b) => a + b, 0);
+		const onProgress = (now, total) => { const part = Math.min(1, now / (total || all)); $('fill').style.width = `${part * 100}%`; $('say').textContent = part < 1 ? `Завантаження… ${Math.round(part * 100)} %` : 'Готуємо гру…'; };
+		config.onProgress = onProgress;
+		Promise.all([engine.init(config.executable), engine.preloadFile(config.mainPack || `${config.executable}.pck`, `${config.executable}.pck`)]).then(() => {
+			$('say').textContent = 'Гру завантажено'; $('bar').hidden = true; $('go').hidden = false;
+			// Browsers allow sound and the full screen only after a tap
+			$('go').onclick = async () => {
+				$('go').hidden = true; $('say').textContent = 'Починаємо…';
+				try { await document.documentElement.requestFullscreen?.(); await screen.orientation?.lock?.('landscape'); } catch { /* an iPhone allows neither */ }
+				requestAnimationFrame(() => setTimeout(() => engine.start({ args: ['--main-pack', `${config.executable}.pck`], onExit: () => location.reload() }).then(() => { $('cover').hidden = true; $('canvas').focus(); }, fail), 30));
+			};
+		}, fail);
+	}
+}
+</script>
+</body>
+</html>

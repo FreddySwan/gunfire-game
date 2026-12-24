@@ -78,7 +78,7 @@ func _ready() -> void:
 	add_child(sounds)
 	add_child(controls)
 	controls.pressed.connect(func(_n: String) -> void: pause(not _paused))
-	meter = Meter.new(get_viewport(), OS.has_feature("mobile"))
+	meter = Meter.new(get_viewport(), OS.has_feature("mobile") or OS.has_feature("web_ios") or OS.has_feature("web_android"))
 	var flat := CanvasLayer.new()
 	add_child(flat)
 	hud = Hud.new(self)
