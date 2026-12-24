@@ -6,7 +6,7 @@ import type { Shell } from './arsenal.ts';
 import { LITE, lamp } from './look.ts';
 import { Smoke } from './smoke.ts';
 
-const COLORS = ['#c8743a', '#e9a92c', '#8f7f58', '#59633f', '#e6e1d0', '#6f777b', '#3f6f94'].map((c) => new THREE.Color(c));
+const COLORS = ['#6b5a44', '#8f7f58', '#59633f', '#a39a86', '#6f777b', '#54493c', '#7a6a52'].map((c) => new THREE.Color(c));
 const MAX = 420, TR = 90, MARKS = 150, CASES = 280, SPARKS = 120, AXIS = new THREE.Vector3(0, 0, 1);
 /** Seconds that empty cases and dropped magazines stay on the floor. */
 export const LITTER = 45;
@@ -28,11 +28,12 @@ const ROUND: Partial<Record<Prop, number>> = { barrel: 0.86, vat: 0.97 };
 
 const canvas = (s: number, draw: (g: CanvasRenderingContext2D) => void) => { const c = document.createElement('canvas'); c.width = c.height = s; draw(c.getContext('2d')!); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; };
 const holeTex = () => canvas(128, (g) => {
-  // Chipped plaster around a dark hole with cracks
-  g.translate(64, 64); g.fillStyle = 'rgba(255,248,232,.85)'; g.beginPath(); for (let k = 0; k < 18; k++) { const a = (k / 18) * 6.283, r = 27 + ((k * 7) % 5) * 3.4; g[k ? 'lineTo' : 'moveTo'](Math.cos(a) * r, Math.sin(a) * r); } g.fill();
-  g.fillStyle = 'rgba(96,84,78,.75)'; g.beginPath(); for (let k = 0; k < 16; k++) { const a = (k / 16) * 6.283, r = 20 + ((k * 5) % 4) * 2.6; g[k ? 'lineTo' : 'moveTo'](Math.cos(a) * r, Math.sin(a) * r); } g.fill();
-  g.strokeStyle = 'rgba(40,32,34,.7)'; g.lineWidth = 2.4; for (let k = 0; k < 7; k++) { const a = k * 0.9 + (k % 3) * 0.2, l = 36 + ((k * 11) % 4) * 6; g.beginPath(); g.moveTo(Math.cos(a) * 12, Math.sin(a) * 12); g.lineTo(Math.cos(a + 0.15) * l * 0.6, Math.sin(a + 0.15) * l * 0.6); g.lineTo(Math.cos(a) * l, Math.sin(a) * l); g.stroke(); }
-  const r = g.createRadialGradient(0, 0, 3, 0, 0, 17); r.addColorStop(0, '#0c090c'); r.addColorStop(0.75, '#1d171a'); r.addColorStop(1, 'rgba(40,30,30,.0)'); g.fillStyle = r; g.beginPath(); g.arc(0, 0, 17, 0, 7); g.fill();
+  // Chipped surface around a dark hole: many small uneven flakes instead of one outline, thin cracks, soot in the middle
+  g.translate(64, 64); const rnd = (n: number) => { const v = Math.sin(n * 127.1) * 43758.5; return v - Math.floor(v); };
+  const soot = g.createRadialGradient(0, 0, 6, 0, 0, 52); soot.addColorStop(0, 'rgba(20,17,15,.6)'); soot.addColorStop(0.5, 'rgba(34,30,27,.22)'); soot.addColorStop(1, 'rgba(40,36,32,0)'); g.fillStyle = soot; g.fillRect(-64, -64, 128, 128);
+  for (let k = 0; k < 90; k++) { const a = rnd(k) * 6.283, d = 8 + rnd(k + 200) ** 1.6 * 27, r = (1 - d / 46) * 8 * rnd(k + 400) + 1.4, v = Math.round(92 + rnd(k + 600) * 74); g.fillStyle = `rgba(${v},${v - 7},${v - 17},${0.35 + rnd(k + 50) * 0.5})`; g.beginPath(); for (let n = 0; n < 5; n++) { const b = a + n * 1.257, q = r * (0.6 + rnd(k * 7 + n) * 0.8); g[n ? 'lineTo' : 'moveTo'](Math.cos(a) * d + Math.cos(b) * q, Math.sin(a) * d + Math.sin(b) * q); } g.fill(); }
+  g.strokeStyle = 'rgba(24,20,18,.6)'; for (let k = 0; k < 6; k++) { let a = k * 1.05 + rnd(k + 9) * 0.7, x = Math.cos(a) * 9, y = Math.sin(a) * 9; g.lineWidth = 1.5; g.beginPath(); g.moveTo(x, y); for (let n = 0; n < 4; n++) { a += (rnd(k * 5 + n) - 0.5) * 0.9; x += Math.cos(a) * (4 + rnd(k + n) * 6); y += Math.sin(a) * (4 + rnd(k + n) * 6); g.lineTo(x, y); } g.stroke(); }
+  const r = g.createRadialGradient(0, 0, 4, 0, 0, 15); r.addColorStop(0, '#050404'); r.addColorStop(0.7, 'rgba(12,10,9,.96)'); r.addColorStop(1, 'rgba(24,20,18,0)'); g.fillStyle = r; g.beginPath(); g.arc(0, 0, 15, 0, 7); g.fill();
 });
 const frostTex = () => canvas(128, (g) => {
   // Ice that grew outwards in needles
@@ -83,7 +84,7 @@ export class Fx {
     // Tube, rim and the dark hole where the bullet was
     const tube = new THREE.CylinderGeometry(0.018, 0.018, 0.085, 7), rim = new THREE.CylinderGeometry(0.021, 0.021, 0.009, 7).translate(0, 0.041, 0), hole = new THREE.CircleGeometry(0.0145, 7).rotateX(Math.PI / 2).translate(0, -0.0432, 0), shell = [tube, rim, hole].map((g, n) => { const v = n === 2 ? 0.12 : n ? 0.85 : 1; return g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 3).fill(v), 3)); });
     this.cases = pool(mergeGeometries(shell).rotateX(Math.PI / 2), LITE ? new THREE.MeshPhongMaterial({ vertexColors: true, shininess: 90, specular: '#fff2c0' }) : new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.3, metalness: 0.85 }), CASES); for (let i = 0; i < CASES; i++) this.cases.setColorAt(i, COLORS[1]);
-    this.sparks = pool(streak(0.012), lamp(new THREE.MeshBasicMaterial({ color: '#ffb04a' }), 5), SPARKS); this.smoke = new Smoke(scene);
+    this.sparks = pool(streak(0.012), lamp(new THREE.MeshBasicMaterial({ color: '#ffb04a' }), 5), SPARKS); this.smoke = new Smoke(scene, (x, y, z) => this.map ? this.ground(x, y, z) : 0);
     if (!LITE) { this.light = new THREE.PointLight('#ffb25c', 0, 13, 1.7); scene.add(this.light); }
     for (let i = 0; i < 6; i++) { const m = new THREE.Mesh(new THREE.SphereGeometry(1, 28, 16), new THREE.MeshBasicMaterial({ color: '#fff0d8', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })); m.visible = false; scene.add(m); this.rings.push({ m, t: 9, r: 1 }); }
     const star = starTex(); for (let i = 0; i < 8; i++) { const m = new THREE.Sprite(lamp(new THREE.SpriteMaterial({ map: star, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }), 4)); m.visible = false; scene.add(m); this.flashes.push({ m, t: 9, s: 1 }); }
@@ -156,7 +157,7 @@ export class Fx {
 
   /** Throws an empty case out of a weapon. `right` points out of its side. */
   shell(kind: Shell, p: THREE.Vector3, right: THREE.Vector3) {
-    const i = this.cn++ % CASES, c = this.c[i], v = 1.7 + Math.random() * 0.9, size = { brass: [1, 1], long: [1.35, 1.7], red: [1.7, 1.25] }[kind];
+    const i = this.cn++ % CASES, c = this.c[i], v = 1.7 + Math.random() * 0.9, size = { brass: [0.6, 0.62], long: [0.85, 1.05], red: [1.05, 0.85] }[kind];
     Object.assign(c, { x: p.x, y: p.y, z: p.z, vx: right.x * v + (Math.random() - 0.5) * 0.5, vy: 1.7 + Math.random() * 1.1, vz: right.z * v + (Math.random() - 0.5) * 0.5, rx: Math.random() * 6, ry: Math.random() * 6, spin: 14 + Math.random() * 16, life: LITTER, s: size[0], l: size[1], low: this.ground(p.x, p.y, p.z), hit: kind === 'red' ? 1 : 0 });
     this.cases.setColorAt(i, this.col.set({ brass: '#e9b83f', long: '#dca832', red: '#c8452e' }[kind])); this.cases.instanceColor!.needsUpdate = true; this.cases.count = Math.min(CASES, this.cn); this.cases.visible = true;
   }
@@ -217,7 +218,7 @@ export class Fx {
       }); this.sparks.instanceMatrix.needsUpdate = true;
     }
     if (this.light && this.light.intensity > 0) { this.light.intensity = Math.max(0, this.light.intensity - (this.glare / this.glareFor) * dt); }
-    for (const q of this.rings) { if (q.t > 0.4) { q.m.visible = false; continue; } q.t += dt; const k = q.t / 0.4; q.m.scale.setScalar(q.r * (0.25 + 0.75 * Math.sqrt(k))); (q.m.material as THREE.MeshBasicMaterial).opacity = 0.2 * Math.max(0, 1 - k) ** 1.5; }
+    for (const q of this.rings) { if (q.t > 0.4) { q.m.visible = false; continue; } q.t += dt; const k = q.t / 0.4; q.m.scale.setScalar(q.r * (0.25 + 0.75 * Math.sqrt(k))); (q.m.material as THREE.MeshBasicMaterial).opacity = 0.07 * Math.max(0, 1 - k) ** 1.5; }
     for (const f of this.flashes) { f.t += dt; if (f.t > 0.06) f.m.visible = false; else f.m.scale.setScalar(f.s * (1 + f.t * 9)); }
   }
 

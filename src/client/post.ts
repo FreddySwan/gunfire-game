@@ -9,7 +9,7 @@ const STEPS = 4;
 
 /** Filmic curve and grade, shared with the picture that is drawn without the passes. */
 const FILM = /* glsl */ `
-vec3 film(vec3 x){ x *= 1.02; const mat3 A = mat3(.59719, .07600, .02840, .35458, .90834, .13383, .04823, .01566, .83777), B = mat3(1.60475, -.10208, -.00327, -.53108, 1.10813, -.07276, -.07367, -.00605, 1.07602);
+vec3 film(vec3 x){ x *= 1.18; const mat3 A = mat3(.59719, .07600, .02840, .35458, .90834, .13383, .04823, .01566, .83777), B = mat3(1.60475, -.10208, -.00327, -.53108, 1.10813, -.07276, -.07367, -.00605, 1.07602);
   x = A * x; x = (x * (x + .0245786) - .000090537) / (x * (.983729 * x + .4329510) + .238081); return clamp(B * x, 0., 1.); }`;
 
 export class Post {
@@ -28,7 +28,7 @@ export class Post {
       vec3 a = texture2D(t, u + vec2(px.x, 0.)).rgb, b = texture2D(t, u - vec2(px.x, 0.)).rgb, d = texture2D(t, u + vec2(0., px.y)).rgb, e = texture2D(t, u - vec2(0., px.y)).rgb;
       vec3 lo = min(c, min(min(a, b), min(d, e))), hi = max(c, max(max(a, b), max(d, e))); c = clamp(c + (c * 4. - a - b - d - e) * .16, lo, hi);
       c += texture2D(g, u).rgb * .2 + texture2D(r, u).rgb * glare * ray;
-      vec2 v = u - .5; float edge = dot(v, v); c = film(c * (1. - edge * .62));
+      vec2 v = u - .5; float edge = dot(v, v); c = film(c * (1. - edge * .4));
       // Cool shadows, warm lights, a touch more colour
       float l = dot(c, vec3(.2126, .7152, .0722)); c = mix(vec3(l), c, 1.1); c = mix(c, c * c * (3. - 2. * c), .28); c += shade * (1. - smoothstep(0., .45, l)) * .035 + (glare - .8) * smoothstep(.45, 1., l) * .05;
       c = mix(c, vec3(dot(c, vec3(.3, .5, .2))) * vec3(.94, .97, 1.), grey); c = mix(c, vec3(.42, .02, .01), hurt * smoothstep(.1, .62, edge * 1.5) * .8);

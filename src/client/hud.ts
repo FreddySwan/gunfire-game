@@ -1,6 +1,6 @@
 // Everything drawn with HTML on top of the 3D view.
 import { classIcon, classRow } from './classes.ts';
-import { ENGINEER, SKILLS, BY_NADE, BY_SENTRY, CLASSES, DRAW_TIME, LOOT_TEXT, NADES, OFFERS, PERKS, RAIDER, TWISTS, WEAPONS, type Card } from '../sim/config.ts';
+import { SQUAD_SIZE, ENGINEER, SKILLS, BY_NADE, BY_SENTRY, CLASSES, DRAW_TIME, LOOT_TEXT, NADES, OFFERS, PERKS, RAIDER, TWISTS, WEAPONS, type Card } from '../sim/config.ts';
 import { CELL, MAPS, type GameMap } from '../sim/map.ts';
 import { t } from './i18n.ts';
 import type { Thumbs } from './view.ts';
@@ -64,7 +64,7 @@ export class Hud {
   private who(i: number) { const p = this.people[i] ?? nobody(), d = el('div', 'whois'); d.append(el('b', '', this.names[i] ?? ''), el('small', '', p.level ? `${t('Level {n}', { n: p.level })} · ${t(titleName(p.level))}` : t('Guest'))); return d; }
 
   frame(s: Snap, dt: number, yaw: number, pos: { x: number; z: number }, mine: number) {
-    const squad = mine < 4 ? 0 : 1, me = s.f[mine], alive = (me[8] & FLAG.alive) !== 0;
+    const squad = mine < SQUAD_SIZE ? 0 : 1, me = s.f[mine], alive = (me[8] & FLAG.alive) !== 0;
     for (const q of [0, 1]) {
       set(`sc${q}`, String(s.sc[q]));
       const cls = `sc s${q}${s.roles[q] ? ' ward' : ''}${q === squad ? ' mine' : ''}`, box = $(`sc${q}`).parentElement!; if (box.className !== cls) box.className = cls;
@@ -107,11 +107,11 @@ export class Hud {
   }
 
   private lagHp = 100; private beat = 0;
-  /** The four badges of each squad. Own squad also shows its health. */
+  /** The badges of each squad. Own squad also shows its health. */
   private teams(s: Snap, squad: number) {
-    const key = `${this.you}${s.roles}`; if (this.teamKey !== key) { this.teamKey = key; last.delete('t0'); last.delete('t1'); for (const q of [0, 1]) $(`team${q}`).replaceChildren(...[0, 1, 2, 3].map((k) => { const i = q * 4 + k, d = el('div', `mate${i === this.you ? ' me' : ''}`); d.append(this.badge(i)); if (q === squad) { const bar = el('i'); bar.append(el('u')); d.append(bar); } return d; })); }
+    const key = `${this.you}${s.roles}`; if (this.teamKey !== key) { this.teamKey = key; last.delete('t0'); last.delete('t1'); for (const q of [0, 1]) $(`team${q}`).replaceChildren(...Array.from({ length: SQUAD_SIZE }, (_, k) => { const i = q * SQUAD_SIZE + k, d = el('div', `mate${i === this.you ? ' me' : ''}`); d.append(this.badge(i)); if (q === squad) { const bar = el('i'); bar.append(el('u')); d.append(bar); } return d; })); }
     for (const q of [0, 1]) {
-      const rows = s.f.slice(q * 4, q * 4 + 4), now = rows.map((f) => `${f[8] & FLAG.alive ? 1 : 0}${q === squad ? Math.ceil(f[6] / 5) : ''}${f[8] & FLAG.carrier && s.roles[q] === RAIDER && q === squad ? 'c' : ''}`).join(); if (last.get(`t${q}`) === now) continue; last.set(`t${q}`, now);
+      const rows = s.f.slice(q * SQUAD_SIZE, (q + 1) * SQUAD_SIZE), now = rows.map((f) => `${f[8] & FLAG.alive ? 1 : 0}${q === squad ? Math.ceil(f[6] / 5) : ''}${f[8] & FLAG.carrier && s.roles[q] === RAIDER && q === squad ? 'c' : ''}`).join(); if (last.get(`t${q}`) === now) continue; last.set(`t${q}`, now);
       [...$(`team${q}`).children].forEach((d, k) => { const f = rows[k]; d.classList.toggle('x', !(f[8] & FLAG.alive)); d.classList.toggle('box', q === squad && (f[8] & FLAG.carrier) !== 0); const u = d.querySelector('u'); if (u) { u.style.width = `${f[6]}%`; u.classList.toggle('low', f[6] < 35); } });
     }
   }
@@ -171,12 +171,12 @@ export class Hud {
   private marks = new Map<string, HTMLElement>();
   /** Signs over places in the world. `show` turns a point into screen pixels, held at the edge when off screen. */
   signs(s: Snap, mine: number, alive: boolean, show: (x: number, y: number, z: number) => { x: number; y: number; d: number }) {
-    const raider = s.roles[mine < 4 ? 0 : 1] === RAIDER, carry = s.b.by === mine && s.b.s === 'held', want: [string, string, string, number, number, number][] = [];
+    const raider = s.roles[mine < SQUAD_SIZE ? 0 : 1] === RAIDER, carry = s.b.by === mine && s.b.s === 'held', want: [string, string, string, number, number, number][] = [];
     if (s.ph === 'live') {
       if (s.b.s !== 'planted') this.level.sites.forEach((q) => want.push([q.name, carry && alive ? 'hot' : '', '', (q.x0 + q.x1) / 2, 2.6, (q.z0 + q.z1) / 2]));
       // Raiders always know where the beacon is. Wardens only see it once it is planted.
       if (s.b.s === 'planted' || (raider && s.b.s === 'dropped')) want.push(['box', 'bomb', '', s.b.x, 1.7, s.b.z]);
-      for (const f of s.f) if (f[8] & FLAG.marked && f[8] & FLAG.alive && (f[0] < 4) !== (mine < 4)) want.push([`!${f[0]}`, 'mark', '', f[1], f[2] + 2.2, f[3]]);
+      for (const f of s.f) if (f[8] & FLAG.marked && f[8] & FLAG.alive && (f[0] < SQUAD_SIZE) !== (mine < SQUAD_SIZE)) want.push([`!${f[0]}`, 'mark', '', f[1], f[2] + 2.2, f[3]]);
       if (raider && s.b.s === 'held' && !carry) want.push(['box', 'bomb', this.names[s.b.by], s.b.x, s.b.y + 2.75, s.b.z]);
     }
     for (const [k, e] of this.marks) if (!want.some((w) => w[0] === k)) { e.remove(); this.marks.delete(k); }
@@ -196,7 +196,7 @@ export class Hud {
   hurt(d = 20) { this.hurtV = Math.min(1, this.hurtV + 0.25 + d / 60); }
   banner(big: string, small = '', secs = 2.5) { const b = $('banner'); b.textContent = big; if (small) b.append(el('small', '', small)); this.bannerT = secs; }
   feed(by: number, to: number, w: number, roles: number[], lucky: boolean, head: boolean) {
-    const d = el('div', by === this.you ? 'mine' : to === this.you ? 'lost' : ''), who = (i: number) => { const e = el('span', roles[i < 4 ? 0 : 1] === RAIDER ? 'r' : 'w', this.names[i]); e.prepend(this.badge(i)); return e; };
+    const d = el('div', by === this.you ? 'mine' : to === this.you ? 'lost' : ''), who = (i: number) => { const e = el('span', roles[i < SQUAD_SIZE ? 0 : 1] === RAIDER ? 'r' : 'w', this.names[i]); e.prepend(this.badge(i)); return e; };
     if (by >= 0 && by !== to) d.append(who(by)); if (causeName(w) && by !== to) { const g = picture(this.cause(w), 'with'); g.alt = t(causeName(w)); d.append(g); }
     if (head) { const h = el('span', 'head'); h.innerHTML = HEAD; d.append(h); } if (lucky) d.append(el('span', 'luck', t('critical')));
     d.append(who(to)); if (by < 0 || by === to) d.append(` ${t('caught an explosion')}`); $('feed').append(d); while ($('feed').children.length > 4) $('feed').firstChild!.remove(); setTimeout(() => d.remove(), 5500);
@@ -204,16 +204,16 @@ export class Hud {
   loot(id: string) { toast(t(LOOT_TEXT[id] ?? id)); }
 
   private map(s: Snap, yaw: number, pos: { x: number; z: number }, mine: number, squad: number) {
-    const g = $<HTMLCanvasElement>('map').getContext('2d')!, k = 5.5 / CELL; g.setTransform(2, 0, 0, 2, 0, 0); g.clearRect(0, 0, 176, 198);
+    const g = $<HTMLCanvasElement>('map').getContext('2d')!, full = 4.4, k = full / CELL; g.setTransform(2, 0, 0, 2, 0, 0); g.clearRect(0, 0, 176, 198);
     // Large maps do not fit at a readable size, so the picture follows the player.
-    const fit = (p: number, view: number, all: number) => (all <= view ? (all - view) / 2 : Math.max(0, Math.min(all - view, p * k - view / 2))), full = 5.5, ox = fit(pos.x, 176, this.level.w * full), oz = fit(pos.z, 198, this.level.h * full);
+    const fit = (p: number, view: number, all: number) => (all <= view ? (all - view) / 2 : Math.max(0, Math.min(all - view, p * k - view / 2))), ox = fit(pos.x, 176, this.level.w * full), oz = fit(pos.z, 198, this.level.h * full);
     g.translate(-ox, -oz); g.globalAlpha = 0.85; g.drawImage(this.grid, 0, 0, this.level.w * full, this.level.h * full); g.globalAlpha = 1;
     for (const z of s.z) { g.fillStyle = z[1] ? 'rgba(232,60,30,.75)' : 'rgba(255,255,255,.85)'; g.beginPath(); g.arc(z[2] * k, z[4] * k, z[5] * k, 0, 7); g.fill(); }
     const dot = (x: number, z: number, c: string, r = 5) => { g.fillStyle = c; g.strokeStyle = '#1b1e1f'; g.lineWidth = 1.5; g.beginPath(); g.arc(x * k, z * k, r, 0, 7); g.fill(); g.stroke(); };
     this.level.ammoSpots.forEach(([x, z], i) => { if (s.bx[i]) { g.fillStyle = '#2f8a3a'; g.fillRect(x * k - 4, z * k - 3, 8, 6); } });
     for (const c of s.c) { g.fillStyle = '#59633f'; g.fillRect(c[1] * k - 4, c[2] * k - 4, 8, 8); }
     if (s.b.s === 'held' && s.roles[squad] === RAIDER) dot(s.b.x, s.b.z, '#e9a92c', 9);
-    for (const f of s.f) if (f[0] !== mine && f[8] & FLAG.alive) { const own = (f[0] < 4 ? 0 : 1) === squad; if (own || s.rv[squad] > 0 || f[8] & FLAG.marked) dot(f[1], f[3], own ? '#4fd17a' : '#ff3b1f'); }
+    for (const f of s.f) if (f[0] !== mine && f[8] & FLAG.alive) { const own = (f[0] < SQUAD_SIZE ? 0 : 1) === squad; if (own || s.rv[squad] > 0 || f[8] & FLAG.marked) dot(f[1], f[3], own ? '#4fd17a' : '#ff3b1f'); }
     if (s.b.s === 'dropped' && s.roles[squad] === RAIDER || s.b.s === 'planted') dot(s.b.x, s.b.z, '#e9a92c', 7);
     g.save(); g.translate(pos.x * k, pos.z * k); g.rotate(-yaw); g.fillStyle = '#fff'; g.strokeStyle = '#1b1e1f'; g.lineWidth = 2; g.beginPath(); g.moveTo(0, -10); g.lineTo(7, 7); g.lineTo(-7, 7); g.closePath(); g.fill(); g.stroke(); g.restore();
   }
@@ -223,7 +223,7 @@ export class Hud {
     const key = `${s.r}|${s.sc}`, dealt = JSON.stringify(s.me.cards); classRow(s.me.cls);
     if (key !== this.drawKey) {
       this.drawKey = key; this.want = -1; this.wantBuy = -2; this.offers(); this.lastSec = -1; this.wheelT = s.pt > DRAW_TIME - 1 ? SPIN : 0; this.spin = 0;
-      const role = s.roles[this.you < 4 ? 0 : 1];
+      const role = s.roles[this.you < SQUAD_SIZE ? 0 : 1];
       $('drawh').textContent = t(role === RAIDER ? 'Round {n}: you are a Raider' : 'Round {n}: you are a Warden', { n: s.r });
       $('drawp').textContent = `${t(this.level.name)}. ${t(role === RAIDER ? 'Plant the beacon at A or B.' : 'Protect A and B, or disarm the beacon.')}`;
       $('wheel').textContent = ''; this.dealt = '';
@@ -304,7 +304,7 @@ export class Hud {
     const score = (f: number[]) => f[10] * 2 + (f[12] ?? 0) - f[11] * 0.5, top = [...s.f].sort((a, b) => score(b) - score(a))[0];
     for (const q of [0, 1]) {
       const tb = $(`tb${q}`), cap = el('caption', s.roles[q] ? 'ward' : '', roleName(s.roles[q])), head = el('tr'); cap.append(el('span', '', String(s.sc[q]))); head.append(el('th', '', t('Player')), el('th', '', t('KO')), el('th', '', t('Help')), el('th', '', t('Out')));
-      const rows = s.f.slice(q * 4, q * 4 + 4).sort((a, b) => score(b) - score(a)).map((f) => {
+      const rows = s.f.slice(q * SQUAD_SIZE, (q + 1) * SQUAD_SIZE).sort((a, b) => score(b) - score(a)).map((f) => {
         const r = el('tr', `${f[0] === this.you ? 'me' : ''}${final || f[8] & FLAG.alive ? '' : ' x'}`), name = el('td'), row = el('button', 'pl'); row.append(this.badge(f[0], true), el('span', '', this.names[f[0]]), classIcon(f[15])); if (final && f === top) row.append(el('em', 'mvp', '★'));
         row.onclick = () => this.onPerson(f[0]); name.append(row); r.append(name, el('td', '', String(f[10])), el('td', '', String(f[12] ?? 0)), el('td', '', String(f[11]))); return r;
       });
@@ -317,7 +317,7 @@ export class Hud {
     for (const q of [0, 1] as const) {
       const box = $(`sq${q}`), list = players.filter((p) => p.squad === q);
       box.classList.toggle('ward', q === 1);
-      box.replaceChildren(el('h3', '', t(q ? 'Start as Wardens' : 'Start as Raiders')), ...list.map((p) => { const d = el('div', p.on ? 'pl' : 'pl bot'), tx = el('span', '', `${p.name}${p.id === you ? ` ${t('(you)')}` : ''}`); if (p.id === host) tx.append(el('small', '', t('host'))); d.append(badgeOf(p.person, this.thumbs.face(p.look, q), true), tx); return d; }), ...Array.from({ length: 4 - list.length }, () => el('div', 'pl bot', t('Bot'))));
+      box.replaceChildren(el('h3', '', t(q ? 'Start as Wardens' : 'Start as Raiders')), ...list.map((p) => { const d = el('div', p.on ? 'pl' : 'pl bot'), tx = el('span', '', `${p.name}${p.id === you ? ` ${t('(you)')}` : ''}`); if (p.id === host) tx.append(el('small', '', t('host'))); d.append(badgeOf(p.person, this.thumbs.face(p.look, q), true), tx); return d; }), ...Array.from({ length: SQUAD_SIZE - list.length }, () => el('div', 'pl bot', t('Bot'))));
       box.onclick = () => onSquad(q);
     }
   }

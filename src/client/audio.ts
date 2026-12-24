@@ -1,4 +1,5 @@
 // All sound is synthesised, so there is nothing to download.
+import { BOOM_TIME } from '../sim/config.ts';
 let ctx: AudioContext | null = null, master: GainNode, noise: AudioBuffer;
 let ear = { x: 0, z: 0, yaw: 0 };
 let muted = false, volume = 0.8, woken: () => void = () => {};
@@ -145,7 +146,7 @@ let beat = 0, nextBeat = 0;
 export function groove(on: boolean, left: number, at: At) {
   if (!on || !ctx) { nextBeat = 0; return; }
   if (ctx.currentTime < nextBeat) return;
-  const k = Math.max(0, Math.min(1, left / 28)), gap = 0.13 + 0.75 * k, f = 1500 - 420 * k;
+  const k = Math.max(0, Math.min(1, left / BOOM_TIME)), gap = 0.13 + 0.75 * k, f = 1500 - 420 * k;
   nextBeat = Math.max(ctx.currentTime, nextBeat) + gap;
   const o = out(1.1, at); if (!o) return;
   tone(o, 'square', f, f, 0.055, 0.2); if (k > 0.2) tone(o, 'square', f * 1.26, f * 1.26, 0.05, 0.16, 0.085);

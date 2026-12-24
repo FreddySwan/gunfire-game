@@ -1,6 +1,8 @@
 // Grid maps. Every cell has a height, so collision, bullets and bot navigation
 // all read from the same array. Maps have their own size and can have raised floors.
 
+import { grow } from './layout.ts';
+
 export const CELL = 2;
 export const WALL = 4;
 export const LOW = 1.1;
@@ -13,20 +15,25 @@ export type Prop = 'crate' | 'tall' | 'barrel' | 'vat' | 'counter' | 'ride';
 export interface Box { x: number; y: number; prop: Prop; base: number }
 export interface Site { name: string; x0: number; z0: number; x1: number; z1: number }
 export interface Hit { t: number; nx: number; ny: number; nz: number }
-type Cell = [number, number];
+export type Cell = [number, number];
 /** x, y, width, height in cells */
-type Rect = [number, number, number, number];
+export type Rect = [number, number, number, number];
 /** Direction that stairs climb in, as seen on the map with north at the top. */
 type Way = 'n' | 's' | 'e' | 'w';
 
 const PROP_H: Record<Prop, number> = { crate: LOW, tall: TALL, barrel: LOW, vat: VAT, counter: LOW, ride: VAT };
 const mid = ([x, y]: Cell): [number, number] => [(x + 0.5) * CELL, (y + 0.5) * CELL];
 
-interface MapDef {
+export interface MapDef {
   id: string; name: string; blurb: string; size: Cell;
   /** Raised floors, and stairs that climb to `top` from the ground. */
   raised?: [Rect, number][]; stairs?: [Rect, Way, number][];
-  open: Rect[]; props: Partial<Record<Prop, Cell[]>>;
+  open: Rect[];
+  /** More ways cut through the walls, and buildings that stand in open places. */
+  alleys?: Rect[]; blocks?: Rect[];
+  /** How much wider than its plan the map is. */
+  grown?: number;
+  props: Partial<Record<Prop, Cell[]>>;
   sites: [Rect, Rect];
   /** By role: Raiders, then Wardens. */
   spawns: [Cell[], Cell[]];
@@ -37,6 +44,8 @@ export class GameMap {
   readonly id: string; readonly name: string; readonly blurb: string; private readonly def: MapDef;
   /** Size in cells. */
   readonly w: number; readonly h: number;
+  /** How much wider than its plan the map is. Scenery that is placed by hand follows it. */
+  readonly k: number;
   /** Top of whatever stands in a cell: the floor itself, a prop on it, or a wall. */
   readonly heights: Float32Array;
   /** Floor height alone. The same as `heights` wherever somebody can walk. */
@@ -56,7 +65,7 @@ export class GameMap {
   broken = '';
 
   constructor(d: MapDef) {
-    this.def = d; this.id = d.id; this.name = d.name; this.blurb = d.blurb; this.pads = d.pads ?? []; this.ice = d.ice ?? [];
+    this.def = d; this.id = d.id; this.name = d.name; this.blurb = d.blurb; this.k = d.grown ?? 1; this.pads = d.pads ?? []; this.ice = d.ice ?? [];
     const W = this.w = d.size[0], H = this.h = d.size[1];
     this.heights = new Float32Array(W * H).fill(WALL); this.floor = new Float32Array(W * H); this.ground = new Uint8Array(W * H);
     const lay = ([x, y, w, h]: Rect, v: (i: number, j: number) => number) => { for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) this.heights[j * W + i] = this.floor[j * W + i] = v(i, j); };
@@ -66,6 +75,7 @@ export class GameMap {
       const [x, y, w, h] = q, n = way === 'n' || way === 's' ? h : w;
       lay(q, (i, j) => (top * (way === 'n' ? y + h - j : way === 's' ? j - y + 1 : way === 'e' ? i - x + 1 : x + w - i)) / (n + 1));
     }
+    for (const [x, y, w, h] of d.blocks ?? []) for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) { this.heights[j * W + i] = WALL; this.floor[j * W + i] = 0; }
     for (const [prop, cells] of Object.entries(d.props) as [Prop, Cell[]][]) for (const [x, y] of cells) { const base = this.floor[y * W + x]; this.heights[y * W + x] = base + PROP_H[prop]; this.propIn.set(y * W + x, this.props.length); this.props.push({ x, y, prop, base }); }
     for (const [x, y, w, h] of this.ice) for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) this.ground[j * W + i] = 1;
     for (const [x, y] of this.pads) this.ground[y * W + x] = 2;
@@ -210,11 +220,14 @@ export class GameMap {
   }
 }
 
+// All numbers below are cells of a plan. The full size of a map comes from grow().
 export const MAPS: GameMap[] = [
-  new GameMap({
+  new GameMap(grow({
     id: 'brine', name: 'Fuel Depot', blurb: 'Tank farm at sunset, three lanes', size: [32, 36],
     open: [[12, 1, 8, 4], [8, 3, 4, 3], [20, 3, 4, 3], [2, 5, 9, 8], [21, 5, 9, 8], [14, 5, 4, 4], [12, 9, 8, 8], [11, 9, 1, 3], [20, 9, 1, 3],
       [3, 13, 4, 12], [25, 13, 4, 12], [14, 17, 4, 8], [2, 25, 28, 3], [11, 28, 10, 6], [7, 19, 7, 2], [18, 15, 7, 2], [7, 14, 3, 3], [22, 19, 3, 3]],
+    alleys: [[9.5, 21, 1.3, 4], [20, 17, 1.3, 8], [18, 20, 4, 1.2]],
+    blocks: [[15, 29, 2, 1], [11, 26, 1.5, 1], [20, 26, 1.5, 1], [7.5, 9.8, 1.3, 1.2], [24.6, 6.7, 1.4, 1.2], [26.5, 10.6, 1.3, 1], [13, 14.6, 1.2, 1.2], [17.5, 10.2, 1.3, 1.1], [4.5, 19.5, 1.2, 2], [26.3, 15.5, 1.2, 2], [15.4, 18.5, 1.2, 2]],
     props: {
       vat: [[5, 8], [6, 8], [15, 12], [16, 12], [15, 13], [16, 13]],
       crate: [[3, 6], [9, 10], [8, 6], [4, 11], [12, 15], [19, 10], [14, 20], [17, 23], [5, 17], [28, 6], [22, 11], [23, 8], [26, 18], [9, 26], [22, 25], [8, 15], [14, 6]],
@@ -227,11 +240,13 @@ export const MAPS: GameMap[] = [
     crates: [[9, 14], [23, 20], [13, 12], [18, 12], [3, 9], [28, 10], [10, 19], [21, 15], [3, 26], [28, 26], [15, 8]],
     ammo: [[8, 9], [22, 7], [14, 11], [6, 19], [27, 21], [15, 26], [17, 6]],
     middle: [12, 9, 8, 8],
-  }),
-  new GameMap({
+  }, 2.1)),
+  new GameMap(grow({
     id: 'fair', name: 'Proving Ground', blurb: 'Desert test site, open middle, launch pads', size: [32, 36],
     open: [[2, 28, 8, 6], [22, 2, 8, 6], [2, 3, 10, 9], [20, 24, 10, 9], [9, 12, 14, 12], [3, 12, 4, 16], [25, 8, 4, 16], [12, 4, 10, 4], [10, 28, 10, 4],
       [7, 16, 2, 3], [23, 17, 2, 3], [15, 8, 3, 4], [14, 24, 3, 4]],
+    alleys: [[20.5, 8, 1.3, 4], [10.5, 24, 1.3, 4]],
+    blocks: [[5.5, 8.3, 1.3, 1.3], [10, 7, 1, 1.4], [25.8, 27.3, 1.4, 1.3], [21.5, 28.3, 1.2, 1.5], [11.2, 17.5, 1.3, 1.8], [19.6, 16.2, 1.3, 1.8], [13, 21.6, 1.3, 1.2], [17.8, 12.9, 1.3, 1.2], [6.5, 29.3, 1.5, 1.4], [24, 3.7, 1.5, 1.3], [4.4, 15.5, 1.2, 1.8], [26.4, 18.3, 1.2, 1.8], [17.5, 5.4, 1.6, 1.2], [12.5, 29.3, 1.6, 1.3]],
     props: {
       ride: [[14, 16], [15, 16], [16, 16], [17, 16], [14, 17], [15, 17], [16, 17], [17, 17], [14, 18], [15, 18], [16, 18], [17, 18], [14, 19], [15, 19], [16, 19], [17, 19]],
       vat: [[7, 6], [24, 29]],
@@ -246,12 +261,14 @@ export const MAPS: GameMap[] = [
     ammo: [[8, 4], [23, 31], [13, 14], [18, 21], [4, 20], [27, 14], [11, 6], [16, 28]],
     middle: [9, 12, 14, 12],
     pads: [[11, 15], [20, 20], [5, 23], [26, 12]],
-  }),
-  new GameMap({
+  }, 2.1)),
+  new GameMap(grow({
     id: 'peak', name: 'Summit Post', blurb: 'Mountain outpost, frozen pond', size: [32, 36],
     open: [[1, 14, 5, 8], [26, 14, 5, 8], [12, 3, 9, 8], [11, 25, 10, 8], [2, 5, 3, 9], [5, 5, 7, 3], [27, 6, 3, 8], [21, 6, 6, 3],
       [2, 22, 3, 9], [5, 28, 6, 3], [27, 22, 3, 8], [21, 27, 6, 3], [6, 16, 20, 4], [12, 14, 8, 8], [13, 11, 2, 3], [18, 11, 2, 3], [12, 22, 2, 3], [17, 22, 3, 3],
       [7, 8, 3, 8], [23, 20, 3, 7]],
+    alleys: [[20, 12, 7, 1.2], [5, 24, 7, 1.2], [24, 9, 1.2, 7], [8.5, 20, 1.2, 8]],
+    blocks: [[14, 7.3, 1.3, 1.2], [18.4, 7, 1.2, 1.1], [14.2, 26.8, 1.4, 1.1], [17.6, 29.8, 1.2, 1.2], [8.6, 17.3, 1.6, 1.4], [21.8, 17.2, 1.6, 1.4], [8, 11, 1, 1.5], [23.9, 22, 1.1, 1.2]],
     props: {
       vat: [[16, 6], [15, 29], [16, 29]],
       crate: [[13, 4], [19, 9], [13, 9], [19, 27], [12, 31], [7, 13], [25, 24], [9, 16], [22, 19], [3, 9], [28, 11], [3, 26], [28, 25], [12, 15], [19, 20], [8, 28]],
@@ -265,9 +282,8 @@ export const MAPS: GameMap[] = [
     ammo: [[14, 6], [17, 31], [11, 17], [20, 18], [2, 11], [29, 23], [8, 6], [22, 28]],
     middle: [10, 14, 12, 8],
     ice: [[13, 16, 6, 4]],
-  }),
-  // --- Large maps: long lanes, connectors and raised floors ---
-  new GameMap({
+  }, 2.5)),
+  new GameMap(grow({
     id: 'harbour', name: 'Old Harbour', blurb: 'Long quay, tunnels and a raised loading dock', size: [44, 50],
     open: [
       // Raider yard, the way west and the tunnels to B
@@ -287,6 +303,8 @@ export const MAPS: GameMap[] = [
     ],
     raised: [[[31, 4, 11, 9], 1.2], [[27, 12, 4, 6], 1.2]],
     stairs: [[[28, 5, 3, 3], 'e', 1.2], [[36, 13, 4, 4], 'n', 1.2], [[28, 18, 3, 3], 'n', 1.2]],
+    alleys: [[9, 35, 9, 1.5], [12, 36.5, 3, 3], [24, 32, 13, 1.5], [11, 21, 1.5, 6]],
+    blocks: [[25.5, 43.5, 2, 1.5], [5, 12.4, 2, 1.2], [9.5, 17, 2, 1], [20, 20, 2, 2.5], [20, 31, 2, 3], [20, 37, 2, 2], [19.5, 12, 2.5, 2], [25, 5.4, 1.5, 1.5], [37.5, 19.5, 2, 2], [38, 26, 1.5, 1.5], [37.5, 36, 2, 3], [38, 41, 1.5, 2], [5, 37, 2, 2.5], [36.5, 7.5, 2, 1.5]],
     props: {
       vat: [[7, 14], [8, 14], [7, 15], [8, 15], [21, 8], [38, 23]],
       crate: [[3, 11], [12, 10], [4, 18], [12, 18], [16, 12], [19, 14], [22, 19], [18, 24], [22, 30], [19, 35], [23, 38], [6, 28], [12, 27], [15, 29], [5, 36], [7, 40], [35, 21], [40, 19], [36, 27], [40, 32], [36, 37], [40, 41], [31, 45], [33, 7], [39, 5], [36, 10], [28, 14], [26, 27], [18, 44], [25, 46], [20, 5], [25, 8], [34, 11]],
@@ -299,8 +317,8 @@ export const MAPS: GameMap[] = [
     crates: [[6, 26], [20, 27], [38, 31], [29, 23], [3, 9], [40, 10], [20, 40], [37, 19], [16, 18], [13, 28], [38, 44]],
     ammo: [[13, 11], [41, 5], [6, 34], [39, 36], [23, 22], [29, 13], [17, 15], [19, 33], [6, 22]],
     middle: [18, 17, 6, 16], pads: [[27, 26], [36, 18]],
-  }),
-  new GameMap({
+  }, 1.8)),
+  new GameMap(grow({
     id: 'bazaar', name: 'Night Bazaar', blurb: 'Town under curfew, a balcony and a busy middle', size: [50, 44],
     open: [
       [1, 18, 7, 9],
@@ -321,6 +339,8 @@ export const MAPS: GameMap[] = [
     ],
     raised: [[[13, 37, 9, 3], 1.2], [[22, 36, 2, 5], 1.2]],
     stairs: [[[10, 37, 3, 3], 'e', 1.2], [[24, 38, 3, 3], 'w', 1.2]],
+    alleys: [[11, 9, 1.5, 11], [12.5, 12.5, 3, 2.5], [12, 25, 1.5, 7], [29, 13, 1.5, 7], [30, 24, 1.5, 6]],
+    blocks: [[5.3, 21.5, 1.2, 2], [28, 9, 1.5, 1.5], [33, 5, 1, 2], [19.3, 18.3, 1.5, 1.5], [25.7, 25.2, 1.3, 1.3], [19.3, 25.3, 1.5, 1.2], [25.5, 18, 1.2, 1.5], [11.5, 21.7, 3, 1.6], [30.5, 21.4, 2, 1.2], [43.5, 21.5, 1.2, 2], [26.5, 32.5, 1.5, 1.5], [31.5, 36, 1.5, 1.3], [9.5, 33.3, 2, 1.4], [9, 6.3, 2.5, 1.4]],
     props: {
       ride: [[22, 21], [23, 21], [24, 21], [22, 22], [23, 22], [24, 22], [22, 23], [23, 23], [24, 23]],
       vat: [[30, 7], [31, 7], [29, 35], [29, 36]],
@@ -334,8 +354,8 @@ export const MAPS: GameMap[] = [
     crates: [[5, 14], [21, 13], [16, 7], [20, 24], [26, 19], [32, 22], [37, 15], [14, 33], [20, 38], [36, 30], [44, 13], [30, 9]],
     ammo: [[11, 7], [35, 6], [9, 22], [37, 21], [4, 36], [24, 40], [33, 33], [25, 17], [44, 28]],
     middle: [18, 17, 10, 11], pads: [[5, 9], [36, 27]],
-  }),
-  new GameMap({
+  }, 1.8)),
+  new GameMap(grow({
     id: 'glacier', name: 'Glacier Station', blurb: 'Frozen yard under a high platform, very long halls', size: [46, 48],
     open: [
       // Yards of both squads
@@ -351,6 +371,8 @@ export const MAPS: GameMap[] = [
     ],
     raised: [[[19, 21, 8, 6], 1.2], [[27, 23, 13, 3], 1.2]],
     stairs: [[[19, 27, 3, 3], 'n', 1.2], [[24, 18, 3, 3], 's', 1.2], [[37, 26, 3, 3], 'n', 1.2]],
+    alleys: [[6, 22, 8, 1.5], [32, 19.5, 8, 1.5], [20, 33, 1.5, 8], [23, 6, 1.5, 9], [24.5, 10, 3.5, 2.5]],
+    blocks: [[11.5, 12.2, 1.6, 1.3], [4.2, 9, 1.2, 2], [15.5, 16.2, 2, 1.5], [29.3, 27.5, 1.6, 1.4], [16, 28.5, 1.6, 1.6], [21.5, 16.2, 2, 1.4], [9.5, 40.5, 1.3, 1.5], [40.5, 14, 1.8, 1.5], [32.6, 38.5, 1.5, 1.5], [40, 36.5, 1, 2]],
     props: {
       vat: [[9, 10], [10, 10], [36, 37], [37, 37], [22, 23], [23, 23]],
       crate: [[4, 7], [14, 7], [6, 14], [13, 13], [20, 4], [29, 3], [21, 10], [16, 17], [29, 17], [15, 24], [17, 30], [28, 29], [30, 21], [4, 22], [5, 33], [8, 27], [38, 7], [41, 21], [42, 28], [32, 34], [41, 35], [33, 41], [40, 42], [15, 42], [22, 41], [27, 43], [25, 36], [10, 35], [20, 25], [25, 22], [5, 41], [39, 13], [31, 26], [34, 23]],
@@ -363,9 +385,7 @@ export const MAPS: GameMap[] = [
     crates: [[7, 28], [20, 8], [28, 7], [38, 25], [17, 39], [25, 34], [15, 19], [30, 30], [4, 12], [42, 40], [23, 20], [11, 32]],
     ammo: [[4, 30], [24, 4], [41, 24], [20, 42], [12, 8], [35, 40], [17, 27], [29, 19], [26, 24]],
     middle: [14, 15, 18, 18], ice: [[15, 19, 4, 5], [28, 18, 3, 5], [22, 28, 6, 4]],
-  }),
+  }, 1.8)),
 ];
-/** Maps from this one on are large. Random picks one of them, the small ones are there for quick games. */
-export const LARGE = 3;
-/** Map choice meaning "pick a large one at random when the match starts". */
+/** Map choice meaning "pick one at random when the match starts". */
 export const RANDOM_MAP = -1;

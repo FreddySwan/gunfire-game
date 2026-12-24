@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { SQUAD_SIZE } from '../src/sim/config.ts';
 import type { ServerMsg, Snap } from '../src/sim/protocol.ts';
 import { Room, cleanName, type Player } from '../src/sim/room.ts';
 
@@ -26,8 +27,8 @@ describe('room', () => {
     const again = client(r, 'B');
     expect(again.p.seat).toBe(seat); expect(r.world!.fighters[seat].human).toBe(true);
   });
-  it('passes the host role on and refuses a ninth player', () => {
-    const r = new Room('AAAAA'), all = Array.from({ length: 8 }, (_, i) => client(r, `P${i}`));
+  it('passes the host role on and refuses one player too many', () => {
+    const r = new Room('AAAAA'), all = Array.from({ length: SQUAD_SIZE * 2 }, (_, i) => client(r, `P${i}`));
     expect(r.join('X', 'token-X', () => {})).toBe('This game is full.');
     r.drop(all[0].p, true); expect(r.host).toBe(all[1].p.id);
   });
@@ -46,7 +47,7 @@ describe('room', () => {
   it('shares valid looks and repairs bad ones', () => {
     const r = new Room('AAAAA'), got: ServerMsg[] = [], a = r.join('A', 'token-A', (m) => got.push(m), [2, 3, 99, 'x']) as Player;
     r.handle(a, { t: 'start' }); const go = got.find((m) => m.t === 'go') as Extract<ServerMsg, { t: 'go' }>;
-    expect(go.looks[a.seat]).toEqual([2, 3, 0, 0]); expect(go.looks.length).toBe(8);
+    expect(go.looks[a.seat]).toEqual([2, 3, 0, 0]); expect(go.looks.length).toBe(SQUAD_SIZE * 2);
   });
   it('survives malformed input', () => {
     const r = new Room('AAAAA'), a = client(r, 'A');
@@ -63,7 +64,7 @@ describe('room', () => {
     for (let i = 0; i < 300; i++) r.tick();
     const bytes = JSON.stringify(a.got).length / 10;
     console.log(`${(bytes / 1024).toFixed(1)} KB per second`);
-    expect(bytes).toBeLessThan(40_000);
+    expect(bytes).toBeLessThan(48_000);
   });
 });
 
@@ -73,17 +74,17 @@ it('pays out a finished match once per account, and nothing for standing still',
   const send = (name: string) => (m: ServerMsg) => { if (m.t === 'reward') paid.push(name); };
   const a = room.join('Ann', 'token-ann-1', send('Ann'), null, { account: 1 }) as Player, twin = room.join('Twin', 'token-ann-2', send('Twin'), null, { account: 1 }) as Player, idle = room.join('Idle', 'token-idle', send('Idle'), null, { account: 2 }) as Player;
   room.handle(a, { t: 'start' });
-  for (let i = 1; room.world!.phase !== 'done' && i < 60_000; i++) {
+  for (let i = 1; room.world!.phase !== 'done' && i < 120_000; i++) {
     for (const p of [a, twin]) room.handle(p, { t: 'cmd', c: [{ seq: i, mx: 1, mz: 0, yaw: 0, pitch: 0, ay: 0, ap: 0, b: 0, rt: 0 }] });
     room.handle(idle, { t: 'cmd', c: [{ seq: i, mx: 0, mz: 0, yaw: 0, pitch: 0, ay: 0, ap: 0, b: 0, rt: 0 }] });
     room.tick();
   }
   expect(paid).toEqual(['Ann']); expect(got[0][1]).toBeGreaterThanOrEqual(5);
-});
+}, 30_000);
 
 it('a finished message carries the same snapshot as an object', () => {
   const room = new Room('RAWWW'), texts: string[] = [];
   const p = room.join('Ann', 'token-ann-1', () => {}, null, { raw: (s) => texts.push(s) }) as Player;
   room.handle(p, { t: 'start' }); room.tick(); room.tick();
-  const m = JSON.parse(texts[0]); expect(m.t).toBe('snap'); expect(m.s.f).toHaveLength(8); expect(m.s.me.cards).toHaveLength(3); expect(m.s.ev).toBeInstanceOf(Array);
+  const m = JSON.parse(texts[0]); expect(m.t).toBe('snap'); expect(m.s.f).toHaveLength(SQUAD_SIZE * 2); expect(m.s.me.cards).toHaveLength(3); expect(m.s.ev).toBeInstanceOf(Array);
 });

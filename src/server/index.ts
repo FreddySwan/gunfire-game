@@ -16,7 +16,7 @@ const PORT = Number(process.env.PORT) || 8080;
 const MAX_ROOMS = Number(process.env.MAX_ROOMS) || 80;
 const here = fileURLToPath(new URL('.', import.meta.url));
 const ROOT = resolve(process.env.STATIC_DIR || (existsSync(join(here, 'client')) ? join(here, 'client') : 'dist/client'));
-const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json', '.webmanifest': 'application/manifest+json' };
+const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json', '.webp': 'image/webp', '.gz': 'application/octet-stream', '.webmanifest': 'application/manifest+json' };
 
 const rooms = new Map<string, Room>(), accounts = openAccounts();
 
@@ -35,6 +35,8 @@ const http = createServer((req, res) => {
   if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405).end(); return; }
   let file = normalize(join(ROOT, path));
   if (file !== ROOT && !file.startsWith(ROOT + '/')) { res.writeHead(403).end(); return; }
+  // A file of an older version must not be answered with the page, which would then be kept for a year.
+  if (path.startsWith('/assets/') && !existsSync(file)) { res.writeHead(404, { 'cache-control': 'no-store' }).end(); return; }
   if (!existsSync(file) || statSync(file).isDirectory()) file = join(ROOT, 'index.html');
   if (!existsSync(file)) { res.writeHead(404).end('Client not built. Run: npm run build'); return; }
   const accept = String(req.headers['accept-encoding']), how = !/\.(html|js|css|svg|json|webmanifest)$/.test(file) ? null : /\bbr\b/.test(accept) ? 'br' : /\bgzip\b/.test(accept) ? 'gzip' : null;
@@ -44,7 +46,7 @@ const http = createServer((req, res) => {
     'x-content-type-options': 'nosniff', vary: 'accept-encoding',
   };
   if (how) { pack(file, how).then((d) => { res.writeHead(200, { ...headers, 'content-encoding': how, 'content-length': d.length }); res.end(req.method === 'HEAD' ? undefined : d); }).catch(() => { res.writeHead(500).end(); }); return; }
-  res.writeHead(200, headers);
+  res.writeHead(200, { ...headers, 'content-length': statSync(file).size });
   if (req.method === 'HEAD') res.end(); else createReadStream(file).pipe(res);
 });
 

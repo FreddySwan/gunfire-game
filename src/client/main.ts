@@ -12,12 +12,15 @@ import './hits.css';
 import './progress.css';
 import './skill.css';
 import { drawSkill } from './skill.ts';
+import { loadMen } from './body.ts';
+import { watchLoading } from './kit.ts';
+import { loadScenery } from './level.ts';
 import * as THREE from 'three';
 import logo from './logo.svg?raw';
 import { LITE } from './look.ts';
-import { ASSAULT, BY_NADE, BY_SENTRY, BODY_TOP, HEAVY, MEDIC, SENTRY, SNIPER, loadTime, BTN, EYE, HEAD_R, NADES, NADE_BITS, SLOT_BITS, SWITCH_TIME, HEAD_Y, LOOK, RAIDER, TICK, WALK, WEAPONS, cleanLook, lookSize, ZONES, type Look, type Role } from '../sim/config.ts';
+import { SQUAD_SIZE, ASSAULT, BY_NADE, BY_SENTRY, BODY_TOP, HEAVY, MEDIC, SENTRY, SNIPER, loadTime, BTN, EYE, HEAD_R, NADES, NADE_BITS, SLOT_BITS, SWITCH_TIME, HEAD_Y, LOOK, RAIDER, TICK, WALK, WEAPONS, cleanLook, lookSize, ZONES, type Look, type Role } from '../sim/config.ts';
 import { dress, ITEMS, readProfile, type Gear, type Profile, type Reward, type Tally } from '../sim/items.ts';
-import { CELL, LARGE, MAPS, RANDOM_MAP, type GameMap } from '../sim/map.ts';
+import { CELL, MAPS, RANDOM_MAP, type GameMap } from '../sim/map.ts';
 import { moveBody, sprintOf, type Body, type Cmd } from '../sim/move.ts';
 import { FLAG, type FighterRow, type ServerMsg, type Snap } from '../sim/protocol.ts';
 import { angDiff, dirOf, lowOf, rampOf, spreadOf, tossFrom, veiled, type GameEvent } from '../sim/world.ts';
@@ -37,13 +40,15 @@ import { heft } from './sway.ts';
 import { drawWallet, setupVault, showReward } from './vault.ts';
 import { SEATED } from './anim.ts';
 import { Gadgets } from './skills.ts';
-import { FighterView, Stage, Thumbs, type Pose } from './view.ts';
+import { FighterView, STAND, Stage, Thumbs, type Pose } from './view.ts';
 import { beginBots, doAct, endBots, myGear, owned, setWallet, wallet } from './wallet.ts';
 
+const loading = $('load'); let far = 0; watchLoading((k) => { far = Math.max(far, k); loading.querySelector('i')!.style.width = `${far * 100}%`; });
+try { await Promise.all([loadScenery(), loadMen()]); } catch (e) { loading.querySelector('p')!.textContent = tr('Please reload the page.'); throw e; }
 const stage = new Stage($<HTMLCanvasElement>('view')), hud = new Hud(), input = new Input($('view')), hits = new Hits(), gadgets = new Gadgets(stage.scene, stage.fx);
 let link: Link | null = null, you = -1, humans: boolean[] = [], looks: Look[] = [], gears: Gear[] = [], pay: { r: Reward | null; p: Profile | null } | null = null, every = 2, playing = false, isHost = false;
 let snaps: { at: number; s: Snap }[] = [], snap: Snap | null = null, offset = -Infinity, late = 0.02, paying = false;
-let views: (FighterView | null)[] = Array(8).fill(null);
+let views: (FighterView | null)[] = Array(SQUAD_SIZE * 2).fill(null);
 const body: Body = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, ground: true, jumps: 0, held: false, slide: 0, run: 0, cool: 0, dash: 0 };
 let prev = { x: 0, y: 0, z: 0 }, err = { x: 0, y: 0, z: 0 }, pending: Cmd[] = [], seq = 0, acc = 0;
 let map: GameMap = MAPS[0], clock = 0, assistK = 0, spYaw = 0, spPitch = 0;
@@ -51,7 +56,7 @@ let map: GameMap = MAPS[0], clock = 0, assistK = 0, spYaw = 0, spPitch = 0;
 let yawTo = 0, pitchTo = 0, softYaw = 0, softPitch = 0;
 /** Recoil on top of the player's own aim: where the view kicks to, and how far it has got. */
 const kick = { y: 0, p: 0, toY: 0, toP: 0, rest: 9 };
-const steps: number[] = Array(8).fill(0); let gap = 4;
+const steps: number[] = Array(SQUAD_SIZE * 2).fill(0); let gap = 4;
 const face = (y: number, p: number) => { yaw = yawTo = softYaw = spYaw = y; pitch = pitchTo = softPitch = spPitch = p; Object.assign(kick, { y: 0, p: 0, toY: 0, toP: 0 }); };
 let yaw = 0, pitch = 0, aimYaw = 0, aimPitch = 0, fireT = 0, fireHeld = false, heat = 0, reloadLeft = 0, reloadOf = -1, onFoe = 0, camBack = 3, watch = -1, stepD = 0, lastRound = 0, showScore = false, wasAlive = true;
 const now = () => performance.now() / 1000;
@@ -73,7 +78,7 @@ function onMsg(m: ServerMsg) {
   } else if (m.t === 'go') {
     const fresh = !playing || you !== m.you; you = hud.you = m.you; every = m.every; humans = m.humans; looks = m.looks; gears = m.gear; 
     map = MAPS[m.map].fork(); stage.setMap(map); hud.setMap(map);
-    hud.cast(m.names, m.people, looks.map((l, i) => thumbs.face(l, i < 4 ? 0 : 1)), humans);
+    hud.cast(m.names, m.people, looks.map((l, i) => thumbs.face(l, i < SQUAD_SIZE ? 0 : 1)), humans);
     matchStart(); if (fresh) startPlay(); else { thumbs.rest(); dropViews(); }
     link?.send({ t: 'class', i: myClass() });
   } else if (m.t === 'reward') { pay = m; if (m.p) setWallet(readProfile(m.p)); }
@@ -104,7 +109,7 @@ function onSnap(s: Snap) {
 }
 
 const at = (i: number) => ({ x: snap!.f[i][1], z: snap!.f[i][3] });
-const roleOf = (i: number) => snap!.roles[i < 4 ? 0 : 1] as Role;
+const roleOf = (i: number) => snap!.roles[i < SQUAD_SIZE ? 0 : 1] as Role;
 
 /** Cards of sentry guns are numbered from here, after the fighters. */
 const GUNS = 1000;
@@ -143,7 +148,7 @@ function onEvent(e: GameEvent, s: Snap) {
       const kind: HitKind = e.l ? 'lucky' : e.h ? 'head' : n('g') ? 'guard' : soak ? 'armor' : 'plain', src = origin(by, w, s); struck(x, y, z, kind, src);
       views[to]?.flinch(kind === 'head', src ? Math.atan2(src.x - t[1], src.z - t[3]) : undefined);
       if (by === you && to !== you) {
-        const own = (to < 4) === (you < 4); if (own) break; if (w !== BY_SENTRY) hits.mark(kind, d); hits.add(to, d, kind, [t[1], t[2] + 1.45, t[3]], t[6] / 100, t[7] / 100);
+        const own = (to < SQUAD_SIZE) === (you < SQUAD_SIZE); if (own) break; if (w !== BY_SENTRY) hits.mark(kind, d); hits.add(to, d, kind, [t[1], t[2] + 1.45, t[3]], t[6] / 100, t[7] / 100);
         if (w !== BY_SENTRY) audio.play(kind === 'lucky' ? 'lucky' : kind === 'plain' ? 'hit' : kind);
       }
       if (to === you) { hud.hurt(d - n('a')); if (src && by !== you) hud.from(src.x, src.z, d, soak); audio.play(n('g') ? 'guard' : soak ? 'armor' : 'hurt'); stage.shake = Math.min(1, stage.shake + 0.12 + d / 130); }
@@ -156,7 +161,7 @@ function onEvent(e: GameEvent, s: Snap) {
       break;
     }
     case 'skill': {
-      const i = n('i'), k = n('k'), f = s.f[i], own = (i < 4) === (you < 4), here = mine ? null : at(i); if (k === ASSAULT && mine) break;
+      const i = n('i'), k = n('k'), f = s.f[i], own = (i < SQUAD_SIZE) === (you < SQUAD_SIZE), here = mine ? null : at(i); if (k === ASSAULT && mine) break;
       audio.play(k === ASSAULT ? 'dash' : k === MEDIC ? 'heal' : k === SNIPER ? 'scan' : k === HEAVY ? 'shield' : 'deploy', here); if (mine) stage.handsCast(k);
       if (k === ASSAULT) rushed(f[1], f[2], f[3], f[4]);
       if (k === SNIPER) { gadgets.pulse(f[1], f[2], f[3], own); const seen = (e.hit as number[]) ?? []; if (mine) toast(tr('Enemies shown: {n}', { n: seen.length })); else if (!own && seen.includes(you)) toast(tr('Enemy recon sees you')); }
@@ -194,15 +199,15 @@ function onEvent(e: GameEvent, s: Snap) {
     case 'points': if (mine) { hud.gain(n('n')); if (s.ph === 'live') audio.play('coin'); } break;
     case 'bonk': if (!mine) { audio.shot(s.f[n('i')][9], at(n('i'))); views[n('i')]?.recoil(); } break;
     case 'pickup': if (mine) hud.banner(tr('You carry the beacon!'), tr('Take it to A or B, then hold Plant'), 3); break;
-    case 'dropped': if (s.roles[you < 4 ? 0 : 1] === RAIDER) toast(tr('The beacon was dropped')); break;
+    case 'dropped': if (s.roles[you < SQUAD_SIZE ? 0 : 1] === RAIDER) toast(tr('The beacon was dropped')); break;
     case 'reload': if (mine) { audio.play('reload'); const long = loadTime(s.f[you][9], s.me.cls) * 1000, later = (k: number, sound: audio.Sfx) => setTimeout(() => { if (playing && snap && snap.me.reload > 0) audio.play(sound); }, long * k); later(SEATED, 'ammo'); later(0.83, 'bolt'); } break;
     case 'live': audio.play('live'); sting('go'); {
-      const b = s.b.by, raider = s.roles[you < 4 ? 0 : 1] === RAIDER;
+      const b = s.b.by, raider = s.roles[you < SQUAD_SIZE ? 0 : 1] === RAIDER;
       if (raider && b === you) hud.banner(tr('You carry the beacon!'), tr('Take it to A or B, then hold Plant'), 4); else hud.banner(tr('Go!'), raider && b >= 0 ? tr('{n} carries the beacon', { n: hud.names[b] }) : '', raider ? 2.4 : 0.9);
       break;
     }
-    case 'over': { did('round', s.me.cls); const w = n('squad') === (you < 4 ? 0 : 1); hud.banner(tr(w ? 'Round won' : 'Round lost'), tr(e.reason as string), 4.6); hud.outBy(-1); sting(w ? 'roundwin' : 'roundlose'); break; }
-    case 'done': { const w = n('squad') === (you < 4 ? 0 : 1); input.active = false; $('toast').classList.remove('on'); $('banner').textContent = ''; document.exitPointerLock?.(); hud.board(s, tr(w ? 'Your squad wins!' : 'The other squad wins'), true); showReward(pay?.r ?? null, pay?.p ?? null, paying ? 'Counting your reward' : ''); pay = null; paying = false; sting(w ? 'victory' : 'defeat'); if (w) for (let k = 0; k < 5; k++) stage.fx.confetti(body.x, body.y + 2, body.z, 60, 7); break; }
+    case 'over': { did('round', s.me.cls); const w = n('squad') === (you < SQUAD_SIZE ? 0 : 1); hud.banner(tr(w ? 'Round won' : 'Round lost'), tr(e.reason as string), 4.6); hud.outBy(-1); sting(w ? 'roundwin' : 'roundlose'); break; }
+    case 'done': { const w = n('squad') === (you < SQUAD_SIZE ? 0 : 1); input.active = false; $('toast').classList.remove('on'); $('banner').textContent = ''; document.exitPointerLock?.(); hud.board(s, tr(w ? 'Your squad wins!' : 'The other squad wins'), true); showReward(pay?.r ?? null, pay?.p ?? null, paying ? 'Counting your reward' : ''); pay = null; paying = false; sting(w ? 'victory' : 'defeat'); if (w) for (let k = 0; k < 5; k++) stage.fx.confetti(body.x, body.y + 2, body.z, 60, 7); break; }
   }
 }
 
@@ -216,7 +221,7 @@ function aim(rows: FighterRow[], eye: { x: number; y: number; z: number }) {
   const sx = c.x + dx * skip, sy = c.y + dy * skip, sz = c.z + dz * skip, wall = map.raycast(sx, sy, sz, dx, dy, dz, 90);
   let t = wall ? wall.t : 90, foe = -1, near = -1, bestA = 0.12, dYaw = 0, dPitch = 0; const big = snap!.tw === 2 ? 2 : 1, clouds = snap!.z.filter((z) => !z[1]).map((z) => [z[2], z[3], z[4], z[5]]);
   for (const f of rows) {
-    if (!(f[8] & FLAG.alive) || (f[0] < 4) === (you < 4)) continue;
+    if (!(f[8] & FLAG.alive) || (f[0] < SQUAD_SIZE) === (you < SQUAD_SIZE)) continue;
     const low = f[8] & FLAG.slide ? lowOf({ slide: 1 }) : 0; if (clouds.length && veiled(clouds, eye.x, eye.y, eye.z, f[1], f[2] + 1, f[3])) continue;
     const lx = f[1] - sx, lz = f[3] - sz, ly = f[2] + 1 - low * 0.6 - sy, d = Math.hypot(lx, ly, lz) || 1; if (d > 60 || lx * dx + lz * dz < 0) continue;
     const a = angDiff(Math.atan2(-lx, -lz), yaw), b = Math.atan2(ly, Math.hypot(lx, lz)) - pitch, gap = Math.hypot(a, b * 0.7);
@@ -276,14 +281,14 @@ function pump(rt: number, fire: boolean) {
 /** The music follows the round: calm while people sneak, louder when time or players run out. */
 function mood(s: Snap) {
   if (s.ph === 'done') return 'menu'; if (s.ph !== 'live') return s.ph; if (s.b.s === 'planted') return 'planted';
-  const left = (q: number) => s.f.filter((f) => (f[0] < 4 ? 0 : 1) === q && f[8] & FLAG.alive).length;
+  const left = (q: number) => s.f.filter((f) => (f[0] < SQUAD_SIZE ? 0 : 1) === q && f[8] & FLAG.alive).length;
   return s.pt < 25 || Math.min(left(0), left(1)) < 2 ? 'hot' : 'live';
 }
 
 const pose = (r: FighterRow): Pose => ({ x: r[1], y: r[2], z: r[3], yaw: r[4], pitch: r[5], alive: (r[8] & 1) !== 0, ground: (r[8] & 2) !== 0, using: (r[8] & 4) !== 0, gold: (r[8] & 16) !== 0, carrier: (r[8] & 32) !== 0, weapon: r[9], load: loadTime(r[9], r[15]), reloading: (r[8] & 8) !== 0, slide: (r[8] & FLAG.slide) !== 0, sprint: (r[8] & FLAG.sprint) !== 0, blind: (r[8] & FLAG.blind) !== 0, guard: (r[8] & FLAG.guard) !== 0, dash: (r[8] & FLAG.dash) !== 0, ammo: r[0] === you && snap ? snap.me.ammo / snap.me.mag : r[13] / 10, work: r[14] / 100, bomb: snap?.b.s === 'planted' ? [snap.b.x, snap.b.y, snap.b.z] : undefined, floor: groundBelow(r[1], r[2], r[3]) });
 /** Top of whatever is under somebody: a prop they stand on, or the floor. */
 function groundBelow(x: number, y: number, z: number) { const h = map.heightAt(x, z); return h <= y + 0.3 ? h : map.floorAt(x, z); }
-function dropViews() { stage.fx.clean(); gadgets.clean(); hits.clean(); stage.patches([], PATCH); stage.aimArc(null, 0, false, false); for (const v of views) v?.dispose(); views = Array(8).fill(null); }
+function dropViews() { stage.fx.clean(); gadgets.clean(); hits.clean(); stage.patches([], PATCH); stage.aimArc(null, 0, false, false); for (const v of views) v?.dispose(); views = Array(SQUAD_SIZE * 2).fill(null); }
 
 stage.fx.onClink = (x, z) => { if (playing) audio.play('shell', { x, z }); };
 let last = now();
@@ -337,7 +342,7 @@ function frame(ts = performance.now()) {
   // Watch a team-mate after a knockout.
   let focus = you;
   if (!alive) {
-    if (watch === you || watch < 0 || !(s.f[watch][8] & 1)) { const m = s.f.find((f) => f[0] !== you && (f[0] < 4) === (you < 4) && f[8] & 1); if (m && s.ph === 'live') watch = m[0]; }
+    if (watch === you || watch < 0 || !(s.f[watch][8] & 1)) { const m = s.f.find((f) => f[0] !== you && (f[0] < SQUAD_SIZE) === (you < SQUAD_SIZE) && f[8] & 1); if (m && s.ph === 'live') watch = m[0]; }
     if (watch >= 0) focus = watch;
   }
   const f = rows[focus], low = lowOf({ slide: f[8] & FLAG.slide ? 1 : 0 }), eye = { x: f[1], y: f[2] + EYE - low, z: f[3] }, live = alive || focus === you;
@@ -349,14 +354,15 @@ function frame(ts = performance.now()) {
   lastAim = alive ? aim(rows, eye) : null;
 
   stage.setFog(s.tw === 7 && s.ph !== 'draw');
-  const mine = you < 4;
+  const mine = you < SQUAD_SIZE;
   for (const r of rows) {
     const i = r[0]; let v = views[i];
-    if (!v) { v = views[i] = new FighterView(roleOf(i), looks[i], stage.blob, gears[i]); v.fx = stage.fx; v.simple = LITE; stage.scene.add(v.group); if ((i < 4) === mine && i !== you) v.setTag(hud.names[i], humans[i] ? '#ffe27a' : '#b9ffd0'); }
+    if (!v) { v = views[i] = new FighterView(roleOf(i), looks[i], stage.blob, gears[i]); v.fx = stage.fx; v.simple = LITE; stage.scene.add(v.group); if ((i < SQUAD_SIZE) === mine && i !== you) v.setTag(hud.names[i], humans[i] ? '#ffe27a' : '#b9ffd0'); }
     v.update(pose(r), dt, s.tw === 2 && s.ph !== 'draw', s.tw === 1);
     // Zooming in brings the details back.
-    v.far = Math.hypot(r[1] - stage.cam.position.x, r[3] - stage.cam.position.z) > (LITE ? 7 : 17) * zoom;
+    const away = Math.hypot(r[1] - stage.cam.position.x, r[3] - stage.cam.position.z) / zoom; v.detail = away > (LITE ? 14 : 30) ? 2 : away > (LITE ? 5 : 9) ? 1 : 0;
     v.group.visible = !(i === you && alive && firstPerson());
+    v.hidden = i !== you && stage.covered(r[1], r[2], r[3]);
     // Running can be heard. Walking slowly cannot.
     if (i !== you && r[8] & FLAG.alive && r[8] & FLAG.ground && s.ph === 'live') { const v2 = v.pace; if (v2 > 3.4 && (steps[i] += v2 * dt) > 2.4) { steps[i] = 0; audio.play('foot', at(i)); } }
   }
@@ -377,7 +383,7 @@ function frame(ts = performance.now()) {
   hud.signs(s, you, alive, onScreen);
   hits.frame(dt, (id) => spot(id, rows, eye), onView);
   const cl = document.body.classList; cl.toggle('guarding', alive && (s.f[you][8] & FLAG.guard) !== 0); cl.toggle('dashing', alive && body.dash > 0);
-  cl.toggle('healing', alive && s.f[you][6] < 100 && s.z.some((q) => q[1] === 2 && (q[7] < 4) === mine && Math.hypot(q[2] - f[1], q[4] - f[3]) < q[5]));
+  cl.toggle('healing', alive && s.f[you][6] < 100 && s.z.some((q) => q[1] === 2 && (q[7] < SQUAD_SIZE) === mine && Math.hypot(q[2] - f[1], q[4] - f[3]) < q[5]));
   if (showScore && $('board').hidden && s.ph !== 'done') hud.board(s, tr('Scores'), false);
 }
 /** Where a target stands, as long as the player can see it. */
@@ -407,7 +413,7 @@ let lastAim: ReturnType<typeof aim> | null = null;
 // --- Menu scene ---------------------------------------------------------------
 
 const CAST_LOOKS: Look[] = [[0, 0, 0, 0], [2, 0, 0, 0], [4, 2, 1, 4], [1, 5, 3, 7]];
-const cast = [[29.0, 52.4, 0, 0, 2, -0.35], [30.9, 52.0, 1, 1, 6, 0.3], [27.4, 50.7, 0, 1, 3, -0.6], [32.7, 50.8, 1, 0, 5, 0.55]].map(([x, z, role, v, weapon, turn]) => ({ v: new FighterView(role as Role, CAST_LOOKS[role ? v + 1 : v ? 3 : 0], stage.blob), p: { x: x + 1.6, y: 0, z, yaw: Math.PI + turn, pitch: 0, alive: true, ground: true, using: false, gold: false, carrier: false, weapon } }));
+const cast = [[-1.4, -0.6, 0, 0, 2, -0.35], [0.5, -1, 1, 1, 6, 0.3], [-3, -2.3, 0, 1, 3, -0.6], [2.3, -2.2, 1, 0, 5, 0.55]].map(([x, z, role, v, weapon, turn]) => ({ v: new FighterView(role as Role, CAST_LOOKS[role ? v + 1 : v ? 3 : 0], stage.blob), p: { x: STAND.x + x, y: 0, z: STAND.z + z, yaw: Math.PI + turn, pitch: 0, alive: true, ground: true, using: false, gold: false, carrier: false, weapon, calm: true } }));
 let castIn = false, dressing = false, dressSide: Role = 0, model: FighterView | null = null, modelKey = '';
 function undress() { model?.dispose(); model = null; modelKey = ''; for (const c of cast) c.v.group.visible = true; }
 function menuScene(t: number, dt: number) {
@@ -419,12 +425,12 @@ function menuScene(t: number, dt: number) {
     const gear = myGear(), key = `${dressSide}${settings.look}${gear}`;
     if (key !== modelKey) { undress(); modelKey = key; model = new FighterView(dressSide, dress(settings.look, gear), stage.blob, gear); stage.scene.add(model.group); }
     for (const c of cast) c.v.group.visible = false;
-    model!.update({ x: 32, y: 0, z: 53, yaw: Math.PI + Math.sin(t * 0.7) * 0.9, pitch: 0, alive: true, ground: true, using: false, gold: false, carrier: false, weapon: dressSide ? 9 : 7 }, dt, false, false);
+    model!.update({ x: STAND.x, y: 0, z: STAND.z, yaw: Math.PI + Math.sin(t * 0.7) * 0.9, pitch: 0, alive: true, ground: true, using: false, gold: false, carrier: false, weapon: dressSide ? 9 : 7, calm: true }, dt, false, false);
     stage.items([], [], [], { s: 'none', x: 0, y: 0, z: 0, t: 0 }, dt); stage.mirror(); stage.render(false, dt); return;
   }
   if (model) undress();
   cast.forEach((c, i) => { c.p.pitch = Math.sin(t * 1.3 + i) * 0.06; c.p.yaw += Math.sin(t * 0.8 + i * 2) * 0.0006; c.v.update(c.p, dt, false, false); });
-  stage.items([], [], [], { s: 'menu', x: 31.6, y: 0, z: 53.4, t: 28 }, dt); stage.orbit(t); stage.render(false, dt);
+  stage.items([], [], [], { s: 'menu', x: STAND.x - 0.4, y: 0, z: STAND.z + 0.4, t: 28 }, dt); stage.orbit(t); stage.render(false, dt);
 }
 
 // --- Screens ------------------------------------------------------------------
@@ -461,10 +467,9 @@ const pickSide = (v: 0 | 1) => { settings.side = v; saveSettings(); for (const [
 $('soloR').onclick = () => { audio.play('click'); pickSide(0); drawMe(); }; $('soloW').onclick = () => { audio.play('click'); pickSide(1); drawMe(); }; pickSide(settings.side); $('go').onclick = () => solo(settings.side);
 const pickMode = (v: number) => { seg('mode', v, pickMode); $('solo').hidden = v === 1; $('online').hidden = v !== 1 || __SOLO__; $('nonet').hidden = v !== 1 || !__SOLO__; $('err').textContent = ''; };
 pickMode(0);
-/** Large maps first, with "random" in front of them. */
-const ORDER = [RANDOM_MAP, ...[...MAPS.keys()].sort((a, b) => +(a < LARGE) - +(b < LARGE) || a - b)], plans = new Map<number, HTMLCanvasElement>();
+const ORDER = [RANDOM_MAP, ...MAPS.keys()], plans = new Map<number, HTMLCanvasElement>();
 function drawMapPick() {
-  const i = settings.map; $('mapname').textContent = tr(MAPS[i]?.name ?? 'Random'); $('mapkind').textContent = tr(!MAPS[i] ? 'one of the large maps' : i < LARGE ? 'small, for quick games' : 'large, with many ways');
+  const i = settings.map; $('mapname').textContent = tr(MAPS[i]?.name ?? 'Random'); $('mapkind').textContent = tr(MAPS[i]?.blurb ?? 'a different map every match');
   let c = plans.get(i); if (!c && MAPS[i]) { c = document.createElement('canvas'); drawMap(c, MAPS[i], false); plans.set(i, c); }
   if (c) $('mappic').replaceChildren(c); else $('mappic').textContent = '?';
 }
@@ -535,13 +540,15 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) input
 for (const k of ['pointerup', 'keydown']) addEventListener(k, () => audio.wake(), { capture: true, passive: true });
 for (const k of ['touchmove', 'gesturestart', 'dblclick']) document.addEventListener(k, (e) => { if (!(e.target as HTMLElement).closest?.('.screen')) e.preventDefault(); }, { passive: false });
 
-const thumbs = hud.thumbs = new Thumbs(); hud.skinOf = (w) => myGear()[3 + w];
+// The surfaces are kept on the graphics card only. When a phone takes them away, they have to be loaded again.
+stage.renderer.domElement.addEventListener('webglcontextrestored', () => location.reload());
+const thumbs = hud.thumbs = new Thumbs(stage.renderer); hud.skinOf = (w) => myGear()[3 + w];
 setupClasses(thumbs, (i) => { if (playing) link?.send({ t: 'class', i }); }, () => playing); setupVault(thumbs, show); setupProgress(thumbs, show); setupProfile(thumbs, () => thumbs.face(dress(settings.look, myGear()), settings.side), show); wallet.changed = () => { drawWallet(); drawMe(); drawMissionCount(); if (!$('progress').hidden) drawProgress(); };
 for (const b of document.querySelectorAll<HTMLElement>('.gate button')) b.onclick = () => login?.open();
 
 function fillMaps() {
   const s = $<HTMLSelectElement>('mapsel2'), v = s.value || String(settings.map);
-  s.replaceChildren(...ORDER.map((i) => new Option(MAPS[i] ? tr(MAPS[i].name) + (i < LARGE ? ` · ${tr('small')}` : '') : tr('Random large map'), String(i)))); s.value = v; drawMapPick();
+  s.replaceChildren(...ORDER.map((i) => new Option(MAPS[i] ? tr(MAPS[i].name) : tr('Random map'), String(i)))); s.value = v; drawMapPick();
 }
 $<HTMLSelectElement>('mapsel2').onchange = (e) => link?.send({ t: 'map', map: +(e.target as HTMLSelectElement).value });
 function language(l: Lang) { setLang(l); $('lang').textContent = l === 'uk' ? 'EN' : 'УК'; $('lang').setAttribute('aria-label', l === 'uk' ? 'English' : 'Українська'); $('lang').lang = l === 'uk' ? 'en' : 'uk'; fillMaps(); viewLabel(); drawClass(); login?.relabel(); drawWallet(); drawMe(); }
@@ -560,3 +567,5 @@ Object.assign(window, { gunfireBack: () => {
 } });
 
 if (import.meta.env.DEV || new URLSearchParams(location.search).has('debug')) Object.assign(window, { dbg: { stage, did, input, views: () => views, you: () => you, get link() { return link; }, get snap() { return snap; }, get aim() { return lastAim; }, look: face, kick, wallet, hud, showReward, get gap() { return gap; }, get late() { return late; }, get lead() { return clock - (snap?.t ?? 0); } } });
+// The first picture shows once its surfaces are there, or after a while without them.
+void Promise.race([stage.ready, new Promise((r) => setTimeout(r, 12000))]).catch(() => {}).then(() => { loading.classList.add('off'); setTimeout(() => loading.remove(), 600); });

@@ -3,6 +3,7 @@ import { fightTune, menuTune, stingTune } from '../src/client/score.ts';
 import { RATE, mixdown } from '../src/client/synth.ts';
 import { act, newProfile, readProfile, reward, xpFor } from '../src/sim/items.ts';
 import { BOT_NAMES, ICONS, TITLES, botPerson, cleanBadge, titleOf } from '../src/sim/people.ts';
+import { SQUAD_SIZE } from '../src/sim/config.ts';
 import type { ServerMsg } from '../src/sim/protocol.ts';
 import { Room, cleanName, type Player } from '../src/sim/room.ts';
 
@@ -27,7 +28,7 @@ it('keeps a record of matches and survives a round trip', () => {
 it('shows everybody in a match the same people, and never a badge a guest has not earned', () => {
   const r = new Room('AAAAA'), got: ServerMsg[] = [], a = r.join('Kira', 'token-A', (m) => got.push(m), null, { badge: [12, 3] }) as Player;
   r.handle(a, { t: 'start' }); const go = got.findLast((m) => m.t === 'go') as Extract<ServerMsg, { t: 'go' }>;
-  expect(go.people.length).toBe(8); expect(go.people[a.seat]).toMatchObject({ badge: [0, 3], level: 0 }); expect(go.people.filter((p) => p.level > 0).length).toBe(7); expect(go.names.filter((n) => n === 'Kira').length).toBe(1);
+  expect(go.people.length).toBe(SQUAD_SIZE * 2); expect(go.people[a.seat]).toMatchObject({ badge: [0, 3], level: 0 }); expect(go.people.filter((p) => p.level > 0).length).toBe(SQUAD_SIZE * 2 - 1); expect(go.names.filter((n) => n === 'Kira').length).toBe(1);
 });
 it('makes music without clicks, clipping or gaps', () => {
   const layers = (['base', 'drums', 'hook'] as const).map(fightTune); expect(new Set(layers.map((q) => q.len)).size).toBe(1);

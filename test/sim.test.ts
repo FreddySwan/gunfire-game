@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BTN, CLASSES, NADE_BITS, SKILLS, SLOT_BITS, OFFERS, TICK, WEAPONS, WIN_ROUNDS, loadTime, workTime } from '../src/sim/config.ts';
+import { BTN, CLASSES, NADE_BITS, SKILLS, SLOT_BITS, SQUAD_SIZE, OFFERS, TICK, WEAPONS, WIN_ROUNDS, loadTime, workTime } from '../src/sim/config.ts';
 import { MAPS, WALL } from '../src/sim/map.ts';
 import { moveBody, type Body } from '../src/sim/move.ts';
 import { World, veiled } from '../src/sim/world.ts';
@@ -7,7 +7,9 @@ import { World, veiled } from '../src/sim/world.ts';
 function rng(seed: number) {
   return () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 }
-const names = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
+const names = [...'abcdefghijkl'];
+/** Enemies of fighter 0, and a long open lane on the first map: whoever stands at its south end has a clear view north. */
+const FOE = SQUAD_SIZE, FOE2 = SQUAD_SIZE + 1, LANE = { x: 41, z: 43 };
 
 describe.each(MAPS.map((m) => [m.name, m] as const))('%s', (_, map) => {
   const W = map.w, H = map.h, cellAt = (x: number, z: number) => map.cellAt(x, z);
@@ -22,7 +24,7 @@ describe.each(MAPS.map((m) => [m.name, m] as const))('%s', (_, map) => {
   });
   it('gives Wardens time to reach each site first', () => {
     for (const cells of map.siteCells) {
-      const steps = (r: number) => Math.min(...cells.map((c) => map.distanceField(cellAt(...map.spawns[r][1]))[c]));
+      const steps = (r: number) => Math.min(...map.spawns[r].map((p) => { const far = map.distanceField(cellAt(...p)); return Math.min(...cells.map((c) => far[c])); }));
       expect(steps(1)).toBeLessThanOrEqual(steps(0));
     }
   });
@@ -43,14 +45,14 @@ describe.each(MAPS.map((m) => [m.name, m] as const))('%s', (_, map) => {
     }
     console.log(map.name, { wins, reasons });
     expect(Math.min(...wins)).toBeGreaterThan(rounds * 0.15);
-  });
+  }, 60_000);
 });
 
 describe('ammo and side weapons', () => {
   const live = (seed = 5) => { const w = new World(names, 1, rng(seed)); while (w.phase !== 'live') w.step(); for (const f of w.fighters) { f.human = true; f.queue = []; } w.crates = []; return w; };
   const id = (s: string) => WEAPONS.findIndex((g) => g.id === s);
   const cmd = (o = {}) => ({ seq: 0, mx: 0, mz: 0, yaw: 0, pitch: 0, ay: 0, ap: 0, b: 0, rt: 1e9, ...o });
-  const duel = (w: World, gun: string, gap = 4) => { const a = w.fighters[0], b = w.fighters[4], c = w.fighters[5]; w.arm(a, id(gun), false); a.fireT = 0; Object.assign(a, { x: 32, z: 63 }); Object.assign(b, { x: 32, z: 63 - gap, armor: 0, hp: 100 }); Object.assign(c, { x: 32, z: 63 - gap - 1.5, armor: 0, hp: 100 }); for (const f of w.fighters) f.trail = []; return { a, b, c }; };
+  const duel = (w: World, gun: string, gap = 4) => { const a = w.fighters[0], b = w.fighters[FOE], c = w.fighters[FOE2]; w.arm(a, id(gun), false); a.fireT = 0; Object.assign(a, { ...LANE }); Object.assign(b, { x: LANE.x, z: LANE.z - gap, armor: 0, hp: 100 }); Object.assign(c, { x: LANE.x, z: LANE.z - gap - 1.5, armor: 0, hp: 100 }); for (const f of w.fighters) f.trail = []; return { a, b, c }; };
   it('takes bullets from the reserve, then takes out the pistol and at last the wrench', () => {
     const w = live(), { a, b } = duel(w, 'popper', 1.6); a.cls = 0; w.arm(a, id('popper'), false); a.fireT = 0; a.ammo = 0; a.spare = 5;
     for (let i = 0; i < 60; i++) w.apply(a, cmd({ ay: Math.PI }), TICK);
@@ -80,7 +82,7 @@ describe('ammo and side weapons', () => {
   });
   it('gives each side only its own special weapons', () => {
     const w = new World(names, 1, rng(9)), seen = [new Set<string>(), new Set<string>()];
-    for (let i = 0; i < 300; i++) for (const f of [w.fighters[0], w.fighters[4]]) for (const c of (w as unknown as { drawCards(f: unknown): { w: number }[] }).drawCards(f)) seen[w.roleOf(f.squad)].add(WEAPONS[c.w].id);
+    for (let i = 0; i < 300; i++) for (const f of [w.fighters[0], w.fighters[FOE]]) for (const c of (w as unknown as { drawCards(f: unknown): { w: number }[] }).drawCards(f)) seen[w.roleOf(f.squad)].add(WEAPONS[c.w].id);
     expect(seen[0].has('woofer') && seen[0].has('popcorn') && seen[1].has('hose') && seen[1].has('labeler')).toBe(true);
     expect(seen[0].has('hose') || seen[0].has('labeler') || seen[1].has('woofer') || seen[1].has('popcorn')).toBe(false);
   });
@@ -93,7 +95,7 @@ describe('ammo and side weapons', () => {
 
 describe('grenades', () => {
   const cmd = (kind: number, o = {}) => ({ seq: 0, mx: 0, mz: 0, yaw: 0, pitch: 0, ay: 0, ap: 0, b: BTN.jar | (kind << NADE_BITS), rt: 1e9, ...o });
-  const live = () => { const w = new World(names, 1, rng(5)); while (w.phase !== 'live') w.step(); w.fighters.forEach((f, i) => { f.human = true; f.queue = []; f.perk = 0; f.armor = 0; Object.assign(f, { x: 4 + i * 2, z: 53, y: 0 }); }); w.crates = []; Object.assign(w.fighters[0], { x: 32, z: 63 }); return w; };
+  const live = () => { const w = new World(names, 1, rng(5)); while (w.phase !== 'live') w.step(); w.fighters.forEach((f, i) => { f.human = true; f.queue = []; f.perk = 0; f.armor = 0; Object.assign(f, { x: 51 + i * 2, z: 7, y: 0 }); }); w.crates = []; Object.assign(w.fighters[0], { ...LANE }); return w; };
   const run = (w: World, secs: number) => { for (let i = 0; i < secs * 30; i++) w.step(); };
   it('gives one of each kind, and flour hides people for a while', () => {
     const w = live(), f = w.fighters[0]; w.apply(f, cmd(1), TICK); w.apply(f, cmd(1), TICK); expect(f.nades).toEqual([1, 0, 1, 1]);
@@ -103,17 +105,17 @@ describe('grenades', () => {
   });
   it('burns enemies but not team-mates, and flour puts it out', () => {
     const w = live(), f = w.fighters[0]; w.apply(f, cmd(3), TICK); run(w, 1.5); const z = w.zones[0]; expect(z.kind).toBe('sauce');
-    const mate = w.fighters[1], foe = w.fighters[4]; Object.assign(mate, { x: z.x, z: z.z }); Object.assign(foe, { x: z.x, z: z.z }); run(w, 1);
+    const mate = w.fighters[1], foe = w.fighters[FOE]; Object.assign(mate, { x: z.x, z: z.z }); Object.assign(foe, { x: z.x, z: z.z }); run(w, 1);
     expect(mate.hp).toBe(100); expect(foe.hp).toBeLessThan(90);
     f.jarT = 0; w.apply(f, cmd(1), TICK); run(w, 2); expect(w.zones.map((q) => q.kind)).toEqual(['flour']);
   });
   it('dazzles whoever looks at the glitter most', () => {
-    const w = live(), f = w.fighters[0], a = w.fighters[4], b = w.fighters[5]; Object.assign(a, { x: 30, z: 46, yaw: Math.PI }); Object.assign(b, { x: 33, z: 46, yaw: 0 });
+    const w = live(), f = w.fighters[0], a = w.fighters[FOE], b = w.fighters[FOE2]; Object.assign(a, { x: LANE.x - 2, z: LANE.z - 17, yaw: Math.PI }); Object.assign(b, { x: LANE.x + 1, z: LANE.z - 17, yaw: 0 });
     w.apply(f, cmd(2, { ap: -0.35 }), TICK); let top = [0, 0]; for (let i = 0; i < 60; i++) { w.step(); top = [Math.max(top[0], a.blindT), Math.max(top[1], b.blindT)]; }
     expect(top[0]).toBeGreaterThan(1.2); expect(top[1]).toBeLessThan(top[0]);
   });
   it('pays for help and for knockouts in a row', () => {
-    const w = live(), [a, b] = w.fighters, [c, d] = w.fighters.slice(4); for (const q of [a, b]) q.points = 0;
+    const w = live(), [a, b] = w.fighters, [c, d] = w.fighters.slice(FOE); for (const q of [a, b]) q.points = 0;
     w.hurt(c, b, 30, false, 0, 0, 0); c.hp = 1; w.hurt(c, a, 50, false, 0, 0, 0); d.hp = 1; w.hurt(d, a, 50, false, 0, 0, 0);
     expect([a.points, b.points, b.assists]).toEqual([250, 50, 1]);
   });
@@ -121,7 +123,7 @@ describe('grenades', () => {
 
 describe('skills', () => {
   const cmd = (o = {}) => ({ seq: 0, mx: 0, mz: 0, yaw: 0, pitch: 0, ay: 0, ap: 0, b: BTN.skill, rt: 1e9, ...o }), run = (w: World, secs: number) => { for (let i = 0; i < secs * 30; i++) w.step(); };
-  const live = (cls: number) => { const w = new World(names, 1, rng(5)); while (w.phase !== 'live') w.step(); w.fighters.forEach((f, i) => { f.human = true; f.queue = []; f.perk = 0; f.armor = 0; f.cls = 0; Object.assign(f, { x: 4 + i * 2, z: 53, y: 0, yaw: 0 }); }); w.crates = []; const a = w.fighters[0]; Object.assign(a, { x: 32, z: 63, cls }); w.arm(a, 2, false); w.events = []; return { w, a, foe: w.fighters[4] }; };
+  const live = (cls: number) => { const w = new World(names, 1, rng(5)); while (w.phase !== 'live') w.step(); w.fighters.forEach((f, i) => { f.human = true; f.queue = []; f.perk = 0; f.armor = 0; f.cls = 0; Object.assign(f, { x: 51 + i * 2, z: 7, y: 0, yaw: 0 }); }); w.crates = []; const a = w.fighters[0]; Object.assign(a, { ...LANE, cls }); w.arm(a, 2, false); w.events = []; return { w, a, foe: w.fighters[FOE] }; };
   it('gives every class its own second weapon and skill', () => {
     expect(new Set(CLASSES.map((c) => c.p)).size).toBe(5); for (const c of CLASSES) expect(WEAPONS[c.p].carried).toBe(true); expect(SKILLS.length).toBe(CLASSES.length);
     for (let c = 0; c < 5; c++) { const { a } = live(c); expect(a.packs[1].w).toBe(CLASSES[c].p); }
@@ -133,20 +135,20 @@ describe('skills', () => {
     for (let i = 0; i < 40; i++) { a.cool = 0; w.apply(a, cmd(), TICK); } expect(w.map.open(w.map.cellAt(a.x, a.z))).toBe(true);
   });
   it('heals the own team in the zone and nobody else', () => {
-    const { w, a, foe } = live(1), mate = w.fighters[1]; for (const f of [a, mate, foe]) { Object.assign(f, { x: 32, z: 63 }); f.hp = 30; f.hurtT = 0; }
+    const { w, a, foe } = live(1), mate = w.fighters[1]; for (const f of [a, mate, foe]) { Object.assign(f, { ...LANE }); f.hp = 30; f.hurtT = 0; }
     w.apply(a, cmd(), TICK); run(w, 3); expect(a.hp).toBeGreaterThan(65); expect(mate.hp).toBeGreaterThan(65); expect(foe.hp).toBe(30); run(w, 7); expect(w.zones).toEqual([]);
   });
   it('places one sentry gun that fires at enemies, and can be shot to pieces', () => {
-    const { w, a, foe } = live(2); Object.assign(foe, { x: 32, z: 57 }); w.apply(a, cmd(), TICK); expect(w.sentries).toHaveLength(1); run(w, 3); expect(foe.hp).toBeLessThan(80); expect(w.fighters[1].hp).toBe(100);
-    foe.hp = 100; foe.cls = 2; w.arm(foe, 2, false); foe.fireT = 0; const s = w.sentries[0]; foe.points = 0; a.x = 20;
+    const { w, a, foe } = live(2); Object.assign(foe, { x: LANE.x, z: LANE.z - 6 }); w.apply(a, cmd(), TICK); expect(w.sentries).toHaveLength(1); run(w, 3); expect(foe.hp).toBeLessThan(80); expect(w.fighters[1].hp).toBe(100);
+    foe.hp = 100; foe.cls = 2; w.arm(foe, 2, false); foe.fireT = 0; const s = w.sentries[0]; foe.points = 0; a.x -= 3;
     for (let i = 0; i < 90 && w.sentries.length; i++) w.apply(foe, cmd({ b: BTN.fire, yaw: Math.PI, ay: Math.PI, ap: -0.2 }), TICK); expect(w.sentries).toEqual([]); expect(foe.points).toBe(50); expect(s.hp).toBeLessThanOrEqual(0);
   });
   it('marks enemies nearby, and shields the heavy class', () => {
-    const q = live(3); Object.assign(q.foe, { x: 32, z: 50 }); Object.assign(q.w.fighters[5], { x: 4, z: 4 }); q.w.apply(q.a, cmd(), TICK); expect(q.foe.markT).toBeGreaterThan(3); expect(q.w.fighters[5].markT).toBe(0);
+    const q = live(3); Object.assign(q.foe, { x: LANE.x, z: LANE.z - 13 }); Object.assign(q.w.fighters[FOE2], { x: 4, z: 4 }); q.w.apply(q.a, cmd(), TICK); expect(q.foe.markT).toBeGreaterThan(3); expect(q.w.fighters[FOE2].markT).toBe(0);
     const { w, a, foe } = live(4); w.rand = () => 0.99; w.hurt(a, foe, 50, false, 0, 0, 0); expect(a.hp).toBe(50); w.apply(a, cmd(), TICK); w.hurt(a, foe, 50, false, 0, 0, 0); expect(a.hp).toBe(30); run(w, 5.2); expect(w.guarded(a)).toBe(false);
   });
   it('sets fire with the flare gun', () => {
-    const { w, a, foe } = live(4); Object.assign(foe, { x: 32, z: 55 }); w.swap(a, 1); a.fireT = 0; w.apply(a, cmd({ b: BTN.fire }), TICK); run(w, 1); expect(foe.hp).toBeLessThan(80); expect(w.zones.some((z) => z.kind === 'sauce')).toBe(true);
+    const { w, a, foe } = live(4); Object.assign(foe, { x: LANE.x, z: LANE.z - 8 }); w.swap(a, 1); a.fireT = 0; w.apply(a, cmd({ b: BTN.fire }), TICK); run(w, 1); expect(foe.hp).toBeLessThan(80); expect(w.zones.some((z) => z.kind === 'sauce')).toBe(true);
   });
 });
 
@@ -155,7 +157,7 @@ describe('moving', () => {
   const body = (x: number, z: number, y = 0): Body => ({ x, y, z, vx: 0, vy: 0, vz: 0, ground: true, jumps: 0, held: false, slide: 0, run: 0, cool: 0, dash: 0 });
   const map = MAPS[5], v = (b: Body) => Math.hypot(b.vx, b.vz);
   it('builds up a sprint that a shot ends, and slides faster than it runs', () => {
-    const b = body(9, 74); for (let i = 0; i < 40; i++) moveBody(map, b, go(), env, TICK);
+    const b = body(13, 47); for (let i = 0; i < 40; i++) moveBody(map, b, go(), env, TICK);
     expect(v(b)).toBeGreaterThan(6.5); for (let i = 0; i < 10; i++) moveBody(map, b, go(BTN.fire), env, TICK); expect(v(b)).toBeLessThan(5.6);
     moveBody(map, b, go(BTN.slide), env, TICK); expect(v(b)).toBeGreaterThan(8.5); expect(b.slide).toBeGreaterThan(0);
     for (let i = 0; i < 30; i++) moveBody(map, b, go(BTN.slide), env, TICK); expect(b.slide).toBeLessThan(0);
@@ -164,12 +166,12 @@ describe('moving', () => {
     const top = (x: number, z: number, m = map) => { const b = body(x, z); let y = 0; for (let i = 0; i < 60; i++) { moveBody(m, b, go(i < 3 ? BTN.jump : 0), env, TICK); if (b.ground) y = Math.max(y, b.y); } return y; };
     const t = map.props.find((p) => p.prop === 'tall' && [1, 2].every((n) => map.open((p.y + n) * map.w + p.x)))!;
     expect(top((t.x + 0.5) * 2, (t.y + 1.8) * 2)).toBeCloseTo(2.2);
-    expect(top(35, 31, MAPS[0])).toBe(0);
+    expect(top(53, 7, MAPS[0])).toBe(0);
   });
   it('walks up and down stairs without leaving the ground', () => {
     // South stairs of the platform in the middle of Glacier Station.
-    const b = body(41, 63); let hops = 0; for (let i = 0; i < 50; i++) { moveBody(map, b, go(), env, TICK); hops += +!b.ground; } expect(b.y).toBeCloseTo(1.2);
-    for (let i = 0; i < 50; i++) { moveBody(map, b, go(0, { mz: -1 }), env, TICK); hops += +!b.ground; } expect(b.y).toBe(0); expect(hops).toBe(0);
+    const b = body(73, 111); let hops = 0; for (let i = 0; i < 90; i++) { moveBody(map, b, go(), env, TICK); hops += +!b.ground; } expect(b.y).toBeCloseTo(1.2);
+    for (let i = 0; i < 90; i++) { moveBody(map, b, go(0, { mz: -1 }), env, TICK); hops += +!b.ground; } expect(b.y).toBe(0); expect(hops).toBe(0);
   });
 });
 
@@ -177,7 +179,8 @@ describe('ground', () => {
   const env = { speed: 1, gravity: 18, jumps: 1, frozen: false }, still = { seq: 0, mx: 0, mz: 0, yaw: 0, pitch: 0, ay: 0, ap: 0, b: 0, rt: 0 };
   const at = (x: number, z: number): Body => ({ x, y: 0, z, vx: 5, vy: 0, vz: 0, ground: true, jumps: 0, held: false, slide: 0, run: 0, cool: 0, dash: 0 });
   it('slides on ice and launches from pads', () => {
-    const dry = at(17, 35), wet = at(27, 35), peak = MAPS[2];
+    const peak = MAPS[2], [ix, iy, iw, ih] = peak.ice[0], wet = at((ix + iw / 2) * 2, (iy + ih / 2) * 2), dry = at((ix + iw / 2) * 2, (iy + ih / 2) * 2);
+    const c = peak.heights.findIndex((_, n) => [0, 1, 2, 3].every((k) => peak.open(n + k) && !peak.ground[n + k] && !peak.floor[n + k])); [dry.x, dry.z] = peak.cellCenter(c);
     for (let i = 0; i < 6; i++) { moveBody(peak, dry, still, env, TICK); moveBody(peak, wet, still, env, TICK); }
     expect(wet.vx).toBeGreaterThan(dry.vx * 2);
     const [px, py] = MAPS[1].pads[0], b = at((px + 0.5) * 2, (py + 0.5) * 2); b.vx = 0; let top = 0;
@@ -185,8 +188,8 @@ describe('ground', () => {
     expect(top).toBeGreaterThan(2);
   });
   it('stops rays at walls and floor', () => {
-    expect(MAPS[0].raycast(30, 1.5, 4, 0, 0, -1, 90)!.t).toBeCloseTo(2);
-    expect(MAPS[0].raycast(30, 1.5, 4, 0, -1, 0, 90)!.ny).toBe(1);
+    expect(MAPS[0].raycast(53, 1.5, 7, 0, 0, -1, 90)!.t).toBeCloseTo(3);
+    expect(MAPS[0].raycast(53, 1.5, 7, 0, -1, 0, 90)!.ny).toBe(1);
   });
 });
 
@@ -199,7 +202,7 @@ if (process.env.SHOW) it('prints the maps', () => {
 });
 
 it('counts the card draw down evenly, even when everyone has picked', () => {
-  const w = new World(Array.from({ length: 8 }, (_, i) => `B${i}`), 1), seen: number[] = [];
+  const w = new World(Array.from({ length: SQUAD_SIZE * 2 }, (_, i) => `B${i}`), 1), seen: number[] = [];
   w.seatHuman(0, 'Me'); w.chooseCard(w.fighters[0], 1);
   for (let i = 0; w.phase === 'draw' && i < 600; i++) { const s = Math.ceil(w.phaseT); if (seen.at(-1) !== s) seen.push(s); w.step(); }
   expect(seen).toEqual([5, 4, 3, 2, 1]);
@@ -208,16 +211,16 @@ it('counts the card draw down evenly, even when everyone has picked', () => {
 it('never swaps the main weapon while a round is running', () => {
   let golden = 0;
   for (let n = 0; n < 3 || (!golden && n < 40); n++) {
-    const w = new World(Array.from({ length: 8 }, (_, i) => `B${i}`), 1, Math.random, MAPS[n % 3]); let held: number[] = [];
+    const w = new World(Array.from({ length: SQUAD_SIZE * 2 }, (_, i) => `B${i}`), 1, Math.random, MAPS[n % 3]); let held: number[] = [];
     for (let i = 0; w.phase !== 'done' && i < 60_000; i++) {
       w.step(); for (const e of w.events) { if (e.e === 'live') held = w.fighters.map((f) => f.packs[0].w); if (e.e === 'crate' && e.loot === 'golden') { golden++; expect(w.fighters[e.i as number].gold).toBe(true); } } w.events = [];
       if (w.phase === 'live') expect(w.fighters.map((f) => f.packs[0].w)).toEqual(held);
     }
   }
   expect(golden).toBeGreaterThan(0);
-});
+}, 60_000);
 it('sells stronger weapons for match points, for one round', () => {
-  const w = new World(Array.from({ length: 8 }, (_, i) => `B${i}`), 1), f = w.fighters[0], organ = OFFERS.findIndex((o) => WEAPONS[o.w]?.id === 'organ'), live = () => { while (w.phase === 'draw') w.step(); };
+  const w = new World(Array.from({ length: SQUAD_SIZE * 2 }, (_, i) => `B${i}`), 1), f = w.fighters[0], organ = OFFERS.findIndex((o) => WEAPONS[o.w]?.id === 'organ'), live = () => { while (w.phase === 'draw') w.step(); };
   w.seatHuman(0, 'Me'); f.cards.forEach((c) => (c.gold = false));
   w.chooseCard(f, 1); w.chooseOffer(f, organ); expect(f.buy).toBe(-1); expect(f.weapon).toBe(f.cards[1].w);
   f.points = 650; w.chooseOffer(f, organ); expect(WEAPONS[f.weapon].id).toBe('organ'); expect(f.points).toBe(650);
@@ -230,7 +233,7 @@ it('sells stronger weapons for match points, for one round', () => {
 it('keeps firing every weapon while the trigger is held', () => {
   WEAPONS.forEach((q, i) => {
     if (q.kind === 'melee') return;
-    const w = new World(Array.from({ length: 8 }, (_, k) => `B${k}`), 1), f = w.fighters[0]; w.seatHuman(0, 'Me'); while (w.phase === 'draw') w.step();
+    const w = new World(Array.from({ length: SQUAD_SIZE * 2 }, (_, k) => `B${k}`), 1), f = w.fighters[0]; w.seatHuman(0, 'Me'); while (w.phase === 'draw') w.step();
     w.arm(f, i, false); f.hp = 1e6; const full = f.ammo, ticks = Math.ceil((0.3 + 2.4 / q.rate) * 30);
     for (let k = 0; k < ticks; k++) w.apply(f, { seq: k, mx: 0, mz: 0, yaw: 0, pitch: 0.6, ay: 0, ap: 0.6, b: BTN.fire, rt: 0 }, TICK);
     expect(full - f.ammo, q.id).toBeGreaterThanOrEqual(Math.min(2, q.mag));
@@ -248,7 +251,7 @@ it('puts the beacon on open floor within the site, right next to whoever planted
     }
   }
   expect(seen).toBeGreaterThan(0);
-});
+}, 60_000);
 
 describe('classes', () => {
   const at = (id: string) => CLASSES.findIndex((q) => q.id === id), weapon = (s: string) => WEAPONS.findIndex((g) => g.id === s);
@@ -267,7 +270,7 @@ describe('classes', () => {
   it('gives each class its advantage', () => {
     expect(loadTime(2, at('assault'))).toBeLessThan(loadTime(2, at('medic'))); expect(workTime(0, 0, at('engineer'))).toBeLessThan(workTime(0, 0, at('heavy')));
     const w = new World(names, 1, rng(5)); while (w.phase !== 'live') w.step(); w.crates = []; for (const f of w.fighters) { f.human = true; f.queue = []; f.cls = at('heavy'); }
-    const [a, b] = w.fighters; a.cls = at('medic'); b.hp = 70; b.perk = 0; Object.assign(b, { x: a.x + 1, z: a.z }); const far = w.fighters[5]; far.hp = 70; for (let n = 0; n < 60; n++) w.step(); expect(b.hp).toBeGreaterThan(77); expect(far.hp).toBe(70);
+    const [a, b] = w.fighters; a.cls = at('medic'); b.hp = 70; b.perk = 0; Object.assign(b, { x: a.x + 1, z: a.z }); const far = w.fighters[FOE2]; far.hp = 70; for (let n = 0; n < 60; n++) w.step(); expect(b.hp).toBeGreaterThan(77); expect(far.hp).toBe(70);
   });
 });
 
@@ -278,7 +281,7 @@ describe('cover that breaks', () => {
     for (const map of MAPS) for (let n = 0; n < map.props.length; n++) {
       const p = map.props[n], c = p.y * map.w + p.x; if (p.prop !== kind || p.base || ![1, 2].every((k) => map.open(c + map.w * k) && map.open(c - map.w * k) && !map.floor[c + map.w * k] && !map.floor[c - map.w * k])) continue;
       const w = new World(names, 1, rng(5), map); while (w.phase !== 'live') w.step(); w.twist = 0; w.crates = []; for (const f of w.fighters) { f.human = true; f.queue = []; f.trail = []; f.armor = 0; f.perk = 0; f.x = f.z = -50; f.cls = 0; }
-      const [x, z] = map.cellCenter(c), a = w.fighters[0], b = w.fighters[4]; Object.assign(a, { x, z: z + 3, y: 0 }); Object.assign(b, { x, z: z - 3, y: 0, hp: 100 }); return { w, a, b, n, c, map };
+      const [x, z] = map.cellCenter(c), a = w.fighters[0], b = w.fighters[FOE]; Object.assign(a, { x, z: z + 3, y: 0 }); Object.assign(b, { x, z: z - 3, y: 0, hp: 100 }); return { w, a, b, n, c, map };
     }
     throw new Error(`no ${kind} in the open`);
   };

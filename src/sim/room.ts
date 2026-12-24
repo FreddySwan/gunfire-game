@@ -4,7 +4,7 @@ import { CLASSES, OFFERS, SQUAD_SIZE, TICK, WEAPONS, cleanLook, workTime, type L
 import { noClasses } from './progress.ts';
 import { NO_GEAR, dress, type Gear, type Profile, type Reward, type Tally } from './items.ts';
 import { BOT_NAMES, botPerson, cleanBadge, nobody, type Person } from './people.ts';
-import { LARGE, MAPS, RANDOM_MAP } from './map.ts';
+import { MAPS, RANDOM_MAP } from './map.ts';
 import { sprintOf, type Cmd } from './move.ts';
 import { FLAG, type ClientMsg, type ServerMsg, type Snap } from './protocol.ts';
 import { BACKLOG, World, type Fighter } from './world.ts';
@@ -98,7 +98,7 @@ export class Room {
   start() {
     const taken = new Set(this.players.map((p) => p.name)), names = BOT_NAMES.filter((n) => !taken.has(n)).sort(() => Math.random() - 0.5).slice(0, SQUAD_SIZE * 2);
     // Random never repeats the map that was just played.
-    const pool = MAPS.map((_, i) => i).filter((i) => i >= LARGE && i !== this.playing);
+    const pool = MAPS.map((_, i) => i).filter((i) => i !== this.playing);
     this.playing = this.map === RANDOM_MAP ? pool[Math.floor(Math.random() * pool.length)] : this.map;
     this.world = new World(names, this.level, Math.random, MAPS[this.playing]);
     for (const f of this.world.fighters) { const { look, gear } = botPerson(f.name); f.look = look; f.gear = gear; }

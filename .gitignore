@@ -5,3 +5,4 @@ dist-solo
 .env
 data/
 android/build/
+__pycache__/
