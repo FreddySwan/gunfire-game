@@ -63,6 +63,10 @@ Browsers on phones throw a page away when it takes too much memory, and an iPhon
 
 Weak devices, such as tablets with 4 GB, start with simple graphics (`weak()` in `src/client/input.ts`). These draw rough copies of models further away (`src/client/crude.ts`), less noise on the ground, and a picture that quickly gets less sharp until it is smooth (`pace()` in `src/client/view.ts`).
 
+Slow processors are the other limit. The buildings of a map go to the graphics card with one command (`Grid.mesh()` in `src/client/soup.ts`). With simple graphics, bots play in a thread of their own (`src/client/arena.ts`), and a device that cannot prepare 60 frames a second shows an even 30. Phones move the joints of fighters less often when nobody can see them. The corner of the screen shows frames per second, and the delay to the server in online games.
+
+An app on the home screen or a tab can stay open for days. The game asks the server for a newer version when it comes back into view, and reloads only in the menu (`src/client/fresh.ts`). The settings show the name of the version.
+
 ## Accounts
 
 An account is a name, a password, an outfit and an inventory in one SQLite file (`src/server/accounts.ts`). Passwords are stored as salted scrypt hashes. A device stays logged in through a cookie that scripts cannot read, for 400 days after its last visit. Guests can play too, but not under a name that has an account. There is no password recovery.
