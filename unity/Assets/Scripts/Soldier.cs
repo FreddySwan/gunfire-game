@@ -41,15 +41,18 @@ namespace Gunfire
         {
             public readonly float run, back, creep, sprint;
             public readonly List<Mesh[]>[] bodies = { new(), new() };
-            public readonly List<Mesh> arms = new(), outfits = new();
-            /// Bodies without a head, and heads and hats for whoever wears something special there.
-            public readonly List<Mesh> torsos = new();
+            /// For every class of the first side, then of the second.
+            public readonly List<Mesh> arms = new();
+            /// Which picture each class has in the stack of people.
+            readonly List<int> cast;
+            /// Heads and hats for whoever wears something special there.
             public readonly Dictionary<string, Mesh> faces = new(), hats = new(), things = new();
             public readonly List<Shape> guns = new();
             readonly Dictionary<string, int> shapes = new();
             public readonly List<Item> items;
             /// All surfaces in one stack. It is held here, because what only shaders know of counts as unused between two matches.
             readonly Texture2DArray pictures = Resources.Load<Texture2DArray>("Baked/surfaces");
+            readonly Texture2DArray people = Resources.Load<Texture2DArray>("Baked/people");
             readonly List<string> patterns;
             public readonly Material mat;
 
@@ -70,6 +73,8 @@ namespace Gunfire
                 var r = Pack.D(d["reach"]);
                 (run, back, creep, sprint) = (Pack.F(r["run"]), Pack.F(r["back"]), Pack.F(r["creep"]), Pack.F(r["sprint"]));
                 Shader.SetGlobalTexture("_Pictures", pictures);
+                Shader.SetGlobalTexture("_People", people);
+                cast = Pack.L(d["cast"]).ConvertAll(Pack.I);
                 items = Item.Read(d["items"]);
                 patterns = Pack.L(d["patterns"]).ConvertAll(q => (string)q);
                 var raw = p.Bytes(d["poses"]);
@@ -85,8 +90,6 @@ namespace Gunfire
                 Mesh One(object m) => p.Shape(m, room);
                 foreach (var o in Pack.L(d["men"])) bodies[Pack.I(Pack.D(o)["role"])].Add(Pack.L(Pack.D(o)["lods"]).ConvertAll(One).ToArray());
                 foreach (var o in Pack.L(d["arms"])) arms.Add(One(o));
-                foreach (var o in Pack.L(d["torsos"])) torsos.Add(One(o));
-                foreach (var o in Pack.L(d["outfits"])) outfits.Add(One(o));
                 foreach (var (id, o) in Pack.D(d["faces"])) faces[id] = One(o);
                 foreach (var (id, o) in Pack.D(d["hats"])) hats[id] = One(o);
                 foreach (var (id, o) in Pack.D(d["things"])) things[id] = p.Shape(o);
@@ -134,6 +137,9 @@ namespace Gunfire
                 m.SetVector("_GunC", c[2].linear);
             }
 
+            /// Everybody of a class has the same face and clothes.
+            public void Dress(Material m, int kind) => m.SetFloat("_Person", cast[kind]);
+
             public void DyeSuit(Material m, int side, int skin)
             {
                 m.SetFloat("_Print", 52 + side);
@@ -152,8 +158,8 @@ namespace Gunfire
         /// Numbers of skins + 1, as in the messages of the server: hat, face, suit, then one for each weapon.
         public readonly int[] gear;
         public readonly GameObject root;
-        readonly MeshRenderer body, gun, extra;
-        readonly MeshFilter bodyShape, gunShape, extraShape;
+        readonly MeshRenderer body, gun;
+        readonly MeshFilter bodyShape, gunShape;
         /// Head and hat apart, only for whoever wears a special one.
         readonly List<MeshRenderer> head = new();
         public readonly Material mat;
@@ -181,7 +187,6 @@ namespace Gunfire
             root = new GameObject("Soldier");
             (body, bodyShape) = Part();
             (gun, gunShape) = Part();
-            (extra, extraShape) = Part();
             if (Skin(0) == 0 && Skin(1) == 0) return;
             for (int n = 0; n < 2; n++)
             {
@@ -273,7 +278,6 @@ namespace Gunfire
             if (show != visible || gone > 0 || lod < 0)
             {
                 body.enabled = show;
-                extra.enabled = show && lod == 0 && extraShape.sharedMesh;
                 // The weapon slips away instead of hanging in the air
                 gun.enabled = show && gone < 0.25f;
                 foreach (var r in head) r.enabled = show && lod <= 0;
@@ -336,12 +340,12 @@ namespace Gunfire
             if (rough == lod && f.kind.num == kind) return;
             lod = rough;
             kind = f.kind.num;
-            // Every class is one shape with all it wears. Only a hat or a face of one's own is put on in pieces.
-            bool pieces = lod == 0 && head.Count > 0;
-            bodyShape.sharedMesh = pieces ? kit.torsos[f.squad] : kit.bodies[f.squad][kind][lod];
-            foreach (var r in head) r.enabled = pieces;
-            extraShape.sharedMesh = pieces ? kit.outfits[kind] : null;
-            extra.enabled = extraShape.sharedMesh;
+            kit.Dress(mat, kind);
+            // Every class is one shape with all it wears. Whoever has a hat or a face of their own loses the head of the class.
+            bool own = lod == 0 && head.Count > 0;
+            bodyShape.sharedMesh = kit.bodies[f.squad][kind][lod];
+            body.sharedMaterials = own ? new[] { mat } : new[] { mat, mat };
+            foreach (var r in head) r.enabled = own;
             gunShape.sharedMesh = shape.lods[1 + lod];
         }
 

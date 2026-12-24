@@ -111,7 +111,7 @@ namespace Gunfire
                 for (int i = 0; i < n; i++) w[i] = new Joint { c = At(i), pull = pull[i] };
                 m.SetVertexBufferData(a, 0, 0, n, 0, quiet);
             }
-            Corners(m, Ints(d["ix"]), n);
+            Corners(m, Ints(d["ix"]), n, d.TryGetValue("bare", out var bare) ? I(bare) : 0);
             if (bounds != null) m.bounds = bounds.Value;
             else
             {
@@ -125,7 +125,8 @@ namespace Gunfire
             return m;
         }
 
-        static void Corners(Mesh m, int[] ix, int n)
+        /// With `bare` the head is a part of its own at the end, which can be left out.
+        static void Corners(Mesh m, int[] ix, int n, int bare = 0)
         {
             const MeshUpdateFlags quiet = MeshUpdateFlags.DontRecalculateBounds | MeshUpdateFlags.DontValidateIndices;
             if (n < 65536)
@@ -140,8 +141,9 @@ namespace Gunfire
                 m.SetIndexBufferParams(ix.Length, IndexFormat.UInt32);
                 m.SetIndexBufferData(ix, 0, 0, ix.Length, quiet);
             }
-            m.subMeshCount = 1;
-            m.SetSubMesh(0, new SubMeshDescriptor(0, ix.Length), quiet);
+            m.subMeshCount = bare > 0 ? 2 : 1;
+            m.SetSubMesh(0, new SubMeshDescriptor(0, bare > 0 ? bare : ix.Length), quiet);
+            if (bare > 0) m.SetSubMesh(1, new SubMeshDescriptor(bare, ix.Length - bare), quiet);
         }
 
         /// A shape that is only corners.

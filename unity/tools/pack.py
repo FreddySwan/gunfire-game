@@ -4,6 +4,7 @@
 """
 import json
 import re
+import shutil
 import subprocess
 import tempfile
 import wave
@@ -130,4 +131,5 @@ def rest():
     Image.alpha_composite(back, front).crop((72, 72, 360, 360)).resize((192, 192), Image.LANCZOS).save(icons / 'icon.png')
 
 
+shutil.copyfile(ROOT / 'unity/tools/people/people.jpg', OUT / 'people.jpg')
 surfaces(), sounds(), music(), icons(), rest()

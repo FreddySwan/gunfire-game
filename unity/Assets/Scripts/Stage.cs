@@ -53,7 +53,7 @@ namespace Gunfire
             foreach (var r in s.root.GetComponentsInChildren<MeshRenderer>())
             {
                 var m = r.GetComponent<MeshFilter>().sharedMesh;
-                if (r.enabled && m && (armed || r != s.Weapon)) list.DrawMesh(m, r.transform.localToWorldMatrix, s.mat, 0, 0);
+                if (r.enabled && m && (armed || r != s.Weapon)) for (int k = 0; k < r.sharedMaterials.Length && k < m.subMeshCount; k++) list.DrawMesh(m, r.transform.localToWorldMatrix, s.mat, k, 0);
             }
         }
 

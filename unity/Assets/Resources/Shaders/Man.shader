@@ -16,6 +16,7 @@ _GunC ("Gun C", Vector) = (1,1,1,1)
 _SuitA ("Suit A", Vector) = (1,1,1,1)
 _SuitB ("Suit B", Vector) = (1,1,1,1)
 _SuitC ("Suit C", Vector) = (1,1,1,1)
+_Person ("Person", Float) = 0
 _Faint ("Faint", Float) = 0
 _Card ("Card", Vector) = (-1000000,1000000,-1000000,1000000)
 	}

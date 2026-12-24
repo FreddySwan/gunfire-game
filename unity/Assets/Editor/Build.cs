@@ -151,32 +151,38 @@ namespace Gunfire
             }
         }
 
-        static void Pictures()
+        /// One sheet with pictures side by side becomes a stack that a shader picks from.
+        static void Stack(string name, int columns, int rows, int aniso)
         {
-            var a = (TextureImporter)AssetImporter.GetAtPath("Assets/Resources/Baked/surfaces.png");
+            var a = (TextureImporter)AssetImporter.GetAtPath("Assets/Resources/Baked/" + name);
             var s = new TextureImporterSettings();
             a.ReadTextureSettings(s);
-            if (s.textureShape != TextureImporterShape.Texture2DArray || s.flipbookRows != 7)
-            {
-                s.textureShape = TextureImporterShape.Texture2DArray;
-                s.flipbookColumns = 8;
-                s.flipbookRows = 7;
-                s.sRGBTexture = true;
-                s.mipmapEnabled = true;
-                s.wrapMode = TextureWrapMode.Repeat;
-                s.filterMode = FilterMode.Bilinear;
-                s.aniso = 1;
-                s.alphaSource = TextureImporterAlphaSource.None;
-                a.SetTextureSettings(s);
-                a.maxTextureSize = 4096;
-                a.textureCompression = TextureImporterCompression.Compressed;
-                var q = a.GetPlatformTextureSettings("Android");
-                q.overridden = true;
-                q.maxTextureSize = 4096;
-                q.format = TextureImporterFormat.ASTC_6x6;
-                a.SetPlatformTextureSettings(q);
-                a.SaveAndReimport();
-            }
+            if (s.textureShape == TextureImporterShape.Texture2DArray && s.flipbookRows == rows && a.maxTextureSize == 4096) return;
+            s.textureShape = TextureImporterShape.Texture2DArray;
+            s.flipbookColumns = columns;
+            s.flipbookRows = rows;
+            s.sRGBTexture = true;
+            s.mipmapEnabled = true;
+            s.wrapMode = TextureWrapMode.Repeat;
+            s.filterMode = FilterMode.Bilinear;
+            s.aniso = aniso;
+            s.alphaSource = TextureImporterAlphaSource.None;
+            a.SetTextureSettings(s);
+            a.maxTextureSize = 4096;
+            a.textureCompression = TextureImporterCompression.Compressed;
+            var q = a.GetPlatformTextureSettings("Android");
+            q.overridden = true;
+            q.maxTextureSize = 4096;
+            q.format = TextureImporterFormat.ASTC_6x6;
+            a.SetPlatformTextureSettings(q);
+            a.SaveAndReimport();
+        }
+
+        static void Pictures()
+        {
+            Stack("surfaces.png", 8, 7, 1);
+            Stack("people.jpg", 4, 2, 2);
+            TextureImporter a;
             // The game copies these into one picture with everything flat
             a = (TextureImporter)AssetImporter.GetAtPath("Assets/Resources/Baked/icons.png");
             if (a.isReadable) return;
@@ -218,13 +224,16 @@ namespace Gunfire
         {
             EditorUserBuildSettings.webGLBuildSubtarget = to;
             // The format is spelled out, because the setting above alone left both files with the pictures for computers
-            var a = (TextureImporter)AssetImporter.GetAtPath("Assets/Resources/Baked/surfaces.png");
-            var q = a.GetPlatformTextureSettings("WebGL");
-            q.overridden = true;
-            q.maxTextureSize = 4096;
-            q.format = format;
-            a.SetPlatformTextureSettings(q);
-            a.SaveAndReimport();
+            foreach (var n in new[] { "surfaces.png", "people.jpg" })
+            {
+                var a = (TextureImporter)AssetImporter.GetAtPath("Assets/Resources/Baked/" + n);
+                var q = a.GetPlatformTextureSettings("WebGL");
+                q.overridden = true;
+                q.maxTextureSize = 4096;
+                q.format = format;
+                a.SetPlatformTextureSettings(q);
+                a.SaveAndReimport();
+            }
             Run(BuildTarget.WebGL, "build/web", (int)to);
             File.Delete($"build/{name}.data");
             File.Move("build/web/Build/web.data", $"build/{name}.data");

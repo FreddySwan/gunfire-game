@@ -1,6 +1,8 @@
 // Soldiers and their weapons. All movements are rows of one picture: every row holds where each joint is at one moment.
 // The graphics chip works out the figure, so the processor has nothing to do with it.
 #include "Light.hlsl"
+/// Photos of everybody, one on top of the other. Everything else that people carry is in the stack of surfaces.
+TEXTURE2D_ARRAY(_People); SAMPLER(sampler_People);
 TEXTURE2D_FLOAT(_Poses); SAMPLER(sampler_Poses);
 CBUFFER_START(UnityPerMaterial)
 /// Row now, row before, how much of the row before, and the row of loading or -1
@@ -8,7 +10,7 @@ float4 _Pose;
 /// Looking up or down, the push of a shot, height of the hips against the row of loading, and a flash when hit
 float4 _Lean;
 /// Which picture the cloth is printed with. Then the pattern on the weapon and on the suit: number, size, whether it is gold. -1 leaves everything as it was made.
-float _Print, _GunKind, _GunSize, _Gold, _SuitKind, _SuitSize;
+float _Print, _GunKind, _GunSize, _Gold, _SuitKind, _SuitSize, _Person;
 float4 _GunA, _GunB, _GunC, _SuitA, _SuitB, _SuitC;
 /// Whoever cannot be seen well is drawn with holes
 float _Faint;
@@ -71,7 +73,10 @@ Spot vert(Corner i) {
 	bool gun = o.kind.z > .5, dyed = gun && _GunKind > -.5 && o.kind.y > .5;
 	lift = lift < .5 ? 1. : lift < 1.5 ? 2.63 : dyed ? 9. : 1.;
 	float3 tint = float3(Digits(i.look.x, 1., 256.), Digits(i.look.x, 256., 256.), Digits(i.look.x, 65536., 256.)) / 100. * lift;
-	if (!gun && o.kind.y > .5) tint = lift * (o.kind.y > 1.5 && _SuitKind < -.5 ? .84 : 1.);
+	// Photos of cloth are grey, and the side or a skin gives them their colour
+	bool photo = o.kind.x > 62.5;
+	if (photo) { if (o.kind.y > .5 && _SuitKind > -.5) tint = 2.5; }
+	else if (!gun && o.kind.y > .5) tint = lift * (o.kind.y > 1.5 && _SuitKind < -.5 ? .84 : 1.);
 	o.tint = half4(tint, Digits(i.look.y, 64., 256.) / 255.);
 	o.lit = half2(Sunny(at + float3(0., .1, 0.), 0.), Haze(distance(at, _WorldSpaceCameraPos)));
 	return o;
@@ -115,7 +120,12 @@ half4 frag(Spot i) : SV_Target {
 #ifdef FAINT
 	clip(frac(52.9829189 * frac(dot(i.pos.xy, float2(.06711056, .00583715)))) - _Faint);
 #endif
-	float3 raw = Picture(i.uv, i.kind.x), c = raw * i.tint.rgb, glow = 0.;
+	bool photo = i.kind.x > 62.5;
+	float2 dx = ddx(i.uv), dy = ddy(i.uv);
+	float3 raw;
+	UNITY_BRANCH if (photo) raw = Seen(SAMPLE_TEXTURE2D_ARRAY_GRAD(_People, sampler_People, float2(i.uv.x, -i.uv.y), _Person, float2(dx.x, -dx.y), float2(dy.x, -dy.y)).rgb);
+	else raw = Seen(SAMPLE_TEXTURE2D_ARRAY_GRAD(_Pictures, sampler_Pictures, float2(i.uv.x, -i.uv.y), i.kind.x, float2(dx.x, -dx.y), float2(dy.x, -dy.y)).rgb);
+	float3 c = raw * i.tint.rgb, glow = 0.;
 	if (i.kind.y > .5 && i.kind.z > .5) {
 		if (_GunKind > -.5) {
 			c = min(1.6, dot(raw, .33)) * i.tint.rgb;
@@ -127,7 +137,7 @@ half4 frag(Spot i) : SV_Target {
 		float4 p = i.kind.y > 1.5 ? float4(_SuitB.rgb * (.85 + .3 * Noise(i.spot * 9.)), 0.) : Pattern((int)_SuitKind, _SuitSize, 2.35 - 1.6 * i.spot.y, _SuitA.rgb, _SuitB.rgb, _SuitC.rgb, i.spot);
 		c *= p.rgb;
 		glow = p.rgb * p.a;
-	} else if (i.kind.y > .5) {
+	} else if (i.kind.y > .5 && !photo) {
 		float3 g = abs(i.grain);
 		float2 st = g.x > g.y && g.x > g.z ? i.spot.zy : g.y > g.z ? i.spot.xz : i.spot.xy;
 		c *= Seen(SAMPLE_TEXTURE2D_ARRAY_LOD(_Pictures, sampler_Pictures, st, _Print, 1).rgb);

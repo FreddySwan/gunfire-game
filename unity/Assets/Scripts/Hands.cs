@@ -14,6 +14,7 @@ namespace Gunfire
         Soldier.Shape shape;
         Gun gun;
         bool gold;
+        int kind = -1;
         Matrix4x4 place = Matrix4x4.identity;
         float drawn = 1, kick, twist, swing = 9, steps, stride, toss = 9, breath, rush;
         Vector2 turned;
@@ -53,6 +54,7 @@ namespace Gunfire
                 drawn = 0;
                 swing = 9;
             }
+            if (kind != f.kind.num) kit.Dress(mat, kind = f.kind.num);
             drawn = Mathf.Min(1, drawn + dt / 0.3f);
             swing += dt;
             toss += dt;
@@ -88,7 +90,7 @@ namespace Gunfire
             var body = eye * Matrix4x4.Scale(new Vector3(k, k, 1)) * Matrix4x4.TRS(at, way, Vector3.one) * shape.hold.inverse;
             place = body * shape.hold;
             var how = new RenderParams(mat) { worldBounds = new Bounds(eye.GetColumn(3), Vector3.one * 8) };
-            Graphics.RenderMesh(how, kit.arms[f.squad], 0, body);
+            Graphics.RenderMesh(how, kit.arms[f.squad * kit.arms.Count / 2 + f.kind.num], 0, body);
             Graphics.RenderMesh(how, shape.lods[0], 0, body);
         }
     }
