@@ -39,7 +39,9 @@ func _run() -> void:
 		if a.begins_with("/"):
 			out = a
 	if "--home" in args:
-		var h := Home.new(kit, rules, meter)
+		var net := Net.new()
+		var bag := Bag.new(kit.items)
+		var h := Home.new(kit, rules, meter, net, bag)
 		root.add_child(h)
 		var pages := [h.front, h._pick_map, h._pick_class, h._settings, h._help]
 		for k in pages.size():

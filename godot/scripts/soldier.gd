@@ -12,13 +12,11 @@ const SIDES: Array[Color] = [Color("957048"), Color("485a6b")]
 class Kit:
 	var clips: Array
 	var reach: Dictionary
-	var bodies: Array = [[], []]
-	var arms: Array = []
-	## Bodies without a head, and heads and hats for whoever wears something special there.
-	var torsos: Array = []
+	## For each side one figure for each class: `near` and `far` in one piece, then trunk, face and hat, and the arms alone.
+	var people: Array = [[], []]
+	## Faces and hats that can be won.
 	var faces := {}
 	var hats := {}
-	var outfits: Array = []
 	var things := {}
 	## Every weapon, then the shapes that skins give to the melee weapon.
 	var guns: Array[Shape] = []
@@ -29,6 +27,9 @@ class Kit:
 	var sheet: Vector2
 	var pictures: TextureLayered
 	var shader: Shader = load("res://shaders/man.gdshader")
+	## What close looks need on top.
+	var arms: TextureLayered = load("res://baked/arms.png")
+	var bumps: TextureLayered = load("res://baked/bumps.png")
 	var _raw: PackedByteArray
 	var _wide: int
 
@@ -44,14 +45,11 @@ class Kit:
 		sheet = Vector2(d.columns, d.rows)
 		poses = ImageTexture.create_from_image(Image.create_from_data(_wide * int(d.columns), d.rows, false, Image.FORMAT_RGBAH, _raw))
 		for m in d.men:
-			bodies[int(m.role)].append(m.lods.map(p.mesh))
-		arms = d.arms.map(p.mesh)
-		torsos = d.torsos.map(p.mesh)
+			people[int(m.role)].append({near = p.join([m.trunk, m.face, m.hat]), far = p.mesh(m.far), trunk = p.mesh(m.trunk), face = p.mesh(m.face), hat = p.mesh(m.hat), arms = p.mesh(m.arms)})
 		for id: String in d.faces:
 			faces[id] = p.mesh(d.faces[id])
 		for id: String in d.hats:
 			hats[id] = p.mesh(d.hats[id])
-		outfits = d.outfits.map(p.mesh)
 		for id: String in d.things:
 			things[id] = p.mesh(d.things[id])
 		var melee := -1
@@ -98,6 +96,8 @@ class Kit:
 		m.set_shader_parameter("poses", poses)
 		m.set_shader_parameter("sheet", sheet)
 		m.set_shader_parameter("pictures", pictures)
+		m.set_shader_parameter("arms", arms)
+		m.set_shader_parameter("bumps", bumps)
 		return m
 
 	## Colours of a weapon: gold, a skin, its own two colours, or as the model was made.
@@ -159,11 +159,10 @@ var f: Fighter
 var gear: Array = []
 var _body := MeshInstance3D.new()
 var _gun := MeshInstance3D.new()
-var _extra := MeshInstance3D.new()
 ## Head and hat apart, only for whoever wears a special one.
 var _head: Array[MeshInstance3D] = []
 var _mat: ShaderMaterial
-var _lods: Array
+var _figure: Dictionary
 var _shape: Shape
 var _clip := ""
 var _row := 0.0
@@ -185,22 +184,20 @@ var _air := 0.0
 ## Metres walked since the last footstep.
 var _walked := 0.0
 var stepped := false
+## Metres a second.
+var pace := 0.0
 
 
 func _init(k: Kit, who: Fighter, wears: Array = []) -> void:
 	kit = k
 	f = who
 	gear = wears
-	_lods = kit.bodies[f.squad][f.id % kit.bodies[f.squad].size()]
 	_mat = kit.material()
 	kit.dye_suit(_mat, f.squad, _skin(2))
-	var parts: Array[MeshInstance3D] = [_body, _gun, _extra]
+	var parts: Array[MeshInstance3D] = [_body, _gun]
 	if _skin(0) or _skin(1):
 		for n in 2:
-			var worn := _skin(1 - n)
-			var m := MeshInstance3D.new()
-			m.mesh = [kit.faces, kit.hats][n]["%d-%d" % [f.squad, kit.items[worn - 1].model if worn else 0]]
-			_head.append(m)
+			_head.append(MeshInstance3D.new())
 		parts.append_array(_head)
 	for m in parts:
 		m.material_override = _mat
@@ -265,7 +262,7 @@ func update(at: Vector3, yaw: float, pitch: float, dt: float, seen: bool, far: f
 	_mix = maxf(0.0, _mix - dt / FADE)
 	_swing += dt
 	_veil += (veil - _veil) * (1.0 - exp(-8.0 * dt))
-	var pace := sqrt(f.vx * f.vx + f.vz * f.vz)
+	pace = sqrt(f.vx * f.vx + f.vz * f.vz)
 	if f.alive and f.ground and f.slide <= 0.0 and pace > 1.0:
 		_walked += pace * dt
 		if _walked > 1.6:
@@ -364,14 +361,17 @@ func update(at: Vector3, yaw: float, pitch: float, dt: float, seen: bool, far: f
 	_mat.set_shader_parameter("pose", Vector4(_row, _old, ease_mix, row))
 	_mat.set_shader_parameter("lean", Vector4(pitch if f.alive else 0.0, _kick, hips, _flash))
 	_mat.set_shader_parameter("faint", _veil if f.alive else 0.0)
+	if f.kind.num != _kind:
+		_kind = f.kind.num
+		_figure = kit.people[f.squad][_kind]
+		_lod = -1
+		for n in _head.size():
+			var worn := _skin(1 - n)
+			_head[n].mesh = [kit.faces, kit.hats][n]["%d-%d" % [f.squad, kit.items[worn - 1].model]] if worn else _figure[["face", "hat"][n]]
 	var lod := 1 if far > ROUGH else 0
 	if lod != _lod:
 		_lod = lod
-		_body.mesh = _lods[lod] if lod or _head.is_empty() else kit.torsos[f.squad]
+		_body.mesh = _figure.far if lod else _figure.near if _head.is_empty() else _figure.trunk
 		for m in _head:
 			m.visible = lod == 0
 		_gun.mesh = _shape.lods[1 + lod]
-	if f.kind.num != _kind:
-		_kind = f.kind.num
-		_extra.mesh = kit.outfits[_kind]
-		_extra.visible = _extra.mesh != null

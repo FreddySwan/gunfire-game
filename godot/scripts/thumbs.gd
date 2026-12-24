@@ -14,7 +14,7 @@ static func make(on: Node, kit: Soldier.Kit) -> void:
 	for k in range(0, raw.size(), 4):
 		if raw[k + 3]:
 			for c in 3:
-				raw[k + c] = int(255.0 * minf(1.0, 0.32 + pow(raw[k + c] / 255.0, 0.7) * 1.3))
+				raw[k + c] = int(255.0 * minf(1.0, 0.2 + pow(raw[k + c] / 255.0, 0.75) * 1.1))
 	i = Image.create_from_data(i.get_width(), i.get_height(), false, Image.FORMAT_RGBA8, raw)
 	Ui.add_guns(i, WIDE, HIGH)
 

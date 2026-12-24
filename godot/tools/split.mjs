@@ -1,5 +1,5 @@
 // Puts the maps next to the browser build and cuts its large files into pieces, for hosts that take no file over 32 MB: node godot/tools/split.mjs godot/build/web
-import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 
@@ -22,6 +22,8 @@ for (const f of readdirSync(sounds).filter((q) => q.endsWith('.wav')).sort()) {
   list[f.slice(0, -4)] = [at, wave.length / 2, rate]; waves.push(wave); at += wave.length / 2;
 }
 const text = Buffer.from(JSON.stringify(list)), head = Buffer.alloc(4 + Math.ceil(text.length / 4) * 4, ' '); head.writeUInt32LE(head.length - 4); text.copy(head, 4); parts['sounds.bin'] = [put('sounds.bin', Buffer.concat([head, ...waves]))];
+// The page plays the music from the files of the browser game
+for (const f of ['menu.mp3', 'base.mp3', 'drums.mp3', 'hook.mp3', 'stings.mp3', 'stings.json']) copyFileSync(new URL(`../../src/client/assets/sound/${f}`, import.meta.url), join(dir, f));
 // The engine sends the place in every sound to the page 375 times a second. A few times are enough, and leave the page time to draw
 const worklet = join(dir, 'index.audio.position.worklet.js'), code = readFileSync(worklet, 'utf8'), post = "this.port.postMessage({ type: 'position', data: this.position });";
 if (!code.includes(post)) throw new Error('The engine reports the place in sounds in another way now');

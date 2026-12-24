@@ -1,7 +1,12 @@
 class_name Effects extends Node3D
 ## Bullets in flight, flashes, smoke, dust and marks. Everything lies in two lists that are drawn with one call each.
 
+## An empty case touched the floor.
+signal clink(at: Vector3)
+
 const MOST := 220
+## How the bits that are empty cases are told from the rest.
+const CASE := -0.05
 const MARKS := 70
 
 enum { SOFT, STAR, STREAK, SHADE, MARK, FLAME, CROSS }
@@ -143,7 +148,7 @@ func shell(at: Vector3, side: Vector3, red: bool) -> void:
 	var b := _new(STREAK, at, 0.011, Color(0.75, 0.2, 0.12) if red else Color(0.85, 0.62, 0.2), 0.55)
 	b.v = side * randf_range(1.6, 2.6) + Vector3(0, randf_range(1.6, 2.6), 0)
 	b.pull = 9.0
-	b.tail = -0.05
+	b.tail = CASE
 	b.color.a = 0.0
 
 
@@ -240,6 +245,8 @@ func update(dt: float) -> void:
 		if b.life <= 0.0:
 			if b.kind == STREAK and b.tail > 0.0:
 				_hit(b)
+			elif b.kind == STREAK and b.tail == CASE:
+				clink.emit(b.at)
 			_live -= 1
 			_bits[k] = _bits[_live]
 			_bits[_live] = b

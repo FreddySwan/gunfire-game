@@ -33,8 +33,27 @@ func ints(at: Array) -> PackedInt32Array:
 
 ## A shape with everything the shaders need. `null` where nothing was drawn.
 func mesh(d: Variant) -> ArrayMesh:
-	if d == null:
-		return null
+	return _made(_arrays(d)) if d != null else null
+
+
+## Several shapes in one, so that they are drawn together.
+func join(all: Array) -> ArrayMesh:
+	var a := _arrays(all[0])
+	for d: Dictionary in all.slice(1):
+		var from: int = a[Mesh.ARRAY_VERTEX].size()
+		var b := _arrays(d)
+		for k in a.size():
+			if k == Mesh.ARRAY_INDEX:
+				var more: PackedInt32Array = b[k]
+				for n in more.size():
+					more[n] += from
+				a[k].append_array(more)
+			elif a[k] != null:
+				a[k].append_array(b[k])
+	return _made(a)
+
+
+func _arrays(d: Dictionary) -> Array:
 	var a := []
 	a.resize(Mesh.ARRAY_MAX)
 	a[Mesh.ARRAY_VERTEX] = bytes(d.pos).to_vector3_array()
@@ -42,9 +61,14 @@ func mesh(d: Variant) -> ArrayMesh:
 	a[Mesh.ARRAY_TEX_UV] = bytes(d.uv).to_vector2_array()
 	a[Mesh.ARRAY_CUSTOM0] = floats(d.look)
 	a[Mesh.ARRAY_INDEX] = ints(d.ix)
-	var kind := Mesh.ARRAY_FLAG_COMPRESS_ATTRIBUTES | (Mesh.ARRAY_CUSTOM_RG_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)
 	if d.has("pull"):
 		a[Mesh.ARRAY_CUSTOM1] = floats(d.pull)
+	return a
+
+
+static func _made(a: Array) -> ArrayMesh:
+	var kind := Mesh.ARRAY_FLAG_COMPRESS_ATTRIBUTES | (Mesh.ARRAY_CUSTOM_RG_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)
+	if a[Mesh.ARRAY_CUSTOM1] != null:
 		kind |= Mesh.ARRAY_CUSTOM_R_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM1_SHIFT
 	var m := ArrayMesh.new()
 	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a, [], {}, kind)

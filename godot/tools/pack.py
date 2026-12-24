@@ -45,19 +45,24 @@ def surfaces():
     tiles += [Image.open(ASSETS / f'surf/hi/{n}_a.webp').convert('RGB').resize((SIZE, SIZE), Image.LANCZOS) for n in names[1:]]
     # The cloth of both sides, see SUITS in paint.ts
     tiles += [camo(['#8f7350', '#77603f', '#544630', '#ab9470']), camo(['#4b545c', '#3d464d', '#2a3035', '#68737b'])]
-    rows = -(-len(tiles) // COLS)
-    sheet = Image.new('RGB', (COLS * SIZE, rows * SIZE))
+    stack('surfaces', tiles, COLS)
+
+
+def stack(name, tiles, cols):
+    """Several pictures of one size as the layers of one texture."""
+    size, rows = tiles[0].size[0], -(-len(tiles) // cols)
+    sheet = Image.new('RGB', (cols * size, rows * size))
     for i, t in enumerate(tiles):
-        sheet.paste(t, (i % COLS * SIZE, i // COLS * SIZE))
-    sheet.save(OUT / 'surfaces.png', compress_level=3)
-    (OUT / 'surfaces.png.import').write_text(f'''[remap]
+        sheet.paste(t, (i % cols * size, i // cols * size))
+    sheet.save(OUT / f'{name}.png', compress_level=3)
+    (OUT / f'{name}.png.import').write_text(f'''[remap]
 
 importer="2d_array_texture"
 type="CompressedTexture2DArray"
 
 [deps]
 
-source_file="res://baked/surfaces.png"
+source_file="res://baked/{name}.png"
 
 [params]
 
@@ -68,10 +73,18 @@ compress/hdr_compression=0
 compress/channel_pack=1
 mipmaps/generate=true
 mipmaps/limit=-1
-slices/horizontal={COLS}
+slices/horizontal={cols}
 slices/vertical={rows}
 ''')
-    print('surfaces', len(tiles), sheet.size)
+    print(name, len(tiles), sheet.size)
+
+
+def fine():
+    """Sharper pictures of the scanned weapons, and the bumps and roughness of everything that gear is made of. Only seen from close by."""
+    open_ = lambda name, size: Image.open(ASSETS / f'surf/hi/{name}.webp').convert('RGB').resize((size, size), Image.LANCZOS)
+    arms = ['arms1', 'arms2', 'arms0']
+    stack('arms', [open_(f'{n}_a', 1024) for n in arms] + [open_(f'{n}_n', 1024) for n in arms], 3)
+    stack('bumps', [open_(f'{n}_n', 512) for n in ['cloth', 'polymer', 'leather', 'cordura', 'steel', 'knit', 'walnut']] + [Image.new('RGB', (512, 512), (128, 128, 160))], 4)
 
 
 def sounds():
@@ -144,4 +157,4 @@ def rest():
     Image.alpha_composite(back, front).crop((72, 72, 360, 360)).resize((192, 192), Image.LANCZOS).save(OUT / 'icon.png')
 
 
-surfaces(), sounds(), music(), icons(), rest()
+surfaces(), fine(), sounds(), music(), icons(), rest()

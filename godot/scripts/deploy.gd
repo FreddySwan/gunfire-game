@@ -10,6 +10,7 @@ var game: Game
 var by := ""
 var _at := -1
 var _chosen := false
+var _sec := -1
 var _went := false
 var _shown := ""
 var _title := Ui.label("", 26, Ui.PAPER, true)
@@ -102,7 +103,6 @@ func _free(k: int) -> bool:
 
 func _press() -> void:
 	_went = true
-	game.sounds.own("click")
 	game.fight.deploy(game.me, _at)
 
 
@@ -136,7 +136,12 @@ func update(_dt: float) -> void:
 	_plan.queue_redraw()
 	var wait := maxf(0.0, Match.RESPAWN - me.down)
 	var left := m.left if ready else wait if wait > 0.0 else Match.AUTO - me.down
-	_count.text = str(maxi(0, ceili(left)))
+	var sec := maxi(0, ceili(left))
+	if sec != _sec:
+		_sec = sec
+		_count.text = str(sec)
+		if wait <= 0.0 and sec in [1, 2, 3]:
+			game.sounds.own("tick")
 	_title.text = tr("Choose your class" if ready else "Back into the fight")
 	_sub.text = tr("Take the points and hold them. The first side with {n} wins.").format({n = Match.GOAL}) if ready else tr("Knocked out by {n}").format({n = by}) if by else tr("Knocked out")
 	_have.text = tr("{n} points").format({n = me.points})
@@ -167,7 +172,6 @@ func _fill(ready: bool) -> void:
 
 
 func _pick(n: int, a: int) -> void:
-	game.sounds.own("click")
 	game.fight.choose(game.me, n, a)
 	if game.rules.classes[n].price == 0:
 		Prefs.kind = n

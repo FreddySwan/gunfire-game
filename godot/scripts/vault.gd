@@ -124,12 +124,12 @@ func _gate(into: Container) -> bool:
 	return true
 
 
-func _tap(m: Dictionary, sound := "click") -> Dictionary:
+func _tap(m: Dictionary, sound := "") -> Dictionary:
 	var r := await bag.act(m)
 	if r.get("error"):
 		_said = _t(r.error)
 		sounds.own("empty")
-	else:
+	elif sound:
 		sounds.own(sound)
 	return r
 

@@ -36,6 +36,15 @@ uniform vec4 card = vec4(-1e6, 1e6, -1e6, 1e6);
 /// How much a joint follows the aim, from the hips to the weapon
 const float AIM[23] = float[23](0., .2, .4, .62, .75, .85, .7, .9, 1., 1., 0., 0., 0., 0., .7, .9, 1., 1., 0., 0., 0., 0., 1.);
 
+#ifdef FINE
+/// Colours of the scanned weapons, then their bumps and roughness, and the same for the other surfaces
+uniform sampler2DArray arms : filter_linear_mipmap, repeat_enable;
+uniform sampler2DArray bumps : filter_linear_mipmap, repeat_enable;
+/// Light that a room without a sun has to have
+uniform float studio = 0.;
+varying flat float metal;
+#endif
+
 varying flat float layer;
 varying flat float paint;
 varying vec4 tint;
@@ -87,11 +96,14 @@ void vertex() {
 	side = normalize(mat3(MODEL_MATRIX) * n);
 	layer = digits(CUSTOM0.y, 1., 64.);
 	paint = digits(CUSTOM0.y, 16384., 4.);
+#ifdef FINE
+	metal = arm * digits(CUSTOM0.y, 1048576., 16.) / 15.;
+#endif
 	float lift = digits(CUSTOM0.y, 65536., 4.);
 	bool dyed = arm > .5 && gun_kind > -.5 && paint > .5;
 	lift = lift < .5 ? 1. : lift < 1.5 ? 2.63 : dyed ? 9. : 1.;
 	tint = vec4(vec3(digits(CUSTOM0.x, 1., 256.), digits(CUSTOM0.x, 256., 256.), digits(CUSTOM0.x, 65536., 256.)) / 100. * lift, digits(CUSTOM0.y, 64., 256.) / 255.);
-	if (arm < .5 && paint > .5) { tint.rgb = vec3(lift * (paint > 1.5 && suit_kind < -.5 ? .84 : 1.)); }
+	if (arm < .5 && paint > .5) { tint.rgb = suit_kind < -.5 ? tint.rgb * (paint > 1.5 ? .84 : 1.) : mix(vec3(lift), tint.rgb, .35); }
 
 	POSITION = PROJECTION_MATRIX * (MODELVIEW_MATRIX * vec4(q, 1.));
 	// The own hands lie in front of everything, so that a weapon never sticks in a wall
@@ -136,7 +148,12 @@ void fragment() {
 	if (at.x < card.x || at.x > card.y || at.y < card.z || at.y > card.w) { discard; }
 #endif
 	if (faint > .001 && fract(52.9829189 * fract(dot(FRAGCOORD.xy, vec2(.06711056, .00583715)))) < faint) { discard; }
+#ifdef FINE
+	bool scan = layer > 13.5 && layer < 16.5;
+	vec3 raw = seen(scan ? texture(arms, vec3(UV, layer - 14.)).rgb : texture(pictures, vec3(UV, layer)).rgb), glow = vec3(0.);
+#else
 	vec3 raw = seen(texture(pictures, vec3(UV, layer)).rgb), glow = vec3(0.);
+#endif
 	vec3 c = raw * tint.rgb;
 	if (paint > .5 && arm > .5) {
 		if (gun_kind > -.5) {
@@ -155,8 +172,45 @@ void fragment() {
 		c *= seen(textureLod(pictures, vec3(st, print_layer), 1.).rgb);
 	}
 	vec3 n = normalize(side);
+#ifdef FINE
+	vec3 px = dFdx(at), py = dFdy(at), eye = normalize(CAMERA_POSITION_WORLD - at);
+	vec2 ux = dFdx(UV), uy = dFdy(UV);
+	float shine = 1., rough = .62, met = metal, wear = 0.;
+	if (layer > .5 && (layer < 5.5 || layer > 11.5) && layer < 16.5) {
+		vec3 r = scan ? texture(arms, vec3(UV, layer - 11.)).rgb : texture(bumps, vec3(UV, layer < 5.5 ? layer - 1. : layer - 7.)).rgb;
+		rough = clamp(r.b, .16, 1.);
+		// Edges are worn: where the surface bends fast, the paint is gone and bare metal shows
+		float bend = length(fwidth(n)) / max(length(fwidth(at)), 1e-5);
+		if (arm > .5 && layer > 1.5 && layer != 3. && layer != 4.) {
+			float patchy = noise(spot * 190.) * .55 + noise(spot * 41.) * .45;
+			wear = smoothstep(35., 260., bend) * smoothstep(.34, .62, patchy) * (paint > .5 ? .55 : .8);
+			// Long thin scratches along the barrel
+			wear = max(wear, smoothstep(.80, .9, noise(vec3(spot.x * 90., (spot.y + spot.z * .13) * 1100., spot.z * 34.))) * smoothstep(.45, .7, patchy) * .4);
+			rough = clamp(rough + (patchy - .5) * .3, .16, 1.);
+		}
+		// Bumps, along the directions that the picture runs in
+		vec3 q1 = cross(py, n), q2 = cross(n, px), t = q1 * ux.x + q2 * uy.x, b = q1 * ux.y + q2 * uy.y;
+		float k = inversesqrt(max(max(dot(t, t), dot(b, b)), 1e-20));
+		vec2 d = (r.rg * 2. - 1.) * 1.1;
+		n = normalize(n * sqrt(max(.05, 1. - min(.95, dot(d, d)))) + (t * d.x - b * d.y) * k * (dot(cross(px, py), n) < 0. ? -1. : 1.));
+	} else if (layer < .5) { rough = .45; }
+	if (gold > .5 && arm > .5 && paint > .5) { met = 1.; rough = .14 + rough * .3; }
+	c = mix(c, vec3(.34, .335, .32), wear);
+	met = mix(met, 1., wear);
+	rough = mix(rough, .34, wear);
+	vec3 base = mix(vec3(.04), max(c, vec3(.02)) * 1.15, met), h = normalize(eye + sun_dir), mirror = reflect(-eye, n);
+	float nv = max(dot(n, eye), 0.), nh = max(dot(n, h), 0.), a2 = rough * rough * rough * rough + .0008, den = nh * nh * (a2 - 1.) + 1.;
+	vec3 fresnel = base + (max(vec3(1. - rough), base) - base) * pow(1. - nv, 5.);
+	float open = .35 + .65 * tint.a;
+	// A bright sky with a band of light above the horizon, blurred on rough surfaces
+	float soft = rough * .8 + .08, up = mirror.y;
+	vec3 room = mix(around(-1.) * .8, around(1.) * 1.35, smoothstep(-soft, soft, up)) + around(1.) * 1.5 * (1. - rough) * exp(-pow((up - .38) / (.12 + rough * .5), 2.)) * (.7 + .3 * sin(atan(mirror.x, mirror.z) * 3.));
+	vec3 gloss = fresnel * (sun_light * min(a2 / (den * den) * .25, 9.) * max(dot(n, sun_dir), 0.) * lit.x / max(.25, 4. * mix(nv, 1., .4) * .5) + room * open * (1. + studio));
+	c = c * (1. - met * .85) * (around(n.y) * open * (1. + studio * .5) + sun_light * max(dot(n, sun_dir), 0.) * lit.x * (.5 + .5 * tint.a)) + gloss;
+#else
 	c *= around(n.y) * (.35 + .65 * tint.a) + sun_light * max(dot(n, sun_dir), 0.) * lit.x * (.5 + .5 * tint.a);
 	if (gold > .5 && arm > .5) { c = c * .8 + vec3(.55, .36, .10) * pow(max(dot(reflect(-VIEW, NORMAL), vec3(.3, .8, .5)), 0.), 6.); }
+#endif
 	c += glow + vec3(.5, .12, .05) * lean.w;
 	ALBEDO = film(mix(c, haze_color, lit.y));
 }

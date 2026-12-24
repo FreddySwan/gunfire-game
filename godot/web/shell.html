@@ -68,6 +68,9 @@ window.gunfireSound = {
 	// After a tap, because browsers allow no sound before it
 	async open() {
 		const ctx = this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+		// Holds back only the loudest moments, so that a blast does not flatten everything else
+		const out = this.out = ctx.createDynamicsCompressor(); out.threshold.value = -10; out.knee.value = 8; out.ratio.value = 8; out.attack.value = 0.002; out.release.value = 0.16; out.connect(ctx.destination);
+		gunfireMusic.open(ctx);
 		for (const e of ['touchend', 'pointerup', 'keydown']) addEventListener(e, () => { if (ctx.state !== 'running') ctx.resume(); }, { capture: true, passive: true });
 		document.addEventListener('visibilitychange', () => { if (document.hidden) ctx.suspend(); else ctx.resume(); });
 		const raw = await (await fetch('sounds.bin')).arrayBuffer(), long = new DataView(raw).getUint32(0, true), all = new Int16Array(raw, 4 + long);
@@ -77,12 +80,52 @@ window.gunfireSound = {
 			this.list[name] = b;
 		}
 	},
-	// `side` goes from -1 on the left to 1 on the right
-	play(name, loud, side, pitch) {
+	// `side` goes from -1 on the left to 1 on the right. Air swallows the high part of a far sound: `dull` is what still comes through, or 0
+	play(name, loud, side, pitch, dull) {
 		const { ctx } = this, b = this.list[name]; if (!b || ctx.state !== 'running' || this.playing > 28) return;
 		const from = ctx.createBufferSource(), gain = ctx.createGain(); from.buffer = b; from.playbackRate.value = pitch; gain.gain.value = loud; from.connect(gain);
 		let last = gain; if (side) { last = ctx.createStereoPanner(); last.pan.value = side; gain.connect(last); }
-		last.connect(ctx.destination); this.playing++; from.onended = () => { this.playing--; last.disconnect(); }; from.start();
+		if (dull) { const air = ctx.createBiquadFilter(); air.type = 'lowpass'; air.Q.value = 0.3; air.frequency.value = dull; last.connect(air); last = air; }
+		last.connect(this.out); this.playing++; from.onended = () => { this.playing--; last.disconnect(); }; from.start();
+	},
+};
+// Plays the music like src/client/music.ts: recordings in layers, looped by the browser itself, so a busy frame can never make them stutter.
+window.gunfireMusic = {
+	ctx: null, mood: 'off', volume: 0.56, gains: {}, loops: {}, done: {}, table: null,
+	// The seconds of a loop. Every file holds LEAD seconds more on both ends
+	LENGTH: { menu: (24 * 240) / 76, base: 64, drums: 64, hook: 64 }, LEAD: 0.25,
+	// Loudness of the four layers, and how bright all of it is
+	MIX: { off: [0, 0, 0, 0, 11000], menu: [1.35, 0, 0, 0, 11900], draw: [0, 0.72, 0.64, 0.64, 11900], live: [0, 0.42, 0.1, 0, 6500], hot: [0, 0.5, 0.45, 0.32, 11900] },
+	async open(ctx) {
+		this.ctx = ctx; this.bus = ctx.createGain(); this.duck = ctx.createGain(); this.tone = ctx.createBiquadFilter(); this.tone.type = 'lowpass'; this.tone.Q.value = 0.4; this.tone.frequency.value = 9000;
+		this.bus.gain.value = this.volume; this.tone.connect(this.duck).connect(this.bus).connect(ctx.destination);
+		for (const k in this.LENGTH) { const g = this.gains[k] = ctx.createGain(); g.gain.value = 0; g.connect(this.tone); }
+		const small = matchMedia('(pointer: coarse)').matches, get = async (name) => {
+			const c = new OfflineAudioContext(2, 1, 24000), b = await c.decodeAudioData(await (await fetch(`${name}.mp3`)).arrayBuffer()); if (!small || b.numberOfChannels < 2) return b;
+			const one = c.createBuffer(1, b.length, 24000), to = one.getChannelData(0), l = b.getChannelData(0), r = b.getChannelData(1); for (let i = 0; i < to.length; i++) to[i] = (l[i] + r[i]) / 2; return one;
+		};
+		// What is needed first comes first
+		this.done.menu = await get('menu'); this.mix(1.2); this.table = await (await fetch('stings.json')).json();
+		const s = this.short = await get('stings'), d = s.getChannelData(0); let i = 0; while (i < 4800 && Math.abs(d[i]) < 0.35) i++; this.late = i < 4800 ? i / 24000 - 0.05 : 0;
+		[this.done.base, this.done.drums, this.done.hook] = await Promise.all(['base', 'drums', 'hook'].map(get)); this.mix(1.2);
+	},
+	start(keys) {
+		if (keys.some((k) => !this.done[k]) || this.loops[keys[0]]) return;
+		const t = this.ctx.currentTime + 0.05; for (const k of keys) { const s = this.ctx.createBufferSource(); s.buffer = this.done[k]; s.loop = true; s.loopStart = this.LEAD; s.loopEnd = this.LEAD + this.LENGTH[k]; s.connect(this.gains[k]); s.start(t, this.LEAD); this.loops[k] = s; }
+	},
+	stop(keys, after) { for (const k of keys) if (this.loops[k]) { this.loops[k].stop(this.ctx.currentTime + after); delete this.loops[k]; } },
+	mix(fade) {
+		if (!this.ctx) return; const t = this.ctx.currentTime, to = this.MIX[this.mood], fight = ['base', 'drums', 'hook'];
+		if (this.mood === 'menu') { this.stop(fight, fade * 4); this.start(['menu']); } else if (this.mood !== 'off') { this.stop(['menu'], fade * 4); this.start(fight); }
+		Object.keys(this.LENGTH).forEach((k, i) => this.gains[k].gain.setTargetAtTime(to[i], t, fade)); this.tone.frequency.setTargetAtTime(to[4], t, fade);
+	},
+	turn(mood) { this.mood = mood; this.mix(mood === 'draw' ? 0.12 : 0.5); },
+	loud(v) { this.volume = v; if (this.ctx) this.bus.gain.setTargetAtTime(v, this.ctx.currentTime, 0.05); },
+	// A short piece. The rest is turned down for as long as it lasts
+	sting(name) {
+		const c = this.ctx; if (!c || !this.short || !this.table || c.state !== 'running') return;
+		const s = c.createBufferSource(), t = c.currentTime, [from, long] = this.table[name][0], g = this.duck.gain; s.buffer = this.short; s.connect(this.bus); s.start(t, from + this.late, long);
+		if (name === 'go') return; g.cancelScheduledValues(t); g.setTargetAtTime(0.12, t, 0.05); g.setTargetAtTime(1, t + long - 3, 0.6);
 	},
 };
 </script>

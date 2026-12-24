@@ -65,7 +65,7 @@ func _place(at: Vector3) -> Vector3:
 ## `turn` is how far the view moved in this frame.
 func update(f: Fighter, gear: Array, zoomed: bool, turn: Vector2, fov: float, dt: float) -> void:
 	var arm := f.hand
-	var key := "%d%s" % [arm.w.num, arm.gold]
+	var key := "%d%s%d" % [arm.w.num, arm.gold, f.kind.num]
 	if key != _held:
 		_held = key
 		var skin := int(gear[3 + arm.w.num]) if 3 + arm.w.num < gear.size() else 0
@@ -73,7 +73,7 @@ func update(f: Fighter, gear: Array, zoomed: bool, turn: Vector2, fov: float, dt
 		_shape = kit.guns[n]
 		kit.dye_gun(_mat, n, skin, arm.gold)
 		kit.dye_suit(_mat, f.squad, int(gear[2]) if gear.size() > 2 else 0)
-		_arms.mesh = kit.arms[f.squad]
+		_arms.mesh = kit.people[f.squad][f.kind.num].arms
 		_gun.mesh = _shape.lods[0]
 		_drawn = 0.0
 		_swing = 9.0

@@ -5,6 +5,7 @@ var kit: Soldier.Kit
 var rules: Rules
 var meter: Meter
 var music := Music.new()
+var sounds := Sounds.new()
 var net := Net.new()
 var bag: Bag
 var _now: Node
@@ -38,6 +39,11 @@ func _ready() -> void:
 	meter = Meter.new(get_viewport(), OS.has_feature("mobile") or OS.has_feature("web_ios") or OS.has_feature("web_android"))
 	meter.choose(Prefs.sharp)
 	add_child(music)
+	add_child(sounds)
+	# Every button clicks
+	get_tree().node_added.connect(func(n: Node) -> void:
+		if n is BaseButton:
+			n.pressed.connect(sounds.own.bind("click")))
 	add_child(net)
 	bag = Bag.new(kit.items)
 	add_child(bag)

@@ -95,6 +95,7 @@ func _ready() -> void:
 	p.close()
 	effects = Effects.new(valley)
 	add_child(effects)
+	effects.clink.connect(func(at: Vector3) -> void: sounds.at("shell", at, camera.position))
 	gadgets = Gadgets.new(town, effects, _kit)
 	add_child(gadgets)
 	if bag:
@@ -496,7 +497,7 @@ func _event(e: Dictionary) -> void:
 			if mine:
 				hud.gain(e.n)
 				if fight.phase == "live":
-					sounds.own("coin", 0.5)
+					sounds.own("coin")
 		"chain":
 			if mine:
 				hud.banner(tr("Double knockout!" if e.n == 2 else "Triple knockout!" if e.n == 3 else "Unstoppable!"), tr("Bonus points"), 1.6)
@@ -512,7 +513,7 @@ func _event(e: Dictionary) -> void:
 			var name: String = valley.points[e.k].name
 			if e.e == "take":
 				hud.banner(tr("Point {s} taken" if ours else "Point {s} lost").format({s = name}), tr("Well done") if ours and me.id in e.who else "", 1.8)
-				sounds.own("plant" if ours else "dud", 0.7)
+				sounds.own("plant" if ours else "dud")
 			elif not ours and not deploy.visible:
 				hud.toast(tr("They are taking point {s}").format({s = name}))
 		"live":
@@ -539,7 +540,7 @@ func _event(e: Dictionary) -> void:
 				_later(long * 0.83, "act", w)
 		"slide", "jump":
 			if mine:
-				sounds.own(e.e, 0.5)
+				sounds.own(e.e)
 			else:
 				sounds.at(e.e, here, ear, 0.5)
 
@@ -812,7 +813,7 @@ func _draw_all(k: float, dt: float) -> void:
 		if s.stepped:
 			if own:
 				sounds.own("step")
-			elif to.length_squared() < 700.0 and not f.uses("cloak"):
+			elif s.pace > 3.4 and to.length_squared() < 700.0 and not f.uses("cloak"):
 				sounds.at("step", at, c)
 		if s.visible and to.length_squared() < 1600.0 and veil < 0.8:
 			effects.shade(at, 0.62 if f.alive else 0.85)
