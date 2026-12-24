@@ -67,9 +67,9 @@ export function groundMaterial(s: Surfaces, f: Floor, plan: THREE.Texture, size:
       float slab = smoothstep(.46, .54, here.g), dirt = smoothstep(.42, .62, here.r * .9 + (n0 - .5) * .75 + (n1 - .5) * .35 + (n2 - .5) * .16 + (dot(cb, vec3(.4)) - dot(mix(ca, cc, slab), vec3(.4))) * .35 - slab * .16);
       diffuseColor.rgb = mix(mix(ca, cc, slab), cb, dirt); diffuseColor.rgb *= .82 + .34 * noise2(vAt.xz * .09 + 9.) + .1 * (n1 - .5); diffuseColor.rgb *= 1. - .5 * smoothstep(.10, .0, abs(here.g - .5)) * step(.02, here.g) * (1. - dirt);
       float pool = 0., damp = 0.; ${f.wet ? `{ float w = n0 * .72 + noise2(vAt.xz * .8 + 1.3) * .22 + n2 * .06 + here.b * .3 - dirt * .1; pool = smoothstep(${(1 - f.wet).toFixed(2)}, ${(1.045 - f.wet).toFixed(2)}, w); damp = smoothstep(${(0.8 - f.wet).toFixed(2)}, ${(1 - f.wet).toFixed(2)}, w); diffuseColor.rgb *= 1. - .5 * damp; }` : ''}`)
-      .replace('#include <roughnessmap_fragment>', `vec3 bumps = mix(mix(${look('a', f.base[0])}, ${look('c', f.slab[0])}, slab), ${look('b', f.dirt[0])}, dirt); float roughnessFactor = mix(mix(clamp(bumps.b, .3, 1.), .42, damp * .7), .04, pool);`)
+      .replace('#include <roughnessmap_fragment>', `vec3 bumps = mix(mix(${look('a', f.base[0])}, ${look('c', f.slab[0])}, slab), ${look('b', f.dirt[0])}, dirt); float roughnessFactor = mix(mix(clamp(bumps.b, .3, 1.), .42, damp * .7), .07, pool);`)
       .replace('#include <normal_fragment_maps>', LITE ? '' : '#include <normal_fragment_maps>\n normal = normalize(mix(bump(normal, sta, (bumps.rg * 2. - 1.) * 1.3), normal, pool * .985));')
-      .replace('#include <aomap_fragment>', LITE ? 'reflectedLight.indirectDiffuse *= .3 + .7 * here.a;' : INDOORS.replace('AO', 'here.a'));
+      .replace('#include <aomap_fragment>', LITE ? 'reflectedLight.indirectDiffuse *= .3 + .7 * here.a;' : `${INDOORS.replace('AO', 'here.a')}\n reflectedLight.indirectSpecular *= 1. - .5 * pool;`);
   };
   m.customProgramCacheKey = () => `ground${JSON.stringify(f)}${s.names.join()}`; return m;
 }

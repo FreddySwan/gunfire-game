@@ -137,7 +137,7 @@ function plan(map: GameMap, wide: boolean) {
 /** Land beyond the last houses, with hills where a map has them. */
 function land(map: GameMap, theme: Theme, S: Surfaces) {
   const W = map.w * CELL, H = map.h * CELL, R = Math.hypot(W, H) / 2 + 30, rings = 40, seg = 220, pos: number[] = [], ix: number[] = [], uv: number[] = [], tint: number[] = [], mat: number[] = [], [hh, white] = theme.hills ?? [0, false], base = S.layer(theme.land[0]), c = theme.land[1];
-  const bump = (x: number, z: number) => { let a = 1, f = 0.007, n = 0; for (let o = 0; o < 7; o++) { n += a * (1 - Math.abs(2 * soft(x * f, z * f) - 1)); a *= 0.5; f *= 2.1; } return n / 1.9; };
+  const bump = (x: number, z: number) => { let a = 1, f = 0.007, n = 0; for (let o = 0; o < 4; o++) { n += a * (1 - Math.abs(2 * soft(x * f, z * f) - 1)); a *= 0.5; f *= 2.1; } return n / 1.8; };
   for (let r = 0; r <= rings; r++) for (let s = 0; s <= seg; s++) { const a = (s / seg) * Math.PI * 2, l = r / rings, d = r === 0 ? 0 : 0.92 * R + l ** 1.8 * 640, x = W / 2 + Math.cos(a) * d, z = H / 2 + Math.sin(a) * d, up = hh ? Math.max(0, Math.min(1, (d - R - 60) / 240)) ** 1.3 : 0, y = -0.35 + up * bump(x, z) ** 1.6 * hh * 2.4; pos.push(x, y, z); uv.push(x / 9, z / 9); tint.push(c[0] * 100, c[1] * 100, c[2] * 100, 0); mat.push(base, 0, 255, 0); }
   for (let r = 0; r < rings; r++) for (let s = 0; s < seg; s++) { const a = r * (seg + 1) + s, b = a + seg + 1; ix.push(a, a + 1, b, b, a + 1, b + 1); }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(ix); g.computeVertexNormals();
