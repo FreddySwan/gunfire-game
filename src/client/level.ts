@@ -145,7 +145,7 @@ function plan(map: GameMap, wide: boolean) {
 
 /** Land beyond the last houses, with hills where a map has them. */
 function land(map: GameMap, theme: Theme, S: Surfaces) {
-  const W = map.w * CELL, H = map.h * CELL, R = Math.hypot(W, H) / 2 + 30, rings = 40, seg = 220, pos: number[] = [], ix: number[] = [], uv: number[] = [], tint: number[] = [], mat: number[] = [], [hh, white] = theme.hills ?? [0, false], base = S.layer(theme.land[0]), c = theme.land[1];
+  const W = map.w * CELL, H = map.h * CELL, R = Math.hypot(W, H) / 2 + 30, rings = LITE ? 22 : 40, seg = LITE ? 112 : 220, pos: number[] = [], ix: number[] = [], uv: number[] = [], tint: number[] = [], mat: number[] = [], [hh, white] = theme.hills ?? [0, false], base = S.layer(theme.land[0]), c = theme.land[1];
   const bump = (x: number, z: number) => { let a = 1, f = 0.007, n = 0; for (let o = 0; o < 4; o++) { n += a * (1 - Math.abs(2 * soft(x * f, z * f) - 1)); a *= 0.5; f *= 2.1; } return n / 1.8; };
   for (let r = 0; r <= rings; r++) for (let s = 0; s <= seg; s++) { const a = (s / seg) * Math.PI * 2, l = r / rings, d = r === 0 ? 0 : 0.92 * R + l ** 1.8 * 640, x = W / 2 + Math.cos(a) * d, z = H / 2 + Math.sin(a) * d, up = hh ? Math.max(0, Math.min(1, (d - R - 60) / 240)) ** 1.3 : 0, y = -0.35 + up * bump(x, z) ** 1.6 * hh * 2.4; pos.push(x, y, z); uv.push(x / 9, z / 9); tint.push(c[0] * 100, c[1] * 100, c[2] * 100, 0); mat.push(base, 0, 255, 0); }
   for (let r = 0; r < rings; r++) for (let s = 0; s < seg; s++) { const a = r * (seg + 1) + s, b = a + seg + 1; ix.push(a, a + 1, b, b, a + 1, b + 1); }
@@ -198,7 +198,7 @@ export function buildLevel(map: GameMap) {
   // Bounce pads: a steel plate with a painted ring
   for (const [i, j] of map.pads) { const x = (i + 0.5) * CELL, z = (j + 0.5) * CELL, q = small.at(x, z); q.box([x, 0, z], 1.7, 0.05, 1.7, 0, { s: 'rust_coarse_01', size: 1.4, c: [0.6, 0.6, 0.6], metal: 0.4 }); for (let k = 0; k < 4; k++) { const a = (k * Math.PI) / 2; q.box([x + Math.sin(a) * 0.72, 0.05, z + Math.cos(a) * 0.72], 1.5, 0.012, 0.12, a, { s: 'plain', c: [0.85, 0.5, 0.05], glow: 0.06 }); } for (const r of [0.5, 0.25]) for (let k = 0; k < 4; k++) { const a = (k * Math.PI) / 2 + Math.PI / 4; q.box([x + Math.sin(a) * r, 0.05, z + Math.cos(a) * r], r * 1.6, 0.016, 0.07, a, { s: 'plain', c: [0.95, 0.6, 0.1], glow: 0.1 }); } }
 
-  for (const m of big.meshes(mat)) scene.add(m); const details = small.meshes(mat, !TOUCH); for (const m of details) scene.add(m);
+  const walls = big.mesh(mat), bits = small.mesh(mat, !TOUCH), details = bits.parts; scene.add(walls.mesh, bits.mesh);
   const props = new Props(kit, S, mat, map, theme.kind, things); scene.add(props.mesh); const cover = new Cover(map, props);
 
   // Letters of the points, sprayed on the slabs next to the flags

@@ -10,7 +10,7 @@ export const UK: Record<string, string> = {
   'Leave': 'Вийти', 'Start game': 'Почати гру', 'Waiting for the host': 'Чекаємо на господаря', 'Bot': 'Бот', '(you)': '(ти)', 'host': 'господар',
   'Invite link copied': 'Запрошення скопійовано', 'Join my Gunfire game': 'Приєднуйся до моєї гри в Gunfire', 'You were invited. Enter a name and tap Join.': "Тебе запросили. Введи ім'я й натисни «Увійти».",
   'Connecting': "З'єднуємося", 'Connection lost. Reconnecting': "Зв'язок втрачено. Підключаємося знову", 'Could not reach the server.': "Не вдалося з'єднатися із сервером.", 'Room codes have 5 letters.': 'Код кімнати має 5 літер.',
-  'This game is full.': 'У цій грі вже немає місць.', 'Please reload the page.': 'Перезавантаж сторінку.', 'The last match broke off, so simple graphics are on now. You can change this in the settings.': 'Минулий матч обірвався, тому зараз увімкнено просту графіку. Змінити це можна в налаштуваннях.', 'The server is full. Try again in a few minutes.': 'Сервер переповнений. Спробуй за кілька хвилин.', 'No game with that code. It may have ended.': 'Гри з таким кодом немає. Можливо, вона вже закінчилася.',
+  'This game is full.': 'У цій грі вже немає місць.', 'Please reload the page.': 'Перезавантаж сторінку.', 'The last match broke off, so simple graphics are on now. You can change this in the settings.': 'Минулий матч обірвався, тому зараз увімкнено просту графіку. Змінити це можна в налаштуваннях.', 'simple graphics': 'проста графіка', 'full graphics': 'повна графіка', 'graphics card': 'відеокарта', page: 'сторінка', 'This device is slow, so the next match will use simple graphics.': 'Пристрій не встигає, тому наступний матч буде з простою графікою.', 'The server is full. Try again in a few minutes.': 'Сервер переповнений. Спробуй за кілька хвилин.', 'No game with that code. It may have ended.': 'Гри з таким кодом немає. Можливо, вона вже закінчилася.',
   'Map': 'Мапа', 'Random map': 'Випадкова мапа', 'Old Harbour': 'Стара гавань', 'Night Bazaar': 'Нічний базар', 'Glacier Station': 'Станція «Льодовик»', "Fuel Depot": "Паливна база", "Proving Ground": "Полігон", "Summit Post": "Гірський пост",
   // Settings and help
   'Settings': 'Налаштування', 'Look speed': 'Швидкість огляду', 'Auto-fire on touch when aiming at someone': 'Автовогонь на сенсорі, коли приціл на супернику', 'Mute sound': 'Вимкнути звук', 'Leave game': 'Вийти з гри', 'Resume': 'Продовжити', 'Got it': 'Зрозуміло',
@@ -156,6 +156,7 @@ export const UK: Record<string, string> = {
   "Your level, coins and skins are kept in an account.": "Рівень, монети та скіни зберігаються в акаунті.",
   "Coins only come from playing. Nothing here costs real money.": "Монети можна лише заробити в грі. Реальних грошей тут нічого не коштує.",
   "Tap to skip": "Торкнися, щоб пропустити",
+  "Version {s}": "Версія {s}", "Show frames per second": "Показувати кадри за секунду", "{n} fps": "{n} к/с",
   "Simple graphics for older phones": "Проста графіка для старіших телефонів",
   "Aim:": "Прицілювання:",
   "stand still or walk slowly for tight shots. Running and long bursts spread them, and every weapon kicks differently.": "стій або йди повільно, щоб влучати точно. Біг і довгі черги розкидають кулі, а віддача в кожної зброї своя.",

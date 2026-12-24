@@ -58,7 +58,14 @@ Browsers on phones throw a page away when it takes too much memory, and an iPhon
 - Pictures of surfaces go to the graphics card one by one (`Surfaces` in `src/client/kit.ts`), and the shapes of a map are forgotten once they are there (`sent()` in `src/client/soup.ts`).
 - Phones get smaller pictures, and sounds with one channel.
 - When the frame rate drops, effects are left out without building new shaders (`simplify()` in `src/client/post.ts`), because that would freeze a phone in the middle of a match.
-- If a match breaks off anyway, the next start uses simple graphics and says so (`src/client/rescue.ts`).
+- Sounds go through a fixed set of ways to the speakers that are used again and again, and a sound that nobody would hear is not made at all (`take()` in `src/client/audio.ts`). Safari frees what a finished sound leaves behind much too late: a match used to grow by 30 MB a minute, and by 100 MB when a call or another app had interrupted the sound.
+- If a match breaks off anyway, the next start uses simple graphics and says so, with the map, the time, the look and whether the page or only the graphics card gave up (`src/client/rescue.ts`).
+
+Weak devices, such as tablets with 4 GB, start with simple graphics (`weak()` in `src/client/input.ts`). These draw rough copies of models further away (`src/client/crude.ts`), less noise on the ground, and a picture that quickly gets less sharp until it is smooth (`pace()` in `src/client/view.ts`).
+
+Slow processors are the other limit. The buildings of a map go to the graphics card with one command (`Grid.mesh()` in `src/client/soup.ts`). With simple graphics, bots play in a thread of their own (`src/client/arena.ts`), and a device that cannot prepare 60 frames a second shows an even 30. Phones move the joints of fighters less often when nobody can see them. The corner of the screen shows frames per second, and the delay to the server in online games.
+
+An app on the home screen or a tab can stay open for days. The game asks the server for a newer version when it comes back into view, and reloads only in the menu (`src/client/fresh.ts`). The settings show the name of the version.
 
 ## Accounts
 

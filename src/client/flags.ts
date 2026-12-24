@@ -1,8 +1,9 @@
 // Flags over the capture points: a pole with a cloth that climbs while somebody takes the point, and a ring that shows how far the point reaches.
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { POINT } from '../sim/config.ts';
 import type { GameMap } from '../sim/map.ts';
-import { TOUCH } from './look.ts';
+import { LITE, TOUCH } from './look.ts';
 import { beacon } from './models.ts';
 import { ease } from './rig.ts';
 
@@ -25,24 +26,24 @@ function edge(map: GameMap, k: number) {
 
 export class Flags {
   private all: Flag[] = []; private t = 0;
-  private pole = new THREE.CylinderGeometry(0.045, 0.065, TOP + 0.3, 10).translate(0, (TOP + 0.3) / 2, 0); private knob = new THREE.SphereGeometry(0.1, 12, 8).translate(0, TOP + 0.36, 0);
-  private steel = new THREE.MeshStandardMaterial({ color: '#8f958f', roughness: 0.5, metalness: 0.6 });
+  private pole = mergeGeometries([new THREE.CylinderGeometry(0.045, 0.065, TOP + 0.3, 10).translate(0, (TOP + 0.3) / 2, 0), new THREE.SphereGeometry(0.1, 12, 8).translate(0, TOP + 0.36, 0)]);
+  private steel = LITE ? new THREE.MeshLambertMaterial({ color: '#8f958f' }) : new THREE.MeshStandardMaterial({ color: '#8f958f', roughness: 0.5, metalness: 0.6 });
   constructor(private scene: THREE.Scene, map: GameMap) { this.plant(map); }
   /** Puts the flags of a map up in place of the last ones. */
   plant(map: GameMap) {
     for (const f of this.all) { this.scene.remove(f.group, f.ring); f.cloth.geometry.dispose(); f.cloth.material.dispose(); f.ring.geometry.dispose(); f.ring.material.dispose(); }
     this.all = map.points.map((p, k) => {
-      const group = new THREE.Group(), box = beacon(), cloth = new THREE.Mesh(new THREE.PlaneGeometry(WIDE, TALL, 14, 4).translate(WIDE / 2, 0, 0), new THREE.MeshLambertMaterial({ color: COLORS[0], side: THREE.DoubleSide }));
+      const group = new THREE.Group(), box = beacon(), cloth = new THREE.Mesh(new THREE.PlaneGeometry(WIDE, TALL, LITE ? 7 : 14, LITE ? 1 : 4).translate(WIDE / 2, 0, 0), new THREE.MeshLambertMaterial({ color: COLORS[0], side: THREE.DoubleSide }));
       const ring = new THREE.Mesh(edge(map, k), new THREE.MeshBasicMaterial({ color: COLORS[0], transparent: true, opacity: 0.75, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 }));
-      box.position.set(0, 0, 0.42); box.scale.setScalar(0.9); group.add(new THREE.Mesh(this.pole, this.steel), new THREE.Mesh(this.knob, this.steel), cloth, box); group.position.set(p.x, map.floorAt(p.x, p.z), p.z); group.traverse((o) => { o.castShadow = o !== cloth; });
+      box.position.set(0, 0, 0.42); box.scale.setScalar(0.9); group.add(new THREE.Mesh(this.pole, this.steel), cloth, box); group.position.set(p.x, map.floorAt(p.x, p.z), p.z); group.traverse((o) => { o.castShadow = o !== cloth; });
       this.scene.add(group, ring); return { group, cloth, ring, up: 0 };
     });
   }
   /** `points` as in a snapshot. Without any the flags hang low and white. */
-  update(points: number[][], dt: number) {
+  update(points: number[][], dt: number, eye: { x: number; z: number }) {
     this.t += dt;
     this.all.forEach((f, k) => {
-      const [owner, lean, a, b] = points[k] ?? [-1, 0, 0, 0], side = lean < 0 ? 1 : lean > 0 ? 2 : 0; f.up += (Math.abs(lean) - f.up) * ease(6, dt);
+      const [owner, lean, a, b] = points[k] ?? [-1, 0, 0, 0], side = lean < 0 ? 1 : lean > 0 ? 2 : 0, p = f.group.position; if (LITE) { const d = Math.hypot(p.x - eye.x, p.z - eye.z); f.group.children[2].visible = d < 35; f.ring.visible = d < 70; } f.up += (Math.abs(lean) - f.up) * ease(6, dt);
       f.cloth.position.y = LOW + (TOP - LOW - TALL / 2) * f.up; f.cloth.material.color.lerp(COLORS[side], ease(8, dt)); f.ring.material.color.copy(COLORS[owner + 1]);
       // The ring blinks while both sides stand in it.
       f.ring.material.opacity = a && b ? 0.45 + 0.4 * Math.sin(this.t * 9) : 0.75;

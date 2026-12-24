@@ -75,6 +75,8 @@ export class FighterView {
     this.limbs = { R: limb(rest, 1), L: limb(rest, -1) }; this.legs = { R: limb(rest, 1, true), L: limb(rest, -1, true) }; this.off = rest.map((q, i) => { const u = UP[i]; return u < 0 ? new THREE.Vector3(...q) : new THREE.Vector3(q[0] - rest[u][0], q[1] - rest[u][1], q[2] - rest[u][2]); }); this.rested = rest[J.LeftFoot][1];
     this.shadow = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 1.1).rotateX(-Math.PI / 2), blob); this.shadow.position.y = 0.03; this.group.add(this.shadow);
     const { skin, lods } = this.parts; this.flat = new THREE.SkinnedMesh(lods[2], shadowMat.clone()); this.flat.bind(skin.skeleton, new THREE.Matrix4()); this.flat.boundingSphere = skin.boundingSphere; this.flat.boundingBox = skin.boundingBox; this.flat.renderOrder = 1; this.parts.root.add(this.flat);
+    // The bones of a figure behind a wall do not have to be worked out.
+    const root = this.parts.root, move = root.updateMatrixWorld; root.updateMatrixWorld = (force) => { if (root.visible) move.call(root, force); };
     (this.flat.material as THREE.ShaderMaterial).uniforms.lean.value.set(SUN.x / SUN.y, SUN.z / SUN.y).clampLength(0, 2.2);
   }
   setTag(name: string, color: string) {
@@ -149,7 +151,11 @@ export class FighterView {
     }
   }
 
+  /** Moves the joints only every so many frames, for figures that nobody sees well. Their place is always right. */
+  every = 1; private turn = 0; private waited = 0;
   update(p: Pose, dt: number) {
+    this.waited += dt; if (++this.turn < this.every && this.waited < 0.09 && this.gun) { this.group.position.set(p.x, p.y + this.stair, p.z); return; }
+    dt = Math.min(0.1, this.waited); this.waited = this.turn = 0;
     const q = this.parts, t = (this.time += dt), { g, p: at, off: bone } = this; this.arm(p); if (p.cls !== undefined) this.wear(p.cls); const gun = this.gun!;
     // On stairs the feet jump from step to step. The figure glides over them.
     const rise = p.y - this.wasY; if (!p.even && p.ground && this.air < 0.3 && Math.abs(rise) > 0.06 && Math.abs(rise) < 0.7) this.stair -= rise; this.stair *= Math.exp(-dt * 14);
