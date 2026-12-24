@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { CELL, WALL, type GameMap } from '../sim/map.ts';
 import propsUrl from './assets/props.gz?url';
 import { Cover } from './cover.ts';
+import { FENCE } from '../sim/config.ts';
 import { Surfaces, readPack, skyPicture, type Pack } from './kit.ts';
 import { LITE, SUN, TOUCH } from './look.ts';
 import { AMBER, INK } from './palette.ts';
@@ -147,11 +148,27 @@ function land(map: GameMap, theme: Theme, S: Surfaces) {
 }
 const soft = (x: number, y: number) => { const i = Math.floor(x), j = Math.floor(y), f = x - i, g = y - j, u = f * f * (3 - 2 * f), v = g * g * (3 - 2 * g), h = (a: number, b: number) => rnd(a * 12.7 + b * 57.3); return (h(i, j) * (1 - u) + h(i + 1, j) * u) * (1 - v) + (h(i, j + 1) * (1 - u) + h(i + 1, j + 1) * u) * v; };
 
+/** The scanned barrier, stretched to one cell and to the height of a fence. */
+const BARRIER: P3 = [CELL / 1.56, FENCE / 1.11, 1];
+/** Barriers of concrete, and rails between posts: steel pipes in works, planks everywhere else. */
+function fences(map: GameMap, kind: Theme['kind'], S: Grid, things: Thing[]) {
+  const posts = new Set<string>(), steel: Look = { s: 'rusty_painted_metal', size: 2.2, c: [0.72, 0.56, 0.2], metal: 0.3 }, wood = T('weathered_planks', 2.2, kind === 'snow' ? 1.5 : 1.2, [1, 0.93, 0.84]);
+  for (const f of map.fences) {
+    const flat = f.side === 'n', x = f.x * CELL, z = f.y * CELL, X = x + (flat ? 1 : 0), Z = z + (flat ? 0 : 1), y = map.floor[f.y * map.w + f.x], r = rnd(f.x * 13 + f.y * 7);
+    if (f.solid) { things.push({ model: 'barrier', x: X, y, z: Z, turn: (flat ? 0 : Math.PI / 2) + (r < 0.5 ? Math.PI : 0), size: BARRIER }); continue; }
+    const q = S.at(X, Z), end = (k: number): P3 => [flat ? x + k * CELL : x, y, flat ? z : z + k * CELL];
+    for (const k of [0, 1]) { const p = end(k), id = `${p[0]},${p[2]}`; if (posts.has(id)) continue; posts.add(id); if (kind === 'works') { q.bar(p, [p[0], y + FENCE, p[2]], 0.035, steel, 8); q.box(p, 0.2, 0.02, 0.2, 0, steel); } else q.box(p, 0.12, FENCE + 0.02, 0.12, r * 0.1, wood, { dirt: 0.5 }); }
+    const a = end(0), b = end(1), up = (p: P3, h: number): P3 => [p[0], p[1] + h, p[2]];
+    if (kind === 'works') { q.bar(up(a, FENCE), up(b, FENCE), 0.035, steel, 8); for (const h of [0.36, 0.7]) q.bar(up(a, h), up(b, h), 0.022, steel, 6); }
+    else for (const h of [0.24, 0.55, 0.86]) q.box([X, y + h + (r - 0.5) * 0.03, Z], 2.02, 0.15, 0.035, (flat ? 0 : Math.PI / 2), { ...wood, c: wood.c!.map((v) => v * (0.88 + 0.24 * rnd(f.x + h * 50 + f.y))) as P3 }, { dirt: 0.3 });
+  }
+}
+
 export function buildLevel(map: GameMap, renderer: THREE.WebGLRenderer) {
   const scene = new THREE.Group(), theme = THEMES[map.id], { w: W, h: H } = map, { style, floor } = theme; aimSun(map.id);
-  const used = [...style.walls, style.trim, style.base, style.roof].map((l) => l.s), S = new Surfaces([floor.base[0], floor.dirt[0], floor.slab[0], theme.land[0], ...used, 'worn_corrugated_iron', 'container_side', 'rusty_painted_metal', ...(theme.hills ? ['rock_face'] : []), ...kit.surfaces], renderer);
+  const used = [...style.walls, style.trim, style.base, style.roof].map((l) => l.s), S = new Surfaces([floor.base[0], floor.dirt[0], floor.slab[0], theme.land[0], ...used, 'weathered_planks', 'worn_corrugated_iron', 'container_side', 'rusty_painted_metal', ...(theme.hills ? ['rock_face'] : []), ...kit.surfaces], renderer);
   const mat = surfaceMaterial(S, { snow: style.snow ? 1 : 0 }), big = new Grid(S, 13 * CELL), small = new Grid(S, 13 * CELL), things: Thing[] = [], houses = plots(map, style);
-  town(map, style, houses, big, small, things); theme.extra?.(map, big, small, things);
+  town(map, style, houses, big, small, things); theme.extra?.(map, big, small, things); fences(map, theme.kind, small, things);
 
   // Ground, raised floors and their sides
   const spots = plan(map, theme.kind !== 'snow'), size = new THREE.Vector2(W * CELL, H * CELL), ground = groundMaterial(S, floor, spots, size), solid = (i: number, j: number) => i < 0 || j < 0 || i >= W || j >= H || map.heights[j * W + i] === WALL, at: number[] = [], ix: number[] = [], lip: Look = { ...style.trim, c: [0.85, 0.85, 0.85] };

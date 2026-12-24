@@ -51,7 +51,7 @@ const stage = new Stage($<HTMLCanvasElement>('view')), hud = new Hud(), input = 
 let link: Link | null = null, you = -1, humans: boolean[] = [], looks: Look[] = [], gears: Gear[] = [], pay: { r: Reward | null; p: Profile | null } | null = null, every = 2, playing = false, isHost = false;
 let snaps: { at: number; s: Snap }[] = [], snap: Snap | null = null, offset = -Infinity, late = 0.02, paying = false;
 let views: (FighterView | null)[] = Array(SQUAD_SIZE * 2).fill(null);
-const body: Body = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, ground: true, jumps: 0, held: false, slide: 0, run: 0, cool: 0, dash: 0 };
+const body: Body = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, ground: true, jumps: 0, held: false, slide: 0, run: 0, crouch: 0, vault: 0, cool: 0, dash: 0 };
 let prev = { x: 0, y: 0, z: 0 }, err = { x: 0, y: 0, z: 0 }, pending: Cmd[] = [], seq = 0, acc = 0;
 let map: GameMap = MAPS[0], clock = 0, assistK = 0, spYaw = 0, spPitch = 0;
 /** `yaw`/`pitch` ease towards these, which follow the thumb or mouse directly. */
@@ -101,7 +101,7 @@ function onSnap(s: Snap) {
   snaps.push({ at, s }); if (snaps.length > 30) snaps.shift();
   snap = s; map.setBroken(s.bk); if (stage.breakage()) hud.setMap(map);
   const ox = body.x, oy = body.y, oz = body.z, me = s.me;
-  Object.assign(body, { x: me.x, y: me.y, z: me.z, vx: me.vx, vy: me.vy, vz: me.vz, ground: me.ground, jumps: me.jumps, held: me.held, slide: me.slide, run: me.run, cool: me.cool, dash: me.dash });
+  Object.assign(body, { x: me.x, y: me.y, z: me.z, vx: me.vx, vy: me.vy, vz: me.vz, ground: me.ground, jumps: me.jumps, held: me.held, slide: me.slide, run: me.run, crouch: me.crouch, vault: me.vault, cool: me.cool, dash: me.dash });
   pending = pending.filter((c) => c.seq > me.ack);
   const env = { speed: me.speed, gravity: me.gravity, jumps: me.mj, frozen: me.frozen, dash: me.cls === ASSAULT };
   if (!pending.length) { prev.x += body.x - ox; prev.y += body.y - oy; prev.z += body.z - oz; }
@@ -227,7 +227,7 @@ function aim(rows: FighterRow[], eye: { x: number; y: number; z: number }) {
   let t = wall ? wall.t : 90, foe = -1, near = -1, bestA = 0.12, dYaw = 0, dPitch = 0; const big = snap!.tw === 2 ? 2 : 1, clouds = snap!.z.filter((z) => !z[1]).map((z) => [z[2], z[3], z[4], z[5]]);
   for (const f of rows) {
     if (!(f[8] & FLAG.alive) || (f[0] < SQUAD_SIZE) === (you < SQUAD_SIZE)) continue;
-    const low = f[8] & FLAG.slide ? lowOf({ slide: 1 }) : 0; if (clouds.length && veiled(clouds, eye.x, eye.y, eye.z, f[1], f[2] + 1, f[3])) continue;
+    const low = lowRow(f); if (clouds.length && veiled(clouds, eye.x, eye.y, eye.z, f[1], f[2] + 1, f[3])) continue;
     const lx = f[1] - sx, lz = f[3] - sz, ly = f[2] + 1 - low * 0.6 - sy, d = Math.hypot(lx, ly, lz) || 1; if (d > 60 || lx * dx + lz * dz < 0) continue;
     const a = angDiff(Math.atan2(-lx, -lz), yaw), b = Math.atan2(ly, Math.hypot(lx, lz)) - pitch, gap = Math.hypot(a, b * 0.7);
     if (gap < bestA + 0.5 / d && map.canSee(eye.x, eye.y, eye.z, f[1], f[2] + 1.1, f[3])) { bestA = gap; near = f[0]; dYaw = a; dPitch = b; }
@@ -255,12 +255,14 @@ function pump(rt: number, fire: boolean) {
   const s = snap!, d = input.down, alive = (s.f[you][8] & FLAG.alive) !== 0;
   const c: Cmd = {
     seq: ++seq, mx: +input.mx.toFixed(2), mz: +input.mz.toFixed(2), yaw: +yaw.toFixed(4), pitch: +pitch.toFixed(4), ay: +aimYaw.toFixed(4), ap: +aimPitch.toFixed(4), rt: +rt.toFixed(3),
-    b: (fire ? BTN.fire : 0) | (d.jump ? BTN.jump : 0) | (d.reload ? BTN.reload : 0) | (d.use ? BTN.use : 0) | (input.toss ? BTN.jar | (input.nade << NADE_BITS) : 0) | (d.slide ? BTN.slide : 0) | (d.skill ? BTN.skill : 0) | (input.zoom ? BTN.zoom : 0) | ((input.slot + 1) << SLOT_BITS),
+    b: (fire ? BTN.fire : 0) | (d.jump ? BTN.jump : 0) | (d.reload ? BTN.reload : 0) | (d.use ? BTN.use : 0) | (input.toss ? BTN.jar | (input.nade << NADE_BITS) : 0) | (d.slide ? BTN.slide : 0) | (d.crouch ? BTN.crouch : 0) | (d.skill ? BTN.skill : 0) | (input.zoom ? BTN.zoom : 0) | ((input.slot + 1) << SLOT_BITS),
   };
   if (alive) {
-    prev = { x: body.x, y: body.y, z: body.z }; const g = body.ground, was = body.slide, rush = body.dash;
+    prev = { x: body.x, y: body.y, z: body.z }; const g = body.ground, was = body.slide, rush = body.dash, over = body.vault;
     moveBody(map, body, c, { speed: s.me.speed, gravity: s.me.gravity, jumps: s.me.mj, frozen: s.me.frozen, dash: s.me.cls === ASSAULT }, TICK);
     if (body.slide > 0 && was <= 0) audio.play('slide');
+    if (body.vault > 0 && over <= 0) audio.play('jump');
+    if (over > 0) fire = false;
     // The own dash is felt at once, not when the server confirms it.
     if (body.dash > rush) { audio.play('dash'); rushed(body.x, body.y, body.z, Math.atan2(-body.vx, -body.vz)); stage.handsCast(ASSAULT); }
     if (input.toss && s.me.nades[input.nade] > 0 && s.ph === 'live') { audio.play('toss'); stage.handsToss(input.nade); }
@@ -272,7 +274,7 @@ function pump(rt: number, fire: boolean) {
     if (fire && fireT <= 0 && s.me.ammo > 0 && s.me.reload <= 0 && s.me.use <= 0 && s.ph !== 'draw') {
       fireT = 1 / (w.rate * rampOf(w, heat)); audio.shot(s.f[you][9], null); views[you]?.recoil(); stage.handsFire(heft(w.kick)); if (w.kind !== 'melee') stage.fx.flash(firstPerson() ? stage.handMuzzleWorld() : views[you]!.muzzleAt());
       // Thumbs correct slower than a mouse, so touch gets a little less.
-      const k = (input.zoom ? 0.7 : 1) * (input.touch ? 0.8 : 1) * (Math.hypot(body.vx, body.vz) > 3 ? 1.2 : 1);
+      const k = (input.zoom ? 0.7 : 1) * (input.touch ? 0.8 : 1) * (Math.hypot(body.vx, body.vz) > 3 ? 1.2 : 1) * (1 - 0.2 * body.crouch);
       kick.toP = Math.min(0.32, kick.toP + w.kick * k); kick.toY += (Math.random() * 2 - 1) * w.sway * k; kick.rest = 0;
     }
     heat = Math.max(0, Math.min(1, heat + (fire && s.me.ammo > 0 && s.me.reload <= 0 ? TICK / 1.6 : -TICK * 1.5)));
@@ -290,7 +292,10 @@ function mood(s: Snap) {
   return s.pt < 25 || Math.min(left(0), left(1)) < 2 ? 'hot' : 'live';
 }
 
-const pose = (r: FighterRow): Pose => ({ x: r[1], y: r[2], z: r[3], yaw: r[4], pitch: r[5], alive: (r[8] & 1) !== 0, ground: (r[8] & 2) !== 0, using: (r[8] & 4) !== 0, gold: (r[8] & 16) !== 0, carrier: (r[8] & 32) !== 0, weapon: r[9], load: loadTime(r[9], r[15]), reloading: (r[8] & 8) !== 0, slide: (r[8] & FLAG.slide) !== 0, sprint: (r[8] & FLAG.sprint) !== 0, blind: (r[8] & FLAG.blind) !== 0, guard: (r[8] & FLAG.guard) !== 0, dash: (r[8] & FLAG.dash) !== 0, ammo: r[0] === you && snap ? snap.me.ammo / snap.me.mag : r[13] / 10, work: r[14] / 100, bomb: snap?.b.s === 'planted' ? [snap.b.x, snap.b.y, snap.b.z] : undefined, floor: groundBelow(r[1], r[2], r[3]) });
+/** How far somebody is lowered, and the top of the fence that a vaulting one goes over. */
+const lowRow = (r: FighterRow) => lowOf({ slide: r[8] & FLAG.slide ? 1 : 0, crouch: r[8] & FLAG.crouch ? 1 : 0 });
+const railOf = (r: FighterRow): [number, number, number] | undefined => { const f = r[8] & FLAG.vault ? map.fenceNear(r[1], r[3], 1.5) : null; return f ? [f.x, f.top, f.z] : undefined; };
+const pose = (r: FighterRow): Pose => ({ x: r[1], y: r[2], z: r[3], yaw: r[4], pitch: r[5], alive: (r[8] & 1) !== 0, ground: (r[8] & 2) !== 0, using: (r[8] & 4) !== 0, gold: (r[8] & 16) !== 0, carrier: (r[8] & 32) !== 0, weapon: r[9], load: loadTime(r[9], r[15]), reloading: (r[8] & 8) !== 0, slide: (r[8] & FLAG.slide) !== 0, sprint: (r[8] & FLAG.sprint) !== 0, blind: (r[8] & FLAG.blind) !== 0, guard: (r[8] & FLAG.guard) !== 0, dash: (r[8] & FLAG.dash) !== 0, crouch: (r[8] & FLAG.crouch) !== 0, vault: (r[8] & FLAG.vault) !== 0, rail: railOf(r), ammo: r[0] === you && snap ? snap.me.ammo / snap.me.mag : r[13] / 10, work: r[14] / 100, bomb: snap?.b.s === 'planted' ? [snap.b.x, snap.b.y, snap.b.z] : undefined, floor: groundBelow(r[1], r[2], r[3]) });
 /** Top of whatever is under somebody: a prop they stand on, or the floor. */
 function groundBelow(x: number, y: number, z: number) { const h = map.heightAt(x, z); return h <= y + 0.3 ? h : map.floorAt(x, z); }
 function dropViews() { stage.fx.clean(); gadgets.clean(); hits.clean(); stage.patches([], PATCH); stage.aimArc(null, 0, false, false); for (const v of views) v?.dispose(); views = Array(SQUAD_SIZE * 2).fill(null); }
@@ -342,7 +347,7 @@ function frame(ts = performance.now()) {
 
   const k = acc / TICK, fade = Math.exp(-dt * 12); err.x *= fade; err.y *= fade; err.z *= fade;
   const own = rows[you];
-  if (alive) { own[1] = prev.x + (body.x - prev.x) * k + err.x; own[2] = prev.y + (body.y - prev.y) * k + err.y; own[3] = prev.z + (body.z - prev.z) * k + err.z; own[4] = yaw; own[5] = pitch; own[8] = (own[8] & ~2) | (body.ground ? 2 : 0); own[8] = (own[8] & ~(FLAG.slide | FLAG.sprint)) | (body.slide > 0 ? FLAG.slide : 0) | (sprintOf(body) > 0.5 ? FLAG.sprint : 0); }
+  if (alive) { own[1] = prev.x + (body.x - prev.x) * k + err.x; own[2] = prev.y + (body.y - prev.y) * k + err.y; own[3] = prev.z + (body.z - prev.z) * k + err.z; own[4] = yaw; own[5] = pitch; own[8] = (own[8] & ~2) | (body.ground ? 2 : 0); own[8] = (own[8] & ~(FLAG.slide | FLAG.sprint | FLAG.crouch | FLAG.vault)) | (body.crouch > 0.5 ? FLAG.crouch : 0) | (body.vault > 0 ? FLAG.vault : 0) | (body.slide > 0 ? FLAG.slide : 0) | (sprintOf(body) > 0.5 ? FLAG.sprint : 0); }
 
   // Watch a team-mate after a knockout.
   let focus = you;
@@ -352,14 +357,14 @@ function frame(ts = performance.now()) {
   }
   const other = focus !== you, cut = other && steady.follow(rows[focus], dt); if (!other) steady.drop();
   if (watching !== other) { watching = input.watching = other; viewLabel(); }
-  const f = rows[focus], low = lowOf({ slide: f[8] & FLAG.slide ? 1 : 0 }), eye = { x: f[1], y: f[2] + EYE - low, z: f[3] }, live = alive || focus === you;
+  const f = rows[focus], low = lowRow(f), eye = { x: f[1], y: f[2] + EYE - low, z: f[3] }, live = alive || focus === you;
   spYaw = live ? yaw : cut ? f[4] : spYaw + angDiff(f[4], spYaw) * ease(5, dt); spPitch = live ? pitch : cut ? f[5] : spPitch + (f[5] - spPitch) * ease(5, dt);
   // Somebody else's eyes: the hands start anew, whoever they belong to.
   const seen = other && watchFirst() && (f[8] & FLAG.alive) !== 0 ? focus : -1; if (seen !== eyes || cut) { eyes = seen; stage.handsCut(); watchLoad = 0; }
   scene.x = f[1]; scene.z = f[3];
   // How the watched one moves, as seen on the figure.
   const vx = views[focus]?.moving.x ?? 0, vz = views[focus]?.moving.z ?? 0, up = views[focus]?.moving.y ?? 0, onGround = (f[8] & FLAG.ground) !== 0, rushing = (f[8] & FLAG.dash) !== 0;
-  if (cut) stage.rig.reset(f[2]); stage.rig.duck(low, cut ? 1 : dt);
+  if (cut) stage.rig.reset(f[2]); stage.rig.duck(low, cut ? 1 : dt); stage.vaulting(alive || eyes >= 0 ? views[focus]?.vaulting ?? null : null, dt);
   const hurry = alive ? (body.dash > 0 ? 3 : body.slide > 0 ? 1.3 : sprintOf(body)) : eyes >= 0 ? (rushing ? 3 : f[8] & FLAG.slide ? 1.3 : f[8] & FLAG.sprint ? 1 : 0) : 0;
   stage.rush += (hurry - stage.rush) * ease(body.dash > 0 || (eyes >= 0 && rushing) ? 26 : 9, dt);
   if (settings.first && alive) { camBack = 0; stage.stepping(body.vx * Math.cos(yaw) - body.vz * Math.sin(yaw), Math.hypot(body.vx, body.vz), body.ground, body.vy, dt); stage.first(f[1], f[2], f[3], yaw, pitch, zoom, dt); }
@@ -385,7 +390,7 @@ function frame(ts = performance.now()) {
   }
   stage.items(s.bx, s.c, s.j, s.b, dt); stage.patches(s.z.filter((q) => q[1] < 2), PATCH); gadgets.update(s, rows, dt, mine ? 0 : 1, you, alive && firstPerson() ? you : eyes);
   const toss = NADES[input.nade], aiming = alive && input.down.jar && s.ph === 'live' && s.me.nades[input.nade] > 0;
-  stage.aimArc(aiming ? tossFrom({ x: f[1], y: f[2], z: f[3], vx: body.vx, vz: body.vz, slide: body.slide }, aimYaw, aimPitch, toss.speed) : null, toss.fuse, !!toss.splat, s.tw === 1);
+  stage.aimArc(aiming ? tossFrom({ x: f[1], y: f[2], z: f[3], vx: body.vx, vz: body.vz, slide: body.slide, crouch: body.crouch }, aimYaw, aimPitch, toss.speed) : null, toss.fuse, !!toss.splat, s.tw === 1);
   audio.setEar(f[1], f[3], other ? (eyes >= 0 ? f[4] : spYaw) : yaw); audio.groove(s.b.s === 'planted' && s.ph === 'live', s.b.t, { x: s.b.x, z: s.b.z });
   const showHands = alive && firstPerson() && zoom < 2;
   if (showHands) stage.handsUpdate(roleOf(you), looks[you], gears[you] ?? [], s.f[you][9], s.f[you][8] & FLAG.gold ? -1 : gears[you]?.[3 + s.f[you][9]] ?? 0, dt, { yaw: softYaw, pitch: softPitch, pace: Math.min(1, Math.hypot(body.vx, body.vz) / 5), ground: body.ground, up: body.vy }, loaded, s.me.ammo / s.me.mag, zoom, s.me.use > 0 ? s.me.use : -1);
@@ -399,7 +404,7 @@ function frame(ts = performance.now()) {
   hud.frame(s, dt, other ? f[4] : yaw, { x: f[1], z: f[3] }, you);
   hud.ring(s.ph === 'draw' ? 0 : loaded, reloadLeft);
   // The gap in the crosshair is the real shot spread, projected onto the screen.
-  const wide = eyes >= 0 ? spreadOf(WEAPONS[f[9]], Math.hypot(vx, vz), onGround, false, 0) : spreadOf(w, Math.hypot(body.vx, body.vz), body.ground, input.zoom, heat); gap += (3 + (Math.tan(wide) / Math.tan((stage.cam.fov * Math.PI) / 360)) * innerHeight * 0.5 - gap) * ease(16, dt);
+  const wide = eyes >= 0 ? spreadOf(WEAPONS[f[9]], Math.hypot(vx, vz), onGround, false, 0, f[8] & FLAG.crouch ? 1 : 0) : spreadOf(w, Math.hypot(body.vx, body.vz), body.ground, input.zoom, heat, body.crouch); gap += (3 + (Math.tan(wide) / Math.tan((stage.cam.fov * Math.PI) / 360)) * innerHeight * 0.5 - gap) * ease(16, dt);
   cross(((alive && !loaded) || (eyes >= 0 && !watchLoad)) && s.ph !== 'draw', Math.round(gap));
   hud.signs(s, you, alive, onScreen);
   hits.frame(dt, (id) => spot(id, rows, eye), onView);
@@ -414,7 +419,7 @@ function switchMate(step: 1 | -1) { if (!watching || snap?.ph !== 'live') return
 const watchFirst = () => settings.watchFirst ?? settings.first;
 /** Where a target stands, as long as the player can see it. */
 function spot(id: number, rows: FighterRow[], eye: { x: number; y: number; z: number }): [number, number, number] | null {
-  if (id >= GUNS) return null; const r = rows[id], y = r[2] + (r[8] & FLAG.slide ? 0.9 : 1.45);
+  if (id >= GUNS) return null; const r = rows[id], y = r[2] + 1.45 - lowRow(r);
   return map.canSee(eye.x, eye.y, eye.z, r[1], y, r[3]) && !veiled(snap!.z.filter((q) => !q[1]).map((q) => [q[2], q[3], q[4], q[5]]), eye.x, eye.y, eye.z, r[1], y, r[3]) ? [r[1], y, r[3]] : null;
 }
 const viewTmp = new THREE.Vector3();

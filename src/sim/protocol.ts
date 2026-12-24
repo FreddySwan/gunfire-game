@@ -30,7 +30,7 @@ export type ServerMsg =
 
 /** id, x, y, z, yaw, pitch, hp, armor, flags, weapon, kills, deaths, assists, magazine in tenths, percent planted or disarmed, class */
 export type FighterRow = number[];
-export const FLAG = { alive: 1, ground: 2, using: 4, reloading: 8, gold: 16, carrier: 32, rush: 64, slow: 128, marked: 256, slide: 512, sprint: 1024, blind: 2048, guard: 4096, dash: 8192 } as const;
+export const FLAG = { alive: 1, ground: 2, using: 4, reloading: 8, gold: 16, carrier: 32, rush: 64, slow: 128, marked: 256, slide: 512, sprint: 1024, blind: 2048, guard: 4096, dash: 8192, crouch: 16384, vault: 32768 } as const;
 
 export interface Snap {
   n: number; t: number; ph: Phase; pt: number; r: number; sc: [number, number]; tw: number; win: number; why: string;
@@ -44,7 +44,7 @@ export interface Snap {
   me: Self; ev: GameEvent[]; roles: [number, number];
 }
 export interface Self {
-  ack: number; x: number; y: number; z: number; vx: number; vy: number; vz: number; ground: boolean; jumps: number; held: boolean; slide: number; run: number;
+  ack: number; x: number; y: number; z: number; vx: number; vy: number; vz: number; ground: boolean; jumps: number; held: boolean; slide: number; run: number; crouch: number; vault: number;
   speed: number; gravity: number; mj: number; frozen: boolean;
   ammo: number; spare: number; mag: number; reload: number; nades: number[]; blind: number; perk: number; luck: number; use: number; can: string; cards: Card[]; picked: number;
   /** Match points, and the offer chosen for this round or -1. */

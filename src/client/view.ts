@@ -11,7 +11,7 @@ import { Rig, ease } from './rig.ts';
 import { fly } from '../sim/world.ts';
 import { CASES, ITEMS, type Gear, type Item } from '../sim/items.ts';
 import { paintTime } from './paint.ts';
-import { LOOK_OVER, PLANT_SIDE, SHOW, THROW, clamp, lookOver, plantAt, ramp, disarmAt, showAt, tossAt, type P3 } from './anim.ts';
+import { LOOK_OVER, PLANT_SIDE, SHOW, THROW, clamp, lookOver, path, plantAt, ramp, disarmAt, showAt, tossAt, type P3 } from './anim.ts';
 import { castThing, sentryModel } from './skills.ts';
 import { headMesh, makeArms, makeFighter, type Arms } from './body.ts';
 import { Gun } from './guns.ts';
@@ -161,8 +161,11 @@ export class Stage {
     if (ground && this.falling < -3) this.dipV -= Math.min(2.2, -this.falling * 0.16); this.falling = ground ? 0 : up;
     this.dipV += (-190 * this.dip - 21 * this.dipV) * Math.min(dt, 0.03); this.dip += this.dipV * Math.min(dt, 0.03);
   }
+  /** How far along a vault is, 0 to 1, how much of it shows, and the top of the fence. Null when nobody whose eyes are used vaults. */
+  vaulting(v: { k: number; on: number; rail: THREE.Vector3 } | null, dt: number) { this.vault = v; this.vaultLean += ((v ? Math.sin(Math.PI * v.k) * v.on : 0) - this.vaultLean) * ease(22, dt); }
+  private vault: { k: number; on: number; rail: THREE.Vector3 } | null = null; private vaultLean = 0;
   private roll = 0; private tilt = 0; private stride = 0; private steps = 0; private falling = 0; private dip = 0; private dipV = 0;
-  first(x: number, y: number, z: number, yaw: number, pitch: number, zoom: number, dt: number) { const c = (this.stride * 0.016) / zoom; this.cam.position.set(x + Math.cos(yaw) * Math.cos(this.steps) * c * 0.6, this.rig.height(y, dt) + EYE - this.rig.drop + (Math.sin(this.steps) ** 2 - 0.5) * c + this.dip, z - Math.sin(yaw) * Math.cos(this.steps) * c * 0.6); this.roll = this.tilt / zoom; this.look(yaw, pitch, zoom, dt); }
+  first(x: number, y: number, z: number, yaw: number, pitch: number, zoom: number, dt: number) { const c = (this.stride * 0.016) / zoom; this.cam.position.set(x + Math.cos(yaw) * Math.cos(this.steps) * c * 0.6, this.rig.height(y, dt) + EYE - this.rig.drop + (Math.sin(this.steps) ** 2 - 0.5) * c + this.dip - 0.24 * this.vaultLean, z - Math.sin(yaw) * Math.cos(this.steps) * c * 0.6); this.roll = this.tilt / zoom + 0.13 * this.vaultLean; this.look(yaw, pitch, zoom, dt); }
   private look(yaw: number, pitch: number, zoom: number, dt: number) {
     // Shake is a smooth wobble rather than a random jump every frame.
     const j = Math.min(1.5, this.shake) ** 2 * 0.016, t = this.time;
@@ -211,12 +214,15 @@ export class Stage {
       base[2] + kick * (0.07 - 0.03 * a) - busy * 0.04 - hit * way.push + run * 0.03);
     this.handRoot.rotation.set(kick * 0.13 * (1 - a * 0.6) - v.tilt * 0.05 * calm - away * 0.7 - hit * way.down * 0.72 + busy * (0.28 - 0.2 * tall) - r.tap * 0.08 - run * 0.1 + over.up * 0.12,
       0.05 * (1 - a) - v.turn * 0.06 * calm + busy * 0.42 + run * 0.46 + twist * 0.05 * (1 - a * 0.7) + hit * way.side * 0.75 + over.yaw, busy * -0.42 + v.turn * 0.07 * calm + hit * way.roll - twist * 0.09 * (1 - a * 0.6) + run * 0.14 + v.stepX * 0.05 * run - off * 0.12 + over.roll); this.handRoot.updateMatrix();
+    // Over a fence the weapon goes up to the right shoulder, out of the way of the free hand.
+    const vk = this.vault?.k ?? 0, von = (this.vault?.on ?? 0) * ramp(vk, 0, 0.18) * (1 - ramp(vk, 0.72, 1)); if (von > 0) { this.handRoot.position.add(new THREE.Vector3(0.07 * von, -0.07 * von, 0.05 * von)); this.handRoot.rotation.x += 0.5 * von; this.handRoot.rotation.z -= 0.35 * von; this.handRoot.updateMatrix(); }
     const M = this.handRoot.matrix, turn = new THREE.Quaternion().setFromRotationMatrix(M), press = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.95, 0, 0));
     const kind = role === RAIDER, floor = -0.42 - 0.75 * (1 - ramp(w, 0.2, 1)), job = w > 0.02 ? (kind ? plantAt(Math.max(0.38, work), this.handWorkT, floor) : disarmAt(clamp(work), this.handWorkT, [0, floor, -0.62])) : null, from = kind ? 0.8 * (1 - ramp(work, 0.04, 0.34)) : 0, set = (p: P3): THREE.Vector3 => new THREE.Vector3(p[0] - (kind ? PLANT_SIDE : 0), p[1] - from, p[2] - 0.15);
     this.handBox.visible = !!job && w > 0.05; if (job) { this.handBox.position.copy(set(job.box)); this.handBox.rotation.set(0.22, kind ? job.spin : Math.PI, 0); this.handBox.scale.setScalar(0.9); }
     const right = new THREE.Vector3(0, -0.062, 0.03).applyMatrix4(M), qr = turn.clone(), left = new THREE.Vector3(...r.hand).applyMatrix4(M), ql = turn.clone();
     // The left hand leaves a two-handed weapon to throw or to show something. Only then is it seen without one.
     if (act) { left.lerp(new THREE.Vector3(...act.hand), off); ql.slerp(this.casting ? new THREE.Quaternion() : press, off * 0.8); }
+    if (von > 0) { const grip = path(vk, [[0, home], [0.24, [-0.2, -0.17, -0.62]], [0.52, [-0.24, -0.21, -0.46]], [0.8, [-0.32, -0.45, -0.15]], [1, home]]); left.lerp(new THREE.Vector3(...grip), von); ql.slerp(press, von); }
     this.item.visible = !!act?.held; if (act?.held) { this.item.scale.setScalar(this.casting ? 1 : this.small); this.item.position.set(act.hand[0], act.hand[1] + 0.045, act.hand[2] - 0.02); this.item.rotation.set(this.casting ? -0.25 : this.free * 5, this.casting ? 0.3 : 0, 0); }
     if (job) { right.lerp(set(job.right), w); left.lerp(set(job.left), w); qr.slerp(press, w); ql.slerp(press, w); }
     arms.place(1, [0.36 - a * 0.16, -0.5, -0.12], right, qr, [0.8, -1, 0.3]); arms.place(-1, [-0.12 * (1 - a) - 0.12 * w, -0.52, -0.3 + 0.1 * w], left, ql, [-0.8, -1, 0.1]);
