@@ -63,8 +63,8 @@ export class Soup {
     const ix = this.ix.take(); g.setAttribute('mat', new THREE.BufferAttribute(this.mat.take(), 4)); g.setAttribute('tint', new THREE.BufferAttribute(this.tint.take(), 4)); g.setIndex(new THREE.BufferAttribute(n > 65535 ? ix : new Uint16Array(ix), 1)); return g;
   }
 }
-/** Part of a map that can be left out: its middle, how far it reaches, and a switch. */
-export interface Part { x: number; z: number; r: number; show(on: boolean): void }
+/** Part of a map that can be left out: its middle, how far it reaches, the space it fills, and a switch. */
+export interface Part { x: number; z: number; r: number; box: THREE.Box3; show(on: boolean): void }
 /** One soup per square of the map, so that whatever is behind the camera is not drawn. */
 export class Grid {
   private cells = new Map<string, Soup>();
@@ -73,8 +73,8 @@ export class Grid {
 /** All squares in one mesh. The graphics card gets them with a single command, because every command costs a slow processor a lot. */
   mesh(mat: THREE.Material, cast = true): { mesh: THREE.BatchedMesh; parts: Part[] } {
     const all = [...this.cells.values()].filter((q) => !q.empty).map((q) => q.raw()), sum = (f: (g: THREE.BufferGeometry) => number) => all.reduce((n, g) => n + f(g), 0), m = new THREE.BatchedMesh(Math.max(1, all.length), Math.max(1, sum((g) => g.attributes.position.count)), Math.max(1, sum((g) => g.index!.count)), mat);
-    m.castShadow = cast; m.receiveShadow = true; m.matrixAutoUpdate = false; m.sortObjects = false; m.frustumCulled = false; const still = new THREE.Matrix4(), ball = new THREE.Sphere(), box = new THREE.Box3();
-    const parts = all.map((g): Part => { const k = m.addGeometry(g), id = m.addInstance(k); m.setMatrixAt(id, still); m.getBoundingBoxAt(k, box); m.getBoundingSphereAt(k, ball); let on = true; return { x: ball.center.x, z: ball.center.z, r: ball.radius, show: (v) => { if (v !== on) m.setVisibleAt(id, on = v); } }; });
+    m.castShadow = cast; m.receiveShadow = true; m.matrixAutoUpdate = false; m.sortObjects = false; m.frustumCulled = false; const still = new THREE.Matrix4(), ball = new THREE.Sphere();
+    const parts = all.map((g): Part => { const k = m.addGeometry(g), id = m.addInstance(k); m.setMatrixAt(id, still); const box = m.getBoundingBoxAt(k, new THREE.Box3())!; m.getBoundingSphereAt(k, ball); let on = true; return { x: ball.center.x, z: ball.center.z, r: ball.radius, box, show: (v) => { if (v !== on) m.setVisibleAt(id, on = v); } }; });
     m.computeBoundingSphere(); if (all.length) sent(m.geometry); return { mesh: m, parts };
   }
 }

@@ -186,8 +186,9 @@ export class Hud {
 
   private lag = 0; private fps = 0;
   /** Frames a second, 0 to hide them. */
-  rate(n: number) { this.fps = n; this.corner(); }
-  private corner() { const n = Math.round(this.lag); set('ping', [this.fps ? t('{n} fps', { n: this.fps }) : '', n ? t('{n} ms', { n }) : ''].filter(Boolean).join(' · ')); }
+  rate(n: number, work = 0, worst = 0) { this.fps = n; this.work = work ? `CPU ${work}/${worst}` : ''; this.corner(); }
+  private work = '';
+  private corner() { const n = Math.round(this.lag); set('ping', [this.fps ? t('{n} fps', { n: this.fps }) : '', this.fps ? this.work : '', n ? t('{n} ms', { n }) : ''].filter(Boolean).join(' · ')); }
   /** Delay to the server in milliseconds, 0 to hide it. */
   ping(ms: number) { this.lag = ms && this.lag ? this.lag + (ms - this.lag) * 0.4 : ms; const n = Math.round(this.lag); this.corner(); $('ping').className = n > 150 ? 'bad' : n > 80 ? 'mid' : ''; }
 
