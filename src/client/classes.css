@@ -16,3 +16,9 @@
 @media(max-height:430px){#lcls img{display:none}}
 /* Main weapons of a class, here and on the deploy screen */
 .arms{display:grid;grid-template-columns:repeat(auto-fit,minmax(0,1fr));gap:8px}.arm{display:grid;grid-template-columns:92px minmax(0,1fr);gap:9px;align-items:center;min-width:0;max-width:330px;padding:5px 11px 5px 5px;text-align:left;background:rgba(44,51,37,.95);line-height:1.15}.arm img{width:92px;aspect-ratio:2/1;object-fit:contain}.arm span{display:grid;gap:2px;min-width:0}.arm b{font:400 17px/1.1 var(--t)}.arm small{font-size:12px;font-weight:500}.arm.on{background:var(--paper);color:var(--ink);box-shadow:0 0 0 3px var(--amber)}.arm.on img{filter:none}
+/* What others can use against a class that costs points */
+.flaw{display:block;font-style:normal;color:#ff9a7a;margin-top:2px}
+.cls{grid-template-columns:minmax(0,1fr)}.elite .clstop{flex-wrap:wrap;row-gap:0}
+#deploy .arms:has(>:nth-child(4)) .arm{grid-template-columns:minmax(0,1fr);justify-items:center;align-content:center;text-align:center;gap:2px;padding:5px 4px}#deploy .arms:has(>:nth-child(4)) .arm small{display:none}#deploy .arms:has(>:nth-child(4)) .arm b{font-size:14px}
+@media(max-height:560px){#deploy .arms:has(>:nth-child(4)) .arm{padding:1px 2px;gap:0}#deploy .arms:has(>:nth-child(4)) .arm b{font-size:12px}}
+.elite .clstop>b:not(.pts){font-size:17px}

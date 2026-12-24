@@ -43,7 +43,7 @@ export class Gun {
 
   constructor(id: string, skin = 0) {
     // Some skins of the melee weapon change its shape.
-    const item = ITEMS[skin - 1]; id = item?.shape ?? id; this.def = DEFS[id]; this.m = model(id); this.muzzle = this.def.muzzle;
+    const item = ITEMS[skin - 1]; id = item?.shape ?? (id === 'blade' ? 'machete' : id); this.def = DEFS[id]; this.m = model(id); this.muzzle = this.def.muzzle;
     const [a, t] = PAINT[id] ?? [], dye = dyeOf(skin === GOLDEN ? GOLD : item?.paint ?? (a ? { p: 'solid', c: [a, t, a] } : AS_IT_IS)); dye.bare = !a && skin !== GOLDEN && !item?.paint; dye.shine = skin === GOLDEN; const paint = gearMaterial(dye), mesh = (g: THREE.BufferGeometry) => new THREE.Mesh(g, paint);
     if (this.m.rounds) { this.rounds = mesh(own(this.m.rounds)); (this.def.fixed ? this.mesh : this.clip).add(this.rounds); }
     if (this.m.clip.length) this.clip.add(this.box = mesh(this.m.clip[0])); this.clip.visible = !this.def.loose;

@@ -105,12 +105,12 @@ export const WEAPONS: Weapon[] = [
   w({ id: 'lobber', name: 'Thumper', blurb: 'Drum of 40 mm grenades', dmg: 70, rate: 1.1, mag: 4, reload: 2.6, spare: 1, speed: 0.95, kind: 'lob', spread: 0.008, run: 2.2, bloom: 0, kick: 0.03, sway: 0.008, about: 'Lobs grenades in an arc, over crates and even over walls. Mind your own feet.' }),
   w({ id: 'honker', name: 'Concussor', blurb: 'Blasts people off their feet', dmg: 34, rate: 1.5, mag: 5, reload: 2, spare: 3, range: 10, speed: 1.06, kind: 'honk', spread: 0, run: 1, bloom: 0, kick: 0.055, sway: 0.02, about: 'A shock-wave cannon. Little damage, but it throws people off ledges, points and good ideas.' }),
   w({ id: 'popcorn', name: 'Buzzsaw', blurb: 'The longer you fire, the faster it spins', dmg: 17, rate: 6, mag: 40, reload: 2.4, speed: 0.98, range: 55, ramp: true, spread: 0.024, run: 1.7, bloom: 0.7, kick: 0.0075, sway: 0.008, about: 'Hand-held rotary gun. Starts slow, then goes wild if you keep the trigger down.' }),
-  w({ id: 'woofer', name: 'Lance', blurb: 'One round goes through everyone', dmg: 52, rate: 1.4, mag: 5, reload: 2.4, range: 70, zoom: 1.7, spare: 3, pierce: true, spread: 0.003, run: 9, bloom: 0, kick: 0.06, sway: 0.01, about: 'Anti-materiel rifle. The round does not stop at the first person in line.' }),
+  w({ id: 'woofer', name: 'Lance', blurb: 'One round, one knockout, through everyone in line', dmg: 130, rate: 1, mag: 1, reload: 2.6, range: 130, zoom: 3.2, spare: 12, pierce: true, speed: 0.95, spread: 0.0012, run: 26, bloom: 0, kick: 0.06, sway: 0.01, about: 'Anti-materiel rifle that is loaded by hand, one round at a time. A hit takes out almost anybody, and the round does not stop there.' }),
   w({ id: 'labeler', name: 'Tracker', blurb: 'Hits show the target to your team', dmg: 20, rate: 6, mag: 18, reload: 1.5, speed: 1.05, spare: 3, mark: 4, spread: 0.009, run: 2.2, bloom: 0.4, kick: 0.0095, sway: 0.003, about: 'Carbine with marker rounds. Whoever you hit is shown to your whole team for 4 seconds.' }),
   w({ id: 'hose', name: 'Cryojet', blurb: 'Short cold jet that slows people down', dmg: 10, rate: 14, mag: 60, reload: 2.2, range: 15, slow: 1.2, spread: 0.025, run: 1.4, bloom: 0.2, kick: 0.0015, sway: 0.003, about: 'Cryo projector. Frozen boots run 40% slower, which is all you need.' }),
-  w({ id: 'washer', name: 'Phantom', blurb: 'Fast, exact, easy to hold', dmg: 25, rate: 10, mag: 40, reload: 1.6, zoom: 1.6, range: 80, spread: 0.007, run: 2.2, bloom: 0.8, kick: 0.006, sway: 0.003, about: 'Suppressed rifle for special jobs. Officially it does not exist.' }),
-  w({ id: 'organ', name: 'Warhammer', blurb: 'Never stops firing', dmg: 32, rate: 9, mag: 90, spare: 1, reload: 3.4, speed: 0.9, ramp: true, spread: 0.014, run: 1.8, bloom: 0.4, kick: 0.005, sway: 0.005, about: 'Belt-fed heavy machine gun. It needs a moment to get going, and you walk slower while carrying it.' }),
-  w({ id: 'rocket', name: 'Bulldog', blurb: 'One shot clears a room', dmg: 150, rate: 1.1, mag: 4, spare: 3, reload: 2.6, speed: 1, kind: 'lob', shell: 38, blast: 5.5, spread: 0.004, run: 2, bloom: 0, kick: 0.06, sway: 0.01, about: 'Rocket launcher. Flies almost straight and goes off on whatever it touches.' }),
+  w({ id: 'washer', name: 'Phantom', blurb: 'Fast, exact, easy to hold', dmg: 22, rate: 9, mag: 32, reload: 1.8, zoom: 1.6, range: 80, spread: 0.007, run: 2.2, bloom: 0.8, kick: 0.006, sway: 0.003, about: 'Suppressed rifle for special jobs. Officially it does not exist.' }),
+  w({ id: 'organ', name: 'Warhammer', blurb: 'Never stops firing', dmg: 21, rate: 9, mag: 90, spare: 1, reload: 3.4, speed: 0.9, ramp: true, spread: 0.014, run: 1.8, bloom: 0.4, kick: 0.005, sway: 0.005, about: 'Belt-fed heavy machine gun. It needs a moment to get going, and you walk slower while carrying it.' }),
+  w({ id: 'rocket', name: 'Bulldog', blurb: 'One shot clears a room', dmg: 125, rate: 1.1, mag: 2, spare: 5, reload: 2.8, speed: 0.92, kind: 'lob', shell: 40, blast: 5, spread: 0.004, run: 2, bloom: 0, kick: 0.06, sway: 0.01, about: 'Rocket launcher. Flies almost straight and goes off on whatever it touches.' }),
   w({ id: 'corker', name: 'Viper', blurb: 'Automatic pistol', dmg: 13, rate: 12, mag: 18, spare: 3, reload: 1.2, speed: 1.08, range: 45, carried: true, holster: 0, spread: 0.018, run: 1.8, bloom: 0.9, kick: 0.01, sway: 0.006, about: 'Empties its magazine in a second and a half. For finishing what the rifle started.' }),
   w({ id: 'wrench', name: 'Trench Shovel', blurb: 'Never runs out', dmg: 50, rate: 1.7, mag: 1, spare: 0, reload: 1, speed: 1.14, range: 2.5, zoom: 1, carried: true, kind: 'melee', spread: 0, run: 1, bloom: 0, kick: 0, sway: 0, about: 'Digs holes and settles close fights. A hit from behind counts double. You run fastest with it.' }),
   // One for each class, in the order of CLASSES
@@ -124,10 +124,19 @@ export const WEAPONS: Weapon[] = [
   w({ id: 'stub', name: 'Stubby', blurb: 'Two barrels, very close', dmg: 11, rate: 2.6, mag: 2, spare: 8, reload: 1.6, pellets: 9, speed: 1.08, range: 15, carried: true, holster: 2, wreck: 2, spread: 0.095, run: 1.2, bloom: 0, kick: 0.06, sway: 0.016, about: 'Sawn-off shotgun. Two shells, one doorway, no discussion.' }),
   w({ id: 'judge', name: 'Marshal', blurb: 'Heavy revolver', dmg: 47, rate: 2, mag: 6, spare: 3, reload: 2, speed: 1.06, range: 75, zoom: 1.6, carried: true, holster: 3, spread: 0.005, run: 4, bloom: 0.6, kick: 0.045, sway: 0.01, about: 'Six rounds with the force of a rifle. For when somebody finds the sniper.' }),
   w({ id: 'flare', name: 'Flare Gun', blurb: 'Sets fire to whatever it hits', dmg: 38, rate: 1.2, mag: 1, spare: 5, reload: 1.3, speed: 1.02, carried: true, holster: 4, kind: 'lob', shell: 34, blast: 2.4, burn: true, spread: 0.006, run: 2, bloom: 0, kick: 0.035, sway: 0.008, about: 'Signal pistol with one flare at a time. It burns where it lands, so nobody stays there.' }),
+  w({ id: 'blade', name: 'Machete', blurb: 'Two cuts, or one from behind', dmg: 75, rate: 2.5, mag: 1, spare: 0, reload: 1, speed: 1.2, range: 3, zoom: 1, kind: 'melee', spread: 0, run: 1, bloom: 0, kick: 0, sway: 0, about: 'All that the infiltrator carries. Useless across a street, final across a table.' }),
 ];
 
-/** Chosen by the player for every life. `w` is its signature weapon, the first of the main weapons in `arms`; `p` is its second weapon. */
+/** Chosen by the player for every life. `w` is its signature weapon, the first of the main weapons in `arms`; `p` is its second weapon, or -1. */
 export interface Class { id: string; name: string; blurb: string; w: number; p: number; arms: number[];
+  /** What everybody else can use against a class that costs points. */
+  flaw: string;
+  /** The free class whose missions and mastery it counts for. */
+  kin: number;
+  /** Full health, and the share of a hit that armor takes. */
+  hp: number; soak: number;
+  /** Neither sprints, slides nor jumps, and has no armor on the back. */
+  heavy: boolean;
   /** Number in SKILLS. */
   skill: number;
   /** Match points that one life as this class costs, 0 for the basic ones. */
@@ -136,31 +145,43 @@ export interface Class { id: string; name: string; blurb: string; w: number; p: 
   armor: number; speed: number; jumps: number; load: number; take: number }
 const gun = (id: string) => WEAPONS.findIndex((q) => q.id === id);
 const second = (n: number) => WEAPONS.findIndex((q) => q.holster === n);
-const cls = (o: Pick<Class, 'id' | 'name' | 'blurb' | 'skill'> & Partial<Class>, holster: number, ...arms: string[]): Class => ({ w: gun(arms[0]), p: second(holster), arms: arms.map(gun), price: 0, armor: 0, speed: 1, jumps: 1, load: 1, take: 1, ...o });
+const cls = (o: Pick<Class, 'id' | 'name' | 'blurb' | 'skill'> & Partial<Class>, kin: number, ...arms: string[]): Class => ({ w: gun(arms[0]), p: o.price ? -1 : second(kin), arms: arms.map(gun), flaw: '', kin, hp: 100, soak: 0.7, heavy: false, price: 0, armor: 0, speed: 1, jumps: 1, load: 1, take: 1, ...o });
 export const ASSAULT = 0, MEDIC = 1, ENGINEER = 2, SNIPER = 3, HEAVY = 4;
-/** The first ones are free. The rest cost match points for every life. New ones only go to the end: profiles count by position. */
+/** The first ones are free and good at everything: a rifle, a second weapon, grenades. The rest cost match points for every life.
+ * Each of those does one thing far better than anybody, has nothing else, and pays for it with a weakness. New ones only go to the end: profiles count by position. */
 export const CLASSES: Class[] = [
-  cls({ id: 'assault', name: 'Assault', blurb: 'Reloads 25% faster', skill: 0, load: 0.75 }, 0, 'spearhead', 'chugger', 'knocker'),
+  cls({ id: 'assault', name: 'Assault', blurb: 'Reloads 25% faster', skill: 0, load: 0.75 }, 0, 'spearhead', 'chugger', 'washer', 'knocker'),
   cls({ id: 'medic', name: 'Medic', blurb: 'Heals team-mates within 6 metres', skill: 1 }, 1, 'lifeline', 'popper', 'rattler'),
   cls({ id: 'engineer', name: 'Engineer', blurb: 'Takes points 50% faster', skill: 2, take: 1.5 }, 2, 'sapper', 'lobber', 'hose'),
   cls({ id: 'sniper', name: 'Sniper', blurb: 'Shows whoever they hit to the team', skill: 3 }, 3, 'ghost', 'postcard', 'labeler'),
   cls({ id: 'heavy', name: 'Heavy', blurb: 'Starts with 40 armor, moves 6% slower', skill: 4, armor: 40, speed: 0.94 }, 4, 'bastion', 'popcorn', 'honker'),
-  cls({ id: 'commando', name: 'Commando', blurb: 'Runs 10% faster and jumps twice', skill: 0, price: 400, armor: 30, speed: 1.1, jumps: 2 }, 0, 'washer'),
-  cls({ id: 'hunter', name: 'Hunter', blurb: 'Shots go through everyone in line', skill: 3, price: 500, armor: 30, speed: 1.05 }, 3, 'woofer'),
-  cls({ id: 'rocketeer', name: 'Rocketeer', blurb: 'Rockets, a sentry gun and 50 armor', skill: 2, price: 700, armor: 50 }, 2, 'rocket'),
-  cls({ id: 'juggernaut', name: 'Juggernaut', blurb: '100 armor and a machine gun that never stops', skill: 4, price: 900, armor: 100, speed: 0.95 }, 4, 'organ'),
+  cls({ id: 'commando', name: 'Infiltrator', blurb: 'Runs a third faster than anyone and cuts people down with a blade', flaw: 'No gun at all, no armor. Keep your distance or stand together', skill: 5, price: 400, speed: 1.28, jumps: 2 }, 0, 'blade'),
+  cls({ id: 'hunter', name: 'Hunter', blurb: 'Turns invisible and takes out almost anybody with one hit', flaw: '60 health, one round at a time, and every shot gives the place away', skill: 6, price: 500, hp: 60 }, 3, 'woofer'),
+  cls({ id: 'rocketeer', name: 'Rocketeer', blurb: 'Flies above the cover and fires rockets from there', flaw: '75 health and no cover in the air. Helpless until the fuel is back', skill: 7, price: 700, hp: 75 }, 2, 'rocket'),
+  cls({ id: 'juggernaut', name: 'Juggernaut', blurb: '200 armor in front that takes almost everything, and an endless machine gun', flaw: 'Very slow, cannot jump. No armor on the back, where hits count for more', skill: 8, price: 900, armor: 200, soak: 0.9, speed: 0.66, heavy: true }, 4, 'organ'),
 ];
 /** How many of them are free. */
 export const BASIC = 5;
 /** What a class can do on a button. The first five belong to the basic classes in their order. `cool` is seconds until it is ready again, `time` how long it lasts. */
-export interface Skill { id: 'dash' | 'heal' | 'sentry' | 'scan' | 'guard'; name: string; blurb: string; cool: number; time: number }
+export interface Skill { id: 'dash' | 'heal' | 'sentry' | 'scan' | 'guard' | 'blitz' | 'cloak' | 'jet' | 'siege'; name: string; blurb: string; cool: number; time: number }
 export const SKILLS: Skill[] = [
   { id: 'dash', name: 'Breakthrough', blurb: 'A quick dash in the direction you move', cool: 7, time: 0.2 },
   { id: 'heal', name: 'Field hospital', blurb: 'A zone that heals you and your team', cool: 26, time: 8 },
   { id: 'sentry', name: 'Sentry gun', blurb: 'A turret that fires at enemies by itself', cool: 32, time: 18 },
   { id: 'scan', name: 'Recon pulse', blurb: 'Shows every enemy within 30 metres to the team', cool: 24, time: 4 },
   { id: 'guard', name: 'Steel wall', blurb: 'You take 60% less damage and cannot be slowed', cool: 24, time: 5 },
+  { id: 'blitz', name: 'Blitz', blurb: 'A dash every 2.5 seconds. Nothing hits you during it', cool: 2.5, time: 0.4 },
+  { id: 'cloak', name: 'Cloak', blurb: 'Nobody sees you from afar until you shoot or get hit', cool: 14, time: 8 },
+  // Here `time` is how long a full tank lasts, and `cool` how long it takes to fill on the ground
+  { id: 'jet', name: 'Jetpack', blurb: 'Hold to fly. The tank fills up on the ground', cool: 4.5, time: 3.2 },
+  { id: 'siege', name: 'Siege', blurb: 'You cannot move, but take 60% less damage from the front', cool: 16, time: 5 },
 ];
+/** How high a jetpack lifts the feet, just below the roofs, how fast it climbs, and how much faster it is than walking. */
+export const JET = { high: 3.3, climb: 4.6, speed: 1.5 };
+/** From how close a cloaked enemy can be made out. */
+export const CLOAK_NEAR = 7;
+/** Damage from behind to a class without armor there, and the angle where that begins. */
+export const BACK = { k: 1.6, from: 1.75 };
 export const DASH = 17, HEAL_RATE = 14, SCAN_RANGE = 30, GUARD = 0.4;
 export const SENTRY = { hp: 110, range: 18, dmg: 7, gap: 0.2, turn: 4.5, r: 0.34, tall: 0.95, eye: 0.72 };
 /** What a knockout was made with, when it was no weapon: a sentry gun, or a grenade by its number in NADES. */

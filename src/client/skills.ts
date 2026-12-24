@@ -62,13 +62,21 @@ export class Gadgets {
       p.g.scale.set(0.5 + 0.5 * up, 0.15 + 0.85 * up, 0.5 + 0.5 * up); p.head.scale.setScalar(0.25 + 0.75 * out); p.head.rotation.set(0.7 * (1 - out) + p.kick * 0.03, p.yaw + (1 - out) * 3 + Math.sin(this.t * 1.3 + id) * 0.02, 0); p.guns.position.z = 0.24 * (1 - out) + p.kick * 0.05;
       if (hp < SENTRY.hp * 0.45 && (p.smoke -= dt) < 0) { p.smoke = 0.16; this.fx.puff(x, y + 0.95, z, 0.1, 0.9, 0.1, 0.12, 0.8, hp < SENTRY.hp * 0.2 ? '#3a3431' : '#8a8580'); }
     }
-    this.heal(s, squad);
+    this.heal(s, squad); this.jets(rows, dt, hidden);
     rows.forEach((r, i) => {
-      const on = (r[8] & FLAG.guard) !== 0 && (r[8] & FLAG.alive) !== 0; this.strong[i] += ((on ? 1 : 0) - this.strong[i]) * (1 - Math.exp(-dt * (on ? 12 : 7))); const k = this.strong[i];
+      const veil = (r[8] & FLAG.cloak) !== 0, on = ((r[8] & FLAG.guard) !== 0 || veil) && (r[8] & FLAG.alive) !== 0; this.strong[i] += ((on ? 1 : 0) - this.strong[i]) * (1 - Math.exp(-dt * (on ? 12 : 7))); const k = this.strong[i];
       if (k < 0.02 || i === hidden) { if (this.shells[i]) this.shells[i]!.visible = false; return; }
-      const m = this.shield(i), u = (m.material as THREE.ShaderMaterial).uniforms; m.visible = true; m.position.set(r[1], r[2] + 0.98, r[3]); m.scale.setScalar(0.8 + 0.2 * k); u.t.value = this.t; u.k.value = k * (i === own ? 0.4 : 1); u.c.value.set((i < SQUAD_SIZE ? 0 : 1) === squad ? BLUE : '#ff9a5c');
+      const m = this.shield(i), u = (m.material as THREE.ShaderMaterial).uniforms; m.visible = true; m.position.set(r[1], r[2] + 0.98, r[3]); m.scale.setScalar(0.8 + 0.2 * k); u.t.value = this.t; // A cloaked enemy is no more than a shimmer in the air.
+      const ours = (i < SQUAD_SIZE ? 0 : 1) === squad; u.k.value = k * (i === own ? 0.4 : 1) * (veil ? (ours ? 0.45 : 0.1) : 1); u.c.value.set(veil ? '#cfe6e0' : ours ? BLUE : '#ff9a5c');
     });
     for (const p of this.pulses) { if (p.t > 1) { p.g.visible = false; continue; } p.t += dt / 0.95; const k = Math.min(1, p.t), r = SCAN_RANGE * (1 - (1 - k) ** 2); p.g.scale.set(Math.max(0.1, r), 2.6 * (1 - k * 0.5), Math.max(0.1, r)); p.ring.opacity = 0.85 * (1 - k); p.wall.opacity = 0.2 * (1 - k); }
+  }
+
+  private puffT = 0;
+  /** Flames under everybody who flies. */
+  private jets(rows: FighterRow[], dt: number, hidden: number) {
+    if ((this.puffT -= dt) > 0) return; this.puffT = 0.05;
+    for (const r of rows) if (r[8] & FLAG.lift && r[8] & FLAG.alive && r[0] !== hidden) { const s = Math.sin(r[4]), c = Math.cos(r[4]); for (const k of [-0.15, 0.15]) this.fx.puff(r[1] + s * 0.3 + c * k, r[2] + 0.95, r[3] + c * 0.3 - s * k, 0, -3.5, 0, 0.09, 0.28, '#ffb04a', 1); }
   }
 
   /** Healing zones: a circle on the ground, a medical kit in the middle and crosses that rise. */

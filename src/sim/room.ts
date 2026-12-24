@@ -20,6 +20,7 @@ const noTally = (): Tally => ({ ko: 0, out: 0, goals: 0, mins: 0, won: false, cl
 
 const num = (v: unknown, lo: number, hi: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : 0);
 const r2 = (v: number) => Math.round(v * 100) / 100;
+const r3 = (v: number) => Math.round(v * 1e3) / 1e3;
 const r4 = (v: number) => Math.round(v * 1e4) / 1e4;
 /** Steps in a minute. */
 const MINUTE = Math.round(60 / TICK);
@@ -157,8 +158,8 @@ export class Room {
     }
   }
 
-  /** What somebody did as the class they are now. A class with a price counts for the free one with the same skill. */
-  private asClass(p: Player, w: World) { return p.tally.cls![CLASSES[w.fighters[p.seat].cls].skill]; }
+  /** What somebody did as the class they are now. A class with a price counts for the free one it is related to. */
+  private asClass(p: Player, w: World) { return p.tally.cls![CLASSES[w.fighters[p.seat].cls].kin]; }
   /** Keeps score for the reward at the end. Only counts what happened while seated. */
   private count(e: World['events'][0], w: World) {
     if (e.e === 'done') { this.finish(e.squad as number, w); return; }
@@ -187,7 +188,7 @@ export class Room {
       n: this.tickN, t: +w.t.toFixed(3), ph: w.phase, pt: r2(Math.max(0, w.phaseT)), sc: w.score,
       f: w.fighters.map((f) => [
         f.id, r2(f.x), r2(f.y), r2(f.z), r2(f.yaw), r2(f.pitch), Math.ceil(f.hp), f.armor,
-        (f.alive ? FLAG.alive : 0) | (f.ground ? FLAG.ground : 0) | (f.safeT > 0 ? FLAG.safe : 0) | (f.reloadT > 0 ? FLAG.reloading : 0) | (f.gold ? FLAG.gold : 0) | (f.rushT > 0 ? FLAG.rush : 0) | (f.slowT > 0 ? FLAG.slow : 0) | (f.markT > 0 ? FLAG.marked : 0) | (f.slide > 0 ? FLAG.slide : 0) | (sprintOf(f) > 0.5 ? FLAG.sprint : 0) | (f.blindT > 0.5 ? FLAG.blind : 0) | (w.guarded(f) ? FLAG.guard : 0) | (f.dash > 0 ? FLAG.dash : 0) | (f.crouch > 0.5 ? FLAG.crouch : 0) | (f.vault > 0 ? FLAG.vault : 0),
+        (f.alive ? FLAG.alive : 0) | (f.ground ? FLAG.ground : 0) | (f.safeT > 0 ? FLAG.safe : 0) | (f.reloadT > 0 ? FLAG.reloading : 0) | (f.gold ? FLAG.gold : 0) | (f.rushT > 0 ? FLAG.rush : 0) | (f.slowT > 0 ? FLAG.slow : 0) | (f.markT > 0 ? FLAG.marked : 0) | (f.slide > 0 ? FLAG.slide : 0) | (sprintOf(f) > 0.5 ? FLAG.sprint : 0) | (f.blindT > 0.5 ? FLAG.blind : 0) | (w.guarded(f) ? FLAG.guard : 0) | (f.dash > 0 ? FLAG.dash : 0) | (f.crouch > 0.5 ? FLAG.crouch : 0) | (f.vault > 0 ? FLAG.vault : 0) | (f.lift && f.alive ? FLAG.lift : 0) | (w.cloaked(f) ? FLAG.cloak : 0),
         f.weapon, f.kills, f.deaths, f.assists, Math.ceil((f.ammo / w.magOf(f)) * 10), f.cls,
       ]),
       j: w.jars.map((j) => [j.id, r2(j.x), r2(j.y), r2(j.z), j.kind]),
@@ -202,7 +203,7 @@ export class Room {
   private self(w: World, f: Fighter): Snap['me'] {
     const e = w.envOf(f);
     return {
-      ack: f.ack, x: r4(f.x), y: r4(f.y), z: r4(f.z), vx: r4(f.vx), vy: r4(f.vy), vz: r4(f.vz), ground: f.ground, jumps: f.jumps, held: f.held, slide: r4(f.slide), run: r4(f.run), crouch: r4(f.crouch), vault: r4(f.vault),
+      ack: f.ack, x: r4(f.x), y: r4(f.y), z: r4(f.z), vx: r3(f.vx), vy: r3(f.vy), vz: r3(f.vz), ground: f.ground, jumps: f.jumps, held: f.held, slide: r3(f.slide), run: r3(f.run), crouch: r3(f.crouch), vault: r3(f.vault),
       speed: e.speed, mj: e.jumps, frozen: e.frozen,
       ammo: f.ammo, spare: f.spare, mag: w.magOf(f), reload: r2(f.reloadT), nades: f.nades, blind: r2(f.blindT),
       pts: f.points, cls: f.cls, arm: f.arm, next: f.nextCls, narm: f.nextArm, wait: f.alive ? 0 : r2(Math.max(0, RESPAWN_TIME - f.downT)), auto: f.alive ? 0 : r2(Math.max(0, AUTO_DEPLOY - f.downT)), ready: f.ready, at: f.at, cool: +f.cool.toFixed(3), act: r2(f.actT), dash: +f.dash.toFixed(4), slot: f.slot, slots: w.carried(f).map((p) => [p.w, WEAPONS[p.w].kind === 'melee' ? -1 : p.ammo, p.spare]),

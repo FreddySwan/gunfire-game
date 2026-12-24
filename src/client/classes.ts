@@ -15,7 +15,7 @@ const DRAW = [
   '<path d="M11 1h2v3.1A8 8 0 0 1 19.9 11H23v2h-3.1a8 8 0 0 1-6.9 6.9V23h-2v-3.1A8 8 0 0 1 4.1 13H1v-2h3.1A8 8 0 0 1 11 4.1zm1 5a6 6 0 1 0 0 12 6 6 0 0 0 0-12zm0 4a2 2 0 1 1 0 4 2 2 0 0 1 0-4z"/>',
   '<path d="M12 1l9.5 3v7.5c0 6-4 9.5-9.5 11.5-5.5-2-9.5-5.5-9.5-11.5V4zm-6.5 5.3v4.2h13V6.3L12 4.2zm.3 7.2c.8 3 3.2 5 6.2 6.3 3-1.3 5.4-3.3 6.2-6.3z"/>',
   // The ones that cost points
-  '<path d="M14.5 1L4 13.500h6L8.500 23 20 9.500h-6.500z"/>',
+  '<path d="M21.500 2.500c-5.500 1.200-11 5.200-14.200 10.200l4 4C16.300 13.500 20.300 8 21.500 2.500zM5.800 13.300l-1.600 1.600 1.700 1.700L2 20.500 3.500 22l3.900-3.900 1.700 1.700 1.600-1.600z"/>',
   '<path d="M12 4.500c5 0 8.800 3.600 11 7.500-2.200 3.900-6 7.500-11 7.500S3.200 15.900 1 12c2.200-3.900 6-7.500 11-7.500zm0 2.500a5 5 0 1 0 0 10 5 5 0 0 0 0-10zm-.9 1.500h1.800v2.600h2.600v1.800h-2.600v2.600h-1.800v-2.600H8.500v-1.800h2.600z"/>',
   '<path d="M21.800 2.200c-5.300-.8-9.700 1-12.800 5L5 7.600 2 11.500l4.300.6 5.600 5.600.6 4.300 3.900-3 .4-4c4-3.100 5.800-7.500 5-12.800zM16 6.300a1.800 1.800 0 1 1 0 3.600 1.800 1.800 0 0 1 0-3.600zM5.600 14.700C3.700 15.500 3 18 2.500 21.500 6 21 8.500 20.300 9.300 18.400z"/>',
   '<path d="M12 1l9.500 3.500v7c0 6-4 9.500-9.500 11.500-5.500-2-9.500-5.500-9.500-11.500v-7zm0 4.700l-1.700 3.700-4 .5 3 2.700-.8 4L12 14.600l3.500 2-.8-4 3-2.700-4-.5z"/>',
@@ -41,8 +41,8 @@ function grid() {
   $('clsgrid').replaceChildren(...CLASSES.map((c, i) => {
     const on = i === now, b = el(c.price ? 'div' : 'button', `cls${on ? ' on' : ''}${c.price ? ' elite' : ''}`), gun = el('div', 'clsgun'), top = el('div', 'clstop'), w = c.arms[on ? myArm() : 0], s = SKILLS[c.skill];
     top.append(classIcon(i), el('b', '', t(c.name))); if (c.price) top.append(el('b', 'pts', String(c.price))); gun.append(picture(w), el('b', '', t(WEAPONS[w].name)), el('span', '', t(WEAPONS[w].blurb)));
-    const skill = el('div', 'clskill'), second = el('div', 'clssec'); skill.append(skillIcon(c.skill), el('b', '', t(s.name)), el('span', '', t(s.blurb))); second.append(picture(c.p), el('span', '', t(WEAPONS[c.p].name))); gun.append(second);
-    b.append(top, el('p', '', t(c.blurb)), skill, gun); if (!c.price) { b.setAttribute('aria-pressed', String(on)); b.onclick = () => { play('click'); if (!on) pickClass(i); }; } return b;
+    const skill = el('div', 'clskill'), second = el('div', 'clssec'); skill.append(skillIcon(c.skill), el('b', '', t(s.name)), el('span', '', t(s.blurb))); if (c.p >= 0) { second.append(picture(c.p), el('span', '', t(WEAPONS[c.p].name))); gun.append(second); }
+    const say = el('p', '', t(c.blurb)); if (c.flaw) say.append(el('em', 'flaw', t(c.flaw))); b.append(top, say, skill, gun); if (!c.price) { b.setAttribute('aria-pressed', String(on)); b.onclick = () => { play('click'); if (!on) pickClass(i); }; } return b;
   }));
   $('clsgrid').children[BASIC].before(el('h3', '', t('For match points')));
   armRow($('clsarms'), now, myArm(), (a) => pickClass(now, a));

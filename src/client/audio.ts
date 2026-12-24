@@ -1,6 +1,7 @@
 // Plays the sound effects. They are cut from recordings by tools/audio/effects.py into one file.
 import url from './assets/sound/effects.mp3?url';
 import table from './assets/sound/effects.json';
+import { MELEE, WEAPONS } from '../sim/config.ts';
 import { TOUCH } from './look.ts';
 import { bank, type Bank, type Table } from './sound.ts';
 
@@ -66,10 +67,10 @@ function take(name: string, to: AudioNode, vary = 0.03) {
 }
 
 /** How each weapon sounds from far away: 0 pistols and submachine guns, 1 rifles, 2 heavy rifles, 3 shotguns, -1 for quiet ones. */
-const KIND = [0, 0, 1, 3, 2, 3, -1, 0, 2, 1, -1, -1, 2, 3, 0, -1, 1, 0, 3, -1, 1, -1, 3, 2, 3];
+const KIND = [0, 0, 1, 3, 2, 3, -1, 0, 2, 1, -1, -1, 2, 3, 0, -1, 1, 0, 3, -1, 1, -1, 3, 2, 3, -1];
 export function shot(w: number, at: At) {
   const d = away(at), kind = KIND[w] ?? -1, far = kind < 0 ? 0 : Math.max(0, Math.min(1, (d - 16) / 34)), carry = kind < 0 ? 8 : 15;
-  if (far < 1) { const o = out((at ? 0.8 : 0.75) * Math.sqrt(1 - far), at, carry); if (o) take(`s${w}`, o); }
+  if (far < 1) { const o = out((at ? 0.8 : 0.75) * Math.sqrt(1 - far), at, carry); if (o) take(`s${WEAPONS[w]?.kind === 'melee' ? MELEE : w}`, o); }
   if (far > 0) { const o = out(0.95 * Math.sqrt(far), at, carry); if (o) take(`f${kind}`, o, 0.05); }
 }
 /** Which set of loading sounds a weapon has: pistol, rifle, bolt action, shells, heavy. None for the shovel. */
