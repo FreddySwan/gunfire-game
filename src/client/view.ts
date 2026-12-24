@@ -18,6 +18,7 @@ import { castThing, sentryModel } from './skills.ts';
 import { headMesh, makeArms, makeFighter, type Arms } from './body.ts';
 import { Gun, modelOf } from './guns.ts';
 import { Sway, type Motion } from './sway.ts';
+import { Sight } from './sight.ts';
 import { LITE, TOUCH, SUN, lamp, shineBright } from './look.ts';
 import { Air } from './smoke.ts';
 import { Post } from './post.ts';
@@ -95,7 +96,7 @@ export class Stage {
         if ((o as THREE.DirectionalLight).isDirectionalLight) (o as THREE.DirectionalLight).dispose();
       });
     }
-    const { group, fog, cover, sun, sky, details, props, surfaces } = buildLevel(m); this.map = m; this.props = props; this.surfaces = surfaces; this.sunLight = sun; this.sky = sky; this.details = details; this.shadowsAt(m.w, m.h, true); this.cover = cover; cover.sync(m); this.level = group; if (this.fx) { this.fx.map = m; this.fx.clean(); }
+    const { group, fog, cover, sun, sky, details, houses, props, surfaces } = buildLevel(m); this.map = m; this.houses = houses; this.sight = LITE || TOUCH ? new Sight(m, Math.max(props.highest, ...houses.map((q) => q.box.max.y), ...details.map((q) => q.box.max.y))) : null; this.stale = true; this.props = props; this.surfaces = surfaces; this.sunLight = sun; this.sky = sky; this.details = details; this.shadowsAt(m.w, m.h, true); this.cover = cover; cover.sync(m); this.level = group; if (this.fx) { this.fx.map = m; this.fx.clean(); }
     this.boxes = m.ammoSpots.map(([x, z], i) => { const b = thing('ammo'); b.position.set(x, m.floorAt(x, z), z); b.rotation.y = i * 1.3; group.add(b); return b; }); this.scene.add(group);
     this.renderer.shadowMap.needsUpdate = true; this.cold = true; [this.fog.near, this.fog.far] = THEMES[m.id].haze; this.fog.color.set(fog); this.flags?.plant(m); this.dress();
   }
@@ -110,7 +111,7 @@ export class Stage {
   private unwatch: (() => void) | null = null; private props!: Props; private surfaces!: Surfaces;
   /** Done when the pictures of the map have arrived. */
   get ready() { return this.surfaces.ready; }
-  private sunLight!: THREE.DirectionalLight; private sky!: THREE.Mesh; private details: Part[] = [];
+  private sunLight!: THREE.DirectionalLight; private sky!: THREE.Mesh; private details: Part[] = []; private houses: Part[] = []; private sight: Sight | null = null; private stale = true;
   /** Keeps the shadows around a place. They are drawn again only after a longer way, in whole steps of the shadow map so that edges do not crawl. */
   private shadowsAt(x: number, z: number, now = false) {
     const l = this.sunLight, t = l.target.position; if (!now && Math.hypot(x - t.x, z - t.z) < 12) return;
@@ -127,9 +128,12 @@ export class Stage {
   /** Shadows, sky and small things follow the camera. */
   private follow() {
     const p = this.cam.position, reach = (LITE ? 26 : TOUCH ? 42 : 85) * (Math.tan(0.6) / Math.tan((this.cam.fov * Math.PI) / 360)); this.shadowsAt(p.x, p.z); this.sky.position.set(p.x, 0, p.z);
+    // Hidden houses still throw shadows, so everything is there whenever the shadows are drawn.
+    const all = !this.sight || (this.renderer.shadowMap.enabled && this.renderer.shadowMap.needsUpdate), s = all ? null : this.sight!, seen = (q: Part) => !s || s.sees(q.box.min.x, q.box.min.z, q.box.max.x, q.box.max.z, q.box.max.y), fresh = (s?.from(p.x, p.y, p.z) || this.stale) || all;
+    this.stale = all; if (fresh) { this.props.look(s); for (const q of this.houses) q.show(seen(q)); }
     this.props.update(p.x, p.z, Math.tan(0.6) / Math.tan((this.cam.fov * Math.PI) / 360));
     for (const b of this.boxes) { const far = Math.hypot(b.position.x - p.x, b.position.z - p.z) > (LITE ? 6 : 12), g = modelOf('ammo', far); if (b.geometry !== g) b.geometry = g; }
-    for (const q of this.details) q.show(Math.hypot(q.x - p.x, q.z - p.z) < reach + q.r);
+    for (const q of this.details) q.show(Math.hypot(q.x - p.x, q.z - p.z) < reach + q.r && seen(q));
   }
   private cover!: Cover;
   /** Shows which crates and barrels still stand. */
@@ -258,7 +262,7 @@ export class Stage {
   items(boxes: number[], crates: number[][], jars: number[][], points: number[][], dt: number) {
     this.time += dt;
     // Weak devices leave out what is too small to see from afar. The map shows it anyway.
-    const c = this.cam.position; this.boxes.forEach((b, i) => { b.visible = boxes[i] !== 0 && !(LITE && Math.hypot(b.position.x - c.x, b.position.z - c.z) > 48); });
+    const c = this.cam.position; this.boxes.forEach((b, i) => { b.visible = boxes[i] !== 0 && !(LITE && Math.hypot(b.position.x - c.x, b.position.z - c.z) > 48) && (!this.sight || this.sight.sees(b.position.x - 1, b.position.z - 1, b.position.x + 1, b.position.z + 1, b.position.y + 1.2)); });
     const sync = <T extends THREE.Object3D>(map: Map<number, T>, ids: Set<number>) => { for (const [id, m] of map) if (!ids.has(id)) { this.scene.remove(m); map.delete(id); } };
     sync(this.crates, new Set(crates.map((c) => c[0]))); sync(this.jars, new Set(jars.map((c) => c[0])));
     for (const [id, x, z, y] of crates) {

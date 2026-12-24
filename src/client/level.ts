@@ -175,7 +175,7 @@ function fences(map: GameMap, kind: Theme['kind'], S: Grid, things: Thing[]) {
 export function buildLevel(map: GameMap) {
   const scene = new THREE.Group(), theme = THEMES[map.id], { w: W, h: H } = map, { style, floor } = theme; aimSun(map.id);
   const used = [...style.walls, style.trim, style.base, style.roof].map((l) => l.s), S = new Surfaces([floor.base[0], floor.dirt[0], floor.slab[0], theme.land[0], ...used, 'weathered_planks', 'worn_corrugated_iron', 'container_side', 'rusty_painted_metal', ...(theme.hills ? ['rock_face'] : []), ...kit.surfaces]);
-  const mat = surfaceMaterial(S, { snow: style.snow ? 1 : 0 }), big = new Grid(S, 13 * CELL), small = new Grid(S, 13 * CELL), things: Thing[] = [], houses = plots(map, style);
+  const mat = surfaceMaterial(S, { snow: style.snow ? 1 : 0 }), step0 = (LITE || TOUCH ? 6 : 13) * CELL, big = new Grid(S, step0), small = new Grid(S, 13 * CELL), things: Thing[] = [], houses = plots(map, style);
   town(map, style, houses, big, small, things); theme.extra?.(map, big, small, things); fences(map, theme.kind, small, things);
 
   // Ground, raised floors and their sides
@@ -202,7 +202,8 @@ export function buildLevel(map: GameMap) {
   const props = new Props(kit, S, mat, map, theme.kind, things); scene.add(props.mesh); const cover = new Cover(map, props);
 
   // Letters of the points, sprayed on the slabs next to the flags
-  map.points.forEach((p) => { const l = 5, x = p.x, z = p.z + 3.4, m = new THREE.Mesh(new THREE.PlaneGeometry(l, l), stencil(p.name)); m.rotation.x = -Math.PI / 2; m.position.set(x, map.floorAt(p.x, p.z) + 0.02, z); m.receiveShadow = true; scene.add(m); });
+  map.points.forEach((p) => { const l = 5, x = p.x, z = p.z + 3.4, m = new THREE.Mesh(new THREE.PlaneGeometry(l, l), stencil(p.name)); m.rotation.x = -Math.PI / 2; m.position.set(x, map.floorAt(p.x, p.z) + 0.02, z); m.receiveShadow = true; scene.add(m);
+    if (LITE || TOUCH) details.push({ x, z, r: l / 2, box: new THREE.Box3().setFromObject(m), show: (v) => { m.visible = v; } }); });
 
   const [, , warm, power] = theme.sun; if (LITE) scene.add(new THREE.HemisphereLight('#dfe8f0', '#8a8070', 2.1));
   const sun = new THREE.DirectionalLight(warm, power * (LITE ? 0.8 : 1)); sun.castShadow = true; const span = TOUCH ? 42 : 60, res = TOUCH ? 2048 : 4096; sun.shadow.mapSize.set(res, res);
@@ -211,7 +212,7 @@ export function buildLevel(map: GameMap) {
   // The library would take 8 bytes for every point of the shadows. Half of that is a colour nobody reads, and 16 bits of depth are 2 mm here.
   const dark = sun.shadow.map = new THREE.WebGLRenderTarget(res, res, { format: THREE.RedFormat, generateMipmaps: false, depthTexture: new THREE.DepthTexture(res, res, THREE.UnsignedShortType) }), depth = dark.depthTexture!; depth.compareFunction = THREE.LessEqualCompare; depth.minFilter = depth.magFilter = THREE.LinearFilter; sun.shadow.camera.updateProjectionMatrix();
   const sky = new THREE.Mesh(new THREE.SphereGeometry(800, 32, 20), skyMaterial(map.id)); sky.renderOrder = -1; sky.frustumCulled = false; scene.add(sky);
-  return { group: scene, fog: theme.fog, cover, theme, sun, sky, details, props, surfaces: S };
+  return { group: scene, fog: theme.fog, cover, theme, sun, sky, details, houses: walls.parts, props, surfaces: S };
 }
 
 /** Paint that has worn off in places. */

@@ -12,6 +12,7 @@ import './hits.css';
 import './progress.css';
 import './skill.css';
 import './deploy.css';
+import './phone.css';
 import { drawSkill } from './skill.ts';
 import { loadMen } from './body.ts';
 import { paintWith, watchLoading } from './kit.ts';
@@ -312,15 +313,15 @@ stage.onTired = () => toast(tr('This device is slow, so the next match will use 
 stage.fx.onClink = (x, z) => { if (playing) audio.play('shell', { x, z }); };
 let last = now(), frames = 0, hudWait = 0; const walled: boolean[] = [];
 /** Milliseconds that a frame takes to prepare. A weak device that needs too long for 60 a second shows an even 30, which looks smoother than a rate that jumps. */
-let work = 8, half = false, shownAt = 0, counted = 0, since = 0;
+let work = 8, half = false, shownAt = 0, counted = 0, since = 0, busy = 0, worst = 0;
 function frame(ts = performance.now()) {
   requestAnimationFrame(frame);
   if (half && playing && ts - shownAt < 30) return; shownAt = ts;
-  const began = performance.now(); draw(ts); if (!LITE || !playing || !snap) return;
-  work += (performance.now() - began - work) * 0.04; if (half ? work < 8 : work > 13) stage.half = half = !half;
+  const began = performance.now(); draw(ts); const took = performance.now() - began; busy += took; worst = Math.max(worst, took); if (!LITE || !playing || !snap) return;
+  work += (took - work) * 0.04; if (half ? work < 8 : work > 13) stage.half = half = !half;
 }
-/** Counts the frames of a second for the corner of the screen. */
-function count(ts: number) { counted++; if (ts - since < 1000) return; if (ts - since < 3000) hud.rate(settings.stats ? Math.round((counted * 1000) / (ts - since)) : 0); counted = 0; since = ts; }
+/** Counts the frames of a second for the corner of the screen, with the usual and the longest time in milliseconds that the processor needed for one. Few frames with short times mean that the graphics card is what holds a device back. */
+function count(ts: number) { counted++; if (ts - since < 1000) return; if (ts - since < 3000) hud.rate(settings.stats ? Math.round((counted * 1000) / (ts - since)) : 0, Math.round(busy / counted), Math.round(worst)); counted = busy = worst = 0; since = ts; }
 function draw(ts: number) {
   // The browser's frame time is steadier than reading the clock here.
   const t = ts / 1000, dt = Math.max(0, Math.min(0.1, t - last)); last = t;
