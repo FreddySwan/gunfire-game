@@ -16,3 +16,6 @@
 @media(max-height:430px) and (orientation:landscape) and (max-width:760px){.deploying .sc{width:56px}#deploy #dtop .pts{font-size:13px;margin-right:98px}#deploy #dtop h2{font-size:16px}#deploy #dcls button{font-size:11px;padding-inline:1px}#lobby .note{display:none}#lobby .seg button{padding:4px 7px;font-size:13px}#lobby #invite{font-size:14px;padding:6px 10px}#lobby .row button{padding-inline:12px}}
 /* Upright, narrow phones: whole class names */
 @media(orientation:portrait) and (max-width:480px){#dcls{gap:4px}#dcls button{font-size:9.8px;padding-inline:1px}}
+/* Frame rate and delay go under the left score, between the map and the clock, where their longest text fits */
+@media(max-height:430px) and (orientation:landscape){#ping{top:calc(var(--u) + 48px);right:calc(50% + 80px);white-space:nowrap}}
+@media(max-height:430px) and (orientation:landscape) and (max-width:760px){#ping{right:calc(50% + 66px)}}
