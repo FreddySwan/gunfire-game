@@ -7,6 +7,7 @@ import hook from './assets/sound/hook.mp3?url';
 import menu from './assets/sound/menu.mp3?url';
 import stings from './assets/sound/stings.mp3?url';
 import table from './assets/sound/stings.json';
+import { TOUCH } from './look.ts';
 import { bank, recording, type Bank } from './sound.ts';
 
 export type Mood = 'off' | 'menu' | 'draw' | 'live' | 'hot' | 'planted' | 'over';
@@ -37,9 +38,9 @@ function setup() {
 /** Loads what is needed now first, then the rest. All layers of the match theme come together. */
 async function prepare() {
   if (making) return; making = true;
-  const one = async (k: Layer) => { if (!done.has(k)) done.set(k, await recording(FILES[k], RATE)); }, fight = () => Promise.all([one('base'), one('drums'), one('hook')]).then(() => apply(1.2)), calm = () => one('menu').then(() => apply(1.2));
+  const one = async (k: Layer) => { if (!done.has(k)) done.set(k, await recording(FILES[k], RATE, TOUCH)); }, fight = () => Promise.all([one('base'), one('drums'), one('hook')]).then(() => apply(1.2)), calm = () => one('menu').then(() => apply(1.2));
   try {
-    if (isFight(mood)) { await fight(); short ??= await bank(stings, RATE); await calm(); } else { await calm(); short ??= await bank(stings, RATE); await fight(); }
+    if (isFight(mood)) { await fight(); short ??= await bank(stings, RATE, TOUCH); await calm(); } else { await calm(); short ??= await bank(stings, RATE, TOUCH); await fight(); }
   } catch (e) { console.warn('No music yet', e); setTimeout(() => void prepare(), 20000); } finally { making = false; }
 }
 function start(keys: Layer[]) {

@@ -49,6 +49,17 @@ android/build.sh        # writes android/build/gunfire.apk
 - Set `ANDROID_KEYSTORE` and `ANDROID_KEYSTORE_PASS` to sign a release. Android installs an update only when it has the same key as the installed app, so keep the key safe and out of this repository. Without them the script signs with a throwaway key.
 - The phone's back button presses the visible screen's own back button. The list of those buttons is `BACK` in `MainActivity.java`.
 
+- If Android ends the page because memory ran out, the app starts it again instead of closing.
+
+## Phones and memory
+
+Browsers on phones throw a page away when it takes too much memory, and an iPhone does so without a word. What keeps the game small:
+
+- Pictures of surfaces go to the graphics card one by one (`Surfaces` in `src/client/kit.ts`), and the shapes of a map are forgotten once they are there (`sent()` in `src/client/soup.ts`).
+- Phones get smaller pictures, and sounds with one channel.
+- When the frame rate drops, effects are left out without building new shaders (`simplify()` in `src/client/post.ts`), because that would freeze a phone in the middle of a match.
+- If a match breaks off anyway, the next start uses simple graphics and says so (`src/client/rescue.ts`).
+
 ## Accounts
 
 An account is a name, a password, an outfit and an inventory in one SQLite file (`src/server/accounts.ts`). Passwords are stored as salted scrypt hashes. A device stays logged in through a cookie that scripts cannot read, for 400 days after its last visit. Guests can play too, but not under a name that has an account. There is no password recovery.

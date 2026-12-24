@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { CELL, type GameMap, type Prop } from '../sim/map.ts';
 import type { Pack, Surfaces } from './kit.ts';
 import { TOUCH } from './look.ts';
+import { sent } from './soup.ts';
 import { rnd, type Thing } from './town.ts';
 
 export type Ground = 'works' | 'fair' | 'snow';
@@ -32,7 +33,9 @@ export class Props {
       const id = this.mesh.addInstance(this.geo.get(t.model)![1]), k = t.size ?? 1; this.mesh.setMatrixAt(id, m4.compose(new THREE.Vector3(t.x, t.y, t.z), q.setFromAxisAngle(up, t.turn), typeof k === 'number' ? new THREE.Vector3(k, k, k) : new THREE.Vector3(...k)));
       const item: Item = { id, x: t.x, z: t.z, r: t.model === 'bunker' ? 4 : 1, model: t.model, far: true, small: t.prop === undefined && t.model !== 'bunker' && t.model !== 'barrier' }; this.items.push(item); if (t.prop !== undefined) this.standing.set(t.prop, { item, whole: t.model, broken: t.broken! });
     }
-    this.mesh.computeBoundingSphere();
+    // Sizes of all models are measured now, because their corners are gone once the graphics card has them.
+    const box = new THREE.Box3(), ball = new THREE.Sphere(); for (const ids of this.geo.values()) for (const id of ids) { this.mesh.getBoundingBoxAt(id, box); this.mesh.getBoundingSphereAt(id, ball); }
+    this.mesh.computeBoundingSphere(); sent(this.mesh.geometry);
   }
   /** Finer models near the camera, none of the small things far away. `zoom` is how much closer a scope brings them. */
   update(x: number, z: number, zoom: number) {

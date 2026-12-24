@@ -10,6 +10,7 @@ import { Surfaces, readPack, unpack, type Pack, type Shape } from './kit.ts';
 import { Clips, COUNT, J, JOINTS, UP } from './motion.ts';
 import { gearMaterial, suitOf } from './paint.ts';
 import { TOUCH, LITE } from './look.ts';
+import { sent } from './soup.ts';
 
 interface Men { joints: string[]; bones: Record<'warden' | 'raider', P3[]> }
 let men: Pack & Men;
@@ -63,7 +64,7 @@ export interface Rigged { root: THREE.Group; joints: THREE.Bone[]; gun: THREE.Gr
 /** Phones start with fewer corners. */
 export const FIRST = LITE ? 2 : TOUCH ? 1 : 0;
 export function makeFighter(role: Role, look: Look, gear: Gear = [], best = FIRST): Rigged {
-  const { root, out, skeleton } = bones(role), gun = new THREE.Group(), lods = [best, Math.max(1, best), 2].map((l, i, a) => (i && a.indexOf(l) < i ? null : figure(role, look, l))), all = lods.map((g, i) => g ?? lods[[best, Math.max(1, best), 2].indexOf([best, Math.max(1, best), 2][i])]!);
+  const { root, out, skeleton } = bones(role), gun = new THREE.Group(), lods = [best, Math.max(1, best), 2].map((l, i, a) => (i && a.indexOf(l) < i ? null : sent(figure(role, look, l)))), all = lods.map((g, i) => g ?? lods[[best, Math.max(1, best), 2].indexOf([best, Math.max(1, best), 2][i])]!);
   const skin = new THREE.SkinnedMesh(all[0], gearMaterial(suitOf(ITEMS[(gear[2] || 0) - 1]?.paint, role, LOOK.accent[look[3]]))); skin.bind(skeleton, new THREE.Matrix4());
   // Generous, so a figure is not hidden while one of its hands is still in view.
   skin.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.9, 0), 2); skin.boundingBox = new THREE.Box3(new THREE.Vector3(-0.5, 0, -0.5), new THREE.Vector3(0.5, 1.85, 0.5)); skin.receiveShadow = true;
