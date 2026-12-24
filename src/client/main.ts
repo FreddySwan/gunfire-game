@@ -208,7 +208,7 @@ function onEvent(e: GameEvent, s: Snap) {
     case 'spawn': if (mine) { hud.outBy(-1); $('banner').textContent = ''; audio.play('deploy'); } break;
     case 'take': case 'free': {
       const k = n('k'), own = n('squad') === (you < SQUAD_SIZE ? 0 : 1), full = e.e === 'take', here = (e.who as number[]).includes(you), name = map.points[k].name;
-      if (full && here) did('goal', s.me.cls); if (full) hud.banner(tr(own ? 'Point {s} taken' : 'Point {s} lost', { s: name }), here ? tr('Well done') : '', 1.8); else if (!own) toast(tr('They are taking point {s}', { s: name }));
+      if (full && here) did('goal', s.me.cls); if (full) hud.banner(tr(own ? 'Point {s} taken' : 'Point {s} lost', { s: name }), here ? tr('Well done') : '', 1.8); else if (!own && !deploy.open) toast(tr('They are taking point {s}', { s: name }));
       if (full) audio.play(own ? 'plant' : 'dud'); break;
     }
     case 'ammo': if (mine) { toast(tr('Ammo refilled')); audio.play('ammo'); } else audio.play('ammo', at(n('i'))); break;
@@ -216,7 +216,7 @@ function onEvent(e: GameEvent, s: Snap) {
     case 'bonk': if (!mine) { audio.shot(s.f[n('i')][9], at(n('i'))); views[n('i')]?.recoil(); if (n('i') === eyes) stage.handsFire(heft(WEAPONS[s.f[eyes][9]].kick)); } break;
     case 'reload': if (mine) { const w = s.f[you][9], long = loadTime(w, s.me.cls) * 1000, later = (k: number, step: 'in' | 'act') => setTimeout(() => { if (playing && snap && snap.me.reload > 0) audio.reload(step, w); }, long * k); audio.reload('out', w); later(SEATED, 'in'); later(0.83, 'act'); } break;
     case 'live': audio.play('live'); sting('go'); hud.banner(tr('Go!'), tr('Take and hold the points'), 2.2); break;
-    case 'done': { const w = n('squad') === (you < SQUAD_SIZE ? 0 : 1); input.active = false; deploy.close(); $('toast').classList.remove('on'); $('banner').textContent = ''; document.exitPointerLock?.(); hud.board(s, `${tr(w ? 'Your squad wins!' : 'The other squad wins')} ${tr(e.reason as string)}.`, true); showReward(pay?.r ?? null, pay?.p ?? null, paying ? 'Counting your reward' : ''); pay = null; paying = false; sting(w ? 'victory' : 'defeat'); if (w) for (let k = 0; k < 5; k++) stage.fx.confetti(body.x, body.y + 2, body.z, 60, 7); break; }
+    case 'done': { const w = n('squad') === (you < SQUAD_SIZE ? 0 : 1); input.active = false; deploy.close(); $('toast').classList.remove('on'); $('banner').textContent = ''; document.exitPointerLock?.(); hud.board(s, `${tr(w ? 'Your squad wins!' : 'The other squad wins.')} ${tr(e.reason as string)}.`, true); showReward(pay?.r ?? null, pay?.p ?? null, paying ? 'Counting your reward' : ''); pay = null; paying = false; sting(w ? 'victory' : 'defeat'); if (w) for (let k = 0; k < 5; k++) stage.fx.confetti(body.x, body.y + 2, body.z, 60, 7); break; }
   }
 }
 
@@ -435,8 +435,11 @@ function onScreen(x: number, y: number, z: number) {
   point.applyMatrix4(stage.cam.projectionMatrix);
   // Behind the camera: park the sign at the edge to turn towards.
   const nx = behind ? side * 2 : point.x, ny = behind ? 0.1 : point.y;
-  const pad = 34, right = input.touch ? 142 : pad, top = input.touch && innerHeight > innerWidth ? 190 : 128, low = innerHeight * 0.62;
-  return { x: Math.max(pad, Math.min(innerWidth - right, ((nx + 1) / 2) * innerWidth)), y: Math.max(top, Math.min(low, ((1 - ny) / 2) * innerHeight)), d };
+  const pad = 34, right = input.touch ? 142 : pad, tall = innerHeight > innerWidth, low = innerHeight * 0.62;
+  const px = Math.max(pad, Math.min(innerWidth - right, ((nx + 1) / 2) * innerWidth));
+  // Lower at the left on a phone, below the map and the match points.
+  const top = !input.touch ? 128 : tall ? 190 : px < 110 ? 172 : 128;
+  return { x: px, y: Math.max(top, Math.min(low, ((1 - ny) / 2) * innerHeight)), d };
 }
 let lastAim: ReturnType<typeof aim> | null = null;
 

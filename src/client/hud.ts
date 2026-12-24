@@ -169,10 +169,14 @@ export class Hud {
       if (alive) for (const f of s.f) if (f[8] & FLAG.marked && f[8] & FLAG.alive && (f[0] < SQUAD_SIZE) !== (mine < SQUAD_SIZE)) want.push([`!${f[0]}`, 'mark', f[1], f[2] + 2.2, f[3]]);
     }
     for (const [k, e] of this.marks) if (!want.some((w) => w[0] === k)) { e.remove(); this.marks.delete(k); }
+    const taken: { x: number; y: number }[] = [];
     for (const [k, cls, x, y, z] of want) {
       let e = this.marks.get(k);
       if (!e) { e = el('div'); e.append(el('u', '', k[0]), el('span')); $('marks').append(e); this.marks.set(k, e); }
-      const p = show(x, y, z), txt = `${Math.round(p.d)} ${t('m')}`; if (e.className !== cls) e.className = cls;
+      const p = show(x, y, z);
+      // Letters never cover each other: a later one moves below.
+      if (k[0] !== '!') { for (const o of taken) if (Math.abs(o.x - p.x) < 34 && Math.abs(o.y - p.y) < 46) p.y = o.y + 46; taken.push(p); }
+      const txt = `${Math.round(p.d)} ${t('m')}`; if (e.className !== cls) e.className = cls;
       if (e.lastElementChild!.textContent !== txt) e.lastElementChild!.textContent = txt;
       e.style.transform = `translate(${p.x.toFixed(1)}px,${p.y.toFixed(1)}px) translate(-50%,-50%)`; { const i = this.level.points.findIndex((q) => q.name === k); if (i >= 0) e.style.setProperty('--k', Math.abs(s.p[i][1]).toFixed(2)); } e.style.opacity = p.d < (k[0] === '!' ? 4 : POINT.r) ? '0' : Math.hypot(p.x - innerWidth / 2, p.y - innerHeight / 2) < 60 ? '0.35' : '1';
     }

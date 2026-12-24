@@ -31,7 +31,7 @@ export const UK: Record<string, string> = {
   // Match
   'Go!': 'Уперед!', 'Knocked out': 'Тебе вибито', 'Knockout!': 'Нокаут!', "Critical hit": "Критичне влучання", "critical": "крит", "caught an explosion": "потрапляє під вибух",
   'Time ran out': 'Час вийшов',
-  'Your squad wins!': 'Твоя команда перемогла!', 'The other squad wins': 'Перемогла інша команда', 'Scores': 'Рахунок', 'KO': 'Нокаути', 'Out': 'Вибито',
+  'Your squad wins!': 'Твоя команда перемогла!', 'The other squad wins.': 'Перемогла інша команда.', 'Scores': 'Рахунок', 'KO': 'Нокаути', 'Out': 'Вибито',
   'm': 'м',
   // Weapons
   'Sprays a lot, fast': 'Сипле багато і швидко', 'Steady all-round rifle': 'Надійна на будь-який випадок', 'Huge up close': 'Нищівний зблизька',
