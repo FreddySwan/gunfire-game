@@ -2,7 +2,7 @@
 
 A 6v6 team shooter for phone browsers. Raiders carry a strike beacon into a military base and plant it, Wardens stop them. Five classes, each with a weapon of its own. Play with friends through a room link, or solo against bots.
 
-The logo, the layout of the maps, most weapons and all sound are original. Surfaces, skies and many props are photo scans from Poly Haven, and the soldiers wear simulated clothes over exported characters. Everything ships with the game; [CREDITS.md](CREDITS.md) lists sources and licences.
+The logo, the layout of the maps, most weapons and the music are original. Surfaces, skies and many props are photo scans from Poly Haven, and the soldiers wear simulated clothes over exported characters. Sounds are cut from free recordings of real weapons, impacts and instruments. Everything ships with the game; [CREDITS.md](CREDITS.md) lists sources and licences.
 
 ## Run it
 
@@ -73,9 +73,11 @@ Assault, Medic, Engineer, Sniper and Heavy are listed in `CLASSES` in `src/sim/c
 
 A skill is on F, or its button on a phone. Cooldowns and durations are `SKILLS` in `src/sim/config.ts`, the rules are in `src/sim/world.ts`, and what they look like is in `src/client/skills.ts`.
 
-## Music
+## Sound and music
 
-There are no audio files. The tunes are written as notes in `src/client/score.ts`, and `synth.ts` turns them into sound in a worker when the game opens. During a round, drums and melody join in as the fight heats up. Music and effects have their own volume in the settings.
+Effects are one file, `effects.mp3`, with a table of where each sound starts. Most sounds have several takes, and `src/client/audio.ts` never plays the same take twice in a row. Far shots use their own recordings, and high tones fade with distance. Steps sound different on concrete, sand and snow.
+
+The tunes are original and played with recorded orchestra instruments. During a round, drums and melody join in as the fight heats up (`src/client/music.ts`). Music and effects have their own volume in the settings.
 
 ## How a round works
 
@@ -130,13 +132,13 @@ Phones get smaller pictures and simpler models: about 8 MB in the first download
 
 ### Models and pictures
 
-The files in `src/client/assets` are built by the scripts in `tools/art`, which run in Blender's Python module (`pip install bpy`). Each script says at its top how to run it: `textures.py` packs surfaces, `props.py` what stands on the maps, `guns.py` weapons and gadgets, `cloth.py`, `heads.py`, `clips.py` and `soldier.py` the fighters. The game itself does not need them.
+The files in `src/client/assets` are built by the scripts in `tools/art`, which run in Blender's Python module (`pip install bpy`). Each script says at its top how to run it: `textures.py` packs surfaces, `props.py` what stands on the maps, `guns.py` weapons and gadgets, `cloth.py`, `heads.py`, `clips.py` and `soldier.py` the fighters. The sounds and the music in `src/client/assets/sound` come from `tools/audio`, which needs only numpy, scipy and ffmpeg. The game itself does not need any of these scripts.
 
 ## Layout
 
 - `src/sim` is the whole game without graphics: balance (`config.ts`), map, movement, rules (`world.ts`), bots and rooms. The server and solo play run the same code.
 - `src/server` serves the client and hosts rooms over WebSocket.
-- `tools/art` builds the models and pictures.
+- `tools/art` builds the models and pictures, `tools/audio` the sounds and music.
 - `android` is the Android app around the client.
 - `src/client` holds rendering, models, input, sound and screens.
 

@@ -18,7 +18,7 @@ import { loadScenery } from './level.ts';
 import * as THREE from 'three';
 import logo from './logo.svg?raw';
 import { LITE } from './look.ts';
-import { SQUAD_SIZE, ASSAULT, BY_NADE, BY_SENTRY, BODY_TOP, HEAVY, MEDIC, SENTRY, SNIPER, loadTime, BTN, EYE, HEAD_R, NADES, NADE_BITS, SLOT_BITS, SWITCH_TIME, HEAD_Y, LOOK, RAIDER, TICK, WALK, WEAPONS, cleanLook, lookSize, ZONES, type Look, type Role } from '../sim/config.ts';
+import { SQUAD_SIZE, ASSAULT, BY_NADE, BY_SENTRY, BODY_TOP, HEAVY, MEDIC, SENTRY, SNIPER, loadTime, BTN, EYE, HEAD_R, NADES, NADE_BITS, SLOT_BITS, SWITCH_TIME, HEAD_Y, LOOK, RAIDER, TICK, WEAPONS, cleanLook, lookSize, ZONES, type Look, type Role } from '../sim/config.ts';
 import { dress, ITEMS, readProfile, type Gear, type Profile, type Reward, type Tally } from '../sim/items.ts';
 import { CELL, MAPS, RANDOM_MAP, type GameMap } from '../sim/map.ts';
 import { moveBody, sprintOf, type Body, type Cmd } from '../sim/move.ts';
@@ -32,6 +32,7 @@ import { Hits, type HitKind } from './hits.ts';
 import { collect, detect, getLang, setLang, t as tr, type Lang } from './i18n.ts';
 import { Input, saveSettings, settings } from './input.ts';
 import { setMood, setMusic, sting } from './music.ts';
+import { strideOf } from './gait.ts';
 import { onlineLink, soloLink, type Link } from './net.ts';
 import { drawMe, drawProfile, hideLevelUp, myPerson, openCard, setupProfile } from './profile.ts';
 import { did, drawMissionCount, drawProgress, matchStart, setupProgress } from './progress.ts';
@@ -77,7 +78,7 @@ function onMsg(m: ServerMsg) {
     }
   } else if (m.t === 'go') {
     const fresh = !playing || you !== m.you; you = hud.you = m.you; every = m.every; humans = m.humans; looks = m.looks; gears = m.gear; 
-    map = MAPS[m.map].fork(); stage.setMap(map); hud.setMap(map);
+    map = MAPS[m.map].fork(); audio.setGround(map.id); stage.setMap(map); hud.setMap(map);
     hud.cast(m.names, m.people, looks.map((l, i) => thumbs.face(l, i < SQUAD_SIZE ? 0 : 1)), humans);
     matchStart(); if (fresh) startPlay(); else { thumbs.rest(); dropViews(); }
     link?.send({ t: 'class', i: myClass() });
@@ -200,7 +201,7 @@ function onEvent(e: GameEvent, s: Snap) {
     case 'bonk': if (!mine) { audio.shot(s.f[n('i')][9], at(n('i'))); views[n('i')]?.recoil(); } break;
     case 'pickup': if (mine) hud.banner(tr('You carry the beacon!'), tr('Take it to A or B, then hold Plant'), 3); break;
     case 'dropped': if (s.roles[you < SQUAD_SIZE ? 0 : 1] === RAIDER) toast(tr('The beacon was dropped')); break;
-    case 'reload': if (mine) { audio.play('reload'); const long = loadTime(s.f[you][9], s.me.cls) * 1000, later = (k: number, sound: audio.Sfx) => setTimeout(() => { if (playing && snap && snap.me.reload > 0) audio.play(sound); }, long * k); later(SEATED, 'ammo'); later(0.83, 'bolt'); } break;
+    case 'reload': if (mine) { const w = s.f[you][9], long = loadTime(w, s.me.cls) * 1000, later = (k: number, step: 'in' | 'act') => setTimeout(() => { if (playing && snap && snap.me.reload > 0) audio.reload(step, w); }, long * k); audio.reload('out', w); later(SEATED, 'in'); later(0.83, 'act'); } break;
     case 'live': audio.play('live'); sting('go'); {
       const b = s.b.by, raider = s.roles[you < SQUAD_SIZE ? 0 : 1] === RAIDER;
       if (raider && b === you) hud.banner(tr('You carry the beacon!'), tr('Take it to A or B, then hold Plant'), 4); else hud.banner(tr('Go!'), raider && b >= 0 ? tr('{n} carries the beacon', { n: hud.names[b] }) : '', raider ? 2.4 : 0.9);
@@ -260,7 +261,7 @@ function pump(rt: number, fire: boolean) {
     if (body.dash > rush) { audio.play('dash'); rushed(body.x, body.y, body.z, Math.atan2(-body.vx, -body.vz)); stage.handsCast(ASSAULT); }
     if (input.toss && s.me.nades[input.nade] > 0 && s.ph === 'live') { audio.play('toss'); stage.handsToss(input.nade); }
     if (g && !body.ground && body.vy > 2) audio.play('jump');
-    stepD += body.ground && body.slide <= 0 ? Math.hypot(body.x - prev.x, body.z - prev.z) : 0; if (stepD > 2.3) { stepD = 0; audio.play('step'); }
+    stepD += body.ground && body.slide <= 0 ? Math.hypot(body.x - prev.x, body.z - prev.z) : 0; if (stepD > strideOf(Math.hypot(body.vx, body.vz)) / 2) { stepD = 0; audio.play('step'); }
     pending.push(c); if (pending.length > 60) pending.shift();
     // Own shots look and sound immediately; the server decides what they hit.
     const w = WEAPONS[s.f[you][9]]; fireT = Math.max(0, fireT - TICK);
