@@ -3,8 +3,8 @@ config_version=5
 [application]
 
 config/name="Gunfire Godot"
-config/description="Trial of the game on a native engine: one map, one class, bots."
-config/version="0.1.0"
+config/description="The whole game on a native engine."
+config/version="0.2.0"
 run/main_scene="res://main.tscn"
 config/quit_on_go_back=false
 config/features=PackedStringArray("4.7", "GL Compatibility")
@@ -63,9 +63,21 @@ sun_light={
 "type": "vec3",
 "value": Vector3(1, 1, 1)
 }
+sky_light={
+"type": "vec4",
+"value": Vector4(1, 1, 1, 1)
+}
 haze_color={
 "type": "vec3",
 "value": Vector3(0.624, 0.61, 0.485)
+}
+map_size={
+"type": "vec2",
+"value": Vector2(244, 244)
+}
+haze_range={
+"type": "vec2",
+"value": Vector2(50, 570)
 }
 shade_map={
 "type": "sampler2D",

@@ -1,107 +1,108 @@
 class_name Menu extends Control
-## The pause and the end of a match, with the measured frame rate.
+## The pause and the end of a match: how it went, the settings and the measured frame rate.
 
 var game: Game
-var _title := Label.new()
-var _sub := Label.new()
-var _rate := Label.new()
-var _go := Button.new()
-var _sharp := Button.new()
-var _sens := Label.new()
+var _box := Ui.column(12)
 
 
 func _init(g: Game) -> void:
 	game = g
-
-
-func _ready() -> void:
-	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var back := ColorRect.new()
-	back.color = Color(0.05, 0.06, 0.04, 0.72)
-	back.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	add_child(back)
-	var middle := CenterContainer.new()
-	middle.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	add_child(middle)
-	var list := VBoxContainer.new()
-	list.custom_minimum_size.x = 560
-	list.add_theme_constant_override("separation", 12)
-	middle.add_child(list)
-	for q: Array in [[_title, game.hud.russo, 46, Hud.PAPER], [_sub, game.hud.rubik, 20, Hud.AMBER], [_rate, game.hud.rubik, 21, Hud.PAPER]]:
-		var l: Label = q[0]
-		l.add_theme_font_override("font", q[1])
-		l.add_theme_font_size_override("font_size", q[2])
-		l.add_theme_color_override("font_color", q[3])
-		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		list.add_child(l)
-	_button(list, _go, "Продовжити", func() -> void: game.pause(false))
-	var again := Button.new()
-	_button(list, again, "Новий матч", game.restart)
-	_button(list, _sharp, "", _next_sharp)
-	var row := HBoxContainer.new()
-	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	row.add_theme_constant_override("separation", 14)
-	list.add_child(row)
-	var less := Button.new()
-	var more := Button.new()
-	_button(row, less, " − ", func() -> void: _turn(-0.1))
-	_sens.add_theme_font_override("font", game.hud.rubik)
-	_sens.add_theme_font_size_override("font_size", 20)
-	_sens.custom_minimum_size.x = 250
-	_sens.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	row.add_child(_sens)
-	_button(row, more, " + ", func() -> void: _turn(0.1))
-	var sound := Button.new()
-	_button(list, sound, "Звук: так", func() -> void:
-		game.sounds.on = not game.sounds.on
-		sound.text = "Звук: так" if game.sounds.on else "Звук: ні")
-	_turn(0.0)
 	visible = false
 
 
-func _button(to: Container, b: Button, text: String, run: Callable) -> void:
-	b.text = text
-	b.custom_minimum_size.y = 58
-	b.add_theme_font_override("font", game.hud.rubik)
-	b.add_theme_font_size_override("font_size", 22)
-	for q: Array in [["normal", Color(0.16, 0.18, 0.13, 0.95)], ["hover", Color(0.2, 0.23, 0.16, 0.95)], ["pressed", Color(0.55, 0.38, 0.08)]]:
-		var box := StyleBoxFlat.new()
-		box.bg_color = q[1]
-		box.set_corner_radius_all(6)
-		box.set_content_margin_all(12)
-		b.add_theme_stylebox_override(q[0], box)
-	b.focus_mode = Control.FOCUS_NONE
-	b.pressed.connect(run)
-	to.add_child(b)
-
-
-func _turn(by: float) -> void:
-	game.sens = clampf(game.sens + by, 0.3, 3.0)
-	_sens.text = "Чутливість: %.1f" % game.sens
-
-
-func _next_sharp() -> void:
-	var m := game.meter
-	m.choose(m.fixed + 1 if m.fixed < Meter.STEPS.size() - 1 else -1)
-	_show_sharp()
-
-
-func _show_sharp() -> void:
-	var m := game.meter
-	_sharp.text = "Чіткість: сама підлаштовується" if m.fixed < 0 else "Чіткість: %d%%" % roundi(m.scale() * 100)
+func _ready() -> void:
+	Ui.full(self)
+	var back := ColorRect.new()
+	back.color = Color(0.05, 0.06, 0.04, 0.82)
+	add_child(Ui.full(back))
+	var middle := MarginContainer.new()
+	add_child(Ui.full(middle))
+	var side := roundi(maxf(24.0, (get_viewport_rect().size.x - 900.0) / 2.0))
+	for k: String in ["left", "right"]:
+		middle.add_theme_constant_override("margin_" + k, side)
+	for k: String in ["top", "bottom"]:
+		middle.add_theme_constant_override("margin_" + k, 16)
+	middle.add_child(Ui.scroll(_box))
 
 
 func open(title: String, sub: String, over: bool) -> void:
-	_title.text = title
-	_sub.text = sub
-	_sub.visible = sub != ""
-	_go.visible = not over
-	_show_sharp()
+	for q in _box.get_children():
+		_box.remove_child(q)
+		q.queue_free()
+	var head := Ui.label(title, 38, Ui.PAPER, true)
+	head.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_box.add_child(head)
+	var line := Ui.label(sub, 19, Ui.AMBER)
+	line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_box.add_child(line)
+	var row := Ui.row(12)
+	row.add_child(_wide(Ui.button(tr("Main menu"), func() -> void: game.left.emit())))
+	row.add_child(_wide(Ui.button(tr("New match"), game.restart, over)))
+	if not over:
+		row.add_child(_wide(Ui.button(tr("Resume"), func() -> void: game.pause(false), true)))
+	_box.add_child(row)
+	if over:
+		_box.add_child(_board())
+	else:
+		_box.add_child(Settings.new(game.meter))
+	_box.add_child(_rate())
+	visible = true
+
+
+static func _wide(b: Button) -> Button:
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	return b
+
+
+func _rate() -> Label:
 	var q := game.meter.summary()
 	if q.is_empty():
-		_rate.text = "Частоту кадрів ще не виміряно"
-	else:
-		var size := get_window().size
-		_rate.text = "У середньому %d кадрів/с, у найважчі миті %d\n40 і більше кадрів: %d%% часу\n%s, екран %d×%d, чіткість %d%%\nпроцесор на кадр: гра %.1f мс (з них матч %.1f), малювання %.1f мс" % [
-			roundi(q.average), roundi(q.low), roundi(q.good * 100), RenderingServer.get_video_adapter_name(), size.x, size.y, roundi(game.meter.scale() * 100), game.meter.mine, game.meter.sim, game.meter.draw]
-	visible = true
+		return Ui.note("")
+	var size := get_window().size
+	var l := Ui.note("%s. %s\n%s, %d×%d, %d%%, CPU %.1f + %.1f ms" % [tr("On average {a} frames a second, {b} in the hardest moments").format({a = roundi(q.average), b = roundi(q.low)}), tr("40 and more: {n}% of the time").format({n = roundi(q.good * 100)}),
+		RenderingServer.get_video_adapter_name(), size.x, size.y, roundi(game.meter.scale() * 100), game.meter.mine, game.meter.draw], 14)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	return l
+
+
+## Both teams with knockouts and points.
+func _board() -> Control:
+	var row := Ui.row(16)
+	for side in 2:
+		var panel := PanelContainer.new()
+		panel.add_theme_stylebox_override("panel", Ui.plate(Ui.INK))
+		panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var grid := GridContainer.new()
+		grid.columns = 5
+		grid.add_theme_constant_override("h_separation", 12)
+		grid.add_theme_constant_override("v_separation", 5)
+		panel.add_child(grid)
+		grid.add_child(Control.new())
+		var name := Ui.label("%s  %d" % [tr("Raiders" if side == 0 else "Wardens"), game.fight.score[side]], 19, Ui.SIDES[side].lightened(0.3), true)
+		name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		grid.add_child(name)
+		for k in ["fire", "badge_skull", "badge_gem"]:
+			grid.add_child(_sign(k, 20))
+		for f: Fighter in Hud.table(game.fight, side):
+			var ink := Ui.AMBER if f == game.me else Ui.PAPER
+			grid.add_child(_sign("class%d" % f.kind.num, 20))
+			var l := Ui.label(f.name, 17, ink)
+			l.clip_text = true
+			l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			grid.add_child(l)
+			for n: int in [f.kills, f.deaths, f.points]:
+				var v := Ui.label(str(n), 17, ink)
+				v.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+				grid.add_child(v)
+		row.add_child(panel)
+	return row
+
+
+static func _sign(id: String, size: int) -> TextureRect:
+	var t := TextureRect.new()
+	t.texture = Ui.icon(id)
+	t.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	t.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	t.custom_minimum_size = Vector2(size, size)
+	t.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return t

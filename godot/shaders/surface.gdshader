@@ -3,6 +3,8 @@ shader_type spatial;
 render_mode unshaded, fog_disabled, shadows_disabled, ambient_light_disabled;
 #include "light.gdshaderinc"
 
+/// Snow on whatever faces up
+uniform float snow = 0.;
 uniform sampler2DArray pictures : filter_linear_mipmap, repeat_enable;
 varying flat float layer;
 varying vec4 tint;
@@ -28,6 +30,7 @@ void fragment() {
 	c *= .86 + .28 * broad;
 	c = mix(c, c * vec3(.40, .36, .31), smoothstep(.25, .95, more.x + broad * .65 - .2) * .8 * step(.004, more.x));
 	vec3 n = normalize(side);
+	c = mix(c, vec3(.80, .84, .90) * (.93 + .1 * broad), smoothstep(.62, .86, n.y + (broad - .5) * .3) * snow * step(.3, tint.a));
 	float sun = max(dot(n, sun_dir), 0.);
 	vec3 light = around(n.y) * (.35 + .65 * tint.a) + sun_light * sun * sunny(at, n);
 	c = c * light + tint.rgb * more.y * 9.;

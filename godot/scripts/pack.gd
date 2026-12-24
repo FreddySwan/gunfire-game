@@ -6,8 +6,14 @@ var _raw: PackedByteArray
 var _from := 0
 
 
+## A map that a browser has just loaded. The next pack is read from here.
+static var given := PackedByteArray()
+
+
 func _init(path: String) -> void:
-	_raw = FileAccess.get_file_as_bytes(path).decompress_dynamic(-1, FileAccess.COMPRESSION_GZIP)
+	var raw := FileAccess.get_file_as_bytes(path) if given.is_empty() else given
+	given = PackedByteArray()
+	_raw = raw.decompress_dynamic(-1, FileAccess.COMPRESSION_GZIP)
 	var long := _raw.decode_u32(0)
 	head = JSON.parse_string(_raw.slice(4, 4 + long).get_string_from_utf8())
 	_from = 4 + long

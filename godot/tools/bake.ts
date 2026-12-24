@@ -8,6 +8,7 @@ import { gzipSync } from 'node:zlib';
 import * as THREE from 'three';
 import { CELL, WALL, MAPS, type GameMap } from '../../src/sim/map.ts';
 import { BASIC, CLASSES, FENCE, LOOK, NADES, POINT, RAIDER, SKILLS, TOUGH, WARDEN, WEAPONS, type Role } from '../../src/sim/config.ts';
+import { UK } from '../../src/client/i18n.ts';
 import { BOT_NAMES } from '../../src/sim/people.ts';
 import { THEMES, TURNS, aimSun, kit, land, loadScenery, plan, fences } from '../../src/client/level.ts';
 import { Surfaces, type Shape } from '../../src/client/kit.ts';
@@ -20,6 +21,8 @@ import { FighterView } from '../../src/client/fighter.ts';
 import { DEFS, PAINT } from '../../src/client/arsenal.ts';
 import { modelOf } from '../../src/client/guns.ts';
 import { suitOf } from '../../src/client/paint.ts';
+import { outfit } from '../../src/client/outfit.ts';
+import { ITEMS, PATTERNS } from '../../src/sim/items.ts';
 import { COUNT, J } from '../../src/client/motion.ts';
 import { strideOf } from '../../src/client/gait.ts';
 
@@ -204,7 +207,8 @@ if (ONLY !== 'men') process.exit(0);
 
 // --- Soldiers ----------------------------------------------------------------------------------------
 interface Clip { at: number; n: number; hip: number[] }
-const men = new Pack(), GUNS = ['spearhead', 'corker'], BONES = COUNT + 1, rows: Float32Array[] = [], table: Record<string, Clip>[] = [];
+/** All weapons in the order of the list, then the shapes that skins give to the melee weapon. */
+const men = new Pack(), SHAPES = ['knife', 'axe', 'talon'], GUNS = WEAPONS.map((q) => q.id), BONES = COUNT + 1, rows: Float32Array[] = [], table: Record<string, Clip>[] = [];
 const cloth = new Set(['cloth', 'cordura', 'knit', 'leather', 'steel', 'polymer']);
 /** How much brighter a neutral picture is shown, in tenths. */
 const lift = (layer: number, painted: boolean) => { const n = (S.names as string[])[layer]; return cloth.has(n) ? 26 : painted && /^arms/.test(n) ? 90 : 10; };
@@ -215,18 +219,28 @@ function body(role: Role, look: [number, number, number, number], lod: number) {
   for (let i = 0; i < n; i++) { const o = [0, 1, 2, 3].map((k) => [jo[i * 4 + k], sh[i * 4 + k]]).sort((a, b) => b[1] - a[1]), all = o[0][1] + o[1][1] || 1, w = Math.round((o[0][1] / all) * 255); m.bones.push(o[0][0], o[1][0], w, 255 - w); m.b[i * 4 + 1] = lift(m.b[i * 4], false); }
   return m;
 }
+/** Arms alone, for the view through the player's own eyes. */
+function arms(role: Role, look: [number, number, number, number]) {
+  const m = body(role, look, 1), on = new Set<number>([J.LeftArm, J.LeftForeArm, J.LeftHand, J.RightArm, J.RightForeArm, J.RightHand]), of = (v: number) => [0, 1].reduce((n, k) => n + (on.has(m.bones[v * 4 + k]) ? m.bones[v * 4 + 2 + k] : 0), 0), ix = m.ix; m.ix = [];
+  for (let i = 0; i < ix.length; i += 3) if (Math.min(of(ix[i]), of(ix[i + 1]), of(ix[i + 2])) > 140) m.ix.push(ix[i], ix[i + 1], ix[i + 2]);
+  // Corners that nothing uses any more can go
+  const to = new Map<number, number>(), q = new Mesh(); for (const v of m.ix) { let n = to.get(v); if (n === undefined) { to.set(v, (n = to.size)); q.pos.push(...m.pos.slice(v * 3, v * 3 + 3)); q.nor.push(...m.nor.slice(v * 3, v * 3 + 3)); q.uv.push(...m.uv.slice(v * 2, v * 2 + 2)); for (const k of ['a', 'b', 'bones'] as const) q[k].push(...m[k].slice(v * 4, v * 4 + 4)); } q.ix.push(n); }
+  return q;
+}
 function gun(id: string, far: boolean) {
-  const m = new Mesh(), paint = new THREE.Color(PAINT[id]?.[0] ?? '#ffffff'), trim = new THREE.Color(PAINT[id]?.[1] ?? '#ffffff');
+  const m = new Mesh();
   const parts = gunParts(id, far); for (const g of parts) m.add(g, new THREE.Matrix4().makeScale(1.06, 1.06, 1.06));
-  for (let i = 0; i < m.pos.length / 3; i++) { const o = i * 4, p = m.b[o + 2], on = p > 0 && !!PAINT[id], c = p > 1 ? trim : paint; if (on) for (const [k, v] of [c.r, c.g, c.b].entries()) m.a[o + k] = Math.min(255, Math.max(1, Math.round(m.a[o + k] * v))); m.b[o + 1] = lift(m.b[o], on); m.b[o + 2] = 0; m.bones.push(COUNT, COUNT, 255, 0); }
+  // Painted corners stay marked, because skins dye them
+  for (let i = 0; i < m.pos.length / 3; i++) { const o = i * 4; m.b[o + 1] = lift(m.b[o], m.b[o + 2] > 0); m.bones.push(COUNT, COUNT, 255, 0); }
   return m;
 }
 /** The pieces of a weapon with its magazine in place. */
 function gunParts(id: string, far: boolean) {
-  const v = new FighterView(RAIDER, [0, 7, 6, 0], new THREE.MeshBasicMaterial(), []), w = WEAPONS.findIndex((q) => q.id === id); v.update({ x: 0, y: 0, z: 0, yaw: 0, pitch: 0, alive: true, ground: true, gold: false, weapon: w, even: true }, 0.016);
-  const g = (v as unknown as { gun: { far: boolean; mesh: THREE.Group } }).gun; g.far = far; const out: THREE.BufferGeometry[] = far ? [] : [modelOf(id)]; g.mesh.traverse((o) => { const q = o as THREE.Mesh; if (q.isMesh && q.visible && q.geometry.index!.count && (far || q !== g.mesh.children[0])) out.push(q.geometry); }); return out;
+  const v = new FighterView(RAIDER, [0, 7, 6, 0], new THREE.MeshBasicMaterial(), []), shape = SHAPES.includes(id), w = WEAPONS.findIndex((q) => q.id === (shape ? 'wrench' : id)); if (shape) (v as unknown as { gear: number[] }).gear[3 + w] = ITEMS.findIndex((q) => q.shape === id) + 1; v.update({ x: 0, y: 0, z: 0, yaw: 0, pitch: 0, alive: true, ground: true, gold: false, weapon: w, even: true }, 0.016);
+  const g = (v as unknown as { gun: { far: boolean; mesh: THREE.Group } }).gun; g.far = far; const out: THREE.BufferGeometry[] = far ? [] : [modelOf(id === 'blade' ? 'machete' : id)]; g.mesh.traverse((o) => { const q = o as THREE.Mesh; if (q.isMesh && q.visible && q.geometry.index!.count && (far || q !== g.mesh.children[0])) out.push(q.geometry); }); return out;
 }
 
+const def = (id: string) => DEFS[id === 'blade' ? 'machete' : id], dyes = (id: string) => PAINT[id === 'blade' ? 'machete' : id] ?? null;
 const DIRS = 8, inv = (role: Role) => bonesOf(role).map((p) => new THREE.Matrix4().makeTranslation(-p[0], -p[1], -p[2]));
 /** Plays one movement on a figure and writes down where all its joints are. */
 function record(weapon: number, n: number, dt: number, o: { v?: [number, number]; warm?: number; pose?: Record<string, unknown>; before?: (v: FighterView) => void; each?: (k: number) => Record<string, unknown> }) {
@@ -253,20 +267,37 @@ GUNS.forEach((id) => {
   const s = strideOf(6.75) / 6.75; t.sprint = record(w, 25, s / 24, { v: [0, -6.75], pose: { sprint: true }, warm: Math.ceil(2 / s) * s });
   t.air = record(w, 2, 0.02, { v: [0, -4], pose: { ground: false }, warm: 1 }); t.slide = record(w, 2, 0.01, { v: [0, -8], pose: { slide: true }, warm: 0.45 });
   t.vault = record(w, 16, 0.6 / 15, { v: [0, -3.4], warm: 0.02, pose: {}, each: () => ({ vault: true, ground: false, rail: [0, 1.05, -1.2] }) });
-  t.load = record(w, 41, WEAPONS[w].reload / 40, { pose: { reloading: true, ammo: 0 }, warm: 0.02 });
+  if (WEAPONS[w].kind === 'melee') t.swing = record(w, 21, 0.5 / 20, { before: (v) => v.recoil() }); else t.load = record(w, 41, WEAPONS[w].reload / 40, { pose: { reloading: true, ammo: 0 }, warm: 0.02 });
   for (const [k, [head, way]] of [[false, Math.PI], [false, 0], [true, Math.PI]].entries()) t[`fall${k}`] = record(w, 31, 1.5 / 30, { before: (v) => v.flinch(head as boolean, way as number), each: () => ({ alive: false }) });
   table.push(t);
 });
-const half = new Uint16Array(rows.length * BONES * 12); rows.forEach((r, n) => { for (let i = 0; i < r.length; i++) half[n * BONES * 12 + i] = THREE.DataUtils.toHalfFloat(r[i]); });
-console.log('rows of joints', rows.length);
+// Rows lie side by side in columns, because no picture may be higher than this. One weapon never spans two columns.
+const HOLD = 3, EACH = rows.length / GUNS.length, TALL = Math.ceil(EACH + 21) * HOLD, starts = table.map((t) => t.idle.at), COLS = Math.ceil(GUNS.length / HOLD);
+table.forEach((t, k) => { const to = Math.floor(k / HOLD) * TALL + (k % HOLD) * Math.ceil(EACH + 21); for (const c of Object.values(t)) c.at += to - starts[k]; });
+const LINE = BONES * 12, half = new Uint16Array(COLS * TALL * LINE);
+starts.forEach((from, k) => { for (let n = from; n < (starts[k + 1] ?? rows.length); n++) { const y = table[k].idle.at - Math.floor(k / HOLD) * TALL + n - from; if (y >= TALL) throw new Error('column'); for (let i = 0; i < LINE; i++) half[(y * COLS + Math.floor(k / HOLD)) * LINE + i] = THREE.DataUtils.toHalfFloat(rows[n][i]); } });
+console.log('rows of joints', rows.length, 'in', COLS, 'columns of', TALL);
+/** Things without joints. Neutral pictures are shown brighter, as on people. */
+const thing = (id: string) => { const m = new Mesh(); m.add(modelOf(id, true)); for (let i = 0; i < m.b.length; i += 4) { const k = lift(m.b[i], false) / 10; for (let q = 0; q < 3; q++) m.a[i + q] = Math.min(255, Math.round(m.a[i + q] * k)); } return m.save(men); };
+/** What the classes for points wear. It hangs on the upper joint of the back. */
+const outfits = CLASSES.map((_, k) => {
+  const q = outfit(k); if (!q) return null; const m = new Mesh(), g = q.geometry, p = g.getAttribute('position'), n = g.getAttribute('normal'), c = g.getAttribute('color'), at = bonesOf(WARDEN)[J.Spine2], ix = g.index!;
+  for (let i = 0; i < p.count; i++) { m.pos.push(p.getX(i) + at[0], p.getY(i) + at[1], p.getZ(i) + at[2]); m.nor.push(n.getX(i), n.getY(i), n.getZ(i)); m.uv.push(0, 0); m.a.push(...[c.getX(i), c.getY(i), c.getZ(i)].map((v) => Math.round(v * 100)), 255); m.b.push(0, 10, 0, 0); m.bones.push(J.Spine2, J.Spine2, 255, 0); }
+  for (let i = 0; i < ix.count; i += 3) m.ix.push(ix.getX(i), ix.getX(i + 2), ix.getX(i + 1)); return m.save(men);
+});
 // Two soldiers a side, so that a squad does not look like one person eight times
 const LOOKS: [Role, [number, number, number, number]][] = [[RAIDER, [1, 0, 0, 0]], [RAIDER, [3, 4, 1, 0]], [WARDEN, [0, 0, 0, 0]], [WARDEN, [2, 2, 5, 0]]]; void LOOK;
 Object.assign(men.head, {
-  bones: BONES, spine: J.Spine2, rows: rows.length, poses: men.put(half), clips: table, dirs: DIRS, reach: { run: strideOf(5.4), back: strideOf(5.4, true), sprint: strideOf(6.75), creep: 1.45 },
+  bones: BONES, spine: J.Spine2, columns: COLS, rows: TALL, poses: men.put(half), clips: table, dirs: DIRS, reach: { run: strideOf(5.4), back: strideOf(5.4, true), sprint: strideOf(6.75), creep: 1.45 },
   men: LOOKS.map(([r, l]) => ({ role: r, lods: [1, 2].map((k) => { const m = body(r, l, k); console.log('soldier', r, k, m.tris); return m.save(men); }) })),
-  guns: GUNS.map((id) => ({ id, num: WEAPONS.findIndex((q) => q.id === id), muzzle: DEFS[id].muzzle, lods: [false, true].map((far) => { const m = gun(id, far); console.log(id, far, m.tris); return m.save(men); }) })),
+  outfits, things: Object.fromEntries(['nade0', 'nade1', 'nade2', 'nade3', 'supply', 'sentrylegs', 'sentryhead', 'sentryguns', 'medkit', 'sentrybox', 'tablet', 'case'].map((n) => [n, thing(n)])), items: ITEMS, patterns: PATTERNS,
+  guns: [...GUNS, ...SHAPES].map((id) => ({ id, dye: dyes(id), melee: !!def(id).melee, muzzle: def(id).muzzle, bore: def(id).bore, sight: def(id).sight, shell: def(id).shell, port: def(id).port, lods: [false, true].map((far) => { const m = gun(id, far); console.log(id, far, m.tris); return m.save(men); }) })),
+  arms: [LOOKS[0], LOOKS[2]].map(([r, l]) => { const m = arms(r, l); console.log('arms', m.tris); return m.save(men); }),
   suits: [RAIDER, WARDEN].map((r) => { const s = suitOf(undefined, r, ''); return [s.a, s.b, s.c, s.d]; }),
   weapons: WEAPONS, classes: CLASSES, skills: SKILLS, nades: NADES, basic: BASIC,
 });
+// The Ukrainian text of the browser game, and what the menus need to know about the maps before one is loaded
+writeFileSync(resolve(OUT, 'uk.json'), JSON.stringify(UK));
+writeFileSync(resolve(OUT, 'maps.json'), JSON.stringify(MAPS.map((m) => ({ id: m.id, name: m.name, w: m.w, h: m.h, points: m.points.length }))));
 men.save('men.bin'); writeFileSync(resolve(OUT, 'surfaces.json'), JSON.stringify(S.names)); console.log('surfaces', (S.names as string[]).length, (S.names as string[]).join(' '));
 process.exit(0);

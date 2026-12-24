@@ -12,6 +12,8 @@ class Gun:
 	var num := 0
 	var id := ""
 	var name := ""
+	var blurb := ""
+	var about := ""
 	var kind := 0
 	var dmg := 0.0
 	var rate := 0.0
@@ -43,6 +45,8 @@ class Gun:
 		num = n
 		id = w.id
 		name = w.name
+		blurb = w.blurb
+		about = w.get("about", "")
 		kind = ["ray", "lob", "honk", "melee"].find(w.kind)
 		reach = w.range
 		mag = int(w.mag)
@@ -62,6 +66,8 @@ class Kind:
 	var num := 0
 	var id := ""
 	var name := ""
+	var blurb := ""
+	var flaw := ""
 	var arms: PackedInt32Array
 	var second := -1
 	var kin := 0
@@ -80,6 +86,8 @@ class Kind:
 		num = n
 		id = c.id
 		name = c.name
+		blurb = c.blurb
+		flaw = c.flaw
 		arms = PackedInt32Array(c.arms)
 		second = int(c.p)
 		kin = int(c.kin)
@@ -95,6 +103,7 @@ class Skill:
 	var num := 0
 	var id := ""
 	var name := ""
+	var blurb := ""
 	var cool := 0.0
 	var time := 0.0
 	## Seconds between two dashes, when the skill is one.
@@ -105,6 +114,7 @@ class Skill:
 class Nade:
 	var id := ""
 	var name := ""
+	var blurb := ""
 	var speed := 0.0
 	var fuse := 0.0
 	var splat := false
@@ -128,6 +138,7 @@ func _init(d: Dictionary) -> void:
 		q.num = skills.size()
 		q.id = s.id
 		q.name = s.name
+		q.blurb = s.blurb
 		q.cool = s.cool
 		q.time = s.time
 		q.dash = s.id in ["dash", "blitz"]
@@ -139,6 +150,7 @@ func _init(d: Dictionary) -> void:
 		var q := Nade.new()
 		q.id = n.id
 		q.name = n.name
+		q.blurb = n.blurb
 		q.speed = n.speed
 		q.fuse = n.fuse
 		q.splat = n.get("splat", false)

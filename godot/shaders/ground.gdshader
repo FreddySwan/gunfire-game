@@ -14,7 +14,7 @@ varying vec3 at;
 void vertex() { at = (MODEL_MATRIX * vec4(VERTEX, 1.)).xyz; }
 
 void fragment() {
-	vec4 here = texture(shade_map, at.xz / WIDE);
+	vec4 here = texture(shade_map, at.xz / map_size);
 	float n0 = texture(noise_map, (at.xz * .21 + 3.7) / 32.).r, n1 = texture(noise_map, at.xz * 1.3 / 32.).g;
 	vec3 a = seen(texture(pictures, vec3(at.xz / base.y, base.x)).rgb) * base.z;
 	vec3 b = seen(texture(pictures, vec3(at.xz / dirt.y, dirt.x)).rgb) * dirt.z;

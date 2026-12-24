@@ -6,11 +6,13 @@ const LOOK := 0.0058
 
 var move := Vector2.ZERO
 var look := Vector2.ZERO
-var down := {fire = false, jump = false, reload = false, frag = false, skill = false, slide = false, crouch = false}
+var down := {fire = false, jump = false, reload = false, nade = false, skill = false, slide = false, crouch = false, board = false}
 var zoom := false
-## Asked for once, taken by the next step.
-var swap := false
+## Asked for once, taken by the next step: a weapon from 1 to 3, or 4 for the next one.
+var slot := 0
 var toss := false
+## The grenade that is thrown next.
+var kind := 0
 var touch := OS.has_feature("mobile") or OS.has_feature("web_ios") or OS.has_feature("web_android") or DisplayServer.is_touchscreen_available()
 var active := true
 ## Where the stick was put down and where the thumb is now.
@@ -19,6 +21,10 @@ var knob := Vector2.ZERO
 var stick_on := false
 ## Middle and radius of every button, in the units of the screen.
 var buttons := {}
+## Buttons that make no sense right now, such as aiming with a knife.
+var hidden := {}
+## Weapons and grenades in the middle: rectangle and name. The panel that draws them fills this in.
+var chips: Array = []
 signal pressed(name: String)
 
 var _stick_id := -1
@@ -27,16 +33,17 @@ var _held := {}
 
 
 func _ready() -> void:
-	get_viewport().size_changed.connect(_place)
-	_place()
+	get_viewport().size_changed.connect(place)
+	place()
 
 
-func _place() -> void:
+func place() -> void:
 	var s := get_viewport().get_visible_rect().size
+	var x := s.x - Ui.inset(get_viewport())
 	buttons = {
-		fire = [Vector2(s.x - 218, s.y - 190), 68.0], jump = [Vector2(s.x - 74, s.y - 88), 46.0], zoom = [Vector2(s.x - 74, s.y - 204), 42.0], slide = [Vector2(s.x - 86, s.y - 314), 42.0],
-		reload = [Vector2(s.x - 338, s.y - 88), 42.0], swap = [Vector2(s.x - 356, s.y - 200), 42.0], skill = [Vector2(s.x - 304, s.y - 304), 44.0], frag = [Vector2(s.x - 196, s.y - 330), 42.0],
-		menu = [Vector2(s.x - 48, 44), 34.0],
+		fire = [Vector2(x - 208, s.y - 180), 66.0], jump = [Vector2(x - 72, s.y - 86), 46.0], zoom = [Vector2(x - 72, s.y - 198), 42.0], slide = [Vector2(x - 80, s.y - 302), 42.0],
+		reload = [Vector2(x - 316, s.y - 74), 38.0], swap = [Vector2(x - 330, s.y - 176), 42.0], skill = [Vector2(x - 294, s.y - 278), 44.0], nade = [Vector2(x - 184, s.y - 316), 42.0],
+		menu = [Vector2(x - 46, 44), 32.0], view = [Vector2(x - 118, 44), 32.0], board = [Vector2(x - 190, 44), 32.0],
 	}
 
 
@@ -52,7 +59,7 @@ func clear() -> void:
 	look = Vector2.ZERO
 	zoom = false
 	toss = false
-	swap = false
+	slot = 0
 	stick_on = false
 	_stick_id = -1
 	_looks.clear()
@@ -62,21 +69,30 @@ func clear() -> void:
 func _button(at: Vector2) -> String:
 	for name: String in buttons:
 		var b: Array = buttons[name]
-		if at.distance_to(b[0]) < b[1] * 1.12:
+		if not hidden.get(name, false) and at.distance_to(b[0]) < b[1] * 1.12:
 			return name
+	for q: Array in chips:
+		if q[0].has_point(at):
+			return q[1]
 	return ""
 
 
 func _press(name: String, id: int) -> void:
+	if name.begins_with("slot"):
+		slot = int(name.right(1)) + 1
+		return
+	if name.begins_with("kind"):
+		kind = int(name.right(1))
+		return
 	match name:
-		"menu":
-			pressed.emit("menu")
+		"menu", "view":
+			pressed.emit(name)
 			return
 		"zoom":
 			zoom = not zoom
 			return
 		"swap":
-			swap = true
+			slot = 4
 			return
 		"slide":
 			# One button for both: a slide while running, otherwise down and up again
@@ -90,14 +106,14 @@ func _press(name: String, id: int) -> void:
 			down.crouch = false
 	down[name] = true
 	_held[id] = name
-	if name == "fire" or name == "frag":
+	if name == "fire" or name == "nade":
 		_looks[id] = true
 
 
 func _release(id: int) -> void:
 	if _held.has(id):
 		var name: String = _held[id]
-		if name == "frag":
+		if name == "nade":
 			toss = true
 		down[name] = false
 		_held.erase(id)
@@ -146,31 +162,47 @@ func _unhandled_input(e: InputEvent) -> void:
 		elif e.button_index == MOUSE_BUTTON_RIGHT:
 			zoom = e.pressed
 		elif e.pressed and e.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
-			swap = true
+			slot = 4
 	elif e is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		look += e.relative * 0.0024
 	elif e is InputEventKey and not e.echo:
-		if e.pressed and e.keycode == KEY_ESCAPE:
-			pressed.emit("menu")
-			return
-		touch = false
-		match e.physical_keycode:
-			KEY_SPACE:
-				down.jump = e.pressed
-			KEY_R:
-				down.reload = e.pressed
-			KEY_F:
-				down.skill = e.pressed
-			KEY_C:
-				down.slide = e.pressed
-				down.crouch = e.pressed
-			KEY_G:
-				if down.frag and not e.pressed:
-					toss = true
-				down.frag = e.pressed
-			KEY_X:
-				swap = swap or e.pressed
-		var walk := Input.get_axis("ui_left", "ui_right")
-		walk = clampf(walk + int(Input.is_physical_key_pressed(KEY_D)) - int(Input.is_physical_key_pressed(KEY_A)), -1.0, 1.0)
-		var go := clampf(int(Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP)) - int(Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN)), -1.0, 1.0)
-		move = Vector2(walk, go).limit_length(1.0) * (0.45 if Input.is_physical_key_pressed(KEY_SHIFT) else 1.0)
+		_key(e)
+
+
+func _key(e: InputEventKey) -> void:
+	if e.pressed and e.keycode == KEY_ESCAPE:
+		pressed.emit("menu")
+		return
+	touch = false
+	match e.physical_keycode:
+		KEY_SPACE:
+			down.jump = e.pressed
+		KEY_R:
+			down.reload = e.pressed
+		KEY_F:
+			down.skill = e.pressed
+		KEY_C, KEY_CTRL:
+			down.slide = e.pressed
+			down.crouch = e.pressed
+		KEY_G:
+			if down.nade and not e.pressed:
+				toss = true
+			down.nade = e.pressed
+		KEY_TAB:
+			down.board = e.pressed
+		KEY_V:
+			if e.pressed:
+				pressed.emit("view")
+		KEY_X:
+			if e.pressed:
+				slot = 4
+		KEY_1, KEY_2, KEY_3:
+			if e.pressed:
+				slot = e.physical_keycode - KEY_1 + 1
+		KEY_4, KEY_5, KEY_6, KEY_7:
+			if e.pressed:
+				kind = e.physical_keycode - KEY_4
+	var held := func(a: Key, b: Key) -> int: return int(Input.is_physical_key_pressed(a) or Input.is_physical_key_pressed(b))
+	move = Vector2(held.call(KEY_D, KEY_RIGHT) - held.call(KEY_A, KEY_LEFT), held.call(KEY_W, KEY_UP) - held.call(KEY_S, KEY_DOWN)).limit_length(1.0)
+	if Input.is_physical_key_pressed(KEY_SHIFT):
+		move *= 0.45

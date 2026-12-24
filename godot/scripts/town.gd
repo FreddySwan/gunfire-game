@@ -31,6 +31,10 @@ var _cloths: Array[ShaderMaterial] = []
 var _cloth_nodes: Array[Node3D] = []
 var _flags: Array[Node3D] = []
 var _up: PackedFloat32Array
+## For every prop that can break: the shapes that hold it, where its corners start in them, and the corners.
+var _cuts := {}
+var _rubble: Array = []
+var _heaps := {}
 
 const COLORS: Array[Color] = [Color("e6e1d0"), Color("c8622a"), Color("3f7fb4")]
 
@@ -42,6 +46,7 @@ func _init(p: Pack, v: Valley) -> void:
 	_light(p, d)
 	surface = _material("surface")
 	surface.set_shader_parameter("pictures", pictures)
+	surface.set_shader_parameter("snow", d.snow)
 
 	_row = d.row
 	_eyes = d.eyes
@@ -53,8 +58,10 @@ func _init(p: Pack, v: Valley) -> void:
 	for q in d.squares:
 		var b: Variant = q.box
 		_box.append(AABB() if b == null else AABB(Vector3(b[0], b[1], b[2]), Vector3(b[3] - b[0], b[4] - b[1], b[5] - b[2])))
+		var shapes := {}
 		for part in ["walls", "near", "far"]:
 			var m := p.mesh(q[part])
+			shapes[part] = m
 			var node := RID()
 			if m:
 				node = RenderingServer.instance_create()
@@ -64,6 +71,16 @@ func _init(p: Pack, v: Valley) -> void:
 				_keep.append(m)
 			_parts.append(node)
 			_tris.append(int(q[part].t) if m else 0)
+		for cut: Array in q.cuts:
+			var all := []
+			for k in 2:
+				var m: ArrayMesh = shapes[["near", "far"][k]]
+				if m and cut[2 + k * 2]:
+					var at: Array = q[["near", "far"][k]].ix
+					all.append([m, int(cut[1 + k * 2]), p.ints([at[0] + cut[1 + k * 2] * 4, cut[2 + k * 2] * 4]), m.surface_get_array_len(0) <= 65536])
+			_cuts[int(cut[0])] = all
+	for q in d.rubble:
+		_rubble.append(p.mesh(q))
 
 	var ground := _material("ground")
 	ground.set_shader_parameter("pictures", pictures)
@@ -75,9 +92,12 @@ func _init(p: Pack, v: Valley) -> void:
 	_add(p.plain(d.earth), ground)
 	_add(p.mesh(d.outside), surface)
 	_add(p.mesh(d.rim), surface)
+	var ice := p.mesh(d.ice)
+	if ice:
+		_add(ice, surface)
 
 	var sky := _material("sky")
-	sky.set_shader_parameter("picture", load("res://baked/sky.webp"))
+	sky.set_shader_parameter("picture", load("res://baked/sky_%s.webp" % d.photo))
 	sky.set_shader_parameter("turn", d.sun.turn)
 	sky.set_shader_parameter("power", d.sun.sky)
 	sky.render_priority = 100
@@ -133,7 +153,15 @@ func _light(p: Pack, d: Dictionary) -> void:
 	var c: Array = d.sun.color
 	var to: Array = d.sun.dir
 	_keep.append(shade)
+	RenderingServer.global_shader_parameter_set("map_size", Vector2(d.w, d.h) * Valley.CELL)
+	RenderingServer.global_shader_parameter_set("haze_range", Vector2(d.haze[0], d.haze[1] - d.haze[0]))
 	RenderingServer.global_shader_parameter_set("shade_map", shade)
+	# The numbers in the shader were matched to the first map
+	var skies: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://baked/skies.json"))
+	var sky: Array = skies[d.photo]
+	var first: Array = skies.fair
+	var strong := float(d.sun.sky) / 0.66
+	RenderingServer.global_shader_parameter_set("sky_light", Vector4(clampf(sky[0] / first[0] * strong, 0.9, 1.9), clampf(sky[1] / first[1] * strong, 0.9, 1.7), clampf(sky[2] / first[2] * strong, 0.85, 1.6), 1.9 if d.snow else 1.2))
 	RenderingServer.global_shader_parameter_set("sun_dir", Vector3(to[0], to[1], to[2]))
 	RenderingServer.global_shader_parameter_set("sun_light", Vector3(c[0], c[1], c[2]) * float(d.sun.power) * 0.8 / PI)
 	RenderingServer.global_shader_parameter_set("haze_color", Vector3(d.sun.fog[0], d.sun.fog[1], d.sun.fog[2]))
@@ -219,6 +247,38 @@ func flags(owners: PackedInt32Array, leans: PackedFloat32Array, fought: PackedBy
 func boxes(left: PackedFloat32Array) -> void:
 	for k in _boxes.size():
 		_boxes[k].visible = left[k] <= 0.0
+
+
+## Takes a prop out of the squares, and leaves broken pieces where it stood.
+func break_prop(n: int, gone: bool) -> void:
+	for q: Array in _cuts.get(n, []):
+		var ix: PackedInt32Array = q[2]
+		if gone:
+			ix = PackedInt32Array()
+			ix.resize(q[2].size())
+		var raw := PackedByteArray()
+		if q[3]:
+			raw.resize(ix.size() * 2)
+			for k in ix.size():
+				raw.encode_u16(k * 2, ix[k])
+		else:
+			raw = ix.to_byte_array()
+		RenderingServer.mesh_surface_update_index_region(q[0].get_rid(), 0, q[1] * (2 if q[3] else 4), raw)
+	if gone and not _heaps.has(n):
+		var p: Valley.Prop = valley.props[n]
+		var m := _add(_rubble[1 if p.what == "barrel" else 0], surface)
+		m.position = Vector3(p.x, p.base, p.z)
+		m.rotation.y = n * 1.7
+		m.visibility_range_end = 45.0
+		_heaps[n] = m
+	elif not gone and _heaps.has(n):
+		_heaps[n].queue_free()
+		_heaps.erase(n)
+
+
+func mend_all() -> void:
+	for n: int in _heaps.keys():
+		break_prop(n, false)
 
 
 ## Which square of the map a place belongs to.

@@ -1,18 +1,21 @@
 class_name Hud extends Control
-## Everything flat: score, map, health, weapons, buttons, names, crosshair. This part is drawn every frame, the panels below it a few times a second.
+## Everything flat during a fight: score, map, health, weapons, buttons, names, crosshair. This part is drawn every frame,
+## the panels below it a few times a second.
 
-const INK := Color(0.078, 0.094, 0.066, 0.72)
-const PAPER := Color("f2ecd9")
-const AMBER := Color("e9a92c")
-const GREEN := Color("8fd45a")
-const SIDES: Array[Color] = [Color("d0682f"), Color("4d8fc6")]
-const LETTERS := "ABCDE"
+const INK := Ui.INK
+const PAPER := Ui.PAPER
+const AMBER := Ui.AMBER
+const GREEN := Ui.GREEN
+const RED := Ui.RED
+const SIDES := Ui.SIDES
+const L := HORIZONTAL_ALIGNMENT_LEFT
+const R := HORIZONTAL_ALIGNMENT_RIGHT
+const C := HORIZONTAL_ALIGNMENT_CENTER
+const NADES: Array[Color] = [Color("a8b86a"), Color("d5d8d6"), Color("fff0b0"), Color("ff8a3c")]
 
 var game: Game
 var rubik: FontFile
 var russo: FontFile
-## White, a disc and two rings in one picture. Shapes that share a picture are drawn with one call.
-var _shapes: ImageTexture
 var _words: Array = []
 var _panels := Control.new()
 var _wait := 0.0
@@ -23,6 +26,8 @@ var _sub := ""
 var _banner_t := 0.0
 var _toast := ""
 var _toast_t := 0.0
+var _gain := 0
+var _gain_t := 0.0
 var _mark_t := 0.0
 var _mark_head := false
 var _mark_ko := false
@@ -30,21 +35,15 @@ var _hurt := 0.0
 var _from: Array = []
 var _numbers: Array = []
 var _gap := 10.0
-## Places to come back to, as they lie on the screen: rectangle and point.
-var places: Array = []
+var _hp := 100.0
+var _edge := 0.0
 
 
 func _init(g: Game) -> void:
 	game = g
-	rubik = _font("rubik")
-	russo = _font("russo")
+	rubik = Ui.rubik
+	russo = Ui.russo
 	_panels.draw.connect(_draw_panels)
-
-
-static func _font(name: String) -> FontFile:
-	var f: FontFile = load("res://baked/%s_latin.woff2" % name)
-	f.fallbacks = [load("res://baked/%s_cyrillic.woff2" % name)]
-	return f
 
 
 func _ready() -> void:
@@ -54,30 +53,41 @@ func _ready() -> void:
 	_panels.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_panels.show_behind_parent = true
 	add_child(_panels)
-	var v := game.valley
+	_map = plan(game.valley)
+
+
+## The map from above, one point for each square.
+static func plan(v: Valley) -> ImageTexture:
 	var i := Image.create_empty(v.w, v.h, false, Image.FORMAT_RGB8)
 	for c in v.w * v.h:
 		var top := v.heights[c]
 		var floor_y := v.floors[c]
 		var col := Color("a99d7c") if floor_y < 0.1 else Color("bdb08c")
+		if v.kinds[c] == 1 and top == floor_y:
+			col = Color("8fc4d6")
 		if top == Valley.WALL:
 			col = Color("474d49")
 		elif top != floor_y:
 			col = Color("6d6a50")
 		i.set_pixel(c % v.w, c / v.w, col)
-	_map = ImageTexture.create_from_image(i)
-	_shapes = _shape_sheet()
+	return ImageTexture.create_from_image(i)
 
 
 func banner(text: String, sub := "", time := 1.8) -> void:
 	_banner = text
 	_sub = sub
-	_banner_t = time
+	_banner_t = time if text else 0.0
 
 
 func toast(text: String) -> void:
 	_toast = text
-	_toast_t = 2.2
+	_toast_t = 2.4
+
+
+## Points for something the player did.
+func gain(n: int) -> void:
+	_gain = _gain + n if _gain_t > 0.0 else n
+	_gain_t = 1.6
 
 
 func feed(by: Fighter, to: Fighter, w: int, head: bool) -> void:
@@ -92,8 +102,8 @@ func mark(head: bool, ko: bool) -> void:
 	_mark_ko = ko
 
 
-func number(at: Vector3, d: float, head: bool) -> void:
-	_numbers.append([at, str(roundi(d)), head, 0.8])
+func number(at: Vector3, d: float, color := PAPER, big := false) -> void:
+	_numbers.append([at, str(roundi(d)), color, big, 0.8])
 	if _numbers.size() > 8:
 		_numbers.pop_front()
 
@@ -111,14 +121,18 @@ func reset() -> void:
 	_from.clear()
 	_banner_t = 0.0
 	_toast_t = 0.0
+	_gain_t = 0.0
 	_hurt = 0.0
 
 
 func update(dt: float) -> void:
 	_banner_t -= dt
 	_toast_t -= dt
+	_gain_t -= dt
 	_mark_t -= dt
 	_hurt = maxf(0.0, _hurt - dt * 1.2)
+	var hp := game.me.hp
+	_hp = hp if hp >= _hp else maxf(hp, _hp - dt * 55.0)
 	for list: Array in [_feed, _numbers, _from]:
 		for k in range(list.size() - 1, -1, -1):
 			list[k][-1] -= dt
@@ -128,24 +142,8 @@ func update(dt: float) -> void:
 	_wait -= dt
 	if _wait <= 0.0:
 		_wait = 0.1
+		_edge = Ui.inset(get_viewport())
 		_panels.queue_redraw()
-
-
-func _shape_sheet() -> ImageTexture:
-	var i := Image.create_empty(512, 128, false, Image.FORMAT_LA8)
-	for y in 128:
-		for x in 128:
-			var r := Vector2(x - 63.5, y - 63.5).length()
-			i.set_pixel(x, y, Color.WHITE)
-			i.set_pixel(x + 128, y, Color(1, 1, 1, clampf(62.0 - r, 0.0, 1.0)))
-			i.set_pixel(x + 256, y, Color(1, 1, 1, clampf(minf(62.0 - r, r - 56.0), 0.0, 1.0)))
-			i.set_pixel(x + 384, y, Color(1, 1, 1, clampf(minf(62.0 - r, r - 50.0), 0.0, 1.0)))
-	i.generate_mipmaps()
-	return ImageTexture.create_from_image(i)
-
-
-func _box(on: Control, at: Rect2, color: Color) -> void:
-	on.draw_texture_rect_region(_shapes, at, Rect2(32, 32, 64, 64), color)
 
 
 ## Words wait until all shapes are there, because changing between the two costs a call each time.
@@ -153,32 +151,37 @@ func _say(on: Control) -> void:
 	_words.sort_custom(func(a: Array, b: Array) -> bool: return a[3] * 2 + int(a[0] == russo) < b[3] * 2 + int(b[0] == russo))
 	for q: Array in _words:
 		if q[5]:
-			on.draw_string(q[0], q[1] + Vector2(0, 2), q[2], HORIZONTAL_ALIGNMENT_LEFT, -1, q[3], Color(0, 0, 0, 0.55 * q[4].a))
-		on.draw_string(q[0], q[1], q[2], HORIZONTAL_ALIGNMENT_LEFT, -1, q[3], q[4])
+			on.draw_string(q[0], q[1] + Vector2(0, 2), q[2], L, -1, q[3], Color(0, 0, 0, 0.55 * q[4].a))
+		on.draw_string(q[0], q[1], q[2], L, -1, q[3], q[4])
 	_words.clear()
 
 
-func _text(_on: Control, font: Font, at: Vector2, text: String, size: int, color: Color, side := HORIZONTAL_ALIGNMENT_LEFT, shade := true) -> void:
-	if side != HORIZONTAL_ALIGNMENT_LEFT:
-		var wide := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
-		at.x -= wide if side == HORIZONTAL_ALIGNMENT_RIGHT else wide / 2.0
+func _text(font: Font, at: Vector2, text: String, size: int, color: Color, side := L, shade := true) -> void:
+	if side != L:
+		var wide := font.get_string_size(text, L, -1, size).x
+		at.x -= wide if side == R else wide / 2.0
 	_words.append([font, at, text, size, color, shade])
 
 
-func _circle(on: Control, at: Vector2, r: float, fill: Color, edge: Color, wide := 2.5) -> void:
-	var half := Vector2(r, r) * 64.0 / 62.0
-	on.draw_texture_rect_region(_shapes, Rect2(at - half, half * 2.0), Rect2(128, 0, 128, 128), fill)
-	if edge.a > 0.0:
-		on.draw_texture_rect_region(_shapes, Rect2(at - half, half * 2.0), Rect2(384 if wide / r > 0.13 else 256, 0, 128, 128), edge)
+## Text that becomes smaller instead of leaving its place.
+func _fit(font: Font, at: Vector2, text: String, size: int, wide: float, color: Color, side := L) -> void:
+	var long := font.get_string_size(text, L, -1, size).x
+	_text(font, at, text, size if long <= wide else maxi(9, floori(size * wide / long)), color, side, false)
 
 
 ## A straight line along one side of the screen.
 func _bar(on: Control, a: Vector2, b: Vector2, wide: float, color: Color) -> void:
-	_box(on, Rect2(a.min(b), (b - a).abs()).grow_individual(0 if a.y == b.y else wide / 2, 0 if a.x == b.x else wide / 2, 0 if a.y == b.y else wide / 2, 0 if a.x == b.x else wide / 2), color)
+	Ui.box(on, Rect2(a.min(b), (b - a).abs()).grow_individual(0 if a.y == b.y else wide / 2, 0 if a.x == b.x else wide / 2, 0 if a.y == b.y else wide / 2, 0 if a.x == b.x else wide / 2), color)
 
 
-func _color(owner: int) -> Color:
+static func color_of(owner: int) -> Color:
 	return Color("6b6a5e") if owner < 0 else SIDES[owner]
+
+
+func _cause(w: int) -> String:
+	if w == Match.BY_SENTRY:
+		return tr("sentry")
+	return tr(game.rules.nades[w - Match.BY_NADE].name) if w >= Match.BY_NADE else ""
 
 
 # --- Panels, a few times a second -----------------------------------------------------------------
@@ -189,175 +192,247 @@ func _draw_panels() -> void:
 	var me := game.me
 	var s := size
 	var mid := s.x / 2.0
-	const L := HORIZONTAL_ALIGNMENT_LEFT
-	const R := HORIZONTAL_ALIGNMENT_RIGHT
-	const C := HORIZONTAL_ALIGNMENT_CENTER
+	var x0 := 14.0 + _edge
+	var x1 := s.x - 14.0 - _edge
 
-	# Score, clock and points
-	for side in 2:
-		var x := mid - 330.0 if side == 0 else mid + 124.0
-		_box(on, Rect2(x, 14, 206, 68), INK)
-		_text(on, russo, Vector2(x + 192 if side == 0 else x + 14, 50), str(m.score[side]), 34, AMBER if side == me.squad else PAPER, R if side == 0 else L)
-		_box(on, Rect2(x + 14, 62, 178, 9), Color(1, 1, 1, 0.16))
-		var full := 178.0 * m.score[side] / Match.GOAL
-		_box(on, Rect2(x + 192 - full if side == 0 else x + 14, 62, full, 9), SIDES[side])
-	_box(on, Rect2(mid - 118, 14, 236, 92), INK)
-	var left := maxi(0, ceili(m.left))
-	_text(on, russo, Vector2(mid, 48), "%d:%02d" % [left / 60, left % 60], 32, PAPER, C)
-	for k in m.flags.size():
-		var at := Vector2(mid + (k - 2) * 43.0, 80)
-		_circle(on, at, 17, _color(m.flags[k].owner), Color(1, 1, 1, 0.35), 1.5)
-		if absf(m.flags[k].lean) < 1.0 and m.flags[k].lean:
-			on.draw_arc(at, 19, -PI / 2, -PI / 2 + TAU * absf(m.flags[k].lean), 24, SIDES[0 if m.flags[k].lean < 0.0 else 1], 4.0, true)
-		_text(on, rubik, at + Vector2(0, 6), LETTERS[k], 17, PAPER, C, false)
+	_score(on, mid)
+	_plan(on, Vector2(x0, 14))
 
-	# Map around the player, north is up
-	var frame := Rect2(14, 14, 176, 176)
-	var cells := 46.0
-	var here := Vector2(game.focus.x, game.focus.z) / Valley.CELL
-	var corner := (here - Vector2(cells, cells) / 2.0).clamp(Vector2.ZERO, Vector2(game.valley.w - cells, game.valley.h - cells))
-	_box(on, frame.grow(3), INK)
-	on.draw_texture_rect_region(_map, frame, Rect2(corner, Vector2(cells, cells)))
-	var k_map := frame.size.x / cells / Valley.CELL
-	for k in m.flags.size():
-		var p: Valley.Spot = game.valley.points[k]
-		var at := (Vector2(p.x, p.z) - corner * Valley.CELL) * k_map
-		at = frame.position + at.clamp(Vector2(11, 11), frame.size - Vector2(11, 11))
-		_circle(on, at, 11, _color(m.flags[k].owner), Color(0, 0, 0, 0.4), 1.5)
-		_text(on, rubik, at + Vector2(0, 4), LETTERS[k], 12, PAPER, C, false)
-	for f in m.fighters:
-		if not f.alive or f == me or (f.squad != me.squad and not game.spotted.has(f.id)):
-			continue
-		var at := frame.position + (Vector2(f.x, f.z) - corner * Valley.CELL) * k_map
-		if frame.has_point(at):
-			_circle(on, at, 4, GREEN if f.squad == me.squad else Color("ff4a33"), Color(0, 0, 0, 0.6), 1.0)
-	var spot := frame.position + (Vector2(game.focus.x, game.focus.z) - corner * Valley.CELL) * k_map
-	var dir := Vector2(-sin(game.yaw), -cos(game.yaw))
-	var arrow := PackedVector2Array([spot + dir * 9, spot - dir * 6 + dir.orthogonal() * 6, spot - dir * 3, spot - dir * 6 - dir.orthogonal() * 6])
-	on.draw_colored_polygon(arrow, Color.WHITE)
-
-	# Frames a second, the reason for this whole trial
+	# Frames a second
 	var meter := game.meter
-	var good := meter.fps >= 40
-	_box(on, Rect2(11, 200, 182, 62), INK)
-	_text(on, russo, Vector2(22, 232), str(meter.fps), 32, GREEN if good else AMBER if meter.fps >= 30 else Color("ff6a4d"))
-	_text(on, rubik, Vector2(82, 230), "кадрів/с", 17, PAPER)
-	_text(on, rubik, Vector2(22, 253), "%.0f мс проц. · чіткість %d%%" % [meter.mine + meter.draw, roundi(meter.scale() * 100)], 12, Color(PAPER, 0.8), L, false)
+	if Prefs.rate:
+		Ui.box(on, Rect2(x0 - 3, 200, 182, 44), INK)
+		_text(russo, Vector2(x0 + 8, 231), str(meter.fps), 28, GREEN if meter.fps >= 40 else AMBER if meter.fps >= 30 else RED)
+		_text(rubik, Vector2(x0 + 56, 230), "%s · %d%%" % [tr("fps"), roundi(meter.scale() * 100)], 14, Color(PAPER, 0.85), L, false)
 
 	# Who knocked out whom
 	var y := 92.0
 	for q: Array in _feed:
-		var by: Fighter = q[0]
+		var by: Fighter = q[0] if q[0] else q[1]
 		var to: Fighter = q[1]
-		var how := "граната" if q[2] < 0 else "влучно" if q[3] else "×"
-		var a := rubik.get_string_size(by.name, L, -1, 17).x if by != to else 0.0
-		var b := rubik.get_string_size(to.name, L, -1, 17).x
-		var h := rubik.get_string_size(how, L, -1, 14).x
-		var wide := a + b + h + 44.0
-		_box(on, Rect2(s.x - 14 - wide, y, wide, 30), INK if by != me else Color(0.35, 0.25, 0.05, 0.8))
-		_text(on, rubik, Vector2(s.x - 24, y + 21), to.name, 17, SIDES[to.squad].lightened(0.35), R, false)
-		_text(on, rubik, Vector2(s.x - 36 - b, y + 20), how, 14, AMBER, R, false)
+		var how := _cause(q[2])
+		var a := rubik.get_string_size(by.name, L, -1, 16).x if by != to else 0.0
+		var b := rubik.get_string_size(to.name, L, -1, 16).x
+		var h := 62.0 if how == "" else rubik.get_string_size(how, L, -1, 14).x
+		var skull := 22.0 if q[3] else 0.0
+		var wide := a + b + h + skull + 40.0
+		Ui.box(on, Rect2(x1 - wide, y, wide, 30), INK if by != me else Color(0.35, 0.25, 0.05, 0.85))
+		_text(rubik, Vector2(x1 - 10, y + 21), to.name, 16, SIDES[to.squad].lightened(0.35), R, false)
+		if q[3]:
+			Ui.sign(on, "head", Vector2(x1 - 30 - b, y + 15), 18, RED)
+		if how:
+			_text(rubik, Vector2(x1 - 20 - b - skull, y + 20), how, 14, AMBER, R, false)
+		else:
+			Ui.gun(on, q[2], Rect2(x1 - 20 - b - skull - h, y + 2, h, 26))
 		if by != to:
-			_text(on, rubik, Vector2(s.x - 14 - wide + 10, y + 21), by.name, 17, SIDES[by.squad].lightened(0.35), L, false)
+			_text(rubik, Vector2(x1 - wide + 10, y + 21), by.name, 16, SIDES[by.squad].lightened(0.35), L, false)
 		y += 35.0
 
+	game.controls.chips.clear()
 	if me.alive:
-		# Health
-		_box(on, Rect2(14, s.y - 74, 300, 58), INK)
-		var low := me.hp < 35.0
-		_text(on, russo, Vector2(28, s.y - 32), str(ceili(me.hp)), 38, Color("ff6a4d") if low else PAPER)
-		for k in 10:
-			_box(on, Rect2(124 + k * 18, s.y - 57, 15, 24), (Color("ff6a4d") if low else GREEN) if me.hp > k * 10.0 else Color(1, 1, 1, 0.13))
-		_box(on, Rect2(14, s.y - 108, 124, 28), INK)
-		_text(on, rubik, Vector2(26, s.y - 88), "Штурмовик", 16, PAPER, L, false)
-		if me.safe > 0.0:
-			_box(on, Rect2(144, s.y - 108, 136, 28), INK)
-			_text(on, rubik, Vector2(154, s.y - 88), "Під захистом", 16, Color("8fd0ff"), L, false)
-		# Weapon
-		var g := m.gun(me)
-		_box(on, Rect2(mid - 104, s.y - 98, 208, 82), INK)
-		_text(on, rubik, Vector2(mid + 92, s.y - 76), "Вістря" if me.slot == 0 else "Гадюка", 16, PAPER, R, false)
-		_text(on, russo, Vector2(mid + 14, s.y - 40), str(me.ammo[me.slot]), 36, PAPER if me.ammo[me.slot] > g.mag * 0.25 else Color("ff6a4d"), R)
-		_text(on, rubik, Vector2(mid + 24, s.y - 41), "/ %d" % me.spare[me.slot], 20, PAPER)
-		_box(on, Rect2(mid - 92, s.y - 31, 184, 7), Color(1, 1, 1, 0.14))
-		_box(on, Rect2(mid - 92, s.y - 31, 184.0 * me.ammo[me.slot] / g.mag, 7), AMBER)
+		_life(on, Vector2(x0, s.y))
+		_weapon(on, mid, s.y)
 	if game.controls.touch and me.alive:
 		_buttons(on)
-	var menu: Array = game.controls.buttons.menu
-	_box(on, Rect2(menu[0] - Vector2(30, 28), Vector2(60, 56)), INK)
-	for k in 3:
-		_box(on, Rect2(menu[0] + Vector2(-16, -12 + k * 10), Vector2(32, 4)), PAPER)
-	places.clear()
-	if not me.alive and m.phase == "live":
-		_return(on, s)
+	if game.controls.touch:
+		for q: Array in [["menu", "list"], ["view", "view"], ["board", "badge_trophy"]]:
+			var b: Array = game.controls.buttons[q[0]]
+			Ui.box(on, Rect2(b[0] - Vector2(30, 28), Vector2(60, 56)), Color(AMBER, 0.5) if q[0] == "view" and Prefs.first else INK)
+			Ui.sign(on, q[1], b[0], 30, PAPER)
+	if game.controls.down.board:
+		_board(on, s)
 	_say(on)
+
+
+## Score, clock and points.
+func _score(on: Control, mid: float) -> void:
+	var m := game.fight
+	for side in 2:
+		var x := mid - 300.0 if side == 0 else mid + 124.0
+		Ui.box(on, Rect2(x, 14, 176, 60), INK)
+		_text(russo, Vector2(x + 164 if side == 0 else x + 12, 47), str(m.score[side]), 32, AMBER if side == game.me.squad else PAPER, R if side == 0 else L)
+		_fit(rubik, Vector2(x + 12 if side == 0 else x + 164, 44), tr("Raiders" if side == 0 else "Wardens"), 15, 82, Color(PAPER, 0.75), L if side == 0 else R)
+		Ui.box(on, Rect2(x + 12, 56, 152, 8), Color(1, 1, 1, 0.16))
+		var full := 152.0 * minf(1.0, float(m.score[side]) / Match.GOAL)
+		Ui.box(on, Rect2(x + 164 - full if side == 0 else x + 12, 56, full, 8), SIDES[side])
+	Ui.box(on, Rect2(mid - 118, 14, 236, 88), INK)
+	var left := maxi(0, ceili(m.left))
+	_text(russo, Vector2(mid, 46), "%d:%02d" % [left / 60, left % 60], 30, RED if m.phase == "live" and left <= 60 else PAPER, C)
+	for k in m.flags.size():
+		var at := Vector2(mid + (k - (m.flags.size() - 1) / 2.0) * 43.0, 77)
+		var q := m.flags[k]
+		Ui.circle(on, at, 17, color_of(q.owner), Color(1, 1, 1, 0.35), 1.5)
+		if absf(q.lean) < 1.0 and q.lean:
+			on.draw_arc(at, 19, -PI / 2, -PI / 2 + TAU * absf(q.lean), 24, SIDES[0 if q.lean < 0.0 else 1], 4.0, true)
+		_text(rubik, at + Vector2(0, 6), game.valley.points[k].name, 17, PAPER, C, false)
+
+
+## Map around the player, north is up.
+func _plan(on: Control, corner_at: Vector2) -> void:
+	var m := game.fight
+	var me := game.me
+	var frame := Rect2(corner_at, Vector2(176, 176))
+	var cells := 46.0
+	var here := Vector2(game.focus.x, game.focus.z) / Valley.CELL
+	var corner := (here - Vector2(cells, cells) / 2.0).clamp(Vector2.ZERO, Vector2(game.valley.w - cells, game.valley.h - cells))
+	Ui.box(on, frame.grow(3), INK)
+	on.draw_texture_rect_region(_map, frame, Rect2(corner, Vector2(cells, cells)))
+	var k_map := frame.size.x / cells / Valley.CELL
+	var put := func(x: float, z: float) -> Vector2: return frame.position + (Vector2(x, z) - corner * Valley.CELL) * k_map
+	for c in m.crates:
+		var at: Vector2 = put.call(c.x, c.z)
+		if frame.grow(-5).has_point(at):
+			Ui.box(on, Rect2(at - Vector2(5, 5), Vector2(10, 10)), Color.BLACK)
+			Ui.box(on, Rect2(at - Vector2(4, 4), Vector2(8, 8)), AMBER)
+	for q in m.sentries:
+		var at: Vector2 = put.call(q.at.x, q.at.z)
+		if frame.has_point(at) and m.fighters[q.by].squad == me.squad:
+			Ui.box(on, Rect2(at - Vector2(4, 4), Vector2(8, 8)), GREEN)
+	for k in m.flags.size():
+		var p: Valley.Spot = game.valley.points[k]
+		var at: Vector2 = put.call(p.x, p.z).clamp(frame.position + Vector2(11, 11), frame.end - Vector2(11, 11))
+		Ui.circle(on, at, 11, color_of(m.flags[k].owner), Color(0, 0, 0, 0.4), 1.5)
+		_text(rubik, at + Vector2(0, 4), p.name, 12, PAPER, C, false)
+	for f in m.fighters:
+		if not f.alive or f == me or (f.squad != me.squad and not game.spotted.has(f.id)):
+			continue
+		var at: Vector2 = put.call(f.x, f.z)
+		if frame.has_point(at):
+			Ui.circle(on, at, 4, GREEN if f.squad == me.squad else Color("ff4a33"), Color(0, 0, 0, 0.6), 1.0)
+	var spot: Vector2 = put.call(game.focus.x, game.focus.z)
+	var dir := Vector2(-sin(game.yaw), -cos(game.yaw))
+	on.draw_colored_polygon(PackedVector2Array([spot + dir * 9, spot - dir * 6 + dir.orthogonal() * 6, spot - dir * 3, spot - dir * 6 - dir.orthogonal() * 6]), Color.WHITE)
+
+
+## Health, armour, class and points. `at` is the corner on the lower left.
+func _life(on: Control, at: Vector2) -> void:
+	var me := game.me
+	var full := me.kind.hp
+	var low := me.hp < full * 0.35
+	var y := at.y - 74.0
+	Ui.box(on, Rect2(at.x, y, 280, 58), INK)
+	_text(russo, Vector2(at.x + 12, y + 41), str(ceili(me.hp)), 34, RED if low else PAPER)
+	var bar := Rect2(at.x + 96, y + 13, 172, 18 if me.armor > 0.0 else 32)
+	Ui.box(on, bar, Color(1, 1, 1, 0.14))
+	Ui.box(on, Rect2(bar.position, Vector2(bar.size.x * clampf(_hp / full, 0.0, 1.0), bar.size.y)), Color(1, 1, 1, 0.45))
+	Ui.box(on, Rect2(bar.position, Vector2(bar.size.x * clampf(me.hp / full, 0.0, 1.0), bar.size.y)), RED if low else GREEN)
+	if me.armor > 0.0:
+		Ui.box(on, Rect2(bar.position.x, y + 36, 172, 9), Color(1, 1, 1, 0.14))
+		Ui.box(on, Rect2(bar.position.x, y + 36, 172.0 * minf(1.0, me.armor / maxf(100.0, me.kind.armor)), 9), Color("7fb8e0"))
+	var x := at.x
+	var state := tr("Protected") if me.safe > 0.0 else tr("Soaked!") if me.slow > 0.0 else ""
+	for q: Array in [["class%d" % me.kind.num, tr(me.kind.name), PAPER], ["badge_gem", str(me.points), AMBER], ["", state, Color("8fd0ff")]]:
+		if q[1] == "":
+			continue
+		var wide := rubik.get_string_size(q[1], L, -1, 16).x + (40.0 if q[0] else 20.0)
+		Ui.box(on, Rect2(x, y - 34, wide, 28), INK)
+		if q[0]:
+			Ui.sign(on, q[0], Vector2(x + 17, y - 20), 20, q[2])
+		_text(rubik, Vector2(x + (31 if q[0] else 10), y - 14), q[1], 16, q[2], L, false)
+		x += wide + 6.0
+
+
+## The weapon in the hands, the others next to it, and grenades. A tap takes one of them.
+func _weapon(on: Control, mid: float, bottom: float) -> void:
+	var me := game.me
+	var c := game.controls
+	var y := bottom - 84.0
+	var x := mid - 170.0
+	var arm := me.hand
+	var blade := arm.w.kind == Rules.MELEE
+	Ui.box(on, Rect2(x, y, 236, 70), INK)
+	Ui.gun(on, arm.w.num, Rect2(x + 6, y + 4, 106, 48), Color("ffd977") if arm.gold else Color.WHITE)
+	_fit(rubik, Vector2(x + 10, y + 63), tr("Golden {w}").format({w = tr(arm.w.name)}) if arm.gold else tr(arm.w.name), 13, 112, Color(PAPER, 0.85))
+	if blade:
+		Ui.sign(on, "inf", Vector2(x + 176, y + 34), 44, PAPER)
+	else:
+		var few := arm.ammo <= arm.mag() * 0.25
+		_text(russo, Vector2(x + 180, y + 40), str(arm.ammo), 34, RED if few else PAPER, R)
+		_text(rubik, Vector2(x + 188, y + 39), "/%d" % arm.spare, 18, RED if arm.spare <= 0 else PAPER)
+		Ui.box(on, Rect2(x + 130, y + 52, 96, 7), Color(1, 1, 1, 0.14))
+		Ui.box(on, Rect2(x + 130, y + 52, 96.0 * arm.ammo / maxf(1.0, arm.mag()), 7), AMBER)
+	# Weapons on the back
+	for k in me.packs.size():
+		var q := me.packs[k]
+		var at := Rect2(x + k * 80, y - 48, 76, 42)
+		var none := q.ammo + q.spare <= 0
+		Ui.box(on, at, Color(AMBER, 0.42) if k == me.slot else INK)
+		Ui.gun(on, q.w.num, at.grow_individual(-4, -3, -4, -12), Color(1, 1, 1, 0.35 if none else 1.0))
+		if q.w.kind == Rules.MELEE:
+			Ui.sign(on, "inf", at.position + Vector2(64, 34), 15, PAPER)
+		else:
+			_text(rubik, at.position + Vector2(71, 38), str(q.ammo), 12, RED if none else PAPER, R, false)
+		c.chips.append([at, "slot%d" % k])
+	# Grenades, two by two
+	for k in me.nades.size():
+		var at := Rect2(x + 244 + (k % 2) * 48, y - 48 + (k / 2) * 60, 44, 56)
+		var some := me.nades[k] > 0
+		Ui.box(on, at, Color(AMBER, 0.42) if k == c.kind else INK)
+		Ui.sign(on, "nade%d" % k, at.position + Vector2(22, 21), 28, Color(NADES[k], 1.0 if some else 0.3))
+		_text(rubik, at.position + Vector2(22, 50), str(me.nades[k]), 14, Color(PAPER, 1.0 if some else 0.4), C, false)
+		c.chips.append([at, "kind%d" % k])
 
 
 func _buttons(on: Control) -> void:
 	var c := game.controls
 	var me := game.me
-	const LINE := 3.0
+	var blade := me.hand.w.kind == Rules.MELEE
+	c.hidden = {reload = blade, zoom = blade, swap = me.packs.size() < 2, view = false}
+	var skill := me.kind.skill
 	for name: String in c.buttons:
-		if name == "menu":
+		if name in ["menu", "view", "board"] or c.hidden.get(name, false):
 			continue
 		var at: Vector2 = c.buttons[name][0]
 		var r: float = c.buttons[name][1]
-		var held: bool = c.down.get(name, false) or (name == "zoom" and c.zoom) or (name == "slide" and c.down.crouch)
-		var off: bool = (name == "frag" and me.frags <= 0) or (name == "skill" and me.cool > 0.0)
+		var held: bool = c.down.get(name, false) or (name == "zoom" and c.zoom) or (name == "slide" and c.down.crouch) or (name == "skill" and me.act > 0.0)
+		var off: bool = (name == "nade" and me.nades[c.kind] <= 0) or (name == "skill" and me.cool > 0.0 and me.act <= 0.0)
 		var fill := Color(0.82, 0.36, 0.12, 0.72) if name == "fire" else Color(0.078, 0.094, 0.066, 0.5)
 		if held:
 			fill = fill.lightened(0.25)
-		_circle(on, at, r, fill, AMBER if held else Color(0.95, 0.92, 0.85, 0.2 if off else 0.55))
+		Ui.circle(on, at, r, fill, AMBER if held else Color(0.95, 0.92, 0.85, 0.2 if off else 0.55))
 		var ink := Color(PAPER, 0.35 if off else 1.0)
 		match name:
-			"fire":
-				_circle(on, at, 15, Color.TRANSPARENT, ink, 3.0)
-				for d: Vector2 in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:
-					_bar(on, at + d * 9, at + d * 24, LINE, ink)
-			"jump":
-				for k in 2:
-					on.draw_polyline([at + Vector2(-15, 4 + k * 13 - 6), at + Vector2(0, -10 + k * 13 - 6), at + Vector2(15, 4 + k * 13 - 6)], ink, 4.0, true)
-			"zoom":
-				_circle(on, at, 14, Color.TRANSPARENT, ink, 3.0)
-				_bar(on, at + Vector2(-7, 0), at + Vector2(7, 0), LINE, ink)
-				_bar(on, at + Vector2(0, -7), at + Vector2(0, 7), LINE, ink)
-			"slide":
-				_circle(on, at + Vector2(-12, -9), 5, ink, Color.TRANSPARENT)
-				on.draw_polyline([at + Vector2(-9, 0), at + Vector2(2, 7), at + Vector2(17, 7)], ink, 4.0, true)
-				_bar(on, at + Vector2(-17, 15), at + Vector2(18, 15), LINE, ink)
-			"reload":
-				on.draw_arc(at, 14, -0.6, 4.4, 28, ink, LINE + 0.5, true)
-				on.draw_colored_polygon([at + Vector2(6, -18), at + Vector2(19, -11), at + Vector2(7, -3)], ink)
 			"swap":
-				_text(on, rubik, at + Vector2(0, 1), "Гадюка" if me.slot == 0 else "Вістря", 14, ink, HORIZONTAL_ALIGNMENT_CENTER, false)
-				_text(on, rubik, at + Vector2(0, 19), str(me.ammo[1 - me.slot]), 15, Color(AMBER, ink.a), HORIZONTAL_ALIGNMENT_CENTER, false)
+				var n := game._next_slot()
+				Ui.gun(on, me.packs[n - 1 if n else me.slot].w.num, Rect2(at - Vector2(34, 22), Vector2(68, 44)), ink)
 			"skill":
-				for k in 2:
-					on.draw_polyline([at + Vector2(-13 + k * 13, -13), at + Vector2(k * 13, 0), at + Vector2(-13 + k * 13, 13)], Color(AMBER, ink.a), 5.0, true)
-				if me.cool > 0.0:
-					on.draw_arc(at, r, -PI / 2, -PI / 2 + TAU * (1.0 - me.cool / Fighter.DASH_COOL), 40, AMBER, 4.0, true)
-			"frag":
-				_circle(on, at + Vector2(0, 4), 13, Color("6f7a3a", ink.a), Color.TRANSPARENT)
-				_box(on, Rect2(at + Vector2(-5, -15), Vector2(10, 8)), ink)
-				on.draw_line(at + Vector2(5, -14), at + Vector2(13, -4), ink, LINE, true)
+				Ui.sign(on, skill.id, at, r * 1.05, Color(AMBER, ink.a))
+				if off:
+					_text(russo, at + Vector2(0, 9), str(ceili(me.cool)), 26, PAPER, C)
+					on.draw_arc(at, r, -PI / 2, -PI / 2 + TAU * (1.0 - me.cool / maxf(0.1, skill.cool)), 40, AMBER, 4.0, true)
+			"nade":
+				Ui.sign(on, "nade%d" % c.kind, at, r * 1.05, Color(NADES[c.kind], ink.a))
+			_:
+				Ui.sign(on, name, at, r * (1.1 if name == "fire" else 1.0), ink)
 
 
-## Where to come back after a knockout.
-func _return(on: Control, s: Vector2) -> void:
-	var me := game.me
-	var m := game.fight
-	var wait := maxf(0.0, Match.RESPAWN - me.down)
-	var y := s.y - 214.0
-	_box(on, Rect2(s.x / 2 - 300, y - 58, 600, 160), INK)
-	_text(on, rubik, Vector2(s.x / 2, y - 24), "Повернення через %d" % ceili(wait) if wait > 0.0 else "Повертаємось", 24, PAPER, HORIZONTAL_ALIGNMENT_CENTER)
-	for k in range(-1, 5):
-		var box := Rect2(s.x / 2 - 282 + (k + 1) * 95, y, 88, 80)
-		var open := m.can_spawn(me.squad, k)
-		var on_it := game.return_at == k and open
-		_box(on, box, Color(AMBER, 0.85) if on_it else Color(1, 1, 1, 0.12 if open else 0.04))
-		_text(on, rubik, box.get_center() + Vector2(0, 8), "База" if k < 0 else LETTERS[k], 22, INK if on_it else Color(PAPER, 1.0 if open else 0.3), HORIZONTAL_ALIGNMENT_CENTER, false)
-		if open:
-			places.append([box, k])
+## Everybody's knockouts and points.
+func _board(on: Control, s: Vector2) -> void:
+	var wide := minf(960.0, s.x - 40.0)
+	var x := (s.x - wide) / 2.0
+	Ui.box(on, Rect2(x, 108, wide, 340), Ui.DEEP)
+	for side in 2:
+		var q := table(game.fight, side)
+		var at := Vector2(x + 16 + side * (wide / 2.0), 138)
+		var col := wide / 2.0 - 32.0
+		_text(rubik, at, tr("Raiders" if side == 0 else "Wardens"), 20, SIDES[side].lightened(0.3), L, false)
+		for k in 3:
+			_text(rubik, at + Vector2(col - (2 - k) * 62, 0), tr(["Knockouts", "Knocked out", "Points"][k]).left(9), 11, Color(PAPER, 0.6), R, false)
+		for n in q.size():
+			var f: Fighter = q[n]
+			var y := at.y + 32.0 + n * 34.0
+			if f == game.me:
+				Ui.box(on, Rect2(at.x - 8, y - 22, col + 16, 31), Color(AMBER, 0.25))
+			Ui.sign(on, "class%d" % f.kind.num, Vector2(at.x + 10, y - 6), 19, PAPER)
+			_fit(rubik, Vector2(at.x + 28, y), f.name, 17, col - 220.0, Color(PAPER, 1.0 if f.alive else 0.5))
+			for k in 3:
+				_text(rubik, Vector2(at.x + col - (2 - k) * 62, y), str([f.kills, f.deaths, f.points][k]), 17, PAPER, R, false)
+
+
+static func table(m: Match, side: int) -> Array:
+	var all := m.fighters.filter(func(f: Fighter) -> bool: return f.squad == side)
+	all.sort_custom(func(a: Fighter, b: Fighter) -> bool: return a.kills * 100 - a.deaths + a.assists * 30 > b.kills * 100 - b.deaths + b.assists * 30)
+	return all
 
 
 # --- Every frame ------------------------------------------------------------------------------------
@@ -368,16 +443,56 @@ func _draw() -> void:
 	var m := game.fight
 	var me := game.me
 	var cam := game.camera
-	const C := HORIZONTAL_ALIGNMENT_CENTER
-	if _hurt > 0.0 or (me.alive and me.hp < 35.0):
-		var a := maxf(_hurt * 0.5, 0.25 if me.alive and me.hp < 35.0 else 0.0)
-		var full := Color(0.75, 0.06, 0.03, a)
+	if me.alive and me.blind > 0.0:
+		draw_rect(Rect2(Vector2.ZERO, s), Color(1, 1, 0.96, minf(1.0, me.blind / 0.8)))
+	var low := me.alive and me.hp < me.kind.hp * 0.35
+	if _hurt > 0.0 or low:
+		var full := Color(0.75, 0.06, 0.03, maxf(_hurt * 0.5, 0.25 if low else 0.0))
 		var none := Color(full, 0.0)
 		for x: float in [0.0, s.x]:
 			var to := 130.0 if x == 0.0 else s.x - 130.0
 			draw_polygon([Vector2(x, 0), Vector2(to, 0), Vector2(to, s.y), Vector2(x, s.y)], [full, none, none, full])
+	if not game.deploy.visible:
+		_signs(s)
+	for q: Array in _numbers:
+		if not cam.is_position_behind(q[0]):
+			var t: float = 0.8 - q[4]
+			_text(russo, cam.unproject_position(q[0]) + Vector2(26, -30 - t * 50), q[1], 27 if q[3] else 21, Color(q[2], minf(1.0, q[4] * 3.0)), C)
+	if me.alive:
+		_cross(mid)
+	if _mark_t > 0.0:
+		var c := RED if _mark_ko else AMBER if _mark_head else Color.WHITE
+		for d: Vector2 in [Vector2(1, 1), Vector2(-1, 1), Vector2(1, -1), Vector2(-1, -1)]:
+			draw_line(mid + d * 9, mid + d * 18, c, 3.5, true)
+	for q: Array in _from:
+		var to: Vector3 = q[0]
+		var a := angle_difference(game.yaw, atan2(-(to.x - me.x), -(to.z - me.z)))
+		draw_arc(mid, 120, -PI / 2 - a - 0.28, -PI / 2 - a + 0.28, 14, Color(1, 0.25, 0.12, minf(0.9, q[1])), 9.0, true)
+	if game.controls.stick_on:
+		Ui.circle(self, game.controls.stick, Controls.STICK + 10, Color(0, 0, 0, 0.2), Color(1, 1, 1, 0.35), 2.0)
+		Ui.circle(self, game.controls.stick + game.controls.knob * 52.0, 27, Color(1, 1, 1, 0.45), Color(1, 1, 1, 0.8), 2.0)
+	if game.deploy.visible:
+		_words.clear()
+		return
+	_task(mid)
+	if _banner_t > 0.0:
+		var a := minf(1.0, _banner_t * 3.0)
+		_text(russo, Vector2(mid.x, s.y * 0.29), _banner, 38, Color(PAPER, a), C)
+		_text(rubik, Vector2(mid.x, s.y * 0.29 + 30), _sub, 19, Color(AMBER, a), C)
+	if _toast_t > 0.0:
+		_text(rubik, Vector2(mid.x, s.y * 0.66), _toast, 19, Color(PAPER, minf(1.0, _toast_t * 3.0)), C)
+	if _gain_t > 0.0:
+		_text(russo, Vector2(mid.x + 60, mid.y + 44), "+%d" % _gain, 22, Color(AMBER, minf(1.0, _gain_t * 3.0)))
+	if not me.alive and game.focus != me and m.phase == "live":
+		_text(rubik, Vector2(mid.x, s.y - 40), tr("Watching {n}").format({n = game.focus.name}), 19, PAPER, C)
+	_say(self)
 
-	# Points as signs that show through walls
+
+## Points as signs that show through walls, and names of the team.
+func _signs(s: Vector2) -> void:
+	var m := game.fight
+	var me := game.me
+	var cam := game.camera
 	for k in m.flags.size():
 		var p: Valley.Spot = game.valley.points[k]
 		var at := Vector3(p.x, game.valley.floor_at(p.x, p.z) + 7.4, p.z)
@@ -387,54 +502,72 @@ func _draw() -> void:
 		var q := cam.unproject_position(at)
 		if q.x < 0 or q.x > s.x:
 			continue
-		q.y = clampf(q.y, 150, s.y - 260)
+		q.y = clampf(q.y, 150, s.y * 0.6)
 		var goal := k == game.goal
 		var a := 1.0 if goal else 0.62
-		_circle(self, q, 20 if goal else 16, Color(_color(m.flags[k].owner), a), Color(0, 0, 0, 0.45 * a), 2.5)
-		_text(self, rubik, q + Vector2(0, 7), LETTERS[k], 20 if goal else 16, Color(PAPER, a), C, false)
-		_text(self, rubik, q + Vector2(0, 38), "%d м" % roundi(far), 14, Color(PAPER, a), C)
-		if goal and me.alive and _banner_t <= 0.0:
-			_text(self, rubik, q + Vector2(0, -28), "Захопи точку %s" % LETTERS[k] if m.flags[k].owner != me.squad else "Утримуй точку %s" % LETTERS[k], 17, PAPER, C)
+		Ui.circle(self, q, 20 if goal else 16, Color(color_of(m.flags[k].owner), a), Color(0, 0, 0, 0.45 * a), 2.5)
+		_text(rubik, q + Vector2(0, 7), p.name, 20 if goal else 16, Color(PAPER, a), C, false)
+		_text(rubik, q + Vector2(0, 38), "%d %s" % [roundi(far), tr("m")], 14, Color(PAPER, a), C)
 	for f in m.fighters:
-		if f == me or not f.alive or f.squad != me.squad:
+		if f == me or f == game.focus or not f.alive or f.squad != me.squad:
 			continue
 		var at := Vector3(f.x, f.y + 2.05, f.z)
 		if at.distance_squared_to(cam.position) > 900.0 or cam.is_position_behind(at) or not game.town.in_sight(f.x, f.z):
 			continue
-		_text(self, rubik, cam.unproject_position(at), f.name, 13, Color("b9ffd0", 0.85), C)
-	for q: Array in _numbers:
-		if not cam.is_position_behind(q[0]):
-			var t: float = 0.8 - q[3]
-			_text(self, russo, cam.unproject_position(q[0]) + Vector2(26, -30 - t * 50), q[1], 26 if q[2] else 21, Color(AMBER if q[2] else PAPER, minf(1.0, q[3] * 3.0)), C)
+		_text(rubik, cam.unproject_position(at), f.name, 13, Color("b9ffd0", 0.85), C)
 
-	if me.alive:
-		# The gap is the real spread of the shots
-		var c := Color("ff5a3c") if game.on_foe >= 0 else Color.WHITE
-		var wide := Match.spread_of(m.gun(me), Vector2(me.vx, me.vz).length(), me.ground, game.controls.zoom, me.heat, me.crouch)
-		_gap += (4.0 + tan(wide) / tan(deg_to_rad(cam.fov) / 2.0) * mid.y - _gap) * 0.3
+
+## The gap is the real spread of the shots.
+func _cross(mid: Vector2) -> void:
+	var me := game.me
+	var w := me.hand.w
+	var zoom := game.zoomed()
+	var c := Color("ff5a3c") if game.on_foe >= 0 else Color.WHITE
+	var scale := mid.y / tan(deg_to_rad(game.camera.fov) / 2.0)
+	if w.kind == Rules.MELEE:
+		_gap += (8.0 - _gap) * 0.3
+	else:
+		_gap += (4.0 + tan(Match.spread_of(w, Vector2(me.vx, me.vz).length(), me.ground, zoom, me.heat, me.crouch)) * scale - _gap) * 0.3
+	if not (zoom and game._eyes):
 		for d: Vector2 in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:
 			_bar(self, mid + d * _gap, mid + d * (_gap + 11), 4.5, Color(0, 0, 0, 0.5))
 			_bar(self, mid + d * _gap, mid + d * (_gap + 11), 2.5, c)
-		_box(self, Rect2(mid - Vector2(1.5, 1.5), Vector2(3, 3)), c)
-		if me.reload > 0.0:
-			draw_arc(mid, 34, -PI / 2, -PI / 2 + TAU * (1.0 - me.reload / m.gun(me).reload), 40, AMBER, 4.0, true)
-	if _mark_t > 0.0:
-		var c := Color("ff5a3c") if _mark_ko else AMBER if _mark_head else Color.WHITE
-		for d: Vector2 in [Vector2(1, 1), Vector2(-1, 1), Vector2(1, -1), Vector2(-1, -1)]:
-			draw_line(mid + d * 9, mid + d * 18, c, 3.5, true)
-	for q: Array in _from:
-		var to: Vector3 = q[0]
-		var a := angle_difference(game.yaw, atan2(-(to.x - me.x), -(to.z - me.z)))
-		draw_arc(mid, 120, -PI / 2 - a - 0.28, -PI / 2 - a + 0.28, 14, Color(1, 0.25, 0.12, minf(0.9, q[1])), 9.0, true)
-	if game.controls.stick_on:
-		_circle(self, game.controls.stick, Controls.STICK + 10, Color(0, 0, 0, 0.2), Color(1, 1, 1, 0.35), 2.0)
-		_circle(self, game.controls.stick + game.controls.knob * 52.0, 27, Color(1, 1, 1, 0.45), Color(1, 1, 1, 0.8), 2.0)
-	if _banner_t > 0.0:
-		var a := minf(1.0, _banner_t * 3.0)
-		_text(self, russo, Vector2(mid.x, s.y * 0.29), _banner, 40, Color(PAPER, a), C)
-		_text(self, rubik, Vector2(mid.x, s.y * 0.29 + 30), _sub, 19, Color(AMBER, a), C)
-	if m.phase == "ready":
-		_text(self, russo, Vector2(mid.x, s.y * 0.38), str(ceili(m.left)), 80, PAPER, C)
-	if _toast_t > 0.0:
-		_text(self, rubik, Vector2(mid.x, s.y * 0.68), _toast, 19, Color(PAPER, minf(1.0, _toast_t * 3.0)), C)
-	_say(self)
+	Ui.box(self, Rect2(mid - Vector2(1.5, 1.5), Vector2(3, 3)), c)
+	if me.reload > 0.0:
+		draw_arc(mid, 34, -PI / 2, -PI / 2 + TAU * (1.0 - me.reload / (w.reload * me.kind.load)), 40, AMBER, 4.0, true)
+
+
+## What to do next, and how far somebody is with taking the point they stand on.
+func _task(mid: Vector2) -> void:
+	var m := game.fight
+	var me := game.me
+	if m.phase != "live" or not me.alive or _banner_t > 0.0:
+		return
+	var k := game.valley.point_at(me.x, me.z)
+	var text := ""
+	var hot := false
+	if me.packs[0].ammo + me.packs[0].spare <= 0 and me.packs[0].w.kind != Rules.MELEE:
+		text = tr("No ammo! Find a green box")
+		hot = true
+	elif k >= 0:
+		var q := m.flags[k]
+		var lean := q.lean * (1.0 if me.squad else -1.0)
+		var name: String = game.valley.points[k].name
+		var held := q.owner == me.squad and lean >= 1.0
+		var foes := q.n[1 - me.squad]
+		if foes:
+			text = tr("{s} is contested. Push them out!").format({s = name})
+			hot = true
+		elif held:
+			text = tr("Point {s} is yours").format({s = name})
+		if not held and foes != q.n[me.squad]:
+			var freeing := q.owner == 1 - me.squad
+			var part := clampf(1.0 + lean if freeing else lean, 0.0, 1.0)
+			Ui.box(self, Rect2(mid.x - 122, 142, 244, 26), INK)
+			Ui.box(self, Rect2(mid.x - 119, 145, 238.0 * part, 20), SIDES[me.squad])
+			_text(rubik, Vector2(mid.x, 161), tr("Losing {s}" if foes > q.n[me.squad] else "Clearing {s}" if freeing else "Taking {s}").format({s = name}), 15, PAPER, C)
+	elif m.flags[game.goal].owner == me.squad:
+		text = tr("Hold all points")
+	else:
+		text = tr("Take point {s}").format({s = game.valley.points[game.goal].name})
+	_text(rubik, Vector2(mid.x, 128), text, 18, AMBER if hot else PAPER, C)

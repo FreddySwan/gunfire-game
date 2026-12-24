@@ -2,20 +2,24 @@
 // so how high its shadows reach is known for every place on the map.
 global uniform vec3 sun_dir;
 global uniform vec3 sun_light;
+/// Light of the sky compared with that of the first map, and how much of it the ground throws back.
+global uniform vec4 sky_light;
 global uniform vec3 haze_color;
+/// Metres across the map, and where the haze starts and how far it takes to close.
+global uniform vec2 map_size;
+global uniform vec2 haze_range;
 global uniform sampler2D shade_map : filter_linear, repeat_disable;
 global uniform sampler2D noise_map : filter_linear_mipmap, repeat_enable;
 
-/// Metres across the map, and how high up a full byte of the shadow map is.
-const float WIDE = 244.0;
+/// How high up a full byte of the shadow map is.
 const float HIGH = 10.0;
 
-vec3 around(float up) { return mix(vec3(.170, .144, .108), vec3(.493, .539, .582), up * .5 + .5); }
+vec3 around(float up) { return mix(vec3(.170, .144, .108) * sky_light.w, vec3(.493, .539, .582), up * .5 + .5) * sky_light.rgb; }
 
 /// How much of the sun reaches a place, from 0 to 1.
-float sunny(vec3 at, vec3 n) { return smoothstep(-.12, .12, at.y - texture(shade_map, (at.xz + n.xz * .35) / WIDE).b * HIGH + .02); }
+float sunny(vec3 at, vec3 n) { return smoothstep(-.12, .12, at.y - texture(shade_map, (at.xz + n.xz * .35) / map_size).b * HIGH + .02); }
 
-float haze(float d) { return 1. - exp(-3. * pow(max(d - 50., 0.) / 570., 1.25)); }
+float haze(float d) { return 1. - exp(-3. * pow(max(d - haze_range.x, 0.) / haze_range.y, 1.25)); }
 
 /// Pictures hold screen colours. This turns them into amounts of light.
 vec3 seen(vec3 c) { return c * (c * (c * .305306011 + .682171111) + .012522878); }

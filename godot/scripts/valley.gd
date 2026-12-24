@@ -29,6 +29,7 @@ var props: Array[Prop] = []
 var prop_in: PackedInt32Array
 var crate_spots: PackedVector2Array
 var id := ""
+var name := ""
 var points: Array = []
 ## By side: x, z and yaw of eight places.
 var spawns: Array = []
@@ -84,6 +85,7 @@ func _init(p: Pack) -> void:
 	easy = p.bytes(d.easy)
 	kinds = p.bytes(d.kinds)
 	id = d.id
+	name = d.name
 	for q in d.crateSpots:
 		crate_spots.append(Vector2(q[0], q[1]))
 	prop_in.resize(_size)
