@@ -82,7 +82,7 @@ async function spin(c: number) {
   const r = await tap({ a: 'open', c }); if (me !== spinning) return;
   if (!r.got) { openCase(c); return; }
   const won = itemAt(r.got)!, calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
-  $('casepic').className = 'burst'; audio.play('reload'); await new Promise((ok) => setTimeout(ok, calm ? 50 : 520));
+  $('casepic').className = 'burst'; audio.play('crate'); await new Promise((ok) => setTimeout(ok, calm ? 50 : 520));
   $('caseinfo').hidden = true; $('reelbox').hidden = false; $('casebtns').replaceChildren();
   const strip = $('reel');
   strip.replaceChildren(...Array.from({ length: TILES }, (_, i) => {
