@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<link rel="icon" type="image/svg+xml" href="icon.svg">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="manifest" href="app.webmanifest">
+<meta name="theme-color" content="#14170f">
+<title>Gunfire</title>
+<meta name="claude:search" content="The team shooter Gunfire made with the Unity engine: eight maps, one of them open with vehicles, ten classes, skills, grenades, matches against bots and online with friends, with touch buttons or a keyboard and mouse.">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<style>
+html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; background: #14170f; color: #ece6d3; font: 17px/1.4 system-ui, sans-serif; touch-action: none; -webkit-user-select: none; user-select: none; }
+canvas { position: fixed; inset: 0; display: block; width: 100%; height: 100%; outline: none; touch-action: none; }
+#cover { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 16px; padding: 16px; text-align: center; background: #14170f; }
+h1 { margin: 0; }
+h1 img { display: block; width: min(520px, 84vw); height: auto; }
+p { margin: 0; max-width: 34em; }
+#bar { width: min(320px, 80vw); height: 6px; background: #2c3325; }
+#fill { width: 0; height: 100%; background: #e9a92c; }
+button { min-height: 52px; padding: 0 36px; border: 0; background: #e9a92c; color: #14170f; font: 800 20px system-ui, sans-serif; }
+button:focus-visible { outline: 3px solid #ece6d3; }
+#field { position: fixed; inset: 0; display: grid; align-content: start; justify-items: center; padding: 24px 16px; background: #14170fcc; }
+#field input { box-sizing: border-box; width: min(560px, 100%); height: 60px; padding: 0 16px; border: 3px solid #e9a92c; border-radius: 0; background: #20251a; color: #ece6d3; font: 24px system-ui, sans-serif; -webkit-user-select: text; user-select: text; }
+[hidden] { display: none !important; }
+#turn { display: none; color: #e9a92c; }
+@media (orientation: portrait) and (pointer: coarse) { #turn { display: block; } }
+</style>
+</head>
+<body>
+<canvas id="unity-canvas" tabindex="-1"></canvas>
+<div id="cover">
+	<h1><img src="logo.svg" alt="Gunfire" width="860" height="192"></h1>
+	<p id="turn">Поверніть телефон боком</p>
+	<div id="bar"><div id="fill"></div></div>
+	<p id="say" role="status">Завантаження…</p>
+	<button id="go" hidden>Грати</button>
+</div>
+<form id="field" hidden><input autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done"></form>
+<script>
+// The engine has no keyboard on phones, so names, codes and passwords are typed into a field of the page.
+{
+	const form = document.getElementById('field'), input = form.firstElementChild;
+	const close = (state) => { if (form.hidden) return; form.hidden = true; input.blur(); typing.state = state; document.getElementById('unity-canvas').focus(); };
+	const typing = window.gunfireTyping = {
+		// 0 is closed, 1 is typing, 2 is done with Enter
+		state: 0,
+		get text() { return input.value; },
+		ask(text, empty, max, secret) {
+			input.type = secret ? 'password' : 'text'; input.autocomplete = secret ? 'current-password' : 'off';
+			input.maxLength = max; input.placeholder = empty; input.value = text; form.hidden = false; this.state = 1; input.focus();
+		},
+		stop() { close(0); },
+	};
+	// An iPhone opens its keyboard only while a finger is being lifted, and the engine asks one picture later
+	addEventListener('touchend', () => { if (!form.hidden) input.focus(); });
+	form.addEventListener('submit', (e) => { e.preventDefault(); close(2); });
+	form.addEventListener('pointerdown', (e) => { if (e.target === form) { e.preventDefault(); close(0); } });
+	// The engine listens on the whole page and would take the letters for itself
+	for (const kind of ['keydown', 'keyup', 'keypress']) addEventListener(kind, (e) => { if (!form.hidden) { e.stopImmediatePropagation(); if (kind === 'keydown' && e.key === 'Escape') close(0); } }, true);
+	for (const kind of ['touchstart', 'touchmove', 'mousedown', 'mouseup']) form.addEventListener(kind, (e) => e.stopPropagation());
+}
+</script>
+<script src="Build/web.loader.js"></script>
+<script>
+{
+	const $ = (id) => document.getElementById(id), gl = document.createElement('canvas').getContext('webgl2');
+	const fail = (e) => { $('cover').hidden = false; $('bar').hidden = $('go').hidden = true; $('say').textContent = `Не вдалося запустити гру: ${e && e.message || e}`; };
+	// Computers read one kind of packed pictures, phones the other
+	const kind = gl && gl.getExtension('WEBGL_compressed_texture_s3tc') ? 'dxt' : 'astc';
+	gl?.getExtension('WEBGL_lose_context')?.loseContext();
+	const data = `Build/${kind}.data`, code = 'Build/web.wasm', ready = {}, got = {}, all = {}, type = { [data]: 'application/octet-stream', [code]: 'application/wasm' };
+	// Both large files lie on the server packed with gzip, and the data in two halves, because not every server takes a file of more than 32 MB.
+	// The browser unpacks them while they arrive.
+	const load = async (name, ...halves) => {
+		const parts = await Promise.all(halves.map((end) => fetch(name + end)));
+		for (const r of parts) if (!r.ok) throw new Error(`${name}: ${r.status}`);
+		all[name] = parts.reduce((sum, r) => sum + (+r.headers.get('content-length') || 11e6), 0);
+		const seen = (part) => {
+			got[name] = (got[name] || 0) + part.length;
+			const sum = (o) => Object.values(o).reduce((a, b) => a + b, 0), k = Math.min(1, sum(got) / sum(all));
+			$('fill').style.width = `${k * 100}%`; $('say').textContent = `Завантаження… ${Math.round(k * 100)} %`;
+		};
+		let now = 0, from = parts[0].body.getReader();
+		const whole = new ReadableStream({ async pull(to) {
+			for (;;) {
+				const { done, value } = await from.read();
+				if (!done) { seen(value); to.enqueue(value); return; }
+				if (++now === parts.length) { to.close(); return; }
+				from = parts[now].body.getReader();
+			}
+		} });
+		ready[name] = await new Response(whole.pipeThrough(new DecompressionStream('gzip'))).blob();
+	};
+	const start = () => {
+		// The engine asks for its files by name and gets the unpacked ones
+		const real = window.fetch;
+		window.fetch = (what, ...more) => {
+			const name = [data, code].find((n) => String(what.url || what).endsWith(n));
+			if (!name || !ready[name]) return real(what, ...more);
+			const b = ready[name]; delete ready[name];
+			return Promise.resolve(new Response(b, { headers: { 'Content-Type': type[name], 'Content-Length': b.size } }));
+		};
+		return createUnityInstance($('unity-canvas'), {
+			dataUrl: data, frameworkUrl: 'Build/web.framework.js', codeUrl: code,
+			streamingAssetsUrl: 'StreamingAssets', companyName: 'Gunfire', productName: 'Gunfire', productVersion: '0.9.1',
+			matchWebGLToCanvasSize: true, autoSyncPersistentDataPath: true, devicePixelRatio: window.devicePixelRatio,
+		}).then((u) => { window.unity = u;
+			// Tab shows the score. The browser would take it as a wish to leave the page
+			addEventListener('keydown', (e) => { if (e.key === 'Tab') e.preventDefault(); }, true);
+			 $('cover').hidden = true; $('unity-canvas').focus(); });
+	};
+	if (!gl) fail('цей браузер не підтримує WebGL 2');
+	else if (!window.DecompressionStream) fail('цей браузер застарий, потрібна новіша версія');
+	else Promise.all([load(data, '.1.bin', '.2.bin'), load(code, '.bin')]).then(() => {
+		$('say').textContent = 'Гру завантажено'; $('bar').hidden = true; $('go').hidden = false;
+		// Browsers allow sound and the full screen only after a tap
+		$('go').onclick = async () => {
+			$('go').hidden = true; $('say').textContent = 'Починаємо…';
+			try { await document.documentElement.requestFullscreen?.(); await screen.orientation?.lock?.('landscape'); } catch { /* an iPhone allows neither */ }
+			requestAnimationFrame(() => setTimeout(() => start().catch(fail), 30));
+		};
+	}, fail);
+}
+</script>
+</body>
+</html>

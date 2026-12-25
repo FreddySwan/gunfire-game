@@ -2,7 +2,7 @@
 import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { extname, join, normalize, resolve } from 'node:path';
-import { randomInt } from 'node:crypto';
+import { createHash, randomInt } from 'node:crypto';
 import { promisify } from 'node:util';
 import { brotliCompress, constants, gzip } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
@@ -28,6 +28,14 @@ function pack(file: string, how: 'br' | 'gzip') {
   return p;
 }
 
+/** What tells the contents of a file apart from those of an older version. Files never change while the server runs. */
+const marks = new Map<string, string>();
+function mark(file: string) {
+  let m = marks.get(file);
+  if (!m) marks.set(file, m = createHash('sha1').update(readFileSync(file)).digest('hex').slice(0, 16));
+  return m;
+}
+
 const http = createServer((req, res) => {
   const path = decodeURIComponentSafe((req.url ?? '/').split('?')[0]);
   if (path === '/health') { res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ ok: true, rooms: rooms.size })); return; }
@@ -37,6 +45,11 @@ const http = createServer((req, res) => {
   if (file !== ROOT && !file.startsWith(ROOT + '/')) { res.writeHead(403).end(); return; }
   // A file of an older version must not be answered with the page, which would then be kept for a year.
   if (path.startsWith('/assets/') && !existsSync(file)) { res.writeHead(404, { 'cache-control': 'no-store' }).end(); return; }
+  // This branch opens with the game on Unity, see public/unity. The browser game stays at /classic, also for its invite links.
+  const unity = existsSync(join(ROOT, 'unity/index.html')), search = (req.url ?? '').split('?')[1];
+  if (unity && (path === '/unity' || (path === '/' && !/(^|&)g=/.test(search ?? '')))) { res.writeHead(302, { location: `/unity/${search ? `?${search}` : ''}`, 'cache-control': 'no-cache' }).end(); return; }
+  if (unity && path === '/unity/') file = join(ROOT, 'unity/index.html');
+  else if (unity && path.startsWith('/unity/') && !existsSync(file)) { res.writeHead(404, { 'cache-control': 'no-store' }).end(); return; }
   if (!existsSync(file) || statSync(file).isDirectory()) file = join(ROOT, 'index.html');
   if (!existsSync(file)) { res.writeHead(404).end('Client not built. Run: npm run build'); return; }
   const accept = String(req.headers['accept-encoding']), how = !/\.(html|js|css|svg|json|webmanifest)$/.test(file) ? null : /\bbr\b/.test(accept) ? 'br' : /\bgzip\b/.test(accept) ? 'gzip' : null;
@@ -45,6 +58,11 @@ const http = createServer((req, res) => {
     'cache-control': path.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache',
     'x-content-type-options': 'nosniff', vary: 'accept-encoding',
   };
+  // Its files keep their names, so the browser asks each time and only loads again what has changed.
+  if (path.startsWith('/unity/')) {
+    headers.etag = `"${mark(file)}${how ? `-${how}` : ''}"`;
+    if (String(req.headers['if-none-match']).split(/,\s*/).some((t) => t.replace('W/', '') === headers.etag)) { res.writeHead(304, headers).end(); return; }
+  }
   if (how) { pack(file, how).then((d) => { res.writeHead(200, { ...headers, 'content-encoding': how, 'content-length': d.length }); res.end(req.method === 'HEAD' ? undefined : d); }).catch(() => { res.writeHead(500).end(); }); return; }
   res.writeHead(200, { ...headers, 'content-length': statSync(file).size });
   if (req.method === 'HEAD') res.end(); else createReadStream(file).pipe(res);

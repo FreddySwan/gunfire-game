@@ -33,6 +33,12 @@ Keep the service at **one replica**. Rooms live in memory, so a second replica w
 
 Optional variables: `MAX_ROOMS` (default 80) and `DATA_DIR` (where accounts are kept, `data/` when run locally).
 
+## This branch: the game on Unity
+
+The branch `unity-web` is what a second Railway service deploys. It is the same server, but its address opens the Unity version from `public/unity/`,
+which is built from `unity/`. The browser game stays at `/classic`, and its invite links work too. To bring it up to date, merge the branch with the Unity version,
+build it for browsers and copy `unity/build/web/` to `public/unity/`.
+
 ## Android app
 
 `android/` wraps the game in a full-screen Android app for Android 8 and later. The package needs no Gradle or Android Studio:
