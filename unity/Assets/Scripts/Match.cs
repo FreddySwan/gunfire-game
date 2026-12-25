@@ -4,7 +4,7 @@ using UnityEngine;
 namespace Gunfire
 {
     public enum Phase { Ready, Live, Done }
-    public enum What { Live, Spawn, Done, Free, Take, Ammo, Swap, Skill, Slide, Jump, Reload, Toss, Pop, Boom, Dazzled, Shot, Line, Bonk, Honk, Sentry, Clank, Scrap, Break, Gone, Mend, Hit, Ko, Chain, Assist, Points, Crate, Landed, Crash, Board, Leave, Launcher, Wreck, Fixed, Bump }
+    public enum What { Live, Spawn, Done, Free, Take, Ammo, Swap, Skill, Slide, Jump, Reload, Toss, Pop, Boom, Dazzled, Shot, Line, Bonk, Honk, Sentry, Clank, Scrap, Break, Gone, Mend, Hit, Ko, Chain, Assist, Points, Crate, Landed, Crash, Board, Leave, Launcher, Wreck, Fixed, Bump, Change, Bell }
     public enum Loot { Heal, Armor, Golden, Reveal, Rush, Jars, Spring, Dud }
 
     /// Something that happened during a step: who did it, whom it met, with which weapon, and where.
@@ -114,8 +114,9 @@ namespace Gunfire
             boxes = new float[v.ammoSpots.Length];
         }
 
-        public Match(Valley v, Rules r, List<object> names, int seed = 0, int hard = 1, bool empty = false) : this(v, r)
+        public Match(Valley v, Rules r, List<object> names, int seed = 0, int hard = 1, bool empty = false, bool seek = false) : this(v, r)
         {
+            hunt = seek;
             level = hard;
             rng = seed != 0 ? new System.Random(seed) : new System.Random();
             pull = new float[flags.Count * 2];
@@ -132,7 +133,10 @@ namespace Gunfire
                 if (empty) { ArmWith(f, f.kind.arms[0], false); continue; }
                 f.brain.Dress(this, f);
                 Spawn(f);
+                // One seeker is enough
+                if (hunt && f.id > 0 && f.id < Squad) Clear(f, true);
             }
+            if (hunt) { left = 6; System.Array.Fill(boxes, 1); return; }
             Park();
         }
 
@@ -150,7 +154,7 @@ namespace Gunfire
         public virtual void Choose(Fighter f, int n, int arm, bool other = false)
         {
             var c = rules.classes[n];
-            if (c.price > f.points || c.gone || !Offered(c, f.squad)) return;
+            if (hunt || c.price > f.points || c.gone || !Offered(c, f.squad)) return;
             if (other && c.other != null) c = c.other;
             f.nextKind = c;
             f.nextArm = Mathf.Clamp(arm, 0, c.arms.Length - 1);
@@ -166,6 +170,7 @@ namespace Gunfire
         /// Class, weapons and armor for a new life.
         void Kit(Fighter f)
         {
+            if (hunt) { Outfit(f); return; }
             if (f.nextKind.price > f.points || !Offered(f.nextKind, f.squad)) { f.nextKind = f.baseKind; f.nextArm = f.baseArm; }
             var c = f.nextKind;
             // Before the match everybody can change their mind
@@ -312,7 +317,7 @@ namespace Gunfire
             {
                 // Nobody has to wait for the clock once everybody is ready
                 bool wait = false;
-                foreach (var f in fighters) if (f.human && !f.ready) wait = true;
+                foreach (var f in fighters) if (f.human && !f.ready && !hunt) wait = true;
                 if (!wait) left = Mathf.Min(left, 2);
                 if (left <= 0) Begin();
             }
@@ -341,18 +346,20 @@ namespace Gunfire
                     f.rolled = Mathf.Max(0, f.rolled - Tick);
                     if (!live) continue;
                     float some = f.kind.hp * 0.6f;
-                    if (f.hurt > 5 && f.hp < some) f.hp = Mathf.Min(some, f.hp + 8 * Tick);
-                    if (f.kind.num == Medic) Nurse(f);
+                    if (f.hurt > 5 && f.hp < some && !Hides(f)) f.hp = Mathf.Min(some, f.hp + 8 * Tick);
+                    if (f.kind.num == Medic && !hunt) Nurse(f);
                 }
                 else if (live)
                 {
                     f.down += Tick;
-                    if (f.down >= Respawn && (f.ready || f.down >= Auto)) Spawn(f);
+                    if (hunt) { if (f.down >= Respawn && f.squad == 0) Spawn(f); }
+                    else if (f.down >= Respawn && (f.ready || f.down >= Auto)) Spawn(f);
                 }
             }
             if (live && cars.Count > 0) Roll();
             Fly();
             if (!live) return;
+            if (hunt) { Hunt(); return; }
             HoldPoints();
             Stock();
             Drop();
@@ -372,8 +379,9 @@ namespace Gunfire
         void Begin()
         {
             phase = Phase.Live;
-            left = Long;
+            left = hunt ? HideFor + SeekFor : Long;
             foreach (var f in fighters) f.ready = false;
+            if (hunt) { Say(What.Live); return; }
             for (int n = Mathf.CeilToInt(valley.crateSpots.Length * 0.6f); n > 0; n--) DropCrate();
             Say(What.Live);
         }
@@ -516,12 +524,13 @@ namespace Gunfire
             if (Pilot(f)) return;
             float dash = f.dash, slide = f.slide;
             bool up = f.ground;
-            f.Move(valley, SpeedOf(f), phase != Phase.Live, Tick);
+            f.Move(valley, SpeedOf(f), Frozen(f), Tick);
             if (f.dash > dash) { f.act = f.kind.skill.time; Say(What.Skill, f.id, 0, f.kind.skill.num); }
             if (f.slide > 0 && slide <= 0) Say(What.Slide, f.id);
             if (up && !f.ground && (f.vy > 2 || f.vault > 0) && !f.lift) Say(What.Jump, f.id);
             if (phase != Phase.Live) return;
             if (f.Has(hands)) f.safe = 0;
+            if (hunt) { Play(f); return; }
             if (f.Has(Keys.Skill) && f.cool <= 0 && !(f.kind.skill.id == "drone" && f.pressed)) UseSkill(f);
             f.pressed = f.Has(Keys.Skill);
             if (f.flies != null) return;
@@ -904,6 +913,8 @@ namespace Gunfire
                     o += d * end;
                 }
             }
+            // Shooting at everything that stands around does not pay
+            if (hunt && dealt.Count == 0) Hurt(f, f, MissCosts, false, f.EyeAt, g.num, f.Place);
             foreach (var o in dealt)
             {
                 var q = o.to;
@@ -961,6 +972,11 @@ namespace Gunfire
             {
                 var f = fighters[n];
                 if (!f.alive || f.Inside) continue;
+                if (f.lure > 0)
+                {
+                    if (!seen.Contains(f.id) && Meets(f, o, d, out float at) && at < hitT) { best = f; hitT = at; hitHead = false; }
+                    continue;
+                }
                 float lx = f.x - o.x, lz = f.z - o.z, flat = lx * lx + lz * lz, b = lx * d.x + lz * d.z;
                 // Far off the line
                 if (b < -1 || flat * a - b * b > 0.3f * a || seen.Contains(f.id)) continue;
@@ -1004,7 +1020,7 @@ namespace Gunfire
             to.alive = to.ready = false;
             to.deaths++;
             to.at = -1;
-            if (by != to) { by.kills++; score[by.squad]++; }
+            if (by != to) { by.kills++; score[by.squad]++; if (hunt) by.hp = Mathf.Min(by.kind.hp, by.hp + FindBrings); }
             events.Add(new Happening { what = What.Ko, by = by.id, to = to.id, head = head, w = w, lucky = lucky });
             if (by != to) Credit(by, to);
         }

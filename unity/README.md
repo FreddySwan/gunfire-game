@@ -1,6 +1,6 @@
 # The game on Unity
 
-The whole game, made again on Unity for Android and for browsers, also on iPhones: ten maps, three of them open with vehicles, thirteen classes with a character of their own, bots, matches online
+The whole game, made again on Unity for Android and for browsers, also on iPhones: eleven maps, three of them open with vehicles, hide and seek on a New Year square, thirteen classes with a character of their own, bots, matches online
 through the game server, accounts, shop, inventory, cases, daily tasks, sounds and music. The browser game in `src/` does not depend on this folder.
 
 ## How it works
@@ -48,3 +48,10 @@ The browser version looks for the game server at the address it comes from. With
 
 Words after the question mark of the browser version's address, or on the command line: `map=harbour` starts a match there, `at=20` at that second of it, `class=3`, `skill=1` and
 `side=1` choose who to be, `car=0` to `car=3` with `seat=1` starts in a vehicle, `car=foe` and `car=wreck` show an enemy tank and a wreck, `rich` gives enough points for every class, `demo` lets a bot play for you, `touch` shows the buttons, `server=` names another game server, and `join=` goes into a room by its code.
+
+## Hide and seek
+
+`Assets/Scripts/Hunt.cs` holds the rules and the bots, `Guise.cs` what the player sees. One seeker has their eyes closed for 25 seconds and then 210 seconds to find up to eight
+others, who look like things of the map (`DECOYS` in `tools/yule.ts`). Only the map `yule` has such things. In rooms `src/server/arena.ts` gives the seeker's role to another
+person every round and starts the next round by itself. `tools/yule.py` writes the music and the bells of that map. To try it at once, add `hunt&map=yule` and `side=0` (seek) or
+`side=1` (hide) to the address.

@@ -183,9 +183,9 @@ namespace Gunfire
             // The numbers in the shader were matched to the first map
             var skies = Pack.D(Pack.Read("Baked/skies"));
             Vector3 here = Pack.V3(skies[(string)d["photo"]]), first = Pack.V3(skies["fair"]);
-            float strong = Pack.F(sun["sky"]) / 0.66f;
+            float strong = Pack.F(sun["sky"]) / 0.66f, dim = d.TryGetValue("dim", out var dark) ? Pack.F(dark) : 1;
             // Much of the light under any sky has bounced off the ground and the houses, so only a hint of the sky's own colour is left in it
-            float Tint(float here, float first) => Mathf.Pow(here / first, 0.2f) * Mathf.Clamp(strong, 0.9f, 1.6f);
+            float Tint(float here, float first) => Mathf.Pow(here / first, 0.2f) * Mathf.Clamp(strong, 0.9f, 1.6f) * dim;
             Shader.SetGlobalVector("_SkyLight", new Vector4(Tint(here.x, first.x), Tint(here.y, first.y), Tint(here.z, first.z), Pack.F(d["snow"]) > 0 ? 1.9f : 1.2f));
             Shader.SetGlobalVector("_SunDir", Pack.V3(sun["dir"]));
             Shader.SetGlobalVector("_SunLight", Pack.V3(sun["color"]) * (Pack.F(sun["power"]) * 0.8f / Mathf.PI));
@@ -283,6 +283,13 @@ namespace Gunfire
                 cloths.Add(wave);
                 sheets.Add(Add(cloth, wave, flag).transform);
             }
+        }
+
+        /// Flags and rings are only there when somebody plays for them.
+        public void Points(bool on)
+        {
+            foreach (var s in sheets) s.parent.gameObject.SetActive(on);
+            foreach (var (r, _, _) in small) if (rings.Contains(r.sharedMaterial)) r.gameObject.SetActive(on);
         }
 
         /// Shows who holds the points.

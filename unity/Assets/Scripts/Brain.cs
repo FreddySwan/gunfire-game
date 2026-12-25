@@ -28,7 +28,9 @@ namespace Gunfire
         {
             yaw = f.yaw;
             pitch = stayT = alarmT = seenT = 0;
-            foeId = aim = cell = box = -1;
+            foeId = aim = cell = box = den = -1;
+            settled = false;
+            System.Array.Clear(doubt, 0, doubt.Length);
             seen = null;
             lostT = 9;
             moving = false;
@@ -42,6 +44,7 @@ namespace Gunfire
         /// Chooses a class for the next life. Usually takes the best one it can pay for, sometimes saves.
         public void Dress(Match m, Fighter f)
         {
+            if (m.hunt) return;
             if (m.cars.Count > 0 && Called(m, f) is Kind called && m.Rnd() < 0.55f) { m.Choose(f, called.num, 0); return; }
             int rich = 0, n = m.rules.free[m.Pick(m.rules.free.Count)].num;
             foreach (var c in m.rules.classes) if (c.price > 0 && !c.gone && c.ride == null && c.price <= f.points) rich++;
@@ -63,6 +66,7 @@ namespace Gunfire
         {
             f.keys = Keys.None;
             f.mx = f.mz = 0;
+            if (m.hunt) { Play(m, f, dt); return; }
             if (m.phase != Phase.Live) return;
             var v = m.valley;
             if (!f.alive)

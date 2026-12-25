@@ -39,7 +39,7 @@ namespace Gunfire
     public class Host : Match
     {
         /// Goes up whenever the messages or the rules change in a way that an older copy of the game would not understand.
-        public const int Version = 2;
+        public const int Version = 3;
         /// How many steps can wait, and how far back a shot can reach for somebody with a slow connection.
         const int Backlog = 15;
         const float Rewind = 0.35f;
@@ -55,7 +55,7 @@ namespace Gunfire
         readonly List<Past> trail = new();
         readonly int brief;
 
-        public Host(Valley v, Rules r, List<object> names, int level) : base(v, r, names, 0, level)
+        public Host(Valley v, Rules r, List<object> names, int level, bool seek = false) : base(v, r, names, 0, level, false, seek)
         {
             // For trying out what costs something, and the end of a match
             int.TryParse(Environment.GetEnvironmentVariable("ARENA_TIME"), out brief);
@@ -181,11 +181,13 @@ namespace Gunfire
             o.Key("f").Open('[');
             foreach (var f in fighters)
             {
-                o.Open('[').N(f.id).N(f.x).N(f.y).N(f.z).N(f.yaw).N(f.pitch).N(Mathf.CeilToInt(f.hp)).N(Mathf.CeilToInt(f.armor));
+                o.Open('[').N(f.id).N(f.x).N(f.y).N(f.z).N(Hides(f) ? f.veer : f.yaw).N(f.pitch).N(Mathf.CeilToInt(f.hp)).N(Mathf.CeilToInt(f.armor));
                 o.N(Bits(f.alive, f.ground, f.safe > 0, f.reload > 0, f.hand.gold, false, f.rush > 0, f.slow > 0, f.marked > 0, f.slide > 0, f.Sprint > 0.5f, f.blind > 0.5f, f.Guarded, f.dash > 0, f.crouch > 0.5f, f.vault > 0, f.lift && f.alive, f.Uses("cloak")));
                 o.N(f.hand.w.num).N(f.kills).N(f.deaths).N(f.assists).N(Mathf.CeilToInt(f.hand.ammo * 10f / Mathf.Max(1, f.hand.Mag))).N(f.kind.num);
                 // From here on only this game reads it
-                o.N(f.car?.id ?? 0).N(f.seat).N(Bits(f.chute, f.hover, f.burn > 0, f.act > 0, f.kind.other != null && f.kind != rules.classes[f.kind.num], f.gone)).N(f.points).Shut(']');
+                o.N(f.car?.id ?? 0).N(f.seat).N(Bits(f.chute, f.hover, f.burn > 0, f.act > 0, f.kind.other != null && f.kind != rules.classes[f.kind.num], f.gone)).N(f.points);
+                if (f.lure > 0) o.N(f.lure);
+                o.Shut(']');
             }
             o.Shut(']').Key("j").Open('[');
             foreach (var q in shells)
@@ -240,7 +242,7 @@ namespace Gunfire
             N("x", f.x, 4); N("y", f.y, 4); N("z", f.z, 4); N("vx", f.vx); N("vy", f.vy); N("vz", f.vz);
             o.Key("ground").B(f.ground).Key("jumps").N(f.jumps).Key("held").B(f.held).Key("fl").B(f.floats);
             N("slide", f.slide); N("run", f.run); N("crouch", f.crouch); N("vault", f.vault); N("speed", SpeedOf(f), 4);
-            o.Key("frozen").B(phase != Phase.Live || !f.alive);
+            o.Key("frozen").B(Frozen(f) || !f.alive);
             N("reload", f.reload, 2); N("blind", f.blind, 2);
             o.Key("nades").Open('['); foreach (int n in f.nades) o.N(n); o.Shut(']');
             o.Key("pts").N(f.points).Key("cls").N(f.kind.num).Key("arm").N(f.arm).Key("next").N(f.nextKind.num).Key("narm").N(f.nextArm).Key("base").N(f.baseKind.num);

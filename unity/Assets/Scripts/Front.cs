@@ -11,7 +11,7 @@ namespace Gunfire
     public class Front : Link
     {
         /// Has to be the same as in Host.cs.
-        public const int Version = 2;
+        public const int Version = 3;
 
         int salvo, flak;
         /// Where the own vehicle was drawn last. Repeating steps moves it on its own.
@@ -39,7 +39,7 @@ namespace Gunfire
         public override void Choose(Fighter f, int n, int a, bool other = false)
         {
             var c = rules.classes[n];
-            if (c.price > f.points || c.gone || !Offered(c, f.squad)) return;
+            if (hunt || c.price > f.points || c.gone || !Offered(c, f.squad)) return;
             f.nextKind = KindOf(n, other);
             f.nextArm = Mathf.Clamp(a, 0, c.arms.Length - 1);
             chose = Net.Now;
@@ -143,6 +143,7 @@ namespace Gunfire
         protected override void Mine(Fighter f, Note m, List<object> row)
         {
             int bits = I(row[17]);
+            f.lure = row.Count > 19 ? I(row[19]) : 0;
             f.chute = (bits & 1) != 0;
             f.hover = (bits & 2) != 0;
             f.lift = (I(row[8]) & (int)Is.Lifts) != 0;
@@ -269,6 +270,9 @@ namespace Gunfire
             f.burn = (bits & 4) != 0 ? 1 : 0;
             f.act = (bits & 8) != 0 ? 1 : 0;
             f.points = I(q[18]);
+            // The way a thing is turned comes instead of where somebody looks
+            f.lure = q.Count > 19 ? I(q[19]) : 0;
+            f.veer = f.yaw;
             if (f.alive && f.car != null) Seat(f);
         }
 

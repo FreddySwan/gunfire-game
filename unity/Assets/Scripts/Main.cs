@@ -95,6 +95,7 @@ namespace Gunfire
             if (int.TryParse(Word("class"), out int kind)) Prefs.kind = Mathf.Clamp(kind, 0, rules.classes.Count - 1);
             else Prefs.kind = rules.Fit(Prefs.kind);
             if (int.TryParse(Word("skill"), out int pick)) Prefs.pick = pick != 0;
+            if (Word("hunt") != null) Prefs.mode = 1;
             if (int.TryParse(Word("side"), out int side)) Prefs.side = side;
             net = new Net { lobby = Lobby, started = Announced, failed = why => Show(new Home(this, why)) };
             bag = new Bag(kit.items);
