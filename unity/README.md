@@ -20,6 +20,7 @@ through the game server, accounts, shop, inventory, cases, daily tasks, sounds a
   what crouching and sights give, how it fades with distance, how fast it is drawn, and how fast one walks with it.
 - `tools/sounds.py` cuts the sounds that only this version has, one shot for each weapon among them, from the same free libraries as `tools/audio/effects.py`. Run it after `tools/pack.py`, which writes the list of sounds anew:
   `python3 unity/tools/sounds.py <folder with the libraries>`.
+- `Updater.cs` and `Assets/Plugins/Android/Updater.java` renew the Android app. `tools/release.py` cuts an APK into pieces for the game server and writes `public/app.json`, which names the newest version. Raise `bundleVersionCode` and sign with the same key every time.
 - `Net.cs` and `Link.cs` talk to the game server of the browser game, so that people on both versions can play together. `Front.cs` plays the matches that have everything, see below. `Bag.cs` asks it for accounts and purchases.
 - `Home.cs`, `Vault.cs`, `Menu.cs`, `Deploy.cs` and `Hud.cs` draw all menus with `Ui.cs`. The texts are those of the browser game, in Ukrainian and English.
 - `Hud.cs` follows the look of the browser game. `Layout.cs` keeps the places of the buttons for thumbs, which the player can move in the settings.

@@ -83,6 +83,15 @@ namespace Gunfire
             int turn = m.tick + f.id;
             if (turn % Look == 0) { LookAround(m, f, dt * Look); SpotCar(m, f); }
             if (seen != null && !seen.alive) seen = null;
+            // Goggles on while there is smoke around
+            if (f.kind.ninja && m.clouds.Exists(c => Num.Long(c.x - f.x, c.z - f.z) < 16)) f.keys |= Keys.Night;
+            // Rockets are no good at arm's length
+            if (f.kind.skill.hover && turn % Look == 0 && f.packs.Count > 1 && f.reload <= 0 && !f.hand.w.hunts)
+            {
+                float d = seen != null ? Num.Long(seen.x - f.x, seen.z - f.z) : 99;
+                int best = f.packs[0].ammo + f.packs[0].spare <= 0 || (d < 8 && f.packs[1].ammo + f.packs[1].spare > 0) ? 1 : 0;
+                if (f.slot != best && f.slot < 2) f.keys |= (Keys)((best + 1) << Fighter.SlotBits);
+            }
             // The pistol of an Infiltrator is for whoever watches them come
             if (f.kind.ninja && turn % Look == 0 && f.packs.Count > 1 && f.reload <= 0 && !f.hand.w.hunts && f.packs[1].w.kind == Way.Ray)
             {
@@ -189,7 +198,7 @@ namespace Gunfire
             {
                 flying = any && f.cool < skill.cool * (flying ? 0.97f : 0.25f);
                 // Up first. Whoever can hangs there then instead of burning everything at once
-                if (flying) f.keys = (f.keys | (skill.hover && f.y - v.FloorAt(f.x, f.z) > 3 ? Keys.None : Keys.Skill)) & ~(Keys.Crouch | Keys.Slide);
+                if (flying) f.keys = (f.keys | (skill.hover && f.y - v.FloorAt(f.x, f.z) > 3.4f ? Keys.None : Keys.Skill)) & ~(Keys.Crouch | Keys.Slide);
                 else if (skill.hover && !f.ground) f.keys |= Keys.Crouch;
             }
 
@@ -280,6 +289,7 @@ namespace Gunfire
                     return false;
                 case "shroud": return any ? Num.Long(foe.x - f.x, foe.z - f.z) is > 2 and < 10 : f.hurt < 1 || (m.valley.PointAt(f.x, f.z) is var p && p >= 0 && m.flags[p].owner != f.squad && m.Rnd() < 0.3f);
                 case "wall": return any && Num.Long(foe.x - f.x, foe.z - f.z) is > 3 and < 13;
+                case "rover":
                 case "drone": return !any && f.hurt > 5 && (!moving || m.Rnd() < 0.12f);
                 case "sentry": return any ? seenT > 0.3f && m.Rnd() < 0.5f : !moving && m.Rnd() < 0.4f;
             }
@@ -289,6 +299,7 @@ namespace Gunfire
         /// Flies to the closest enemy, or to the next point, and lets go of a bomb above somebody.
         void Steer(Match m, Fighter f, Drone q, float dt)
         {
+            if (q.ground) { Roll(m, f, q, dt); return; }
             // Somebody has found the pilot
             if (f.hurt < 0.6f || (q.bombs == 0 && q.t < 12)) { if (!f.pressed) f.keys |= Keys.Skill; return; }
             if ((m.tick + f.id) % 9 == 0 || (prey != null && !prey.alive))
@@ -321,6 +332,52 @@ namespace Gunfire
             if (high < 8 || q.v.sqrMagnitude < 0.4f && far > 4) f.keys |= Keys.Jump;
             else if (high > 11) f.keys |= Keys.Slide;
             if (prey != null && far < 1.6f && m.Rnd() < 0.15f && m.Over(q, prey)) f.keys |= Keys.Fire;
+        }
+
+        float snagT, sideRoll;
+
+        /// Drives the one on the ground along the way to the closest point, stops for enemies and shoots at them.
+        void Roll(Match m, Fighter f, Drone q, float dt)
+        {
+            bool slow = Num.Long(q.v.x, q.v.z) < 0.7f;
+            if (f.hurt < 0.6f || q.t < 1 || snagT > 5) { snagT = 0; if (!f.pressed) f.keys |= Keys.Skill; return; }
+            if ((m.tick + f.id) % 9 == 0 || (prey != null && !prey.alive))
+            {
+                prey = null;
+                float near = 34;
+                for (int n = (1 - f.squad) * Match.Squad; n < (2 - f.squad) * Match.Squad; n++)
+                {
+                    var o = m.fighters[n];
+                    float d = Num.Long(o.x - q.at.x, o.z - q.at.z);
+                    if (!o.alive || o.Inside || d >= near || o.Unseen(q.at.x, q.at.z)) continue;
+                    var p = new Vector3(o.x, o.y + 1 - o.Low * 0.6f, o.z);
+                    if (!m.valley.CanSee(q.Muzzle, p) || m.Veiled(q.Muzzle, p)) continue;
+                    near = d;
+                    prey = o;
+                }
+            }
+            float turn = 3 * dt, yaw = q.yaw;
+            if (prey != null)
+            {
+                snagT = 0;
+                var to = new Vector3(prey.x, prey.y + 1.1f - prey.Low * 0.7f, prey.z) - q.Muzzle;
+                float off = Num.Turn(yaw, YawTo(to.x, to.z) + Mathf.Sin(m.time * 1.7f + f.id) * 0.03f);
+                f.aimYaw = yaw + Mathf.Clamp(off, -turn, turn);
+                f.aimPitch = Mathf.Atan2(to.y, Num.Long(to.x, to.z));
+                if (Mathf.Abs(off) < 0.09f && q.bombs > 0) f.keys |= Keys.Fire;
+                f.mx = Mathf.Sin(m.time * 0.9f + f.id) * 0.7f;
+                return;
+            }
+            var way = m.valley.NextStep(q.at.x, q.at.z, aim >= 0 ? aim : 0);
+            if (q.Far(f.Place) > Drone.Reach * 0.8f) way = new Vector2(f.x, f.z);
+            float want = YawTo(way.x - q.at.x, way.y - q.at.z), a = Num.Turn(yaw, want);
+            f.aimYaw = yaw + Mathf.Clamp(a, -turn, turn);
+            f.aimPitch = 0;
+            snagT = slow ? snagT + dt : 0;
+            if (snagT > 1 && sideRoll <= 0) { sideRoll = 0.8f; strafe = Side(m); }
+            sideRoll -= dt;
+            f.mz = Mathf.Cos(a);
+            f.mx = sideRoll > 0 ? strafe : -Mathf.Sin(a);
         }
 
         static float Side(Match m) => m.Rnd() < 0.5f ? -1 : 1;

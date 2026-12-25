@@ -138,6 +138,22 @@ export const FLYING: Record<string, () => Piece[]> = {
   slug: () => [nose(0.05, 0.2, -0.05, '#3f4348', 'steel', 1.05), along(0.05, 0.05, -0.05, 0.12, 0, 0, '#5b5e58', 'steel', 20), along(0.053, 0.053, 0.06, 0.08, 0, 0, '#b0713a', 'steel', 20), along(0.04, 0.04, 0.119, 0.124, 0, 0, '#ff8a3a', 'plain', 16, 3)],
   // Small grenades out of a barrel
   pellet: () => [nose(0.024, 0.035, -0.02, BRASS, 'steel', 1.4), along(0.024, 0.024, -0.02, 0.03, 0, 0, OLIVE, 'steel', 16), along(0.0246, 0.0246, 0.005, 0.011, 0, 0, BRASS, 'steel', 16)],
+  // The drone on the ground: two tracks around their wheels, a flat hull with a lamp and a red cross, aerials. It stands on the floor, its front towards -Z
+  rover: () => [...both((s) => { const x = s * 0.235; return [
+    of(new THREE.ExtrudeGeometry(new THREE.Shape([[-0.36, 0.1], [-0.27, 0.015], [0.27, 0.015], [0.36, 0.1], [0.36, 0.15], [0.29, 0.215], [-0.29, 0.215], [-0.36, 0.15]].map(([a, b]) => new THREE.Vector2(a, b))), { depth: 0.1, bevelEnabled: true, bevelSize: 0.008, bevelThickness: 0.008, bevelSegments: 1 }).translate(0, 0, -0.05).rotateY(-Math.PI / 2).translate(x, 0, 0), '#1b1c1d', 'polymer'),
+    ...Array.from({ length: 13 }, (_, k) => [0.012, 0.217].map((y) => block(0.118, 0.014, 0.02, x, y, -0.27 + k * 0.045, BLACK, 'polymer', 0.2))).flat(),
+    ...[-0.25, -0.125, 0, 0.125, 0.25].map((z) => across(0.052, 0.012, x + s * 0.06, 0.085, z, STEEL, 'steel', 14)), ...[-0.25, -0.125, 0, 0.125, 0.25].map((z) => across(0.018, 0.02, x + s * 0.062, 0.085, z, COAL, 'steel', 8)),
+    block(0.13, 0.012, 0.66, x, 0.24, 0, OLIVE, 'steel', 0.3)]; }),
+    block(0.36, 0.13, 0.56, 0, 0.19, 0, OLIVE, 'steel', 0.16), block(0.32, 0.05, 0.44, 0, 0.27, 0.02, MOSS, 'steel', 0.2), block(0.34, 0.09, 0.05, 0, 0.17, -0.29, COAL, 'steel', 0.2, 0.35),
+    ...both((s) => [along(0.028, 0.03, -0.325, -0.29, s * 0.115, 0.2, BLACK, 'steel', 14), along(0.022, 0.022, -0.328, -0.324, s * 0.115, 0.2, '#fff2cf', 'plain', 14, 2), block(0.012, 0.03, 0.12, s * 0.1, 0.3, 0.17, BLACK, 'polymer', 0.4)]),
+    // The bag with bandages at the back
+    block(0.24, 0.12, 0.14, 0, 0.34, 0.2, WHITE, 'cloth', 0.25), block(0.1, 0.004, 0.032, 0, 0.402, 0.2, RED, 'plain', 0.1), block(0.032, 0.004, 0.1, 0, 0.402, 0.2, RED, 'plain', 0.1), block(0.09, 0.03, 0.004, 0, 0.34, 0.272, RED, 'plain', 0.1), block(0.03, 0.09, 0.004, 0, 0.34, 0.272, RED, 'plain', 0.1),
+    wire(0.003, BLACK, 'polymer', [0.15, 0.28, 0.24], [0.155, 0.5, 0.26], [0.16, 0.72, 0.3]), wire(0.003, BLACK, 'polymer', [-0.15, 0.28, 0.24], [-0.152, 0.4, 0.25], [-0.156, 0.56, 0.27])],
+  // Its machine gun with a camera on a mast. The middle is where the gun turns
+  rovergun: () => [across(0.045, 0.13, 0, 0, 0, COAL, 'steel', 18), block(0.03, 0.14, 0.05, 0.062, -0.05, 0, IRON, 'steel', 0.2), block(0.03, 0.14, 0.05, -0.062, -0.05, 0, IRON, 'steel', 0.2), block(0.17, 0.03, 0.17, 0, -0.125, 0, COAL, 'steel', 0.2),
+    block(0.07, 0.085, 0.3, 0, 0.02, -0.02, BLACK, 'steel', 0.15), block(0.055, 0.02, 0.2, 0, 0.068, -0.01, COAL, 'steel', 0.3), along(0.026, 0.026, -0.4, -0.16, 0, 0.02, COAL, 'steel', 16), ...[-0.2, -0.25, -0.3, -0.35].map((z) => along(0.03, 0.03, z - 0.006, z + 0.006, 0, 0.02, IRON, 'steel', 16)), along(0.012, 0.012, -0.58, -0.4, 0, 0.02, STEEL, 'steel', 12), along(0.02, 0.018, -0.62, -0.56, 0, 0.02, BLACK, 'steel', 12),
+    block(0.085, 0.12, 0.15, 0.09, -0.005, 0.0, '#5a6442', 'steel', 0.12), block(0.03, 0.02, 0.06, 0.05, 0.05, 0, BRASS, 'steel', 0.3),
+    along(0.008, 0.008, 0.05, 0.06, -0.075, 0.06, IRON), block(0.06, 0.075, 0.1, -0.085, 0.045, -0.03, COAL, 'polymer', 0.2), along(0.024, 0.024, -0.1, -0.08, -0.085, 0.052, BLACK, 'polymer', 16), along(0.018, 0.018, -0.102, -0.099, -0.085, 0.052, '#4a8fa8', 'plain', 16)],
   ember: () => [nose(0.03, 0.05, 0, '#ffdf9a', 'plain', 1.4), along(0.03, 0.02, 0, 0.05, 0, 0, '#ff7a2a', 'plain', 12)].map((q) => ({ ...q, glow: 3 })),
 };
 

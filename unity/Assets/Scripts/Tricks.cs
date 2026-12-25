@@ -3,7 +3,7 @@ using UnityEngine;
 
 namespace Gunfire
 {
-    /// A quadcopter that somebody steers while they stand still.
+    /// A quadcopter that somebody steers while they stand still, or a small tracked vehicle with a machine gun that heals whoever is around it.
     public class Drone
     {
         /// How far it gets from its pilot, how far it sees enemies, and what it withstands.
@@ -12,14 +12,25 @@ namespace Gunfire
         public const float Fades = 0.68f, Grace = 6;
         public const int Bombs = 3;
         const float Fast = 11, Climb = 5.5f, High = 15;
+        /// The one on the ground: what it withstands, how high its middle and its gun are, rounds in the box, seconds to change it, and how far it heals.
+        public const float Tough = 140, Rise = 0.36f, Barrel = 0.3f, Change = 2.6f, Aura = 5, Range = 48, Force = 11;
+        public const int Box = 60;
+        const float Roll = 6.2f;
 
         public int id, by;
+        /// Runs on tracks. Its rounds are counted like bombs.
+        public bool ground;
         public Vector3 at, was, v;
         /// `t` is what is left of the battery, `next` the seconds until the next bomb can fall, `load` until another one is on board.
         public float yaw, pitch, wasYaw, hp = Full, t, next = 0.5f, load = Reload;
         /// Seconds until the connection is lost. Runs only outside of the reach.
         public float away = Grace;
+        /// Health that it has given to others since its pilot last got points for it.
+        public float given;
         public int bombs = Bombs;
+
+        public float Most => ground ? Tough : Full;
+        public Vector3 Muzzle => at + new Vector3(0, Barrel, 0);
 
         public float Far(Vector3 home) => Num.Long(at.x - home.x, at.z - home.z);
 
@@ -30,8 +41,27 @@ namespace Gunfire
             return 0.6f * k * k + 0.4f * (1 - Mathf.Clamp01(away / Grace));
         }
 
+        /// One step on the ground. It climbs what its pilot could walk up, and walls stop it.
+        void Drive(Valley v0, Fighter by, float mx, float mz, float dt)
+        {
+            float s = Mathf.Sin(yaw), c = Mathf.Cos(yaw), m = Mathf.Max(1, Num.Long(mx, mz)), foot = at.y - Rise;
+            float wx = (mx * c - mz * s) / m * Roll, wz = (-mx * s - mz * c) / m * Roll, k = Mathf.Min(1, dt * 5);
+            v.x += (wx - v.x) * k;
+            v.z += (wz - v.z) * k;
+            bool Open(float x, float z) => by.Under(v0, x, z, foot) >= 0 && (!v0.FenceNear(x, z, 0.36f) || foot >= v0.fenceTop || v0.easy[Mathf.Max(0, v0.CellAt(x, z))] != 0);
+            if (Open(at.x + v.x * dt, at.z)) at.x += v.x * dt; else v.x = 0;
+            if (Open(at.x, at.z + v.z * dt)) at.z += v.z * dt; else v.z = 0;
+            float floor = Mathf.Max(0, by.Under(v0, at.x, at.z, foot));
+            v.y = foot > floor + 0.02f ? v.y - 18 * dt : 0;
+            foot = foot < floor ? Mathf.Min(floor, foot + 5 * dt) : Mathf.Max(floor, foot + v.y * dt);
+            at.y = foot + Rise;
+        }
+
+        /// One step, in the air or on the ground.
+        public void Go(Valley v0, Fighter by, float mx, float mz, float up, float dt) { if (ground) Drive(v0, by, mx, mz, dt); else Fly(v0, mx, mz, up, dt); }
+
         /// One step of flight. Wishes are those of a walker: right, ahead and up, from -1 to 1.
-        public void Fly(Valley v0, float mx, float mz, float up, float dt)
+        void Fly(Valley v0, float mx, float mz, float up, float dt)
         {
             float s = Mathf.Sin(yaw), c = Mathf.Cos(yaw), m = Mathf.Max(1, Num.Long(mx, mz));
             var want = new Vector3((mx * c - mz * s) / m * Fast, up * Climb, (-mx * s - mz * c) / m * Fast);
@@ -52,7 +82,7 @@ namespace Gunfire
     public partial class Match
     {
         /// What a knockout was made with, when it was the bomb of a drone.
-        public const int ByDrone = 98;
+        public const int ByDrone = 98, ByRover = 97;
         /// Stands for whoever brought a drone down when it was only out of reach for too long.
         public const int Lost = -2;
 
@@ -146,6 +176,14 @@ namespace Gunfire
         void Launch(Fighter f, Skill s)
         {
             var d = Dir(f.yaw, 0);
+            if (s.id == "rover")
+            {
+                var foot = new Vector3(f.x + d.x * 0.9f, f.y, f.z + d.z * 0.9f);
+                if (f.Under(valley, foot.x, foot.z, f.y) < 0 || valley.FenceNear(foot.x, foot.z, 0.36f)) foot = f.Place;
+                foot.y += Drone.Rise;
+                drones.Add(f.flies = new Drone { id = ++next, by = f.id, ground = true, hp = Drone.Tough, bombs = Drone.Box, load = Drone.Change, at = foot, was = foot, yaw = f.yaw, wasYaw = f.yaw, t = s.time });
+                return;
+            }
             var at = new Vector3(f.x + d.x * 0.6f, f.y + 2.1f, f.z + d.z * 0.6f);
             if (valley.TopAt(at.x, at.z) > at.y - 0.4f) at = new Vector3(f.x, f.y + 2.1f, f.z);
             drones.Add(f.flies = new Drone { id = ++next, by = f.id, at = at, was = at, v = new Vector3(0, 3, 0), yaw = f.yaw, wasYaw = f.yaw, t = s.time });
@@ -169,8 +207,9 @@ namespace Gunfire
             if (tap || phase != Phase.Live || q.t <= 0) { Recall(f); return true; }
             q.yaw = f.aimYaw;
             q.pitch = f.aimPitch;
-            q.Fly(valley, mx, mz, (f.Has(Keys.Jump) ? 1 : 0) - (f.Has(Keys.Slide | Keys.Crouch) ? 1 : 0), Tick);
-            if (f.Has(Keys.Fire) && q.bombs > 0 && q.next <= 0)
+            q.Go(valley, f, mx, mz, (f.Has(Keys.Jump) ? 1 : 0) - (f.Has(Keys.Slide | Keys.Crouch) ? 1 : 0), Tick);
+            if (q.ground) Rattle(f, q);
+            else if (f.Has(Keys.Fire) && q.bombs > 0 && q.next <= 0)
             {
                 q.bombs--;
                 q.next = 0.7f;
@@ -179,6 +218,46 @@ namespace Gunfire
                 Say(What.Toss, f.id, 0, 0, ByDrone);
             }
             return true;
+        }
+
+        /// The machine gun of the one on the ground.
+        void Rattle(Fighter f, Drone q)
+        {
+            if (f.Has(Keys.Reload) && q.bombs < Drone.Box) q.bombs = 0;
+            if (!f.Has(Keys.Fire) || q.bombs <= 0 || q.next > 0) return;
+            q.bombs--;
+            q.next = 0.11f;
+            float a = Rnd() * Num.Tau, r = Mathf.Sqrt(Rnd()) * (0.012f + Num.Long(q.v.x, q.v.z) * 0.0022f);
+            Vector3 o = q.Muzzle, d = Dir(f.aimYaw + Mathf.Cos(a) * r, f.aimPitch + Mathf.Sin(a) * r);
+            float far = valley.Raycast(o, d, Drone.Range) ? valley.hitT : Drone.Range;
+            var post = SentryHit(f, o, d, far);
+            if (post != null) far = hitT;
+            var bird = DroneHit(f, o, d, far);
+            if (bird != null) far = hitT;
+            var car = cars.Count > 0 ? CarHit(f, o, d, far) : null;
+            if (car != null) far = hitT;
+            var hit = Strike(f, o, d, far);
+            if (hit != null) far = hitT;
+            events.Add(new Happening { what = What.Sentry, by = q.id, n = 1, a = o, b = o + d * far });
+            if (hit != null) Hurt(hit, f, Drone.Force * (hitHead ? 1.6f : 1) * (1 - 0.4f * Mathf.Clamp01(far / Drone.Range)), hitHead, o + d * far, ByRover, q.at);
+            else if (car != null) Dent(car, f.hand.w, Drone.Force * 0.5f, f, o + d * far);
+            else if (bird != null) Wear(bird, Drone.Force, f);
+            else if (post != null) Wear(post, Drone.Force, f);
+            else if (far < Drone.Range) Chip(valley.PropHit(o, d, far), Drone.Force, f);
+        }
+
+        /// Whoever of the team is close to it gets better. Called four times a second.
+        void Tend(Drone q, Fighter by)
+        {
+            foreach (var o in fighters)
+            {
+                if (!o.alive || o.squad != by.squad || o.car != null || o.hp >= o.kind.hp || (o.Place - q.at).magnitude > Drone.Aura) continue;
+                float d = Mathf.Min(o.kind.hp - o.hp, 1.75f);
+                o.hp += d;
+                if (o == by || (q.given += d) < 35) continue;
+                q.given = 0;
+                Earn(by, 20);
+            }
         }
 
         void Recall(Fighter f)
@@ -202,6 +281,12 @@ namespace Gunfire
                 q.next -= Tick;
                 q.away = q.Far(by.Place) > Drone.Reach ? q.away - Tick : Drone.Grace;
                 if (q.away <= 0) { Crash(q, Lost); continue; }
+                if (q.ground)
+                {
+                    if (q.bombs <= 0 && (q.load -= Tick) <= 0) { q.bombs = Drone.Box; q.load = Drone.Change; }
+                    if ((tick + q.id) % 15 == 0) Tend(q, by);
+                    continue;
+                }
                 if (q.bombs < Drone.Bombs && (q.load -= Tick) <= 0) { q.bombs++; q.load = Drone.Reload; }
                 if ((tick + q.id) % 6 != 0) continue;
                 for (int n = (1 - by.squad) * Squad; n < (2 - by.squad) * Squad; n++)

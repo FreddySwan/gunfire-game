@@ -13,6 +13,21 @@ using UnityEngine.Rendering.Universal;
 
 namespace Gunfire
 {
+    /// The app may renew itself, see Updater.java.
+    public class Permissions : IPostGenerateGradleAndroidProject
+    {
+        public int callbackOrder => 1;
+
+        public void OnPostGenerateGradleAndroidProject(string path)
+        {
+            var file = System.IO.Path.Combine(path, "src/main/AndroidManifest.xml");
+            var text = System.IO.File.ReadAllText(file);
+            foreach (var name in new[] { "REQUEST_INSTALL_PACKAGES", "UPDATE_PACKAGES_WITHOUT_USER_ACTION", "ACCESS_NETWORK_STATE" })
+                if (!text.Contains(name)) text = text.Replace("<application", $"<uses-permission android:name=\"android.permission.{name}\" />\n  <application");
+            System.IO.File.WriteAllText(file, text);
+        }
+    }
+
     /// Prepares the project and builds it without the editor's windows. Used by build.sh.
     public static class Build
     {
@@ -63,7 +78,7 @@ namespace Gunfire
 
             PlayerSettings.companyName = "Gunfire";
             PlayerSettings.productName = "Gunfire";
-            PlayerSettings.bundleVersion = "0.16.0";
+            PlayerSettings.bundleVersion = "0.17.0";
             PlayerSettings.colorSpace = ColorSpace.Gamma;
             PlayerSettings.enableFrameTimingStats = true;
             PlayerSettings.stripEngineCode = true;
@@ -84,7 +99,7 @@ namespace Gunfire
             PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Android, "game.gunfire.unity");
             PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
             PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel25;
-            PlayerSettings.Android.bundleVersionCode = 19;
+            PlayerSettings.Android.bundleVersionCode = 20;
             PlayerSettings.Android.renderOutsideSafeArea = true;
             // The same graphics interface as in the Godot trial, so that only the engines differ
             PlayerSettings.SetUseDefaultGraphicsAPIs(BuildTarget.Android, false);

@@ -256,12 +256,13 @@ namespace Gunfire
         /// The place of a side or of nobody in the lists of colours.
         public static Color Of(int owner) => Held[owner + 1];
 
-        string Cause(int w) => w >= Match.ByCar && w < Match.ByCar + Make.All.Length ? T(Make.All[w - Match.ByCar].name) : w == Match.ByDrone ? T("Drone") : w == Match.BySentry ? T("Sentry gun") : w >= Match.ByNade ? T(game.rules.nades[w - Match.ByNade].name) : w >= 0 ? T(game.rules.guns[w].name) : "";
+        string Cause(int w) => w >= Match.ByCar && w < Match.ByCar + Make.All.Length ? T(Make.All[w - Match.ByCar].name) : w == Match.ByDrone ? T("Drone") : w == Match.ByRover ? T("Ground drone") : w == Match.BySentry ? T("Sentry gun") : w >= Match.ByNade ? T(game.rules.nades[w - Match.ByNade].name) : w >= 0 ? T(game.rules.guns[w].name) : "";
 
         /// The picture of a weapon, a grenade or the sentry gun.
         static void Tool(Flat on, int w, Rect at)
         {
             if (w >= Match.ByCar && w < Match.ByCar + Make.All.Length) on.Sign(Make.All[w - Match.ByCar].id, at.center, at.height * 1.3f, Color.white);
+            else if (w == Match.ByRover) on.Sign("rover", at.center, at.height * 1.15f, Color.white);
             else if (w == Match.ByDrone) on.Sign("drone", at.center, at.height * 1.15f, Color.white);
             else if (w == Match.BySentry) on.Small(Stage.SentryAt, at.center, at.height, Color.white);
             else if (w >= Match.ByNade) on.Small(w - Match.ByNade, at.center, at.height, Color.white);
@@ -461,10 +462,17 @@ namespace Gunfire
             bool touch = game.controls.touch;
             float wide = touch ? 176 : 260, high = touch ? 62 : 74, x = touch ? l + 200 : r - wide, y = b - high, mid = y + high * 0.36f, each = (wide - 24) / 2;
             on.Plate(new Rect(x, y, wide, high), G1, 4);
-            on.Sign("drone", new(x + 26, mid), 32, Amber);
-            for (int k = 0; k < Drone.Bombs; k++) on.Sign("bomb", new(x + 64 + k * 26, mid), 25, k < q.bombs ? Paper : Color.white.With(0.22f));
-            if (q.bombs < Drone.Bombs) on.Arc(new(x + 64 + q.bombs * 26, mid), 12, -Quarter, -Quarter + Tau * (1 - q.load / Drone.Reload), 24, Amber, 2);
-            on.Line(Russo, new(x + wide - 12, mid), Mathf.CeilToInt(Mathf.Max(0, q.hp)).ToString(), 22, q.hp < 15 ? Low : Paper, Side.Right);
+            on.Sign(q.ground ? "rover" : "drone", new(x + 26, mid), 32, Amber);
+            if (q.ground)
+            {
+                // The magazine is counted here, or a line fills while it is changed
+                on.Sign("ammo", new(x + 62, mid), 20, Paper);
+                on.Line(Russo, new(x + 78, mid), q.bombs > 0 ? q.bombs.ToString() : "0", 22, q.bombs > 12 ? Paper : Low);
+                if (q.bombs <= 0) on.Box(x + 98, mid - 2, (wide - 180) * (1 - Mathf.Clamp01(q.load / Drone.Change)), 4, Amber);
+            }
+            else for (int k = 0; k < Drone.Bombs; k++) on.Sign("bomb", new(x + 64 + k * 26, mid), 25, k < q.bombs ? Paper : Color.white.With(0.22f));
+            if (!q.ground && q.bombs < Drone.Bombs) on.Arc(new(x + 64 + q.bombs * 26, mid), 12, -Quarter, -Quarter + Tau * (1 - q.load / Drone.Reload), 24, Amber, 2);
+            on.Line(Russo, new(x + wide - 12, mid), Mathf.CeilToInt(Mathf.Max(0, q.hp)).ToString(), 22, q.hp < q.Most * 0.35f ? Low : Paper, Side.Right);
             on.Sign("heart", new(x + wide - 22 - Wide(Russo, Mathf.CeilToInt(q.hp).ToString(), 22), mid), 16, Num.Hex(0x7ed957));
             void Row(int n, string name, float k, bool low)
             {
@@ -528,8 +536,9 @@ namespace Gunfire
             c.hidden.Clear();
             if (me.hand.w.kind == Way.Melee) { c.hidden.Add(Key.Reload); c.hidden.Add(Key.Zoom); }
             if (!me.kind.Throws) c.hidden.Add(Key.Nade);
+            if (!me.kind.ninja || game.Hunt) c.hidden.Add(Key.Night);
             if (me.packs.Count < 2) c.hidden.Add(Key.Swap);
-            if (me.flies != null) foreach (var k in new[] { Key.Reload, Key.Zoom, Key.Nade, Key.Swap }) c.hidden.Add(k);
+            if (me.flies != null) foreach (var k in new[] { Key.Reload, Key.Zoom, Key.Nade, Key.Swap, Key.Jump, Key.Slide }) if (me.flies.ground ? k != Key.Reload : k is not (Key.Jump or Key.Slide)) c.hidden.Add(k);
             if (game.Hunt) { c.hidden.Add(Key.Nade); c.hidden.Add(Key.Swap); }
             if (game.fight.Hides(me)) foreach (var k in new[] { Key.Fire, Key.Reload, Key.Zoom }) c.hidden.Add(k);
             int use = game.CanUse(out _);
@@ -548,7 +557,7 @@ namespace Gunfire
             foreach (var (key, (at, size, fade)) in c.buttons)
             {
                 if (key is Key.Menu or Key.View || c.hidden.Contains(key)) continue;
-                bool held = c[key] || (key == Key.Zoom && c.zoom) || (key == Key.Slide && c[Key.Crouch]);
+                bool held = c[key] || (key == Key.Zoom && c.zoom) || (key == Key.Night && c.night) || (key == Key.Slide && c[Key.Crouch]);
                 if (key == Key.Skill)
                 {
                     on.Circle(at, size, Num.Hex(0x20251b, 0.58f * fade), default);
@@ -584,7 +593,7 @@ namespace Gunfire
                 case Key.Swap when me?.car != null: on.Sign("seat", at, r * 1.1f, ink); break;
                 case Key.Swap: on.Gun(gun, new Rect(at.x - r * 0.81f, at.y - r * 0.52f, r * 1.62f, r * 1.05f), Color.white.With(a)); break;
                 case Key.Skill: on.Sign("dash", at, 29 * k, Amber.With(a)); break;
-                case Key.Fire when me?.flies != null: on.Sign("bomb", at, r * 1.1f, ink); break;
+                case Key.Fire when me?.flies is { ground: false }: on.Sign("bomb", at, r * 1.1f, ink); break;
                 case Key.Jump or Key.Slide when me != null && (me.flies != null || me.car != null || (me.kind.skill.hover && !me.ground)):
                     // Up and down
                     float s = key == Key.Jump ? -1 : 1;
@@ -768,7 +777,7 @@ namespace Gunfire
             {
                 bool ours = m.fighters[q.by].squad == me.squad;
                 if (q == game.Flown || (!ours && Num.Long(q.at.x - game.Spot.x, q.at.z - game.Spot.z) > 45)) continue;
-                on.Sign("drone", On(q.at.x, q.at.z), 15 * s, ours ? Num.Hex(0x4fd17a) : Num.Hex(0xff3b1f));
+                on.Sign(q.ground ? "rover" : "drone", On(q.at.x, q.at.z), 15 * s, ours ? Num.Hex(0x4fd17a) : Num.Hex(0xff3b1f));
             }
             on.clip = null;
             var here = On(game.Spot.x, game.Spot.z);
@@ -1019,19 +1028,22 @@ namespace Gunfire
 
         static Texture2D snow;
 
+        void Grain()
+        {
+            if (snow) return;
+            snow = new Texture2D(256, 256, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Repeat, filterMode = FilterMode.Point };
+            var px = new Color32[256 * 256];
+            for (int k = 0; k < px.Length; k++) { byte v = (byte)Random.Range(0, 256); px[k] = new Color32(v, v, v, (byte)Random.Range(40, 256)); }
+            snow.SetPixels32(px);
+            snow.Apply();
+        }
+
         /// The picture of a drone that is almost out of reach: it goes dark, crackles and jumps. Outside of it the seconds run.
         void Snow(Flat on, Drone q)
         {
             float weak = q.Weak(game.focus.Place), far = q.Far(game.focus.Place) / Drone.Reach;
             if (weak <= 0.005f) return;
-            if (!snow)
-            {
-                snow = new Texture2D(256, 256, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Repeat, filterMode = FilterMode.Point };
-                var px = new Color32[256 * 256];
-                for (int k = 0; k < px.Length; k++) { byte v = (byte)Random.Range(0, 256); px[k] = new Color32(v, v, v, (byte)Random.Range(40, 256)); }
-                snow.SetPixels32(px);
-                snow.Apply();
-            }
+            Grain();
             var all = new Rect(0, 0, w, h);
             on.Picture(Texture2D.whiteTexture, all, new Rect(0, 0, 1, 1), new Color(0.02f, 0.03f, 0.03f, 0.72f * weak));
             const float grain = 2.2f;
@@ -1108,16 +1120,34 @@ namespace Gunfire
             if (c.stickOn) Stick(on, c.stick, c.knob, (Controls.Stick + 10) / Flat.OnePoint / 68, c.knob.magnitude >= 0.8f, 1);
         }
 
+        float goggles;
+
+        /// The picture of night vision: green, grainy, with dark edges.
+        void Goggles(Flat on, float dt)
+        {
+            goggles = Mathf.MoveTowards(goggles, game.Night ? 1 : 0, dt / 0.25f);
+            if (goggles <= 0) return;
+            var all = new Rect(0, 0, w, h);
+            Grain();
+            on.Box(0, 0, w, h, Num.Hex(0x1f9a45, 0.3f * goggles));
+            on.Picture(snow, all, new Rect(Random.value, Random.value, w / 512, h / 512), new Color(0.45f, 1, 0.6f, 0.13f * goggles));
+            on.Rim(Mathf.Min(w, h) * 0.42f, Num.Hex(0x010703, 0.95f * goggles));
+            // Just switched on, they flare up for a moment
+            if (game.Night && goggles < 1) on.Box(0, 0, w, h, Num.Hex(0xb8ffd0, 0.6f * (1 - goggles)));
+        }
+
         /// Light and shade along the edges: pain, little health, and skills at work.
         void Auras(Flat on, float dt)
         {
             var me = game.me;
+            Goggles(on, dt);
             Pain(on);
             if (!me.alive) { if (hurt > 0) on.Rim(112, new Color(0.784f, 0.204f, 0.118f, 0.75f * hurt)); return; }
             if (me.Guarded) { on.Rim(78, Num.Hex(0x7fd0ff, 0.6f)); Edge(on, 3, Num.Hex(0x7fd0ff, 0.6f)); }
             if (me.dash > 0) on.Rim(Mathf.Min(w, h) * 0.45f, Color.white.With(0.42f));
             if (me.Uses("cloak")) on.Rim(112, Num.Hex(0xbedcd6, 0.55f));
-            if (me.kind.ninja && game.fight.Smoked(me)) on.Rim(140, Num.Hex(0x0c0d12, 0.85f));
+            if (game.Night && game.fight.Smoked(me)) on.Rim(90, Num.Hex(0x04140a, 0.7f));
+            else if (me.kind.ninja && game.fight.Smoked(me)) on.Rim(140, Num.Hex(0x0c0d12, 0.85f));
             if (me.hp < me.kind.hp)
                 foreach (var z in game.fight.zones)
                     if (z.kind == Match.Stuff.Care && game.fight.fighters[z.by].squad == me.squad && Num.Long(z.at.x - me.x, z.at.z - me.z) < z.r) { on.Rim(74, Num.Hex(0x6fe08a, 0.5f)); break; }
@@ -1305,6 +1335,7 @@ namespace Gunfire
             on.Box(mid.x - 9, mid.y - 0.75f, 18, 1.5f, ink);
             on.Box(mid.x - 0.75f, mid.y - 9, 1.5f, 18, ink);
             var q = game.me.flies;
+            if (q.ground) { on.Arc(mid, 13, 0, Tau, 32, (game.onFoe >= 0 ? Bad : Color.white).With(0.75f), 1.5f); return; }
             if (q.bombs <= 0 || !Project(game.target, out var p)) return;
             on.Arc(p, 17, 0, Tau, 36, Color.black.With(0.4f), 5);
             on.Arc(p, 17, 0, Tau, 36, Amber, 2.5f);

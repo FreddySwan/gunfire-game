@@ -39,7 +39,7 @@ namespace Gunfire
     public class Host : Match
     {
         /// Goes up whenever the messages or the rules change in a way that an older copy of the game would not understand.
-        public const int Version = 4;
+        public const int Version = 5;
         /// How many steps can wait, and how far back a shot can reach for somebody with a slow connection.
         const int Backlog = 15;
         const float Rewind = 0.35f;
@@ -86,7 +86,7 @@ namespace Gunfire
                 if (c[0] is double whole) seq = (int)Math.Clamp(whole, 0, 1e9);
                 if (seq <= s.last) continue;
                 s.last = seq;
-                s.queue.Enqueue(new Wish { seq = seq, mx = F(1, 1), mz = F(2, 1), yaw = F(3, 1e4f), pitch = F(4, 1.5f), ay = F(5, 1e4f), ap = F(6, 1.5f), keys = (Keys)((int)F(7, 16383) & 16383), rt = c[8] is double t ? t : 0 });
+                s.queue.Enqueue(new Wish { seq = seq, mx = F(1, 1), mz = F(2, 1), yaw = F(3, 1e4f), pitch = F(4, 1.5f), ay = F(5, 1e4f), ap = F(6, 1.5f), keys = (Keys)((int)F(7, 32767) & 32767), rt = c[8] is double t ? t : 0 });
                 while (s.queue.Count > Backlog) s.queue.Dequeue();
             }
         }
@@ -227,7 +227,7 @@ namespace Gunfire
                 o.Shut(']');
             }
             o.Shut(']').Key("d").Open('[');
-            foreach (var d in drones) o.Open('[').N(d.id).N(d.by).N(d.at).N(d.yaw).N(d.pitch).N(d.hp, 0).N(d.bombs).N(d.t, 1).N(d.load, 1).N(d.v).N(d.away, 1).Shut(']');
+            foreach (var d in drones) o.Open('[').N(d.id).N(d.by).N(d.at).N(d.yaw).N(d.pitch).N(d.hp, 0).N(d.bombs).N(d.t, 1).N(d.load, 1).N(d.v).N(d.away, 1).N(d.ground ? 1 : 0).Shut(']');
             o.Shut(']').Key("rk").Open('[');
             foreach (float t in racks) o.N(t, 0);
             o.Shut(']').Shut('}');

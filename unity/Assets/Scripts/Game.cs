@@ -379,7 +379,7 @@ namespace Gunfire
                 var arm = me.hand;
                 // Whoever steers a drone stands still
                 if (me.flies == null) { me.yaw = yaw; me.pitch = pitch; }
-                else { me.aimYaw = yaw; me.aimPitch = pitch; }
+                else if (!me.flies.ground) { me.aimYaw = yaw; me.aimPitch = pitch; }
                 controls.Flying = me.flies != null || (me.car?.make.flies ?? false) || (me.kind.skill.hover && !me.ground);
                 me.mx = controls.move.x;
                 me.mz = controls.move.y;
@@ -391,7 +391,7 @@ namespace Gunfire
                 int slot = controls.slot == Controls.Next ? me.car != null ? 1 : NextSlot() : controls.slot;
                 Keys If(bool on, Keys k) => on ? k : Keys.None;
                 me.keys = If(fire, Keys.Fire) | If(hold, Keys.Hold) | If(controls[Key.Jump], Keys.Jump) | If(controls[Key.Reload], Keys.Reload) | If(controls.toss, Keys.Toss) | If(controls[Key.Slide], Keys.Slide)
-                    | If(controls[Key.Crouch], Keys.Crouch) | If(controls[Key.Use], Keys.Use) | If(controls[Key.Skill], Keys.Skill) | If(Zoomed, Keys.Zoom) | (Keys)(controls.kind << Fighter.NadeBits) | (Keys)(slot << Fighter.SlotBits);
+                    | If(controls[Key.Crouch], Keys.Crouch) | If(controls[Key.Use], Keys.Use) | If(controls[Key.Skill], Keys.Skill) | If(Zoomed, Keys.Zoom) | If(controls.night && me.kind.ninja, Keys.Night) | (Keys)(controls.kind << Fighter.NadeBits) | (Keys)(slot << Fighter.SlotBits);
                 // While the player looks at the strike map the brakes are on
                 if (strike.open) me.keys = Keys.Jump;
                 controls.toss = false;
@@ -549,7 +549,8 @@ namespace Gunfire
                     var from = gadgets.Fired(e.by, e.a);
                     effects.Flash(from, 0.22f);
                     effects.Bullet(from, e.b, Vector3.zero, "popper", true);
-                    sounds.At("sentry", e.a);
+                    sounds.At(e.n == 1 ? "smounted" : "sentry", e.a);
+                    if (e.n == 1 && me.flies?.id == e.by) shake = Mathf.Min(0.5f, shake + 0.12f);
                     break;
                 case What.Clank:
                     Sparks(e.a, 6);
@@ -559,7 +560,7 @@ namespace Gunfire
                     sounds.Own("metal");
                     hud.Mark(Hud.Blow.Metal, e.d);
                     int hit = e.to;
-                    hud.Number(1000 + hit, e.d, Hud.Blow.Metal, e.a + new Vector3(0, 0.3f, 0), fight.cars.Find(q => q.id == hit) is Car car ? car.hp / car.make.hp : fight.drones.Find(q => q.id == hit) is Drone bird ? bird.hp / Drone.Full : (fight.sentries.Find(q => q.id == hit)?.hp ?? 0) / 110, 0);
+                    hud.Number(1000 + hit, e.d, Hud.Blow.Metal, e.a + new Vector3(0, 0.3f, 0), fight.cars.Find(q => q.id == hit) is Car car ? car.hp / car.make.hp : fight.drones.Find(q => q.id == hit) is Drone bird ? bird.hp / bird.Most : (fight.sentries.Find(q => q.id == hit)?.hp ?? 0) / 110, 0);
                     break;
                 case What.Scrap:
                     effects.Boom(e.a, 1.6f);
@@ -809,6 +810,7 @@ namespace Gunfire
                 for (int k = 0; k < 6; k++)
                     effects.Puff(new Vector3(who.x + Rnd(-0.5f, 0.5f), who.y + 0.2f + k * 0.2f, who.z + Rnd(-0.5f, 0.5f)), new Vector3(-who.vx, 2, -who.vz) * 0.06f, 0.2f, 0.5f, new Color(0.5f, 0.47f, 0.4f, 0.4f));
             if (id == "drone" && who == focus) { rig.Reset(focus.y); if (mine) pitchTo = -0.85f; }
+            if (id == "rover" && who == focus) { rig.Reset(focus.y); if (mine) pitchTo = -0.05f; }
             if (id == "shroud") for (int k = 0; k < 22; k++) { float a = k * 2.4f; effects.Puff(who.Place + new Vector3(0, 0.3f + k % 4 * 0.4f, 0), new Vector3(Mathf.Cos(a) * 6, k % 3 * 0.8f, Mathf.Sin(a) * 6), 0.5f, 0.8f, new Color(0.12f, 0.12f, 0.14f, 0.7f), 2.4f); }
             if (id != "scan") return;
             gadgets.Pulse(who.Place, who.squad == me.squad);
@@ -983,6 +985,9 @@ namespace Gunfire
             me.aimPitch = ok ? Mathf.Atan2(aim.y, Num.Long(aim.x, aim.z)) : pitch;
         }
 
+        /// Whether the picture is that of night vision.
+        public bool Night => focus.alive && focus == me && me.Night;
+
         /// The picture of a drone: from behind and above it, or from its own camera.
         void Fly(Drone q, float k, float dt)
         {
@@ -992,10 +997,10 @@ namespace Gunfire
             rush = 0;
             camera.fieldOfView = Mathf.Lerp(camera.fieldOfView, 74, Num.Ease(10, dt));
             var at = Vector3.Lerp(q.was, q.at, k);
-            Vector3 d = Match.Dir(yaw, pitch), place = at + d * 0.12f - new Vector3(0, 0.06f, 0);
+            Vector3 d = Match.Dir(yaw, pitch), place = q.ground ? at + new Vector3(0, Drone.Barrel + 0.16f, 0) : at + d * 0.12f - new Vector3(0, 0.06f, 0);
             if (!Prefs.first)
             {
-                var back = -d * 2.1f + new Vector3(0, 0.55f, 0);
+                var back = q.ground ? -d * 2.6f + new Vector3(0, 1.05f, 0) : -d * 2.1f + new Vector3(0, 0.55f, 0);
                 float far = back.magnitude;
                 back /= far;
                 if (valley.Raycast(at, back, far + 0.2f)) far = Mathf.Max(0.2f, valley.hitT - 0.2f);
@@ -1009,6 +1014,20 @@ namespace Gunfire
             sounds.Watch(place, turn * Vector3.right);
             town.Look(place);
             wasLook = new Vector2(yaw, pitch);
+            if (!q.ground || q != me.flies) return;
+            // The gun aims at whatever is under the crosshair
+            float ahead = Mathf.Max(0, Vector3.Dot(q.Muzzle - place, d)) + 0.4f, reach = valley.Raycast(place + d * ahead, d, 60) ? valley.hitT : 60;
+            foreach (var o in fight.fighters)
+            {
+                if (o.squad == me.squad || !o.alive || o.Inside) continue;
+                var to = Vector3.Lerp(o.was, o.Place, k) + new Vector3(0, 1 - o.Low * 0.6f, 0) - place - d * ahead;
+                float m = Vector3.Dot(to, d);
+                if (m > 0 && m < reach && (to - d * m).magnitude < 0.9f) { reach = m; onFoe = o.id; }
+            }
+            foeFar = reach;
+            var aim = place + d * (ahead + reach) - (at + new Vector3(0, Drone.Barrel, 0));
+            me.aimYaw = Mathf.Atan2(-aim.x, -aim.z);
+            me.aimPitch = Mathf.Atan2(aim.y, Num.Long(aim.x, aim.z));
         }
 
         /// Until when everybody stays in the picture. Whoever steps behind a corner for a moment does not flicker.
@@ -1064,7 +1083,7 @@ namespace Gunfire
                     else if (far < 26.5f && !cloak && !f.kind.ninja) sounds.At("step", at);
                 }
                 if (f.alive && f.lift) sounds.Loop(1, at, f.hover ? 0.4f : 0.65f, f.hover ? 0.8f : 1.15f, f == focus);
-                if (f.alive && f.flies != null) sounds.Loop(0, f.flies.at, f == focus ? 0.28f : 0.8f, 1 + f.flies.v.magnitude * 0.018f, f == focus);
+                if (f.alive && f.flies != null) sounds.Loop(0, f.flies.at, (f == focus ? 0.28f : 0.8f) * (f.flies.ground ? 0.6f : 1), (f.flies.ground ? 0.42f : 1) + f.flies.v.magnitude * (f.flies.ground ? 0.045f : 0.018f), f == focus);
                 if (f == focus && Flown is Drone own2) { float weak = own2.Weak(f.Place); if (weak > 0) sounds.Crackle(weak); }
                 if (s.visible && f.car == null && far < 40 && faint < 0.8f) effects.Shade(at, f.alive ? 0.62f : 0.85f);
             }
@@ -1072,8 +1091,9 @@ namespace Gunfire
             if (eyes && hands.Glows) effects.Glow(hands.On(Soldier.Foot), hands.On(Soldier.Tip), hands.Cuts, 0.75f);
             garage.Update(fight, k, dt, c, Drives, Drives != null && Sight(Drives));
             Warn(dt);
-            gadgets.Update(fight, k, dt, me.squad, eyes ? focus.id : -1, Prefs.first ? Flown : null, focus.kind.ninja);
-            if (Flown is Drone bird && bird.bombs > 0)
+            gadgets.Update(fight, k, dt, me.squad, eyes ? focus.id : -1, Prefs.first ? Flown : null, Night);
+            town.Night(Night, fight.Smoked(focus), dt);
+            if (Flown is Drone { ground: false } bird && bird.bombs > 0)
             {
                 // Where a bomb would fall
                 var q = new Match.Shell { at = bird.at - new Vector3(0, 0.3f, 0), v = new Vector3(bird.v.x * 0.6f, -2, bird.v.z * 0.6f), fuse = 5, contact = true, drops = true };

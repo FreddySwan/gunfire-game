@@ -35,6 +35,7 @@ namespace Gunfire
             app.controls.menu = Back;
             net.lobby += Lobby;
             if (why != "" || net.Busy) page = Online;
+            Updater.Look();
         }
 
         public void Close()
@@ -98,6 +99,11 @@ namespace Gunfire
             float y = ui.Scroll("front", new Rect(edge, 0, wide, Size.y)) + 18;
             Logo(new(edge, y), wide);
             y += Mathf.Min(wide, 390) / Flat.LogoForm + 34;
+            if (Updater.Label(out bool ready) is string news)
+            {
+                if (ui.Button(new Rect(edge, y, wide, 52), news, ready, ready, 18)) Updater.Press();
+                y += 62;
+            }
             if (ui.Edit("name", new Rect(edge, y, wide, 48), ref Prefs.name, T("Your name"), 14)) Prefs.Save();
             if (Prefs.name.Length > 14) Prefs.name = Prefs.name[..14];
             y += 58;
@@ -241,13 +247,15 @@ namespace Gunfire
             Line("nade0", "Change grenade", app.controls.touch ? "hold the grenade button and slide to the one you want. A tap throws, holding and moving at once aims" : "4 to 7, then G throws");
             Line("zoom", "Aim", "you look through the sight of every weapon. The scopes of Ghost and Longbow bring things 3 and 4 times closer");
             var ninja = app.rules.classes.Find(c => c.ninja && !c.gone);
-            if (ninja != null) Line("class" + ninja.num, ninja.name, "jump again beside a wall to kick yourself off it, up to three times. Your steps make no noise, and only you see through smoke");
+            if (ninja != null) Line("class" + ninja.num, ninja.name, "jump again beside a wall to kick yourself off it, up to three times. Your steps make no noise");
+            Line("night", "Night vision", app.controls.touch ? "the button with goggles. It sees far through any smoke, but only a few steps outside of it" : "N. It sees far through any smoke, but only a few steps outside of it");
             Head("Vehicles on open maps");
             Line("enter", "Get in", app.controls.touch ? "the button with a door appears beside a vehicle, and the one with a seat changes places" : "E beside a vehicle, X changes places, Space brakes");
             foreach (var c in Make.All) Line(c.id, c.name, c.about);
             Line("flares", "Helicopter", app.controls.touch ? "the stick flies, the buttons with arrows go up and down, and the one with a weapon changes between the gun and rockets" : "W A S D fly, Space goes up, C down, X changes between the gun and rockets");
             Line("strike", "Artillery", "stop, open the strike map with the fire button and tap an enemy that your team has found. Helicopters can be hit too, but flares lead the missiles away");
             Line("drone", "Drone", "the picture fades towards the edge of the signal. Beyond it you have 6 seconds to turn back, or the drone is lost");
+            Line("rover", "Ground drone", app.controls.touch ? "the stick drives, the fire button shoots. Everybody of the team inside the ring gets better" : "W A S D drive, the mouse aims and shoots, R loads, F brings you back. Everybody of the team inside the ring gets better");
             Line("missile", "Harpoon", "take it from a rack on the map, keep a vehicle in the sight until it locks on, then fire");
             return y;
         });

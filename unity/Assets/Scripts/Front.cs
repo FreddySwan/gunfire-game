@@ -11,7 +11,7 @@ namespace Gunfire
     public class Front : Link
     {
         /// Has to be the same as in Host.cs.
-        public const int Version = 4;
+        public const int Version = 5;
 
         int salvo, flak;
         /// Where the own vehicle was drawn last. Repeating steps moves it on its own.
@@ -126,7 +126,7 @@ namespace Gunfire
                 int id = I(q[0]);
                 here.Add(id);
                 var d = drones.Find(k => k.id == id);
-                if (d == null) drones.Add(d = new Drone { id = id, by = I(q[1]), at = At(q, 2), was = At(q, 2), yaw = F(q[5]), wasYaw = F(q[5]) });
+                if (d == null) drones.Add(d = new Drone { id = id, by = I(q[1]), at = At(q, 2), was = At(q, 2), yaw = F(q[5]), wasYaw = F(q[5]), ground = F(q[15]) > 0 });
                 (d.hp, d.bombs, d.t, d.load, d.away) = (F(q[7]), I(q[8]), F(q[9]), F(q[10]), F(q[14]));
                 fighters[d.by].flies = d;
             }
@@ -340,7 +340,7 @@ namespace Gunfire
             f.keys = c.keys;
             d.yaw = f.aimYaw;
             d.pitch = f.aimPitch;
-            d.Fly(valley, c.mx, c.mz, (f.Has(Keys.Jump) ? 1 : 0) - (f.Has(Keys.Slide | Keys.Crouch) ? 1 : 0), Tick);
+            d.Go(valley, f, c.mx, c.mz, (f.Has(Keys.Jump) ? 1 : 0) - (f.Has(Keys.Slide | Keys.Crouch) ? 1 : 0), Tick);
             return false;
         }
 

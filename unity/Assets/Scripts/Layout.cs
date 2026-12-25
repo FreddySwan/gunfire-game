@@ -18,7 +18,7 @@ namespace Gunfire
         static readonly Dictionary<Key, (float x, float y, float r)> Own = new()
         {
             [Key.Fire] = (208, 180, 66), [Key.Jump] = (72, 86, 46), [Key.Zoom] = (72, 198, 42), [Key.Slide] = (80, 302, 42),
-            [Key.Reload] = (316, 74, 38), [Key.Swap] = (330, 176, 42), [Key.Skill] = (294, 278, 44), [Key.Nade] = (184, 316, 42), [Key.Use] = (422, 252, 46),
+            [Key.Reload] = (316, 74, 38), [Key.Swap] = (330, 176, 42), [Key.Skill] = (294, 278, 44), [Key.Nade] = (184, 316, 42), [Key.Use] = (422, 252, 46), [Key.Night] = (424, 150, 40),
         };
         public static IEnumerable<Key> Keys => Own.Keys;
         public const int Slots = 3;

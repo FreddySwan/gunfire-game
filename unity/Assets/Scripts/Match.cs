@@ -554,7 +554,7 @@ namespace Gunfire
             if (phase != Phase.Live) return;
             if (f.Has(hands)) f.safe = 0;
             if (hunt) { Play(f); return; }
-            if (f.Has(Keys.Skill) && f.cool <= 0 && !(f.kind.skill.id == "drone" && f.pressed)) UseSkill(f);
+            if (f.Has(Keys.Skill) && f.cool <= 0 && !(f.kind.skill.id is "drone" or "rover" && f.pressed)) UseSkill(f);
             f.pressed = f.Has(Keys.Skill);
             if (f.flies != null) return;
             if (cars.Count > 0)
@@ -743,8 +743,8 @@ namespace Gunfire
         /// Whether somebody stands in smoke.
         public bool Smoked(Fighter f) => clouds.Exists(c => (f.EyeAt - new Vector3(c.x, c.y, c.z)).magnitude < c.w);
 
-        /// The same for somebody's own eyes. Infiltrators see through it.
-        public bool Veiled(Fighter f, Vector3 a, Vector3 b) => !f.kind.ninja && Veiled(a, b);
+        /// The same for somebody's own eyes. Infiltrators see through it with their goggles on.
+        public bool Veiled(Fighter f, Vector3 a, Vector3 b) => !f.Night && Veiled(a, b);
 
         /// The black smoke of an Infiltrator.
         public const float Shroud = 4.6f;
@@ -1089,7 +1089,7 @@ namespace Gunfire
                 zones.RemoveAll(z => z.kind == Stuff.Sauce && Num.Long(z.at.x - f.x, z.at.z - f.z) <= Shroud + z.r * 0.6f);
                 AddZone(Stuff.Flour, f.id, new Vector3(f.x, valley.FloorAt(f.x, f.z) + 1.3f, f.z), Shroud, 9);
             }
-            else if (s.id == "drone") Launch(f, s);
+            else if (s.id is "drone" or "rover") Launch(f, s);
             else if (s.id == "sentry")
             {
                 // In front of the feet, or right there when something is in the way
