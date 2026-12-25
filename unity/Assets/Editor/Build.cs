@@ -92,6 +92,7 @@ namespace Gunfire
             PlayerSettings.SetMobileMTRendering(NamedBuildTarget.Android, true);
             PlayerSettings.WebGL.compressionFormat = WebGLCompressionFormat.Disabled;
             PlayerSettings.WebGL.exceptionSupport = Environment.GetEnvironmentVariable("TRACE") != null ? WebGLExceptionSupport.FullWithStacktrace : WebGLExceptionSupport.None;
+            PlayerSettings.WebGL.debugSymbolMode = WebGLDebugSymbolMode.Off;
             PlayerSettings.WebGL.dataCaching = false;
             PlayerSettings.WebGL.nameFilesAsHashes = false;
             PlayerSettings.WebGL.initialMemorySize = 256;
