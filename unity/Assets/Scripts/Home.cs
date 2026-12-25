@@ -155,10 +155,10 @@ namespace Gunfire
         public void Front() => Go(null);
 
         /// All maps with a photo. `take` hears the number of the chosen one.
-        void Maps(string chosen, Action<int> take, Action back, bool online = false) => Sheet(T("Map"), back, (x, y, wide) =>
+        void Maps(string chosen, Action<int> take, Action back, bool few = false) => Sheet(T("Map"), back, (x, y, wide) =>
         {
             // Those that the server does not know come last
-            int count = online ? app.maps.FindAll(m => !m.alone).Count : app.maps.Count;
+            int count = few ? app.maps.FindAll(m => !m.alone).Count : app.maps.Count;
             float each = (wide - 24) / 3, tall = each * 0.6f;
             for (int n = 0; n < count; n++)
             {
@@ -279,7 +279,7 @@ namespace Gunfire
             Sheet($"{T("Room code")}: {key}", Leave, (x, y, wide) =>
             {
                 float half = (wide - 12) / 2;
-                if (ui.Field(new Rect(x, y, half, 62), T("Map"), map < 0 ? T("Random") : T(app.maps[map].name), host)) Go(() => Maps(map < 0 ? "" : app.maps[map].id, n => { net.Say("map", ("map", n)); Go(Online); }, () => Go(Online), true));
+                if (ui.Field(new Rect(x, y, half, 62), T("Map"), map < 0 ? T("Random") : T(app.maps[map].name), host)) Go(() => Maps(map < 0 ? "" : app.maps[map].id, n => { net.Say("map", ("map", n)); Go(Online); }, () => Go(Online), !net.Full));
                 if (ui.Field(new Rect(x + half + 12, y, half, 62), T("Bots"), T(Levels[Mathf.Clamp(level, 0, 2)]), host)) net.Say("bots", ("level", (level + 1) % 3));
                 y += 74;
                 var all = Pack.L(r["players"]).ConvertAll(Pack.D);

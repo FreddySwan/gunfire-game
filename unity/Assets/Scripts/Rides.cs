@@ -146,7 +146,7 @@ namespace Gunfire
         }
 
         /// Sinks towards the free place below. The wishes of the player move that place as long as it stays free.
-        void Glide(Fighter f)
+        protected void Glide(Fighter f)
         {
             f.yaw = f.aimYaw;
             f.pitch = f.aimPitch;
@@ -229,6 +229,7 @@ namespace Gunfire
             speed *= -0.25f;
             if (v < 5) return;
             events.Add(new Happening { what = What.Bump, to = c.id, d = v, a = c.Point(0, 1.5f, 3) });
+            if (guess != null) return;
             c.hp = Mathf.Max(1, c.hp - v * 2);
             c.hurt = 0;
         }
@@ -289,7 +290,7 @@ namespace Gunfire
         public bool KnownCar(Car c, int squad) { foreach (int n in c.riders) if (n >= 0 && fighters[n].squad != squad && Spotted(fighters[n])) return true; return false; }
 
         /// Fires at a place, or at a helicopter.
-        public Order Strike(Fighter f, Vector3 at, Car bird = null)
+        public virtual Order Strike(Fighter f, Vector3 at, Car bird = null)
         {
             var can = Can(f, at, bird);
             if (can != Order.Go) return can;

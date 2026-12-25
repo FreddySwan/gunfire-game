@@ -92,6 +92,8 @@ namespace Gunfire
         readonly List<int> work = new(), seen = new();
         readonly List<Damage> dealt = new();
         float[] pull;
+        /// Props that gave way while a player's game works out what the server will answer. Nothing really happens then.
+        protected HashSet<int> guess;
         /// What the last Strike found.
         float hitT;
         bool hitHead;
@@ -304,9 +306,10 @@ namespace Gunfire
                 f.wasPitch = f.pitch;
                 if (f.flies != null) { f.flies.was = f.flies.at; f.flies.wasYaw = f.flies.yaw; }
                 if (!f.human) f.brain.Think(this, f, Tick);
-                if (f.alive)
+                bool was = f.alive;
+                Turn(f);
+                if (was)
                 {
-                    Apply(f);
                     f.rush = Mathf.Max(0, f.rush - Tick);
                     f.slow = Mathf.Max(0, f.slow - Tick);
                     f.marked = Mathf.Max(0, f.marked - Tick);
@@ -478,7 +481,10 @@ namespace Gunfire
         /// Running speed with everything that changes it.
         public static float SpeedOf(Fighter f) => f.Uses("siege") ? 0 : f.hand.w.speed * f.kind.speed * (f.rush > 0 ? 1.35f : 1) * (f.slow > 0 && !f.Guarded ? 0.6f : 1);
 
-        void Apply(Fighter f)
+        /// One step of somebody. Players on a server have sent what they want to do, sometimes for several steps at once.
+        protected virtual void Turn(Fighter f) { if (f.alive) Apply(f); }
+
+        protected void Apply(Fighter f)
         {
             const Keys hands = Keys.Fire | Keys.Toss | Keys.Skill;
             // Both hands are busy on a fence
@@ -765,6 +771,7 @@ namespace Gunfire
         /// Damages a prop. Wood falls apart, a barrel goes off and can set off its neighbours.
         void Chip(int n, float dmg, Fighter by)
         {
+            if (guess != null) { guess.Add(n); return; }
             if (n < 0 || valley.props[n].tough <= 0) return;
             var p = valley.props[n];
             p.tough -= dmg;

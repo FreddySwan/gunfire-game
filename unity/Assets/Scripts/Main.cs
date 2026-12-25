@@ -103,6 +103,7 @@ namespace Gunfire
             Debug.Log($"ready after {(Time.realtimeSinceStartup - began) * 1000:0} ms");
             if (!string.IsNullOrEmpty(Word("map"))) Fight(Word("map"));
             else { Show(new Home(this, null)); yield return null; yield return null; cover.Visible = false; }
+            if (Word("join") is { Length: 5 } room) net.Enter(room);
         }
 
         /// Shows a line of text and waits until it is on the screen.
@@ -135,7 +136,7 @@ namespace Gunfire
         }
 
         /// Something changed in the room. A new round starts there.
-        void Lobby() { if (net.Busy && !(bool)net.room["playing"] && (now is Game || loads)) Show(new Home(this, null)); }
+        void Lobby() { if (net.room != null && !(bool)net.room["playing"] && (now is Game || loads)) Show(new Home(this, null)); }
 
         /// A match has started on the server, or somebody took a seat or left it.
         void Announced()

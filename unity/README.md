@@ -14,14 +14,25 @@ through the game server, accounts, shop, inventory, cases, daily tasks, sounds a
 - `Match.cs`, `Fighter.cs` and `Brain.cs` follow `src/sim/` with the same rules and numbers. They draw nothing. `Trial.cs` plays whole matches with them.
 - `tools/next.ts` has what only this version has so far: the flamethrower, the drone pilot, the tank, the helicopter and the artillery, ammo and armor packs, a jetpack that hovers, and what these classes cost. `Tricks.cs` plays it.
   `tools/fields.ts` lays out the open maps and `tools/cars.ts` models the vehicles. `Cars.cs` has their rules and how bots use them, `Garage.cs` draws them, `Cabin.cs` has the view from them. `Rides.cs` has the classes that are a vehicle, `Strike.cs` the map the artillery fires from, `Guide.cs` the guide in the menu.
-  The game server does not know any of it yet, so matches online go by its own classes and skills.
-- `Net.cs` and `Link.cs` talk to the game server of the browser game, so that people on both versions can play together. `Bag.cs` asks it for accounts and purchases.
+  Matches online have it too when the server runs the arena, see below. In rooms of the browser game people play by its own classes and skills.
+- `Net.cs` and `Link.cs` talk to the game server of the browser game, so that people on both versions can play together. `Front.cs` plays the matches that have everything, see below. `Bag.cs` asks it for accounts and purchases.
 - `Home.cs`, `Vault.cs`, `Menu.cs`, `Deploy.cs` and `Hud.cs` draw all menus with `Ui.cs`. The texts are those of the browser game, in Ukrainian and English.
 - `Hud.cs` follows the look of the browser game. `Layout.cs` keeps the places of the buttons for thumbs, which the player can move in the settings.
 - No lamps and no shadow maps: light and shade are in the baked maps, soldiers are moved by the graphics chip, and only what can be seen from a place is drawn.
   The sharpness adapts to the device.
 - Phones and computers read different packed pictures, so the browser version has two sets of data. The page takes the one that fits.
 - There is almost nothing in the scene. `Assets/Editor/Build.cs` writes the settings that would otherwise be clicked together in windows.
+
+## Matches online
+
+- `server/` is a program without the engine that runs matches by the very same files: `Match.cs`, `Cars.cs`, `Brain.cs` and the others. `Engine.cs` has the few pieces of the engine that they use, `Host.cs` takes
+  what players send and writes down what they get, and `Arena.cs` talks to the game server through its input and output.
+- The game server starts it when it finds `arena/arena`, or whatever `ARENA` names, see `src/server/arena.ts`. Without it every room is one of the browser game.
+- A copy of the game says which version of the messages it knows. When it is not that of the arena, it gets a room of the browser game, and it cannot join the others. Raise `Version` in both `Host.cs` and `Front.cs`
+  whenever the messages or the rules change.
+- Everything that the player moves is worked out at once by the same rules, and corrected when the server says otherwise. Others are shown a moment late.
+- `server/build.sh <folder>` builds it with the .NET 8 SDK, clang and lld into one file that needs nothing from the system, and `tools/arena.py` adds the maps and rules, without anything that is only drawn.
+- For trying things out, `ARENA_POINTS` gives everybody points at the start and `ARENA_TIME` shortens matches to so many seconds.
 
 ## Building
 
@@ -33,4 +44,4 @@ To open the project in the editor, run the three tools and `Gunfire.Build.Prepar
 The browser version looks for the game server at the address it comes from. Without one there are only matches against bots.
 
 Words after the question mark of the browser version's address, or on the command line: `map=harbour` starts a match there, `at=20` at that second of it, `class=3`, `skill=1` and
-`side=1` choose who to be, `car=0` to `car=3` with `seat=1` starts in a vehicle, `car=foe` and `car=wreck` show an enemy tank and a wreck, `rich` gives enough points for every class, `demo` lets a bot play for you, `touch` shows the buttons, and `server=` names another game server.
+`side=1` choose who to be, `car=0` to `car=3` with `seat=1` starts in a vehicle, `car=foe` and `car=wreck` show an enemy tank and a wreck, `rich` gives enough points for every class, `demo` lets a bot play for you, `touch` shows the buttons, `server=` names another game server, and `join=` goes into a room by its code.

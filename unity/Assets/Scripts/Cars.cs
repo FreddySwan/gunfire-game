@@ -273,7 +273,7 @@ namespace Gunfire
             paths = System.Array.ConvertAll(valley.racks, p => new Flow(valley, foot, valley.CellAt(p.x, p.y)));
         }
 
-        Car Build(Valley.Bay q)
+        protected Car Build(Valley.Bay q)
         {
             var m = Make.All[q.kind];
             int n = m.guns.Length;
@@ -360,7 +360,7 @@ namespace Gunfire
         }
 
         /// Puts somebody where their seat is.
-        void Seat(Fighter f)
+        protected void Seat(Fighter f)
         {
             var c = f.car;
             bool open = f.Exposed;
@@ -466,14 +466,7 @@ namespace Gunfire
                     break;
                 }
             Seat(f);
-            f.yaw = f.aimYaw;
-            f.pitch = f.aimPitch;
-            var gun = c.arms[f.seat];
-            if (gun == null) return;
-            var m = c.make;
-            float most = m.swing[f.seat] * Tick;
-            c.aim[f.seat] += Mathf.Clamp(Num.Turn(c.aim[f.seat], f.aimYaw), -most, most);
-            c.tilt[f.seat] = Mathf.Clamp(Mathf.MoveTowards(c.tilt[f.seat], f.aimPitch, most * 0.8f), m.tilt[f.seat].x, m.tilt[f.seat].y);
+            if (!Swivel(f)) return;
             // Shots go where the barrel points, which takes a while to follow the eyes
             float yaw = f.aimYaw, pitch = f.aimPitch;
             f.aimYaw = c.aim[f.seat];
@@ -481,6 +474,20 @@ namespace Gunfire
             Trigger(f);
             f.aimYaw = yaw;
             f.aimPitch = pitch;
+        }
+
+        /// Turns the gun of somebody after their eyes. False when their seat has none.
+        protected bool Swivel(Fighter f)
+        {
+            var c = f.car;
+            f.yaw = f.aimYaw;
+            f.pitch = f.aimPitch;
+            if (c.arms[f.seat] == null) return false;
+            var m = c.make;
+            float most = m.swing[f.seat] * Tick;
+            c.aim[f.seat] += Mathf.Clamp(Num.Turn(c.aim[f.seat], f.aimYaw), -most, most);
+            c.tilt[f.seat] = Mathf.Clamp(Mathf.MoveTowards(c.tilt[f.seat], f.aimPitch, most * 0.8f), m.tilt[f.seat].x, m.tilt[f.seat].y);
+            return true;
         }
 
         // --- Driving ---
@@ -506,7 +513,7 @@ namespace Gunfire
                 // The crew keeps it running while nobody shoots at it
                 if (c.hurt > 10 && c.hp < c.make.hp && !c.Empty) c.hp = Mathf.Min(c.make.hp, c.hp + c.make.hp * 0.012f * Tick);
                 c.decoy = Mathf.Max(0, c.decoy - Tick);
-                if (c.make.flies) Soar(c); else Drive(c);
+                if (!Driven(c)) Go(c);
                 if (!c.Alive) continue;
                 Meet(c);
                 if (c.make.id == "battery") Battery(c);
@@ -527,6 +534,12 @@ namespace Gunfire
                 Track(f);
             }
         }
+
+        /// One step of a vehicle on its way.
+        protected void Go(Car c) { if (c.make.flies) Soar(c); else Drive(c); }
+
+        /// Whether it moves together with what its driver sends.
+        protected virtual bool Driven(Car c) => false;
 
         /// Whether there is room where a vehicle belongs.
         bool Clear(Car c)
@@ -577,6 +590,7 @@ namespace Gunfire
                 if (e < 0) return false;
                 if (valley.heights[e] - c.at.y < 0.4f) continue;
                 int n = valley.propIn[e];
+                if (guess != null && guess.Contains(n)) continue;
                 if (n < 0 || valley.props[n].tough <= 0) return false;
                 if (!work.Contains(n)) work.Add(n);
             }
@@ -635,6 +649,7 @@ namespace Gunfire
         /// Pushes another vehicle out of the way.
         void Shove(Car c, Vector3 d)
         {
+            if (guess != null) return;
             foreach (var o in cars)
             {
                 if (o == c || !o.Alive || o.make.flies || Depth(c, c.at.x + d.x, c.at.z + d.z, c.yaw, o, out var way) <= 0.02f) continue;
@@ -648,10 +663,7 @@ namespace Gunfire
         {
             foreach (var f in fighters)
             {
-                if (!f.alive || f.car != null || Mathf.Abs(f.x - c.at.x) > 5 || Mathf.Abs(f.z - c.at.z) > 5 || f.y > c.at.y + c.make.tall - 0.3f || f.y + 1.7f < c.at.y) continue;
-                var q = c.Local(f.x, f.z);
-                float over = c.make.wide + Aside - Mathf.Abs(q.x), ahead = c.make.along + Aside - Mathf.Abs(q.y);
-                if (over <= 0 || ahead <= 0) continue;
+                if (!Within(f, c, out var q, out float over, out float ahead)) continue;
                 var by = Rider(c, 0);
                 float speed = Mathf.Abs(c.v);
                 if (by != null && by.squad != f.squad && speed > 3.5f && q.y * c.v > 0 && f.rolled <= 0)
@@ -660,13 +672,39 @@ namespace Gunfire
                     Hurt(f, by, speed * 11 + (c.make.tracks ? 40 : 0), false, new Vector3(f.x, f.y + 0.9f, f.z), ByCar + c.kind, c.at);
                     if (!f.alive) continue;
                 }
-                float sx = q.x < 0 ? -1 : 1, sz = q.y < 0 ? -1 : 1;
-                bool side = over < ahead || speed > 2;
-                var to = side ? c.Point(sx * (c.make.wide + Aside + 0.02f), 0, q.y) : c.Point(q.x, 0, sz * (c.make.along + Aside + 0.02f));
-                if (!valley.Free(to.x, to.z, 0.3f)) { to = side ? c.Point(q.x, 0, sz * (c.make.along + Aside + 0.02f)) : c.Point(sx * (c.make.wide + Aside + 0.02f), 0, q.y); if (!valley.Free(to.x, to.z, 0.3f)) continue; }
-                f.x = to.x;
-                f.z = to.z;
+                Yield(f, c, q, over, ahead, speed);
             }
+        }
+
+        /// Puts somebody next to a vehicle that they are in.
+        void Yield(Fighter f, Car c, Vector2 q, float over, float ahead, float speed)
+        {
+            float sx = q.x < 0 ? -1 : 1, sz = q.y < 0 ? -1 : 1;
+            Vector3 Beside() => c.Point(sx * (c.make.wide + Aside + 0.02f), 0, q.y);
+            Vector3 Before() => c.Point(q.x, 0, sz * (c.make.along + Aside + 0.02f));
+            bool side = over < ahead || speed > 2;
+            var to = side ? Beside() : Before();
+            if (!valley.Free(to.x, to.z, 0.3f)) { to = side ? Before() : Beside(); if (!valley.Free(to.x, to.z, 0.3f)) return; }
+            f.x = to.x;
+            f.z = to.z;
+        }
+
+        /// How far somebody has got into a vehicle from the side and from the ends. False when they are not in it.
+        bool Within(Fighter f, Car c, out Vector2 q, out float over, out float ahead)
+        {
+            q = default;
+            over = ahead = 0;
+            if (!f.alive || f.car != null || Mathf.Abs(f.x - c.at.x) > 5 || Mathf.Abs(f.z - c.at.z) > 5 || f.y > c.at.y + c.make.tall - 0.3f || f.y + 1.7f < c.at.y) return false;
+            q = c.Local(f.x, f.z);
+            over = c.make.wide + Aside - Mathf.Abs(q.x);
+            ahead = c.make.along + Aside - Mathf.Abs(q.y);
+            return over > 0 && ahead > 0;
+        }
+
+        /// Nobody walks through a vehicle. Only pushes, so that a player's game can work it out before the server does.
+        protected void Avoid(Fighter f)
+        {
+            foreach (var c in cars) if (c.Alive && Within(f, c, out var q, out float over, out float ahead)) Yield(f, c, q, over, ahead, Mathf.Abs(c.v));
         }
 
         // --- Damage ---

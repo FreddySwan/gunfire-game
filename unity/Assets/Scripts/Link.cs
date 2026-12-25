@@ -12,23 +12,25 @@ namespace Gunfire
     public class Link : Match
     {
         /// What the server says about somebody in one number.
-        [Flags] enum Is { Alive = 1, Ground = 2, Safe = 4, Loads = 8, Gold = 16, Rush = 64, Slow = 128, Marked = 256, Slides = 512, Sprints = 1024, Blind = 2048, Guards = 4096, Dashes = 8192, Crouches = 16384, Vaults = 32768, Lifts = 65536, Cloaks = 131072 }
+        [Flags] protected enum Is { Alive = 1, Ground = 2, Safe = 4, Loads = 8, Gold = 16, Rush = 64, Slow = 128, Marked = 256, Slides = 512, Sprints = 1024, Blind = 2048, Guards = 4096, Dashes = 8192, Crouches = 16384, Vaults = 32768, Lifts = 65536, Cloaks = 131072 }
 
         /// Seconds that everybody keeps walking when an update is late.
         const float Ahead = 0.1f;
 
-        class Wish { public int seq; public float mx, mz, yaw, pitch; public Keys keys; public bool shot; }
+        protected class Wish { public int seq; public float mx, mz, yaw, pitch, ay, ap; public Keys keys; public bool shot; }
 
-        readonly Net net;
+        protected readonly Net net;
         public int you;
         /// Somebody took a seat, left it or changed clothes.
         public bool recast = true;
         readonly List<Note> snaps = new();
-        Note now;
-        double offset = double.NegativeInfinity, clock, chose = -9;
+        protected Note now;
+        /// The time that is shown right now, and when the player chose a class.
+        protected double clock, chose = -9;
+        double offset = double.NegativeInfinity;
         double late = 0.02;
         int seq;
-        readonly List<Wish> sent = new();
+        protected readonly List<Wish> sent = new();
         string broken = "";
         Dictionary<int, Vector3> flew = new(), flies = new();
 
@@ -44,6 +46,7 @@ namespace Gunfire
                 fighters.Add(f);
             }
             Seats();
+            Ready();
             // What happened while the map was loading is over
             foreach (var q in net.fresh) q.s["ev"] = new List<object>();
             Read();
@@ -54,7 +57,10 @@ namespace Gunfire
             foreach (var f in fighters) f.was = f.Place;
         }
 
-        static List<object> Row(Note s, int i) => L(L(s["f"])[i]);
+        /// Whatever has to be there before the first update is read.
+        protected virtual void Ready() { }
+
+        protected static List<object> Row(Note s, int i) => L(L(s["f"])[i]);
 
         /// Who sits where. The server says it again whenever that changes.
         public void Seats()
@@ -115,17 +121,17 @@ namespace Gunfire
                 if (snaps.Count > 30) snaps.RemoveAt(0);
                 now = s;
                 Props((string)s["bk"]);
-                foreach (var e in L(s["ev"])) Told(D(e));
+                foreach (var e in L(s["ev"])) Heard(e);
             }
             net.fresh.Clear();
             World(now);
             Me(now);
         }
 
-        static Vector3 At(List<object> q, int k) => new(F(q[k]), F(q[k + 1]), F(q[k + 2]));
+        protected static Vector3 At(List<object> q, int k) => new(F(q[k]), F(q[k + 1]), F(q[k + 2]));
 
         /// Everything that is not a fighter.
-        void World(Note s)
+        protected virtual void World(Note s)
         {
             time = F(s["t"]);
             phase = (string)s["ph"] switch { "ready" => Phase.Ready, "live" => Phase.Live, _ => Phase.Done };
@@ -176,9 +182,9 @@ namespace Gunfire
             broken = mask;
         }
 
-        Arm ArmOf(int w, Arm old = null) => old != null && old.w.num == w ? old : new Arm { w = rules.guns[w] };
+        protected Arm ArmOf(int w, Arm old = null) => old != null && old.w.num == w ? old : new Arm { w = rules.guns[w] };
 
-        static void Marks(Fighter f, Is bits)
+        protected static void Marks(Fighter f, Is bits)
         {
             f.safe = (bits & Is.Safe) != 0 ? 1 : 0;
             f.rush = (bits & Is.Rush) != 0 ? 1 : 0;
@@ -187,7 +193,7 @@ namespace Gunfire
         }
 
         /// What the server knows about the player: takes it over, then repeats the steps that it has not seen yet.
-        void Me(Note s)
+        protected virtual void Me(Note s)
         {
             var f = fighters[you];
             var m = D(s["me"]);
@@ -201,10 +207,11 @@ namespace Gunfire
             f.deaths = I(row[11]);
             f.assists = I(row[12]);
             Marks(f, bits);
-            f.kind = rules.classes[I(m["cls"])];
+            int two = m.TryGetValue("two", out var picks) ? I(picks) : 0;
+            f.kind = KindOf(I(m["cls"]), (two & 1) != 0);
             f.arm = I(m["arm"]);
             f.points = I(m["pts"]);
-            if (Net.Now - chose > 0.6) { f.nextKind = rules.classes[I(m["next"])]; f.nextArm = I(m["narm"]); }
+            if (Net.Now - chose > 0.6) { f.nextKind = KindOf(I(m["next"]), (two & 2) != 0); f.nextArm = I(m["narm"]); }
             var nades = L(m["nades"]);
             for (int k = 0; k < 4; k++) f.nades[k] = I(nades[k]);
             f.blind = N("blind");
@@ -234,19 +241,29 @@ namespace Gunfire
             f.jumps = I(m["jumps"]);
             f.held = (bool)m["held"];
             (f.slide, f.run, f.crouch, f.vault, f.cool, f.dash) = (N("slide"), N("run"), N("crouch"), N("vault"), N("cool"), N("dash"));
+            Mine(f, m, row);
             int ack = I(m["ack"]);
             sent.RemoveAll(c => c.seq <= ack);
             if (!f.alive) sent.Clear();
-            var wish = (f.mx, f.mz, f.yaw, f.pitch, f.keys);
+            var wish = (f.mx, f.mz, f.yaw, f.pitch, f.keys, f.aimYaw, f.aimPitch);
             foreach (var c in sent)
             {
-                Walk(f, c);
+                Repeat(f, c);
                 if (c.shot && f.hand.w.kind != Way.Melee) f.hand.ammo = Mathf.Max(0, f.hand.ammo - 1);
             }
-            (f.mx, f.mz, f.yaw, f.pitch, f.keys) = wish;
+            (f.mx, f.mz, f.yaw, f.pitch, f.keys, f.aimYaw, f.aimPitch) = wish;
         }
 
-        void Walk(Fighter f, Wish c)
+        /// The class with a number, or its other form with another skill.
+        protected Kind KindOf(int n, bool other) => other ? rules.classes[n].other ?? rules.classes[n] : rules.classes[n];
+
+        /// More about the player that only some servers know.
+        protected virtual void Mine(Fighter f, Note m, List<object> row) { }
+
+        /// One step that the server will answer later.
+        protected virtual void Repeat(Fighter f, Wish c) => Walk(f, c);
+
+        protected void Walk(Fighter f, Wish c)
         {
             (f.mx, f.mz, f.yaw, f.pitch, f.keys) = (c.mx, c.mz, c.yaw, c.pitch, c.keys);
             var m = D(now["me"]);
@@ -261,13 +278,21 @@ namespace Gunfire
             for (int i = snaps.Count - 1; i > 0; i--)
                 if ((double)snaps[i - 1]["t"] <= clock) { a = snaps[i - 1]; b = snaps[i]; break; }
             float gap = (float)((double)b["t"] - (double)a["t"]), raw = gap > 0 ? Mathf.Max(0, (float)(clock - (double)a["t"]) / gap) : 1, k = Mathf.Min(1, raw), on = gap > 0 ? Mathf.Min(raw, 1 + Ahead / gap) : 1;
+            Rest(a, b, k);
             for (int i = 0; i < fighters.Count; i++) if (i != you) Other(fighters[i], Row(a, i), Row(b, i), k, on, gap);
             shells.Clear();
             foreach (var o in L(b["j"]))
             {
                 var q = L(o);
                 var s = new Shell { id = I(q[0]), kind = I(q[4]), at = At(q, 1) };
-                foreach (var r in L(a["j"])) if (I(L(r)[0]) == s.id) s.at = Vector3.Lerp(At(L(r), 1), s.at, k);
+                foreach (var r in L(a["j"]))
+                {
+                    if (I(L(r)[0]) != s.id) continue;
+                    var from = At(L(r), 1);
+                    if (gap > 0) s.v = (s.at - from) / gap;
+                    s.at = Vector3.Lerp(from, s.at, k);
+                }
+                Flying(s, q);
                 s.was = flew.TryGetValue(s.id, out var before) ? before : s.at;
                 flies[s.id] = s.at;
                 shells.Add(s);
@@ -276,7 +301,15 @@ namespace Gunfire
             flies.Clear();
         }
 
-        void Other(Fighter f, List<object> p, List<object> q, float k, float on, float gap)
+        /// Everything else that moves, between two updates.
+        protected virtual void Rest(Note a, Note b, float k) { }
+
+        protected virtual void Flying(Shell s, List<object> q) { }
+
+        /// Whether the server says itself when somebody jumps or slides.
+        protected virtual bool Exact => false;
+
+        protected virtual void Other(Fighter f, List<object> p, List<object> q, float k, float on, float gap)
         {
             var bits = (Is)I(q[8]);
             bool Has(Is what) => (bits & what) != 0;
@@ -294,7 +327,7 @@ namespace Gunfire
             f.vz = gap > 0 && even ? far.y / gap : 0;
             f.hp = F(q[6]);
             f.armor = F(q[7]);
-            if (f.alive && alive && f.ground && !ground && b.y > a.y) Say(What.Jump, f.id);
+            if (!Exact && f.alive && alive && f.ground && !ground && b.y > a.y) Say(What.Jump, f.id);
             f.ground = ground;
             f.alive = alive;
             Marks(f, bits);
@@ -303,7 +336,7 @@ namespace Gunfire
             f.dash = Has(Is.Dashes) ? 0.1f : 0;
             f.run = Has(Is.Sprints) ? 0.85f : 0;
             f.crouch = Mathf.MoveTowards(f.crouch, Has(Is.Crouches) ? 1 : 0, Tick / 0.16f);
-            if (Has(Is.Slides) && f.slide <= 0) Say(What.Slide, f.id);
+            if (!Exact && Has(Is.Slides) && f.slide <= 0) Say(What.Slide, f.id);
             f.slide = Has(Is.Slides) ? 0.3f : 0;
             f.vault = !Has(Is.Vaults) ? 0 : f.vault > 0 ? Mathf.Max(0.02f, f.vault - Tick) : Fighter.Vault;
             f.kind = rules.classes[I(q[14])];
@@ -318,8 +351,9 @@ namespace Gunfire
         }
 
         /// Events come as they are. Some have been shown already, when the player pressed the button.
-        void Told(Note e)
+        protected virtual void Heard(object said)
         {
+            var e = D(said);
             int N(string k, int or = 0) => e.TryGetValue(k, out var v) && v is double d ? (int)d : or;
             bool B(string k) => e.TryGetValue(k, out var v) && v is true;
             int[] Who(string k) => e.TryGetValue(k, out var v) && v is List<object> l ? l.ConvertAll(I).ToArray() : null;
@@ -383,23 +417,26 @@ namespace Gunfire
 
         static float Cut(float v, float step) => Mathf.Round(v / step) * step;
 
+        /// One step at once. False when the hands have nothing to fire with.
+        protected virtual bool Go(Fighter f, Wish c) { Repeat(f, c); return true; }
+
         void Own(double seen)
         {
             var f = fighters[you];
-            var c = new Wish { seq = ++seq, mx = Cut(f.mx, 0.01f), mz = Cut(f.mz, 0.01f), yaw = Cut(f.yaw, 0.0001f), pitch = Cut(f.pitch, 0.0001f), keys = f.keys };
-            net.Say("cmd", ("c", new[] { new Note { ["seq"] = c.seq, ["mx"] = c.mx, ["mz"] = c.mz, ["yaw"] = c.yaw, ["pitch"] = c.pitch, ["ay"] = f.aimYaw, ["ap"] = f.aimPitch, ["b"] = (int)c.keys, ["rt"] = seen } }));
+            var c = new Wish { seq = ++seq, mx = Cut(f.mx, 0.01f), mz = Cut(f.mz, 0.01f), yaw = Cut(f.yaw, 0.0001f), pitch = Cut(f.pitch, 0.0001f), ay = Cut(f.aimYaw, 0.0001f), ap = Cut(f.aimPitch, 0.0001f), keys = f.keys };
+            net.Say("cmd", ("c", new[] { new Note { ["seq"] = c.seq, ["mx"] = c.mx, ["mz"] = c.mz, ["yaw"] = c.yaw, ["pitch"] = c.pitch, ["ay"] = c.ay, ["ap"] = c.ap, ["b"] = (int)c.keys, ["rt"] = seen } }));
             if (!f.alive) return;
             bool busy = f.vault > 0, up = f.ground;
             float dash = f.dash, slide = f.slide;
-            Walk(f, c);
+            bool hands = Go(f, c);
             sent.Add(c);
             if (sent.Count > 60) sent.RemoveAt(0);
             if (f.dash > dash) Say(What.Skill, you, 0, f.kind.skill.num);
             if (f.slide > 0 && slide <= 0) Say(What.Slide, you);
-            if (up && !f.ground && (f.vy > 2 || f.vault > 0) && !f.lift) Say(What.Jump, you);
+            if (up && !f.ground && (f.vy > 2 || f.vault > 0) && !f.lift && !f.chute) Say(What.Jump, you);
             f.fire = Mathf.Max(0, f.fire - Tick);
             f.toss = Mathf.Max(0, f.toss - Tick);
-            if (phase != Phase.Live || busy) return;
+            if (phase != Phase.Live || busy || !hands) return;
             var p = f.hand;
             var g = p.w;
             bool fire = f.Has(Keys.Fire);
@@ -413,7 +450,7 @@ namespace Gunfire
             }
             f.heat = Mathf.Clamp01(f.heat + (fire && p.ammo > 0 && f.reload <= 0 ? Tick / 1.6f : -Tick * 1.5f));
             int kind = (int)f.keys >> Fighter.NadeBits & 3;
-            if (!f.Has(Keys.Toss) || f.nades[kind] <= 0 || f.toss > 0) return;
+            if (f.car != null || !f.Has(Keys.Toss) || f.nades[kind] <= 0 || f.toss > 0) return;
             f.toss = 0.8f;
             Say(What.Toss, you, 0, kind);
         }

@@ -171,6 +171,7 @@ namespace Gunfire
             switch (e.what)
             {
                 case What.Board:
+                    if (c == null) break;
                     if (!mine) { sounds.At("swap", c.at); break; }
                     bool gun = c.arms[e.n] != null;
                     sounds.Own("deploy", 0.6f);
@@ -192,6 +193,7 @@ namespace Gunfire
                     if (mine) { sounds.Own("ammo"); hud.Toast(T("Launcher taken. Hold a vehicle in the sight until it locks on")); }
                     break;
                 case What.Fixed:
+                    if (c == null) break;
                     if (mine) { sounds.Own("in0", 0.4f); hud.Fixed(c); }
                     Sparks(new Vector3(by.x, by.y + 1, by.z) + (c.at - by.Place).normalized, 3);
                     break;

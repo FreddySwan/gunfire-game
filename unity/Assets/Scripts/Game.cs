@@ -77,6 +77,7 @@ namespace Gunfire
         public Tally prize = new();
 
         /// How long the fire of everybody is still heard.
+        readonly bool full;
         readonly float[] blaze = new float[Match.Squad * 2];
 
         static float Rnd(float a, float b) => Random.Range(a, b);
@@ -90,7 +91,9 @@ namespace Gunfire
             demo = play;
             camera = app.cam;
             kit = app.kit;
-            rules = online != null ? app.server : app.rules;
+            // Rooms of the browser game know fewer classes
+            full = online == null || online.Full;
+            rules = full ? app.rules : app.server;
             controls = app.controls;
             meter = app.meter;
             sounds = app.sounds;
@@ -131,10 +134,10 @@ namespace Gunfire
             gear = bag.Gear();
             if (net != null)
             {
-                fight = new Link(valley, rules, net);
+                fight = full ? new Front(valley, rules, net) : new Link(valley, rules, net);
                 Cast();
-                int kind = rules.Fit(Prefs.kind, app.rules.classes[Prefs.kind].kin);
-                fight.Choose(me, kind, kind == Prefs.kind ? Prefs.arm : 0);
+                int kind = full ? Prefs.kind : rules.Fit(Prefs.kind, app.rules.classes[Prefs.kind].kin);
+                fight.Choose(me, kind, kind == Prefs.kind ? Prefs.arm : 0, Prefs.pick);
             }
             else
             {
@@ -371,7 +374,7 @@ namespace Gunfire
                 emptyT -= Match.Tick;
                 if (fire && me.alive && me.flies == null && arm.ammo + arm.spare <= 0 && emptyT <= 0) { emptyT = 0.4f; sounds.Own("empty"); }
             }
-            if (Main.Word("car") != null) Staged();
+            if (net == null && Main.Word("car") != null) Staged();
             fight.Step();
             if (fight is Link { recast: true }) Cast();
             foreach (var e in fight.events) Happened(e);

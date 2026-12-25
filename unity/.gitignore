@@ -5,6 +5,8 @@ UserSettings/
 obj/
 build/
 *.csproj
+!server/arena.csproj
+server/bin/
 *.sln
 *.slnx
 Assets/Resources/Baked/
