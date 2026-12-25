@@ -13,9 +13,9 @@ import android.os.Build;
 import android.provider.Settings;
 import java.io.File;
 import java.io.FileInputStream;
-import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.io.RandomAccessFile;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.security.MessageDigest;
@@ -35,8 +35,9 @@ public class Updater {
 		return m == null || m.isActiveNetworkMetered();
 	}
 
-	/** Loads the file in the background. A part that is already there is kept, also after the game was closed. */
-	public static void load(final Activity a, final String url, final String name, final long size, final String sum) {
+	/** Loads the file in the background. It lies on the server in pieces of `each` bytes, called `url` with 1, 2 and so on behind it.
+	 *  What is already there is kept, also after the game was closed. */
+	public static void load(final Activity a, final String url, final long each, final String name, final long size, final String sum) {
 		if (state == LOADING || state == READY || state == INSTALLING) return;
 		state = LOADING;
 		new Thread(new Runnable() {
@@ -47,7 +48,7 @@ public class Updater {
 					File[] old = dir.listFiles();
 					if (old != null) for (File f : old) if (!f.getName().equals(name)) f.delete();
 					for (int tries = 0; to.length() < size; tries++) {
-						try { fetch(url, to, size); } catch (Exception e) { if (tries >= 5) throw e; Thread.sleep(2000L << tries); }
+						try { while (to.length() < size) fetch(url, each, to, size); } catch (Exception e) { if (tries >= 5) throw e; Thread.sleep(2000L << tries); }
 					}
 					if (to.length() != size || !sum(to).equalsIgnoreCase(sum)) { to.delete(); throw new Exception("The file is damaged"); }
 					file = to;
@@ -61,22 +62,24 @@ public class Updater {
 		}).start();
 	}
 
-	private static void fetch(String url, File to, long size) throws Exception {
-		long have = to.length();
-		HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+	private static void fetch(String url, long each, File to, long size) throws Exception {
+		long have = to.length(), start = have / each * each, end = Math.min(size, start + each);
+		HttpURLConnection c = (HttpURLConnection) new URL(url + (start / each + 1)).openConnection();
 		try {
 			c.setConnectTimeout(15000);
 			c.setReadTimeout(20000);
-			if (have > 0) c.setRequestProperty("Range", "bytes=" + have + "-");
+			if (have > start) c.setRequestProperty("Range", "bytes=" + (have - start) + "-");
 			int said = c.getResponseCode();
 			if (said != 200 && said != 206) throw new Exception("answer " + said);
-			if (said == 200) have = 0;
-			try (InputStream in = c.getInputStream(); OutputStream out = new FileOutputStream(to, have > 0)) {
+			if (said == 200) have = start;
+			try (InputStream in = c.getInputStream(); RandomAccessFile out = new RandomAccessFile(to, "rw")) {
+				out.setLength(have);
+				out.seek(have);
 				byte[] b = new byte[1 << 16];
 				for (int n; (n = in.read(b)) > 0; ) {
 					out.write(b, 0, n);
 					have += n;
-					if (have > size) throw new Exception("longer than announced");
+					if (have > end) throw new Exception("longer than announced");
 					part = (float) have / size;
 				}
 			}

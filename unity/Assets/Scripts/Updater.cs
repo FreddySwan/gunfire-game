@@ -14,7 +14,7 @@ namespace Gunfire
         enum State { Idle, Loading, Ready, Installing, Failed }
 
         static string version, url, sum;
-        static long size;
+        static long size, each;
         static bool asked;
         static State state;
         static float part, lookT;
@@ -35,8 +35,7 @@ namespace Gunfire
                 // A server that knows nothing of this answers with a page
                 if (new Json(ask.downloadHandler.text).Read() is not Dictionary<string, object> d || !d.ContainsKey("sha256")) return;
                 if (new Version((string)d["version"]) <= new Version(Application.version)) return;
-                (version, url, sum, size) = ((string)d["version"], (string)d["url"], (string)d["sha256"], (long)(double)d["size"]);
-                if (!url.StartsWith("https://")) { version = null; return; }
+                (version, url, sum, size, each) = ((string)d["version"], Net.Address + (string)d["path"], (string)d["sha256"], (long)(double)d["size"], (long)(double)d["each"]);
                 using var a = Activity;
                 using var java = new AndroidJavaClass(Java);
                 if (!java.CallStatic<bool>("metered", a)) Load();
@@ -48,7 +47,7 @@ namespace Gunfire
         {
             using var a = Activity;
             using var java = new AndroidJavaClass(Java);
-            java.CallStatic("load", a, url, $"gunfire-{version}.apk", size, sum);
+            java.CallStatic("load", a, url, each, $"gunfire-{version}.apk", size, sum);
             state = State.Loading;
         }
 
