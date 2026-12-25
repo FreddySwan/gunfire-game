@@ -89,6 +89,8 @@ namespace Gunfire
                 foreach (var f in fighters) f.size = f.id == boss && I(q[7]) > 0 ? Giant : 1;
             }
             var list = L(s["rk"]);
+            // Rounds with a bomb have no racks
+            if (racks.Length != list.Count) racks = new float[list.Count];
             for (int k = 0; k < racks.Length; k++) racks[k] = F(list[k]);
             var here = new HashSet<int>();
             foreach (var o in L(s["v"]))
