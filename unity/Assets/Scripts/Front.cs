@@ -11,7 +11,7 @@ namespace Gunfire
     public class Front : Link
     {
         /// Has to be the same as in Host.cs.
-        public const int Version = 5;
+        public const int Version = 6;
 
         int salvo, flak;
         /// Where the own vehicle was drawn last. Repeating steps moves it on its own.
@@ -77,7 +77,20 @@ namespace Gunfire
         protected override void World(Note s)
         {
             base.World(s);
+            if (s.TryGetValue("bm", out var told))
+            {
+                var q = L(told);
+                (attack, sites[0], sites[1], stage, carrier, bomb, worker, toil) = (I(q[0]), I(q[1]), I(q[2]), (Stage)I(q[3]), I(q[4]), At(q, 5), I(q[8]), F(q[9]));
+            }
+            if (s.TryGetValue("bo", out told))
+            {
+                var q = L(told);
+                (wave, rest, foes, lives, boss, bossMost, camp) = (I(q[0]), F(q[1]), I(q[2]), I(q[3]), I(q[4]), F(q[5]), I(q[6]));
+                foreach (var f in fighters) f.size = f.id == boss && I(q[7]) > 0 ? Giant : 1;
+            }
             var list = L(s["rk"]);
+            // Rounds with a bomb have no racks
+            if (racks.Length != list.Count) racks = new float[list.Count];
             for (int k = 0; k < racks.Length; k++) racks[k] = F(list[k]);
             var here = new HashSet<int>();
             foreach (var o in L(s["v"]))
@@ -297,6 +310,7 @@ namespace Gunfire
                 case What.Skill: if (mine && rules.skills[e.n].dash) return; break;
                 case What.Bump: if (Wheel?.id == e.to) return; break;
                 case What.Spawn: if (mine) { sent.Clear(); fighters[you].yaw = F(Row(now, you)[4]); } break;
+                case What.Break: if (valley.props[e.n].block) valley.Break(e.n, true); break;
                 case What.Done: winner = e.by; break;
             }
             events.Add(e);

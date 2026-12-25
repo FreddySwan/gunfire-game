@@ -45,7 +45,7 @@ namespace Gunfire
         void Plain()
         {
             foreach (var g in guises) if (g) g.enabled = false;
-            town.Points(!fight.hunt);
+            town.Points(Marked);
             closed = true;
             if (fight.hunt) hud.Banner(T(me.squad == 0 ? "You are the seeker" : "You are hiding"), T(me.squad == 0 ? "Close your eyes. The others are hiding" : "Turn into a thing and stand still"), 6);
         }
@@ -118,6 +118,7 @@ namespace Gunfire
         /// The end of a round in two lines.
         (string head, string line) Ending()
         {
+            if (fight.Raids) return (T(fight.winner == 0 ? "You beat the boss!" : "The enemies were stronger"), T("Knocked out {a}, was out {b} times", ("a", me.kills), ("b", me.deaths)));
             if (!fight.hunt) return (T(fight.winner == me.squad ? "Your squad wins!" : "The other squad wins."), T("Knocked out {a}, was out {b} times", ("a", me.kills), ("b", me.deaths)));
             return (T(fight.winner == 0 ? "The seeker wins!" : "The hiders win!"), me.squad == 0 ? T("Found: {n}", ("n", me.kills)) : T(me.alive ? "Nobody found you" : "You were found"));
         }

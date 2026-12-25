@@ -15,7 +15,7 @@ namespace Gunfire
 
         public void Reset(float high) { known = false; y = high; back = 3.1f; side = 0.72f; }
 
-        static float Free(Valley v, Vector3 o, Vector3 d, float far, float gap) => v.Raycast(o, d, far + gap) ? Mathf.Max(0, v.hitT - gap) : far;
+        static float Free(Valley v, Vector3 o, Vector3 d, float far, float gap) => v.Raycast(o, d, far + gap, false) ? Mathf.Max(0, v.hitT - gap) : far;
 
         public void Third(Valley v, Vector3 p, float lower, float yaw, float pitch, bool zoomed, float dt)
         {

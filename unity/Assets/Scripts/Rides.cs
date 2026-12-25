@@ -18,7 +18,7 @@ namespace Gunfire
         int salvoGun = -1, flakGun;
 
         /// Whether the map has vehicles that belong to a class, and the side has none too many of this one.
-        public bool Offered(Kind k, int squad) => k.ride == null || System.Array.Exists(valley.cars, q => Make.All[q.kind].id == k.ride) && Out(k.ride, squad) < Make.Of(k.ride).most;
+        public bool Offered(Kind k, int squad) => k.ride == null || !Bombs && System.Array.Exists(valley.cars, q => Make.All[q.kind].id == k.ride) && Out(k.ride, squad) < Make.Of(k.ride).most;
 
         /// How many of them a side has right now.
         public int Out(string ride, int squad)

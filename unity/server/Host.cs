@@ -39,7 +39,7 @@ namespace Gunfire
     public class Host : Match
     {
         /// Goes up whenever the messages or the rules change in a way that an older copy of the game would not understand.
-        public const int Version = 5;
+        public const int Version = 6;
         /// How many steps can wait, and how far back a shot can reach for somebody with a slow connection.
         const int Backlog = 15;
         const float Rewind = 0.35f;
@@ -55,7 +55,7 @@ namespace Gunfire
         readonly List<Past> trail = new();
         readonly int brief;
 
-        public Host(Valley v, Rules r, List<object> names, int level, bool seek = false) : base(v, r, names, 0, level, false, seek)
+        public Host(Valley v, Rules r, List<object> names, int level, Mode play = Mode.Battle) : base(v, r, names, 0, level, false, play)
         {
             // For trying out what costs something, and the end of a match
             int.TryParse(Environment.GetEnvironmentVariable("ARENA_TIME"), out brief);
@@ -171,6 +171,17 @@ namespace Gunfire
 
         static int Bits(params bool[] all) { int n = 0; for (int k = 0; k < all.Length; k++) if (all[k]) n |= 1 << k; return n; }
 
+        /// Which piece of the houses is told next.
+        int piece;
+
+        /// Four props as a digit: which of them are gone.
+        char Missing(int from, int end)
+        {
+            int bits = 0;
+            for (int n = from; n < Mathf.Min(from + 4, end); n++) if (valley.props[n].whole > 0 && valley.props[n].tough <= 0) bits |= 1 << (n - from);
+            return "0123456789abcdef"[bits];
+        }
+
         /// Everything that all players may know. The names and places are those of the classic game, see src/sim/protocol.ts, and what only this one has comes after them.
         public void Shared(Note o)
         {
@@ -205,13 +216,19 @@ namespace Gunfire
             o.Shut(']').Key("p").Open('[');
             foreach (var q in flags) o.Open('[').N(q.owner).N(q.lean).N(q.n[0]).N(q.n[1]).Shut(']');
             o.Shut(']').Key("rv").Open('[').N(reveal[0]).N(reveal[1]).Shut(']').Key("bk").Open('"');
-            for (int k = 0; k < valley.props.Count; k += 4)
-            {
-                int bits = 0;
-                for (int n = k; n < Mathf.Min(k + 4, valley.props.Count); n++) if (valley.props[n].whole > 0 && valley.props[n].tough <= 0) bits |= 1 << (n & 3);
-                o.s.Append("0123456789abcdef"[bits]);
-            }
+            for (int k = 0; k < valley.plain; k += 4) o.s.Append(Missing(k, valley.plain));
             o.s.Append('"');
+            if (Bombs) o.Key("bm").Open('[').N(attack).N(sites[0]).N(sites[1]).N((int)stage).N(carrier).N(bomb).N(worker).N(toil).Shut(']');
+            if (Raids) o.Key("bo").Open('[').N(wave).N(rest).N(foes).N(lives).N(boss).N(bossMost).N(camp).N(boss >= 0 && fighters[boss].size > 1 ? 1 : 0).Shut(']');
+            // Pieces of houses go round in small parts, for whoever came later or missed something
+            if (valley.props.Count > valley.plain)
+            {
+                if (piece < valley.plain || piece >= valley.props.Count) piece = valley.plain;
+                o.Key("w").Open('[').N(piece).Open('"');
+                for (int k = piece; k < Mathf.Min(piece + 64, valley.props.Count); k += 4) o.s.Append(Missing(k, valley.props.Count));
+                o.s.Append("\"]");
+                piece += 64;
+            }
             o.Key("tu").Open('[');
             foreach (var s in sentries) o.Open('[').N(s.id).N(s.by).N(s.at).N(s.yaw).N(Mathf.CeilToInt(s.hp)).Shut(']');
             o.Shut(']').Key("v").Open('[');

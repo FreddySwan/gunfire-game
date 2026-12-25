@@ -38,6 +38,7 @@ namespace Gunfire
         {
             net = n;
             hunt = n.go != null && n.go.TryGetValue("hunt", out var seek) && seek is true;
+            mode = n.go != null && n.go.TryGetValue("mode", out var play) ? (Mode)I(play) : hunt ? Mode.Hunt : Mode.Battle;
             for (int i = 0; i < Squad * 2; i++)
             {
                 var c = r.classes[0];
@@ -122,6 +123,7 @@ namespace Gunfire
                 if (snaps.Count > 30) snaps.RemoveAt(0);
                 now = s;
                 Props((string)s["bk"]);
+                if (s.TryGetValue("w", out var pieces)) Pieces(L(pieces));
                 foreach (var e in L(s["ev"])) Heard(e);
             }
             net.fresh.Clear();
@@ -169,11 +171,25 @@ namespace Gunfire
 
         static bool Standing(string mask, int n) => n >> 2 >= mask.Length || (Convert.ToInt32(mask[n >> 2].ToString(), 16) >> (n & 3) & 1) == 0;
 
+        /// A part of the houses that people can go into, 64 pieces at a time: where it begins, and which of them are gone.
+        void Pieces(List<object> q)
+        {
+            int from = I(q[0]);
+            var mask = (string)q[1];
+            for (int n = from; n < Mathf.Min(from + mask.Length * 4, valley.props.Count); n++)
+            {
+                bool up = Standing(mask, n - from);
+                if (valley.props[n].whole <= 0 || up == valley.Stands(n)) continue;
+                valley.Break(n, !up);
+                Say(up ? What.Mend : What.Gone, 0, 0, n);
+            }
+        }
+
         /// Cover that broke or came back. Falling apart has an event of its own, which is missing for whoever joins later.
         void Props(string mask)
         {
             if (mask == broken) return;
-            for (int n = 0; n < valley.props.Count; n++)
+            for (int n = 0; n < valley.plain; n++)
             {
                 bool up = Standing(mask, n);
                 if (up == Standing(broken, n)) continue;
@@ -404,7 +420,7 @@ namespace Gunfire
                     winner = N("squad");
                     events.Add(new Happening { what = What.Done, by = winner, late = (string)e["reason"] == "Time ran out" });
                     break;
-                case "break": Say(What.Break, 0, 0, N("n")); break;
+                case "break": if (valley.props[N("n")].block) valley.Break(N("n"), true); Say(What.Break, 0, 0, N("n")); break;
                 case "dazzled": Say(What.Dazzled, N("by"), N("to")); break;
                 case "assist": Say(What.Assist, i, N("to")); break;
                 case "chain": Say(What.Chain, i, 0, N("n")); break;

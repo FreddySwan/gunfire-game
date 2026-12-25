@@ -71,13 +71,15 @@ namespace Gunfire
             var v = m.valley;
             if (!f.alive)
             {
-                if (f.ready) return;
+                if (f.ready || (m.Raids && f.squad == 1) || (m.Bombs && m.stage != Match.Stage.Over)) return;
                 Dress(m, f);
                 m.Deploy(f, Landing(m, f));
                 return;
             }
             wait -= dt;
             if (wait > 0) return;
+            if (busy && m.AtBomb(f) > 0 && (seen == null || m.worker == f.id && f.hurt > 1)) { f.keys = Keys.Use | Keys.Crouch; if ((m.tick + f.id) % Look == 0) LookAround(m, f, dt * Look); return; }
+            busy = false;
             if (f.flies != null) { Steer(m, f, f.flies, dt); return; }
             if (f.car != null) { Travel(m, f, dt); return; }
             int turn = m.tick + f.id;
@@ -454,6 +456,7 @@ namespace Gunfire
         /// Near points that are not theirs, or that somebody is taking from them, and not all the same one.
         int Plan(Match m, Fighter f)
         {
+            if (m.Raids) return m.camp;
             int best = 0;
             float low = float.PositiveInfinity;
             for (int k = 0; k < m.flags.Count; k++)
@@ -497,6 +500,7 @@ namespace Gunfire
         {
             var v = m.valley;
             int here = v.CellAt(f.x, f.z);
+            if (m.Bombs) { stayCell -= dt; Siege(m, f, dt); return; }
             aimT -= dt;
             stayT -= dt;
             stayCell -= dt;
@@ -509,7 +513,7 @@ namespace Gunfire
                 way = new Vector2(c.x, c.z);
                 return;
             }
-            if (Seek(m, f, dt)) return;
+            if (!(m.Raids && f.squad == 1) && Seek(m, f, dt)) return;
             // Nearly out: fetch an ammo box
             int points = m.flags.Count;
             if (f.hand.w.kind != Way.Melee && (f.slot > 0 || f.hand.ammo + f.hand.spare < f.hand.Mag))
@@ -527,6 +531,8 @@ namespace Gunfire
                 if (box >= 0) { Walk(v, f, points + box, v.goals[points + box]); return; }
             }
             else box = -1;
+
+            if (m.Raids) { Raid(m, f, dt); return; }
 
             // Somebody who is taking a point sees it through, and one in four stays a while to guard it
             int at = v.PointAt(f.x, f.z);

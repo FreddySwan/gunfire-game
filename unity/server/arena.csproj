@@ -19,6 +19,6 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="Arena.cs;Host.cs;Engine.cs" />
-    <Compile Include="../Assets/Scripts/Rules.cs;../Assets/Scripts/Pack.cs;../Assets/Scripts/Valley.cs;../Assets/Scripts/Fighter.cs;../Assets/Scripts/Match.cs;../Assets/Scripts/Tricks.cs;../Assets/Scripts/Cars.cs;../Assets/Scripts/Rides.cs;../Assets/Scripts/Brain.cs;../Assets/Scripts/Hunt.cs" />
+    <Compile Include="../Assets/Scripts/Rules.cs;../Assets/Scripts/Pack.cs;../Assets/Scripts/Valley.cs;../Assets/Scripts/Fighter.cs;../Assets/Scripts/Match.cs;../Assets/Scripts/Tricks.cs;../Assets/Scripts/Cars.cs;../Assets/Scripts/Rides.cs;../Assets/Scripts/Brain.cs;../Assets/Scripts/Hunt.cs;../Assets/Scripts/Siege.cs;../Assets/Scripts/Raid.cs" />
   </ItemGroup>
 </Project>

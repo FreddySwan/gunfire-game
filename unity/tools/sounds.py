@@ -63,6 +63,9 @@ new('onstone', -20, 5, lambda n: layers((hiss(0.05, 900, 9000, 0.05), 1, 0), (ki
 new('onsoil', -22, 4, lambda n: layers((one(HIT, 'impactSoft_medium_*', n, k=1.2, secs=0.2), 1, 0), (hiss(0.14, 500, 4200, 0.13), 0.4, 0.01)))
 new('onwood', -19, 4, lambda n: layers((one(HIT, 'impactWood_medium_*', n, k=1.25, secs=0.2), 1, 0), (hiss(0.03, 1500, 8000, 0.03), 0.5, 0)))
 
+new('glass', -13, 4, lambda n: layers((one(WOOD, 'bfh1_glass_breaking_*', n, secs=0.9, fall=0.3), 1, 0), (hiss(0.05, 3000, 12000, 0.05), 0.4, 0)))
+new('crumble', -12, 3, lambda n: layers((kit(sorted(glob.glob(f'{WOOD}/bfh1_rock_*.ogg'))[n], k=0.7, secs=0.9, fall=0.3), 1, 0), (kit(sorted(glob.glob(f'{WOOD}/bfh1_rock_*.ogg'))[n + 2], k=0.9, secs=0.8, fall=0.3), 0.7, 0.16), (hiss(0.5, 150, 1800, 0.4), 0.5, 0), (thump(75, 0.2), 0.6, 0)))
+
 # --- Grenades, landing, vehicles ---
 new('pin', -20, 2, lambda n: layers((part('C_6', secs=0.12, k=1.4), 0.7, 0), (one(HIT, 'impactMetal_light_*', n, k=2, lo=2000, secs=0.2), 0.6, 0.09), (cloth(n), 0.3, 0)))
 new('bounce', -19, 3, lambda n: layers((one(HIT, 'impactMetal_light_*', n, k=1.1, secs=0.2), 0.8, 0), (one(HIT, 'impactSoft_medium_*', n, secs=0.15), 0.7, 0)))

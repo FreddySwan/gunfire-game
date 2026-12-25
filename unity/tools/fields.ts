@@ -12,11 +12,13 @@ const N = 150, EDGE = 3;
 const turn = ([x, y, w, h]: Rect): Rect => [N - x - w, N - y - h, w, h], both = (list: Rect[]) => list.flatMap((q) => [q, turn(q)]), spot = ([x, y]: Cell): Cell => [N - 1 - x, N - 1 - y], twice = (list: Cell[]) => list.flatMap((q) => [q, spot(q)]);
 export const rnd = (n: number) => { const s = Math.sin(n * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); };
 
+/** The first cells of open houses and of their twins on the other side. */
+const twins = (plan: Plan): Cell[] => (plan.open ?? []).flatMap((q) => { const r = plan.houses.find(([x, y]) => x === q[0] && y === q[1])!, t = turn(r); return [q, [t[0], t[1]] as Cell]; });
 type Ground = 'steppe' | 'desert' | 'snow';
 /** Half of an open map, in cells. */
 interface Plan {
   id: string; name: string; blurb: string; ground: Ground;
-  /** Rows of trees or rocks that nobody gets through or sees through. */ belts: Rect[]; houses: Rect[];
+  /** Rows of trees or rocks that nobody gets through or sees through. */ belts: Rect[]; houses: Rect[]; /** Houses with rooms inside, by their first cell. */ open?: Cell[];
   /** Asphalt from the base to the middle, more asphalt with its width, and dirt roads around. */ road: Cell[]; more?: [Cell[], number][]; dirt: Cell[][];
   points: Cell[]; spawn: Cell[];
   /** Vehicles: which one and the cell. The number is its place in the list of the game: transport, machine gun, IFV, tank, helicopter, artillery. The last three only start there with the class they belong to. */ parked: [number, Cell][]; /** Where they look. */ yaw: number; /** Those that belong to nobody. */ lone: [number, Cell][];
@@ -56,6 +58,7 @@ const PLANS: Plan[] = [
       // Outpost, wells, base, and houses on their own
       [32, 55, 5, 4], [47, 56, 5, 4], [40, 70, 6, 3], [53, 109, 6, 5], [66, 122, 5, 4], [54, 122, 6, 2], [6, 56, 6, 5], [5, 88, 10, 6], [14, 48, 4, 4], [20, 100, 5, 4], [100, 118, 5, 5], [30, 18, 6, 5], [112, 132, 5, 4], [12, 128, 6, 5], [88, 134, 5, 4],
     ],
+    open: [[62, 65], [70, 61], [58, 77], [52, 66], [32, 55], [53, 109]],
     road: [[20, 75], [30, 75], [48, 75], [56, 74], [74.5, 74.5]], dirt: [[[30, 75], [40, 62], [47, 50], [66, 33], [87, 31]], [[20, 75], [25, 96], [40, 114], [62, 118]], [[62, 118], [70, 94], [72, 84], [74.5, 74.5]], [[40, 62], [22, 62], [14, 72]]],
     points: [[40, 62], [62, 118], [75, 75], [87, 31], [109, 87]], spawn: [[9, 70], [9, 73], [9, 76], [9, 79], [12, 70], [12, 73], [12, 76], [12, 79]],
     parked: [[0, [19, 71]], [1, [19, 79]], [2, [25, 69]], [3, [26, 81]], [4, [20, 64]], [5, [14, 84]]], lone: [[1, [66, 114]]],
@@ -75,6 +78,7 @@ const PLANS: Plan[] = [
       // Village, radar station, base, and houses on their own
       [38, 106, 5, 5], [56, 100, 5, 4], [45, 113, 6, 5], [57, 114, 4, 5], [109, 93, 5, 5], [122, 104, 6, 4], [112, 106, 4, 4], [56, 138, 8, 5], [88, 138, 9, 5], [100, 128, 5, 5], [22, 124, 5, 5], [14, 96, 6, 5], [126, 126, 5, 5], [8, 134, 5, 4],
     ],
+    open: [[38, 106], [56, 100], [45, 113], [109, 93], [122, 104], [14, 96]],
     road: [[75, 130], [76, 106], [80, 92], [80, 79], [74.5, 74.5]], more: [[[[22, 74.5], [127, 74.5]], 8.5]], dirt: [[[75, 124], [62, 110], [52, 108], [37, 98], [34, 84], [31, 74], [31, 49]], [[76, 114], [96, 111], [106, 102], [118, 100]], [[75, 130], [52, 132], [30, 118], [37, 98]]],
     points: [[52, 108], [118, 100], [75, 75], [31, 49], [97, 41]], spawn: [[70, 138], [73, 138], [76, 138], [79, 138], [70, 135], [73, 135], [76, 135], [79, 135]],
     parked: [[0, [69, 128]], [1, [82, 128]], [2, [88, 131]], [3, [64, 127]], [4, [92, 125]], [5, [82, 139]]], lone: [[1, [122, 98]]],
@@ -234,6 +238,6 @@ function field(plan: Plan) {
   }
   /** What is a road, for the small map: 3 asphalt, 4 dirt. */
   const lanes = Uint8Array.from(map.ground, (k, c) => (map.heights[c] ? k : toRoad((c % N) + 0.5, Math.floor(c / N) + 0.5, true) < 0 ? 3 : toRoad((c % N) + 0.5, Math.floor(c / N) + 0.5, false) < 0 ? 4 : k));
-  return { map, lanes, cars, racks, wild, modelFor, grow, paint, themeOf: (old: Record<string, never>) => plan.theme(old as never) as never, shapes: (S: Surfaces) => shapes(S, plan.ground) };
+  const rooms = twins(plan); return { map, lanes, cars, racks, wild, rooms: (h: House) => rooms.some(([x, y]) => x === h.x && y === h.y), modelFor, grow, paint, themeOf: (old: Record<string, never>) => plan.theme(old as never) as never, shapes: (S: Surfaces) => shapes(S, plan.ground) };
 }
 export const FIELDS = PLANS.map(field);

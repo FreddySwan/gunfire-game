@@ -86,7 +86,7 @@ static class Arena
         if (what == "start")
         {
             var v = new Valley(new Pack(files[(string)d["map"]]));
-            all[code] = new Place { code = code, m = new Host(v, rules, Pack.L(d["names"]), Pack.I(d["level"]), d.TryGetValue("hunt", out var seek) && seek is true) };
+            all[code] = new Place { code = code, m = new Host(v, rules, Pack.L(d["names"]), Pack.I(d["level"]), d.TryGetValue("mode", out var play) ? (Mode)Pack.I(play) : Mode.Battle) };
             return;
         }
         if (!all.TryGetValue(code, out var p)) return;

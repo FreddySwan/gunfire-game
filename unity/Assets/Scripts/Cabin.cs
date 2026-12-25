@@ -24,6 +24,7 @@ namespace Gunfire
         public int CanUse(out Car car)
         {
             car = null;
+            if (fight.AtBomb(me) > 0) return 4;
             if (fight.cars.Count == 0 || !me.alive || fight.phase != Phase.Live || me.flies != null) return 0;
             if (me.car != null) return 2;
             car = fight.CarNear(me);
