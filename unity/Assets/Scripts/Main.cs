@@ -20,7 +20,7 @@ namespace Gunfire
     /// The whole game: loads what everything shares once, then goes back and forth between the main menu and matches.
     public class Main : MonoBehaviour
     {
-        public class Place { public string id, name; public int w, h, points; }
+        public class Place { public string id, name; public int w, h, points; /** Only against bots, because the server does not know it. */ public bool alone; }
 
         public Canvas canvas;
         public Camera cam;

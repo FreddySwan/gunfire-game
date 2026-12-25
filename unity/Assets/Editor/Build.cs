@@ -63,7 +63,7 @@ namespace Gunfire
 
             PlayerSettings.companyName = "Gunfire";
             PlayerSettings.productName = "Gunfire";
-            PlayerSettings.bundleVersion = "0.8.0";
+            PlayerSettings.bundleVersion = "0.9.0";
             PlayerSettings.colorSpace = ColorSpace.Gamma;
             PlayerSettings.enableFrameTimingStats = true;
             PlayerSettings.stripEngineCode = true;
@@ -84,7 +84,7 @@ namespace Gunfire
             PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Android, "game.gunfire.unity");
             PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
             PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel25;
-            PlayerSettings.Android.bundleVersionCode = 9;
+            PlayerSettings.Android.bundleVersionCode = 10;
             PlayerSettings.Android.renderOutsideSafeArea = true;
             // The same graphics interface as in the Godot trial, so that only the engines differ
             PlayerSettings.SetUseDefaultGraphicsAPIs(BuildTarget.Android, false);
@@ -180,7 +180,7 @@ namespace Gunfire
 
         static void Pictures()
         {
-            Stack("surfaces.png", 8, 7, 1);
+            Stack("surfaces.png", 8, 8, 1);
             Stack("people.jpg", 4, 3, 2);
             TextureImporter a;
             // The game copies these into one picture with everything flat

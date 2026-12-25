@@ -21,6 +21,6 @@ const client = {
   },
 };
 await build({ entryPoints: [resolve(here, 'bake.ts')], bundle: true, platform: 'node', format: 'esm', outfile: out, plugins: [client], define: { __SOLO__: 'false' }, logLevel: 'warning' });
-const left = process.argv.length > 2 ? process.argv.slice(2) : ['valley', 'men', 'harbour', 'bazaar', 'glacier', 'brine', 'fair', 'peak'];
+const left = process.argv.length > 2 ? process.argv.slice(2) : ['valley', 'men', 'harbour', 'bazaar', 'glacier', 'brine', 'fair', 'peak', 'steppe'];
 const work = async () => { for (let name; (name = left.shift());) await new Promise((done, fail) => spawn(process.execPath, [out, name], { cwd: root, stdio: 'inherit' }).on('exit', (code) => (code ? fail(new Error(`${name} failed`)) : done()))); };
 await Promise.all(Array.from({ length: Math.min(4, availableParallelism()) }, work));

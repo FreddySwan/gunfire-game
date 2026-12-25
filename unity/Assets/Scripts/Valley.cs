@@ -20,6 +20,9 @@ namespace Gunfire
             public readonly List<int> cells = new(), landing = new();
         }
 
+        /// Where a vehicle belongs: which sort, whose it is or -1, then x, z and yaw.
+        public class Bay { public int kind, side; public Vector3 home; }
+
         /// Something that stands on the map.
         public class Prop
         {
@@ -45,7 +48,8 @@ namespace Gunfire
         public readonly List<Spot> points = new();
         /// By side: x, z and yaw of eight places.
         public readonly Vector3[][] spawns;
-        public readonly Vector2[] ammoSpots;
+        public readonly Vector2[] ammoSpots, racks;
+        public readonly Bay[] cars;
         readonly int[] routes;
         public readonly int[] goals;
         readonly int size;
@@ -90,6 +94,8 @@ namespace Gunfire
             Vector2[] Places(string k) => Pack.L(d[k]).ConvertAll(q => new Vector2(Pack.F(Pack.L(q)[0]), Pack.F(Pack.L(q)[1]))).ToArray();
             ammoSpots = Places("ammoSpots");
             crateSpots = Places("crateSpots");
+            racks = d.ContainsKey("racks") ? Places("racks") : new Vector2[0];
+            cars = d.TryGetValue("cars", out var bays) ? Pack.L(bays).ConvertAll(o => { var q = Pack.L(o).ConvertAll(Pack.F); return new Bay { kind = (int)q[0], side = (int)q[4], home = new Vector3(q[1], q[2], q[3]) }; }).ToArray() : new Bay[0];
             foreach (var o in Pack.L(d["points"]))
             {
                 var q = Pack.D(o);
@@ -164,6 +170,17 @@ namespace Gunfire
         public float TopAt(float x, float z) { int c = CellAt(x, z); return c < 0 ? 99 : Mathf.Max(heights[c], roofs[c]); }
 
         public float FloorAt(float x, float z) { int c = CellAt(x, z); return c < 0 ? 0 : floors[c]; }
+
+        /// Whether somebody could stand there.
+        public bool Free(float x, float z, float r)
+        {
+            for (int q = 0; q < 4; q++)
+            {
+                int c = CellAt((q & 1) != 0 ? x + r : x - r, (q & 2) != 0 ? z + r : z - r);
+                if (c < 0 || heights[c] != floors[c]) return false;
+            }
+            return true;
+        }
 
         /// Top of whatever is under somebody: a prop they stand on, or the floor.
         public float GroundBelow(float x, float y, float z)

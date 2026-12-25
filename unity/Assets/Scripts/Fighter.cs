@@ -5,7 +5,7 @@ using UnityEngine;
 namespace Gunfire
 {
     [Flags]
-    public enum Keys { None = 0, Fire = 1, Jump = 2, Reload = 4, Toss = 16, Zoom = 32, Slide = 64, Skill = 2048, Crouch = 4096 }
+    public enum Keys { None = 0, Fire = 1, Jump = 2, Reload = 4, Toss = 16, Zoom = 32, Slide = 64, Skill = 2048, Crouch = 4096, Use = 8192 }
 
     /// A weapon somebody carries.
     public class Arm
@@ -48,6 +48,17 @@ namespace Gunfire
         /// The drone that is being steered, whether the skill was wanted a step ago, how long the clothes burn on, and who lit them.
         public Drone flies;
         public bool pressed;
+        /// The vehicle they sit in and the seat, whether getting in or out was wanted a step ago, and the second weapon that a launcher replaced.
+        public Car car;
+        public int seat;
+        public bool used;
+        public Arm kept;
+        /// The vehicle in the sight of a launcher, how far it has locked on from 0 to 1, the pause between two wheels, and work done on vehicles.
+        public int locks;
+        public float lockT, rolled, fixes;
+        /// Somebody on the roof can be hit like everybody else, whoever sits inside cannot.
+        public bool Exposed => car != null && car.make.open == seat;
+        public bool Inside => car != null && car.make.open != seat;
         public float burn;
         public int burnBy;
         public int jumps;
@@ -91,6 +102,10 @@ namespace Gunfire
             ground = true;
             burn = 0;
             flies = null;
+            car = null;
+            kept = null;
+            locks = 0;
+            lockT = rolled = 0;
         }
 
         /// Height of the floor under a body, or -1 when something is in the way.

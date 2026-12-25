@@ -35,7 +35,7 @@ namespace Gunfire
                     // Nobody who is on the way somewhere may stand still for long
                     if (m.tick % 300 != 0) continue;
                     var at = new Vector2(f.x, f.z);
-                    if (spots.TryGetValue(f.id, out var was) && f.alive && f.brain.moving && f.flies == null && !f.Uses("siege") && v.PointAt(f.x, f.z) < 0 && (at - was).magnitude < 0.8f) stuck++;
+                    if (spots.TryGetValue(f.id, out var was) && f.alive && f.brain.moving && f.flies == null && f.car == null && !f.Uses("siege") && v.PointAt(f.x, f.z) < 0 && (at - was).magnitude < 0.8f) stuck++;
                     spots[f.id] = at;
                 }
             }

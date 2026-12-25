@@ -1,6 +1,7 @@
 Shader "Gunfire/Surface" {
 	Properties {
 _Snow ("Snow", Float) = 0
+_Wash ("Wash", Color) = (1, 1, 1, 1)
 	}
 	SubShader {
 		Tags { "RenderPipeline" = "UniversalPipeline" "Queue" = "Geometry" "RenderType" = "Opaque" }
@@ -16,6 +17,8 @@ _Snow ("Snow", Float) = 0
 CBUFFER_START(UnityPerMaterial)
 /// Snow on whatever faces up
 float _Snow;
+/// Darkens what has burnt out
+float4 _Wash;
 CBUFFER_END
 struct Corner { float3 pos : POSITION; float3 nor : NORMAL; float2 uv : TEXCOORD0; float2 look : TEXCOORD1; };
 struct Spot { float4 pos : SV_POSITION; float2 uv : TEXCOORD0; nointerpolation float layer : TEXCOORD1; half4 tint : TEXCOORD2; half3 more : TEXCOORD3; float3 at : TEXCOORD4; half3 side : TEXCOORD5; };
@@ -32,7 +35,7 @@ Spot vert(Corner v) {
 	return o;
 }
 half4 frag(Spot i) : SV_Target {
-	float3 c = Picture(i.uv, i.layer) * i.tint.rgb;
+	float3 c = Picture(i.uv, i.layer) * i.tint.rgb * _Wash.rgb;
 	float broad = SAMPLE_TEXTURE2D(_NoiseMap, sampler_NoiseMap, (i.at.xz * .31 + i.at.y * .27) / 32.).r;
 	c *= .86 + .28 * broad;
 	c = lerp(c, c * float3(.40, .36, .31), smoothstep(.25, .95, i.more.x + broad * .65 - .2) * .8 * step(.004, i.more.x));

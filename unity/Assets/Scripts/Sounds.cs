@@ -22,8 +22,9 @@ namespace Gunfire
         readonly Dictionary<string, AudioClip[]> clips = new();
         readonly AudioSource[] voices = new AudioSource[Voices], flat = new AudioSource[Mine];
         /// Goes on for as long as somebody asks for it: the hum of the closest drone, and the roar of fire.
-        readonly AudioSource[] loops = new AudioSource[2];
-        readonly float[] loopTo = new float[2], loopPitch = { 1, 1 };
+        readonly AudioSource[] loops = new AudioSource[4];
+        readonly float[] loopTo = new float[4], loopPitch = { 1, 1, 1, 1 };
+        readonly AudioClip[] engines = new AudioClip[2];
         readonly List<(float loud, AudioClip clip, Vector3 at)> wish = new();
         int next, flatNext;
         float hitAt;
@@ -47,11 +48,12 @@ namespace Gunfire
             }
             for (int k = 0; k < Voices; k++) voices[k] = New();
             for (int k = 0; k < Mine; k++) flat[k] = New();
-            for (int k = 0; k < 2; k++)
+            for (int k = 0; k < 2; k++) engines[k] = Motor(k == 1);
+            for (int k = 0; k < 4; k++)
             {
                 (loops[k] = New()).loop = true;
                 loops[k].volume = 0;
-                loops[k].clip = k == 0 ? Hum() : Roar();
+                loops[k].clip = k == 0 ? Hum() : k == 1 ? Roar() : engines[0];
             }
         }
 
@@ -91,6 +93,34 @@ namespace Gunfire
             var v = new float[Rate];
             for (int k = 0; k < Rate; k++) v[k] = k < more ? Mathf.Lerp(raw[Rate + k], raw[k], k / (float)more) : raw[k];
             return Clip("roar", v);
+        }
+
+        /// The beat of a diesel engine: every cylinder a little different, over a deep hum. A large one has the noise of its tracks on top.
+        static AudioClip Motor(bool large)
+        {
+            var v = new float[Rate];
+            int beats = large ? 36 : 44;
+            float a = 0, b = 0;
+            var state = new System.Random(large ? 5 : 3);
+            for (int k = 0; k < Rate; k++)
+            {
+                float p = Num.Mod(k * beats / (float)Rate, 1), which = Mathf.Floor(k * beats / (float)Rate) % 6, strong = 0.7f + 0.3f * Mathf.Sin(which * 2.4f);
+                float noise = (float)state.NextDouble() * 2 - 1;
+                a += (noise - a) * 0.22f;
+                b += (a - b) * 0.05f;
+                float x = Mathf.Exp(-p * 7) * strong, wave = Mathf.Sin(k * Num.Tau * beats * 2 / Rate) * 0.16f + Mathf.Sin(k * Num.Tau * beats / Rate) * 0.2f;
+                v[k] = x * (Mathf.Sin(p * 19) * 0.42f + (a - b) * 0.8f) + wave + (large ? (a - b) * (0.18f + 0.18f * Mathf.Sin(k * Num.Tau * 12 / Rate)) : (a - b) * 0.1f);
+            }
+            return Clip(large ? "tank" : "motor", v);
+        }
+
+        /// The engine of one's own vehicle (0), and the loudest of the others (1).
+        public void Engine(int k, float loud, float pitch, bool large)
+        {
+            var s = loops[2 + k];
+            var clip = engines[large ? 1 : 0];
+            if (s.clip != clip) { bool on = s.isPlaying; s.clip = clip; if (on) s.Play(); }
+            (loopTo[2 + k], loopPitch[2 + k]) = (loud, pitch);
         }
 
         /// Asks for the hum (0) or the roar (1) in this picture. The loudest wish wins.
@@ -148,7 +178,7 @@ namespace Gunfire
         /// Starts the loudest sounds of the last moment. In a large fight nobody hears the others anyway.
         public void Update()
         {
-            for (int k = 0; k < 2; k++)
+            for (int k = 0; k < loops.Length; k++)
             {
                 var s = loops[k];
                 float ease = Num.Ease(14, Time.unscaledDeltaTime);
@@ -166,22 +196,25 @@ namespace Gunfire
             wish.Clear();
         }
 
-        static string Name(Gun w) => "s" + (w.kind == Way.Melee ? Blade : w.num);
+        /// Weapons that only this game has borrow the sound of another one.
+        static int Like(Gun w) => w.id switch { "javelin" or "cannon" => 13, "mounted" => 12, "autocannon" => 8, _ => w.num };
+        static string Name(Gun w) => "s" + (w.kind == Way.Melee ? Blade : Like(w));
 
         /// A shot sounds sharp close by and dull from afar.
         public void Shot(Gun w, Vector3 place)
         {
             if (w.kind == Way.Flame) return;
-            int kind = Far[w.num];
+            if (w.id == "cannon") At("boom", place, 0.8f, 30);
+            int kind = Far[Like(w)];
             float far = kind >= 0 ? Mathf.Clamp01(((place - ear).magnitude - 16) / 34) : 0, carry = kind >= 0 ? 15 : 8;
             At(Name(w), place, 0.8f * Mathf.Sqrt(1 - far), carry);
             if (far > 0.05f) At("f" + kind, place, 0.95f * Mathf.Sqrt(far), carry);
         }
 
-        public void ShotOwn(Gun w) { if (w.kind != Way.Flame) Own(Name(w), 0.75f); }
+        public void ShotOwn(Gun w) { if (w.id == "cannon") Own("boom", 0.8f); if (w.kind != Way.Flame) Own(Name(w), 0.75f); }
 
         /// The magazine leaves, the new one goes in, the action closes: `step` is out, in or act.
-        public void Reload(string step, Gun w) { if (Loads[w.num] >= 0) Own(step + Loads[w.num], 0.8f); }
+        public void Reload(string step, Gun w) { int k = Loads[Like(w)]; if (k >= 0) Own(step + k, 0.8f); }
     }
 
     public enum Mood { Off, Menu, Draw, Live, Hot }

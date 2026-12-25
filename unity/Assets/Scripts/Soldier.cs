@@ -47,6 +47,7 @@ namespace Gunfire
             readonly List<int> cast;
             /// Heads and hats for whoever wears something special there.
             public readonly Dictionary<string, Mesh> faces = new(), hats = new(), things = new();
+            public readonly Dictionary<string, Garage.Model> cars = new();
             public readonly List<Shape> guns = new();
             readonly Dictionary<string, int> shapes = new();
             public readonly List<Item> items;
@@ -92,6 +93,7 @@ namespace Gunfire
                 foreach (var o in Pack.L(d["arms"])) arms.Add(One(o));
                 foreach (var (id, o) in Pack.D(d["faces"])) faces[id] = One(o);
                 foreach (var (id, o) in Pack.D(d["hats"])) hats[id] = One(o);
+                foreach (var o in Pack.L(d["cars"])) cars[(string)Pack.D(o)["id"]] = new Garage.Model(Pack.D(o), p);
                 foreach (var (id, o) in Pack.D(d["things"])) things[id] = p.Shape(o);
                 int melee = Pack.L(d["guns"]).FindIndex(o => (string)Pack.D(o)["id"] == "blade");
                 foreach (var o in Pack.L(d["guns"]))
@@ -142,7 +144,7 @@ namespace Gunfire
 
             public void DyeSuit(Material m, int side, int skin)
             {
-                m.SetFloat("_Print", 52 + side);
+                m.SetFloat("_Print", 55 + side);
                 var paint = skin > 0 ? items[skin - 1].paint : null;
                 m.SetFloat("_SuitKind", paint != null ? patterns.IndexOf(paint.pattern) : -1);
                 if (paint == null) return;
@@ -267,6 +269,7 @@ namespace Gunfire
             veil += (faint - veil) * Num.Ease(8, dt);
             if (veil < 0.004f) veil = 0;
             float pace = Num.Long(f.vx, f.vz);
+            if (f.car != null) pace = 0;
             if (f.alive && f.ground && f.slide <= 0 && pace > 1)
             {
                 walked += pace * dt;
@@ -283,11 +286,14 @@ namespace Gunfire
                 foreach (var r in head) r.enabled = show && lod <= 0;
                 visible = show;
             }
+            // Whoever holds the gun of a vehicle has nothing else in the hands
+            bool bare = f.car != null;
+            if (show && gun.enabled == bare && gone <= 0) gun.enabled = !bare;
             if (f.hand != null) Take(f.hand);
             if (!visible) { mix = 0; return; }
             root.transform.SetPositionAndRotation(at, Quaternion.Euler(0, yaw * Mathf.Rad2Deg, 0));
 
-            speed = Vector2.Lerp(speed, new Vector2(f.vx, f.vz), Num.Ease(14, dt));
+            speed = f.car != null ? Vector2.zero : Vector2.Lerp(speed, new Vector2(f.vx, f.vz), Num.Ease(14, dt));
             pace = speed.magnitude;
             air = f.ground ? 0 : air + dt;
             var go = Do.Idle;

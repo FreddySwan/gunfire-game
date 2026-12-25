@@ -5,8 +5,16 @@ import { CLASSES, SKILLS, WEAPONS, type Class, type Weapon } from '../../src/sim
 const hose = WEAPONS.find((q) => q.id === 'hose')!;
 export const TORCH = { ...hose, id: 'torch', name: 'Dragon', blurb: 'A stream of fire that keeps burning', kind: 'flame', dmg: 10, rate: 10, mag: 100, spare: 2, reload: 2.8, range: 11, speed: 0.96, zoom: 1.1, slow: 0, spread: 0.02, run: 1.2, bloom: 0, kick: 0.0012, sway: 0.002,
   about: 'Flamethrower with a tank on the back. Reaches everybody in front of you up to 11 metres away, and they keep burning.' } as unknown as Weapon;
+const as = (id: string, o: object) => ({ ...WEAPONS.find((q) => q.id === id)!, ...o }) as unknown as Weapon;
+/** What lies on the map for whoever has to stop a vehicle, and the guns that belong to vehicles. `hunts` follows a vehicle that was aimed at long enough, `pen` gets through armour. */
+export const HEAVY: Weapon[] = [
+  as('rocket', { id: 'javelin', name: 'Harpoon', blurb: 'Missile that finds vehicles by itself', hunts: true, dmg: 95, rate: 0.8, mag: 1, spare: 1, reload: 3.4, range: 120, speed: 0.86, zoom: 2.2, shell: 34, blast: 3.6, about: 'Missile launcher from a rack on the map. Keep a vehicle in the middle of the sight until it locks on, then fire.' }),
+  as('organ', { id: 'mounted', name: 'Machine gun', blurb: 'Gun on the roof of a vehicle', ramp: false, dmg: 17, rate: 11, mag: 100, spare: 60, reload: 4, range: 90, zoom: 1.6, spread: 0.009, run: 1.1, bloom: 0.8, kick: 0.004, sway: 0.003 }),
+  as('organ', { id: 'autocannon', name: 'Autocannon', blurb: '30 mm gun of the fighting vehicle', ramp: false, pen: true, dmg: 40, rate: 4, mag: 20, spare: 60, reload: 3.6, range: 120, zoom: 2.2, wreck: 2, spread: 0.005, run: 1.2, bloom: 0.7, kick: 0.01, sway: 0.003 }),
+  as('rocket', { id: 'cannon', name: 'Cannon', blurb: 'Main gun of the tank', dmg: 140, rate: 1, mag: 1, spare: 90, reload: 3.8, range: 120, zoom: 2.6, shell: 95, blast: 5.5, spread: 0.002, run: 1.4, kick: 0.05, sway: 0.004 }),
+];
 /** The weapon list of the server with ours at the end. */
-export const ARMS: Weapon[] = [...WEAPONS, TORCH];
+export const ARMS: Weapon[] = [...WEAPONS, TORCH, ...HEAVY];
 
 /** `hover` lets a jetpack hang in the air. */
 interface More { id: string; name: string; blurb: string; cool: number; time: number; hover?: boolean }

@@ -47,7 +47,8 @@ def camo(colors):
 def surfaces():
     names = json.loads((OUT / 'surfaces.json').read_text())
     tiles = [Image.new('RGB', (SIZE, SIZE), 'white')]
-    tiles += [Image.open(ASSETS / f'surf/hi/{n}_a.webp').convert('RGB').resize((SIZE, SIZE), Image.LANCZOS) for n in names[1:]]
+    own = Path(__file__).parent / 'surf'
+    tiles += [Image.open(own / f'{n}.webp' if (own / f'{n}.webp').exists() else ASSETS / f'surf/hi/{n}_a.webp').convert('RGB').resize((SIZE, SIZE), Image.LANCZOS) for n in names[1:]]
     # The cloth of both sides, see SUITS in paint.ts
     tiles += [camo(['#8f7350', '#77603f', '#544630', '#ab9470']), camo(['#4b545c', '#3d464d', '#2a3035', '#68737b'])]
     rows = -(-len(tiles) // COLS)

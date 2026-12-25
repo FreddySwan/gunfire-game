@@ -15,7 +15,8 @@ namespace Gunfire
         /// Colour, how many metres a second, length and width of the bullets of a weapon. The rest look like the rifle's.
         static readonly Dictionary<string, (Color color, float fast, float tail, float wide)> Shots = new() {
             ["hose"] = (new Color(0.55f, 0.9f, 1), 46, 1.3f, 0.07f), ["calmer"] = (new Color(0.5f, 1, 0.7f), 110, 1, 0.02f), ["labeler"] = (new Color(1, 0.45f, 0.3f), 150, 3, 0.024f),
-            ["woofer"] = (new Color(1, 0.9f, 0.7f), 210, 9, 0.045f), ["postcard"] = (new Color(1, 0.9f, 0.7f), 200, 7, 0.034f), ["ghost"] = (new Color(0.8f, 0.9f, 1), 190, 4, 0.02f) };
+            ["woofer"] = (new Color(1, 0.9f, 0.7f), 210, 9, 0.045f), ["postcard"] = (new Color(1, 0.9f, 0.7f), 200, 7, 0.034f), ["ghost"] = (new Color(0.8f, 0.9f, 1), 190, 4, 0.02f),
+            ["mounted"] = (new Color(1, 0.75f, 0.35f), 170, 5, 0.035f), ["autocannon"] = (new Color(1, 0.6f, 0.25f), 150, 6, 0.075f) };
 
         class Bit
         {
@@ -262,7 +263,7 @@ namespace Gunfire
             const MeshUpdateFlags quiet = MeshUpdateFlags.DontRecalculateBounds | MeshUpdateFlags.DontValidateIndices | MeshUpdateFlags.DontNotifyMeshUsers;
             mesh.SetVertexBufferData(list, 0, 0, n * 4, 0, quiet);
             mesh.SetSubMesh(0, new SubMeshDescriptor(0, n * 6), quiet);
-            mesh.bounds = new Bounds(new Vector3(122, 0, 122), new Vector3(500, 300, 500));
+            mesh.bounds = new Bounds(new Vector3(valley.w, 0, valley.h), new Vector3(valley.w * 2 + 250, 300, valley.h * 2 + 250));
             n = Marks;
         }
     }

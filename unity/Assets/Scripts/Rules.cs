@@ -13,6 +13,8 @@ namespace Gunfire
         public float dmg, rate, reload, spread, run, bloom, kick, sway, reach, speed, zoom;
         public float shell, blast, slow, mark, rush, heal, wreck = 1;
         public bool ramp, pierce, punch, burn;
+        /// Follows vehicles, or gets through their armour.
+        public bool hunts, pen;
     }
 
     /// One class of fighters.
@@ -56,7 +58,7 @@ namespace Gunfire
         public readonly List<Kind> classes = new();
         public readonly List<Skill> skills = new();
         public readonly List<Nade> nades = new();
-        public readonly int melee, torch;
+        public readonly int melee, torch, missile = -1;
         /// Classes that cost nothing.
         public readonly List<Kind> free;
         /// The number of a class that somebody chose earlier, or of the closest one that is free here.
@@ -75,11 +77,12 @@ namespace Gunfire
                 bool B(string k) => w.TryGetValue(k, out var q) && (bool)q;
                 if (S("id") == "wrench") melee = guns.Count;
                 if (S("id") == "torch") torch = guns.Count;
+                if (S("id") == "javelin") missile = guns.Count;
                 guns.Add(new Gun {
                     num = guns.Count, id = S("id"), name = S("name"), blurb = S("blurb"), about = S("about"), kind = (Way)Array.IndexOf(new[] { "ray", "lob", "honk", "melee", "flame" }, S("kind")),
                     mag = (int)F("mag"), pellets = (int)F("pellets", 1), spare = (int)F("spare"), dmg = F("dmg"), rate = F("rate"), reload = F("reload"), spread = F("spread"), run = F("run"),
                     bloom = F("bloom"), kick = F("kick"), sway = F("sway"), reach = F("range"), speed = F("speed"), zoom = F("zoom"), shell = F("shell"), blast = F("blast"), slow = F("slow"),
-                    mark = F("mark"), rush = F("rush"), heal = F("heal"), wreck = F("wreck", 1), ramp = B("ramp"), pierce = B("pierce"), punch = B("punch"), burn = B("burn") });
+                    mark = F("mark"), rush = F("rush"), heal = F("heal"), wreck = F("wreck", 1), ramp = B("ramp"), pierce = B("pierce"), punch = B("punch"), burn = B("burn"), hunts = B("hunts"), pen = B("pen") });
             }
             foreach (var o in Pack.L(d["skills"]))
             {

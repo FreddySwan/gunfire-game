@@ -14,6 +14,7 @@ namespace Gunfire
         readonly Valley valley;
         readonly GameObject root;
         public readonly Material surface;
+        public Transform surfaceRoot => root.transform;
         /// Triangles that the squares drawn right now hold, for tests.
         public int shown;
         readonly byte[] seen;

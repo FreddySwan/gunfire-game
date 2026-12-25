@@ -89,7 +89,7 @@ namespace Gunfire
             for (int n = (1 - f.squad) * Squad; n < (2 - f.squad) * Squad; n++)
             {
                 var o = fighters[n];
-                if (!o.alive || !Caught(new Vector3(o.x, o.y + 1 - o.Low * 0.6f, o.z), 0.6f, out float k)) continue;
+                if (!o.alive || o.Inside || !Caught(new Vector3(o.x, o.y + 1 - o.Low * 0.6f, o.z), 0.6f, out float k)) continue;
                 if (o.safe <= 0) { o.burn = 2.2f; o.burnBy = f.id; }
                 Hurt(o, f, force * k, false, new Vector3(o.x, o.y + 1, o.z), g.num, new Vector3(f.x, 0, f.z));
             }
@@ -97,7 +97,9 @@ namespace Gunfire
                 if (fighters[sentries[n].by].squad != f.squad && Caught(sentries[n].at + new Vector3(0, 0.5f, 0), 0.4f, out float k)) Wear(sentries[n], force * k, f);
             for (int n = drones.Count - 1; n >= 0; n--)
                 if (fighters[drones[n].by].squad != f.squad && Caught(drones[n].at, 0.5f, out float k)) Wear(drones[n], force * k, f);
-            if (valley.Raycast(eye, d, g.reach)) Chip(valley.PropHit(eye, d, valley.hitT), force * 0.6f, f);
+            var car = cars.Count > 0 ? CarHit(f, eye, d, g.reach) : null;
+            if (car != null) Dent(car, g, force * 1.4f, f, eye + d * hitT);
+            else if (valley.Raycast(eye, d, g.reach)) Chip(valley.PropHit(eye, d, valley.hitT), force * 0.6f, f);
         }
 
         /// Whoever was in the flames burns on for a moment. Smoke puts it out. Called four times a second.

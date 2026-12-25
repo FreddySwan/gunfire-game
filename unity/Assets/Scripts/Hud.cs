@@ -10,7 +10,7 @@ namespace Gunfire
     /// Everything flat during a fight. Places, sizes and colours are those of src/client/hud.css and hud.ts of the browser game, in the points of a page.
     /// Only the buttons for thumbs lie elsewhere, see Layout. The crosshair and signs are drawn for every picture, messages, score and map twenty
     /// times a second, health and weapons ten times.
-    public class Hud
+    public partial class Hud
     {
         static readonly Color G1 = Num.Hex(0x141811, 0.72f), G2 = Num.Hex(0x141811, 0.5f), Ink = Num.Hex(0x1b1e1f), Paper = Num.Hex(0xece6d3), Amber = Num.Hex(0xe9a92c), Btn = Num.Hex(0x56613d), Bad = Num.Hex(0xff6a4d),
             Low = Num.Hex(0xff8a70), Ice = Num.Hex(0x8fd8ff), Line2 = Num.Hex(0xfff6de, 0.55f);
@@ -213,12 +213,13 @@ namespace Gunfire
         /// The place of a side or of nobody in the lists of colours.
         public static Color Of(int owner) => Held[owner + 1];
 
-        string Cause(int w) => w == Match.ByDrone ? T("Drone") : w == Match.BySentry ? T("Sentry gun") : w >= Match.ByNade ? T(game.rules.nades[w - Match.ByNade].name) : w >= 0 ? T(game.rules.guns[w].name) : "";
+        string Cause(int w) => w >= Match.ByCar && w < Match.ByCar + Make.All.Length ? T(Make.All[w - Match.ByCar].name) : w == Match.ByDrone ? T("Drone") : w == Match.BySentry ? T("Sentry gun") : w >= Match.ByNade ? T(game.rules.nades[w - Match.ByNade].name) : w >= 0 ? T(game.rules.guns[w].name) : "";
 
         /// The picture of a weapon, a grenade or the sentry gun.
         static void Tool(Flat on, int w, Rect at)
         {
-            if (w == Match.ByDrone) on.Sign("drone", at.center, at.height * 1.15f, Color.white);
+            if (w >= Match.ByCar && w < Match.ByCar + Make.All.Length) on.Sign(Make.All[w - Match.ByCar].id, at.center, at.height * 1.3f, Color.white);
+            else if (w == Match.ByDrone) on.Sign("drone", at.center, at.height * 1.15f, Color.white);
             else if (w == Match.BySentry) on.Small(Stage.SentryAt, at.center, at.height, Color.white);
             else if (w >= Match.ByNade) on.Small(w - Match.ByNade, at.center, at.height, Color.white);
             else on.Gun(w, at, Color.white);
@@ -263,9 +264,9 @@ namespace Gunfire
             if (!watching)
             {
                 Life(on);
-                if (me.flies != null) Flight(on, me.flies); else Weapon(on);
+                if (me.flies != null) Flight(on, me.flies); else if (me.car != null) Cabin(on, me.car); else Weapon(on);
                 if (c.touch) Buttons(on);
-                else Skill(on);
+                else if (me.car == null) Skill(on);
             }
             // The two buttons in the corner
             foreach (var key in new[] { Key.View, Key.Menu })
@@ -494,6 +495,15 @@ namespace Gunfire
             if (me.kind.price > 0) c.hidden.Add(Key.Nade);
             if (me.packs.Count < 2) c.hidden.Add(Key.Swap);
             if (me.flies != null) foreach (var k in new[] { Key.Reload, Key.Zoom, Key.Nade, Key.Swap }) c.hidden.Add(k);
+            int use = game.CanUse(out _);
+            if (use == 0) c.hidden.Add(Key.Use);
+            if (me.car is Car car)
+            {
+                foreach (var k in new[] { Key.Reload, Key.Zoom, Key.Nade, Key.Skill, Key.Slide, Key.Swap }) c.hidden.Add(k);
+                if (car.arms[me.seat] == null) c.hidden.Add(Key.Fire); else c.hidden.Remove(Key.Zoom);
+                if (me.seat > 0) c.hidden.Add(Key.Jump);
+                if (System.Array.IndexOf(car.riders, -1) >= 0) c.hidden.Remove(Key.Swap);
+            }
             int next = game.NextSlot();
             foreach (var (key, (at, size, fade)) in c.buttons)
             {
@@ -505,12 +515,12 @@ namespace Gunfire
                     Ring(on, at, size, size * 1.04f, fade);
                     continue;
                 }
-                Thumb(on, key, at, size, fade, held, me, c.kind, me.packs[next > 0 ? next - 1 : me.slot].w.num);
+                Thumb(on, key, at, size, fade, held, me, c.kind, me.packs[next > 0 ? next - 1 : Mathf.Min(me.slot, me.packs.Count - 1)].w.num, use);
             }
         }
 
         /// One button for a thumb. Without a fighter it is drawn for the page where buttons are moved around.
-        public static void Thumb(Flat on, Key key, Vector2 at, float r, float fade, bool held, Fighter me, int nade, int gun)
+        public static void Thumb(Flat on, Key key, Vector2 at, float r, float fade, bool held, Fighter me, int nade, int gun, int what = 0)
         {
             float k = r / 28;
             bool fire = key == Key.Fire, dull = key == Key.Nade && me != null && me.nades[nade] <= 0;
@@ -527,6 +537,9 @@ namespace Gunfire
                     on.Circle(tag, 10, Amber.With(a), default);
                     on.Line(Rubik, tag, me.nades[nade].ToString(), 13, Ink.With(a), Side.Middle, false);
                     break;
+                case Key.Use: on.Sign(me == null ? "truck" : me.car != null ? "exit" : what == 3 ? "missile" : "enter", at, r * 1.15f, held ? Ink.With(a) : Amber.With(a)); break;
+                case Key.Jump when me?.car != null: on.Sign("brake", at, r * 1.1f, ink); break;
+                case Key.Swap when me?.car != null: on.Sign("seat", at, r * 1.1f, ink); break;
                 case Key.Swap: on.Gun(gun, new Rect(at.x - r * 0.81f, at.y - r * 0.52f, r * 1.62f, r * 1.05f), Color.white.With(a)); break;
                 case Key.Skill: on.Sign("dash", at, 29 * k, Amber.With(a)); break;
                 case Key.Fire when me?.flies != null: on.Sign("bomb", at, r * 1.1f, ink); break;
@@ -576,6 +589,7 @@ namespace Gunfire
                 on.Line(Russo, new(w / 2, y + pad + size * 0.525f), banner, size, Amber, Side.Middle);
                 if (sub != "") on.Line(Rubik, new(w / 2, y + pad + size * 1.05f + 11.2f), sub, 16, Color.white, Side.Middle);
             }
+            if (game.fight.cars.Count > 0) Offer(on);
             if (toastT > 0)
             {
                 float a = Mathf.Min(1, Mathf.Min(toastT, 2.4f - toastT + 0.05f) * 5), wide = Wide(Rubik, toast, 16) + 32;
@@ -661,9 +675,10 @@ namespace Gunfire
                 on.Text(Russo, p + new Vector2(0, 6 * s), v.points[n].name, 17 * s, Ink, Side.Middle, false);
             }
             var me = game.me;
+            if (m.cars.Count > 0) Garages(on, On, s);
             foreach (var f in m.fighters)
             {
-                if (!f.alive || (f == game.focus && game.Flown == null) || (f.squad != me.squad && !game.spotted[f.id])) continue;
+                if (!f.alive || f.car != null || (f == game.focus && game.Flown == null) || (f.squad != me.squad && !game.spotted[f.id])) continue;
                 var p = On(f.x, f.z);
                 on.Circle(p, 5.75f * s, Ink, default);
                 on.Circle(p, 4.25f * s, f.squad == me.squad ? Num.Hex(0x4fd17a) : Num.Hex(0xff3b1f), default);
@@ -925,7 +940,7 @@ namespace Gunfire
             Auras(on, dt);
             // The table of scores is one layer below
             bool table = game.controls[Key.Board];
-            if (!table) Signs(on, mid);
+            if (!table) { Signs(on, mid); Armour(on, mid); }
             foreach (var q in cards) Damage(on, q);
             if (me.alive && !table && game.fight.phase == Phase.Live) Aim(on, mid, dt);
             if (markT > 0) Ticks(on, mid);
@@ -1031,10 +1046,14 @@ namespace Gunfire
                     var p = game.valley.points[k];
                     float far = Num.Long(p.x - game.Spot.x, p.z - game.Spot.z);
                     var q = Edged(new Vector3(p.x, game.valley.FloorAt(p.x, p.z) + 7.6f, p.z), touch);
-                    // Letters never cover each other: a later one moves below
-                    foreach (var o in taken) if (Mathf.Abs(o.x - q.x) < 34 && Mathf.Abs(o.y - q.y) < 46) q.y = o.y + 46;
-                    // Not over the health, though: a new row begins beside them
-                    if (q.y > b - 78) q = new(q.x < w / 2 ? q.x + 44 : q.x - 44, touch ? 172 : 128);
+                    // Letters never cover each other: a later one moves below, and not over the health: a new row begins beside them
+                    for (int tries = 0; tries < 16; tries++)
+                    {
+                        int hit = taken.FindIndex(o => Mathf.Abs(o.x - q.x) < 34 && Mathf.Abs(o.y - q.y) < 46);
+                        if (hit >= 0) q.y = taken[hit].y + 46;
+                        if (q.y > b - 78) { q.x += q.x < w / 2 ? 44 : -44; q.y = Top(q.x, touch); }
+                        else if (hit < 0) break;
+                    }
                     taken.Add(q);
                     if (far < Valley.PointR) continue;
                     float a = (q - mid).magnitude < 60 ? 0.35f : 1;
@@ -1057,7 +1076,7 @@ namespace Gunfire
             var eye = game.camera.transform.position;
             foreach (var f in m.fighters)
             {
-                if (f == me || f == game.focus || !f.alive || f.squad != me.squad) continue;
+                if (f == me || f == game.focus || !f.alive || f.Inside || f.squad != me.squad) continue;
                 var at = new Vector3(f.x, f.y + 2.05f, f.z);
                 if ((at - eye).sqrMagnitude > 900 || !game.town.InSight(f.x, f.z) || !Project(at, out var q)) continue;
                 on.Line(Rubik, q, f.name, 12, Num.Hex(0xb9ffd0, 0.9f), Side.Middle);
@@ -1084,14 +1103,21 @@ namespace Gunfire
             }
         }
 
+        /// How high signs may go: below the small map and the points on the left, below the score elsewhere.
+        float Top(float x, bool touch)
+        {
+            float map = Mathf.Clamp(w * 0.16f, 150, 236);
+            return touch ? x < 110 ? 172 : 128 : x < map + 30 ? map * 1.125f + 72 : 128;
+        }
+
         /// A place in the world on the screen, or at the edge to turn to when it is out of sight.
         Vector2 Edged(Vector3 p, bool touch)
         {
             var c = view * new Vector4(p.x, p.y, p.z, 1);
             bool behind = c.w < 0.1f;
             float x = behind ? (c.x < 0 ? -2 : 2) : c.x / c.w, y = behind ? 0.1f : c.y / c.w;
-            float px = Mathf.Clamp((x + 1) / 2 * w, 34, w - (touch ? right : 34)), over = !touch ? 128 : px < 110 ? 172 : 128;
-            return new Vector2(px, Mathf.Max(over, Mathf.Min(h * 0.62f, (1 - y) / 2 * h)));
+            float px = Mathf.Clamp((x + 1) / 2 * w, 34, w - (touch ? right : 34));
+            return new Vector2(px, Mathf.Max(Top(px, touch), Mathf.Min(h * 0.62f, (1 - y) / 2 * h)));
         }
 
         /// A thin cross for the eye, and a ring where a bomb would come down.
@@ -1113,6 +1139,7 @@ namespace Gunfire
         {
             var me = game.me;
             if (me.flies != null) { Bombsight(on, mid); return; }
+            if (me.car != null && me.car.arms[me.seat] == null) return;
             var gun = me.hand.w;
             float to = 3 + (gun.kind == Way.Melee ? 5 : Mathf.Tan(Match.SpreadOf(gun, Num.Long(me.vx, me.vz), me.ground, game.Zoomed, me.heat, me.crouch)) / Mathf.Tan(game.camera.fieldOfView * Mathf.Deg2Rad / 2) * mid.y);
             gap += (to - gap) * Num.Ease(16, dt);

@@ -1,0 +1,334 @@
+using UnityEngine;
+using static Gunfire.Flat;
+using static Gunfire.Words;
+
+namespace Gunfire
+{
+    /// What the player sees and hears in a vehicle, and of vehicles.
+    public partial class Game
+    {
+        Garage garage;
+        /// Seconds since the player last turned the view, the turn of the hull that the view has followed, and how far the camera is behind.
+        float calm, hullYaw, chase = 8, warnT;
+        /// Where the barrel points, on the screen it is a small ring.
+        public Vector3 barrel;
+
+        public Car Drives => focus.alive ? focus.car : null;
+        /// Whether the player looks through the sight of a gun.
+        bool Sight(Car c) => c.arms[focus.seat] != null && (Zoomed || Prefs.first);
+
+        /// What the button for vehicles does here: 0 nothing, 1 get in, 2 get out, 3 take a launcher.
+        public int CanUse(out Car car)
+        {
+            car = null;
+            if (fight.cars.Count == 0 || !me.alive || fight.phase != Phase.Live || me.flies != null) return 0;
+            if (me.car != null) return 2;
+            car = fight.CarNear(me);
+            return car != null ? 1 : fight.RackNear(me) >= 0 ? 3 : 0;
+        }
+
+        /// The picture from behind a vehicle, or through a sight.
+        void Ride(Car c, float k, float dt)
+        {
+            eyes = false;
+            onFoe = near = -1;
+            rush = 0;
+            shake = Mathf.Max(0, shake - dt * 2.4f);
+            bool mine = focus == me && me.human, sight = Sight(c), gun = c.arms[focus.seat] != null;
+            float hull = Num.Between(c.wasYaw, c.yaw, k), turned = Num.Turn(hullYaw, hull);
+            hullYaw = hull;
+            if (!mine)
+            {
+                float e = Num.Ease(5, dt), to = gun ? focus.yaw : c.yaw;
+                yaw = yawTo = softYaw = Num.Between(softYaw, to, e);
+                pitch = pitchTo = softPitch = Mathf.Lerp(softPitch, gun ? focus.pitch : -0.12f, e);
+            }
+            else if (!gun)
+            {
+                // Without a gun the view hangs on the vehicle, and comes back behind it when left alone
+                yawTo += turned;
+                softYaw += turned;
+                calm += dt;
+                if (calm > 1.1f && Mathf.Abs(c.v) > 2)
+                {
+                    float e = Num.Ease(2.2f, dt), off = Num.Turn(yawTo, hull) * e;
+                    yawTo += off;
+                    pitchTo += (-0.14f - pitchTo) * e;
+                }
+                yaw = softYaw + kick.x;
+            }
+            float zoom = mine && Zoomed ? me.hand.w.zoom : 1;
+            camera.fieldOfView = Mathf.Lerp(camera.fieldOfView, 2 * Mathf.Rad2Deg * Mathf.Atan(Mathf.Tan((sight ? 62 : 68 + 8 * Mathf.Abs(c.v) / 19) * Mathf.Deg2Rad / 2) / zoom), Num.Ease(14, dt));
+            var at = Vector3.Lerp(c.was, c.at, k);
+            var d = Match.Dir(yaw, pitch);
+            Vector3 place;
+            if (sight)
+            {
+                var p = c.make.pivot[focus.seat];
+                place = at + new Vector3(-Mathf.Sin(hull) * p.x, p.y + 0.42f, -Mathf.Cos(hull) * p.x) + d * 0.7f;
+            }
+            else
+            {
+                float far = c.make.along * 1.45f + 3.4f, high = c.make.tall + 0.75f;
+                var from = at + new Vector3(0, high, 0);
+                var back = -d;
+                float free = valley.Raycast(from, back, far + 0.3f) ? Mathf.Max(1, valley.hitT - 0.3f) : far;
+                chase = free < chase ? free : Mathf.Min(free, chase + dt * 7);
+                place = from + back * chase;
+                place.y = Mathf.Max(valley.FloorAt(place.x, place.z) + 0.4f, place.y);
+            }
+            float rattle = shake + (sight ? 0 : Mathf.Abs(c.v) * 0.0012f * (c.make.tracks ? 1.4f : 1));
+            var turn = See(place, pitch + Rnd(-1, 1) * rattle * 0.02f, yaw + Rnd(-1, 1) * rattle * 0.02f);
+            forward = turn * Vector3.back;
+            effects.Watch(place, turn * Vector3.right, turn * Vector3.up);
+            sounds.Watch(place, turn * Vector3.right);
+            town.Look(place);
+            wasLook = new Vector2(yaw, pitch);
+            if (!mine || !gun)
+            {
+                if (mine) { me.aimYaw = yaw; me.aimPitch = 0; }
+                return;
+            }
+            // The gun is aimed at whatever the middle of the picture shows
+            var pivot = c.Pivot(me.seat);
+            float reach = valley.Raycast(place, d, 150) ? valley.hitT : 150;
+            foreach (var o in fight.cars) if (o != c && o.Alive && o.Hit(place, d) is >= 0 and var t && t < reach) reach = t;
+            float least = Vector3.Dot(pivot - place, d) + 3;
+            for (int n = (1 - me.squad) * Match.Squad; n < (2 - me.squad) * Match.Squad; n++)
+            {
+                var o = fight.fighters[n];
+                if (!o.alive || o.Inside || o.Unseen(me.x, me.z)) continue;
+                var to = Vector3.Lerp(o.was, o.Place, k) + new Vector3(0, 1 - o.Low * 0.6f, 0) - place;
+                float m = Vector3.Dot(to, d);
+                if (m > least && m < reach && (to - d * m).magnitude < 0.6f) { reach = m; onFoe = n; }
+            }
+            foeFar = reach;
+            var aim = place + d * Mathf.Max(least, reach) - pivot;
+            me.aimYaw = Mathf.Atan2(-aim.x, -aim.z);
+            me.aimPitch = Mathf.Atan2(aim.y, Num.Long(aim.x, aim.z));
+            if (me.hand.w.shell > 0) { float fly = aim.magnitude / me.hand.w.shell; me.aimPitch += 2 * fly * fly / Mathf.Max(1, aim.magnitude); }
+            var line = Match.Dir(c.aim[me.seat], c.tilt[me.seat]);
+            float end = valley.Raycast(pivot, line, 150) ? valley.hitT : 150;
+            foreach (var o in fight.cars) if (o != c && o.Alive && o.Hit(pivot, line) is >= 0 and var t && t < end) end = t;
+            barrel = pivot + line * end;
+        }
+
+        /// The picture of a map with vehicles: over a tank and a Hummer on their way out.
+        void Column(out Vector3 eye, out Vector3 to)
+        {
+            var tank = fight.cars.Find(q => q.kind == 3);
+            var other = fight.cars.Find(q => q.kind == 1);
+            tank.hp = tank.make.hp;
+            tank.at = tank.was = new Vector3(tank.home.x, tank.at.y, tank.home.y);
+            var d = Match.Dir(tank.yaw, 0);
+            var side = new Vector3(-d.z, 0, d.x);
+            other.at = other.was = tank.at + d * 11 - side * 5.5f;
+            other.yaw = other.wasYaw = tank.yaw + 0.25f;
+            eye = tank.at - d * 7.5f - side * 5 + new Vector3(0, 3.7f, 0);
+            to = d * 20 + side * 3.4f - new Vector3(0, 3.6f, 0);
+        }
+
+        bool staged;
+        /// For looking at vehicles in a browser: `?car=3&seat=1` starts in one, and `?car=foe` puts an enemy tank in front of a launcher.
+        void Staged()
+        {
+            if (staged || !me.alive || fight.phase != Phase.Live || fight.cars.Count == 0) return;
+            staged = true;
+            if (int.TryParse(Main.Word("car"), out int kind))
+            {
+                var c = fight.cars.Find(q => q.kind == kind && (q.side == me.squad || q.side < 0) && fight.Crew(q) < 0);
+                int.TryParse(Main.Word("seat"), out int seat);
+                if (c != null) fight.Sit(me, c, Mathf.Min(seat, c.riders.Length - 1));
+                return;
+            }
+            var tank = fight.cars.Find(q => q.kind == 3 && q.side != me.squad);
+            var d = Match.Dir(me.yaw, 0);
+            for (float far = Main.Word("car") == "wreck" ? 16 : 40; far > 12; far -= 2)
+            {
+                var at = me.Place + d * far;
+                if (!valley.Free(at.x, at.z, 3)) continue;
+                tank.at = tank.was = at;
+                break;
+            }
+            if (Main.Word("car") == "wreck") { fight.Wound(tank, 9999, me, tank.at, rules.missile); return; }
+            fight.Sit(fight.fighters[(1 - me.squad) * Match.Squad], tank, 0);
+            fight.Lend(me);
+        }
+
+        /// What happened to vehicles.
+        void Rolled(in Happening e, Fighter by, bool mine)
+        {
+            int id = e.to;
+            var c = fight.cars.Find(q => q.id == id);
+            switch (e.what)
+            {
+                case What.Board:
+                    if (!mine) { sounds.At("swap", c.at); break; }
+                    bool gun = c.arms[e.n] != null;
+                    sounds.Own("deploy", 0.6f);
+                    hullYaw = c.yaw;
+                    if (!gun || e.n == 0) { yawTo = softYaw = yaw = c.yaw; pitchTo = softPitch = pitch = -0.14f; }
+                    controls.zoom = false;
+                    chase = 4;
+                    calm = 0;
+                    hud.Toast(T(e.n == 0 ? "You drive" : gun ? "You are at the gun" : "You ride along"));
+                    break;
+                case What.Leave:
+                    if (!mine || !me.alive) break;
+                    sounds.Own("deploy", 0.5f);
+                    controls.zoom = false;
+                    if (focus == me) rig.Reset(me.y);
+                    break;
+                case What.Launcher:
+                    if (mine) { sounds.Own("ammo"); hud.Toast(T("Launcher taken. Hold a vehicle in the sight until it locks on")); }
+                    break;
+                case What.Fixed:
+                    if (mine) { sounds.Own("in0", 0.4f); hud.Fixed(c); }
+                    Sparks(new Vector3(by.x, by.y + 1, by.z) + (c.at - by.Place).normalized, 3);
+                    break;
+                case What.Bump:
+                    sounds.At("smash", e.a, Mathf.Min(0.8f, e.d * 0.05f));
+                    if (c != null && Drives == c) shake = Mathf.Max(shake, Mathf.Min(1, e.d * 0.07f));
+                    break;
+                case What.Wreck:
+                    effects.Boom(e.a + new Vector3(0, 1, 0), 6);
+                    effects.Pieces(e.a + new Vector3(0, 1.2f, 0), 40, 8, Metal);
+                    sounds.At("boom", e.a, 1);
+                    sounds.At("scrap", e.a, 1);
+                    shake = Mathf.Max(shake, 1.4f - (camera.transform.position - e.a).magnitude / 25);
+                    if (mine) { hud.Mark(Hud.Blow.Ko); hud.Toast(T("{n} destroyed", ("n", T(Make.All[e.n].name)))); }
+                    break;
+            }
+        }
+
+        /// A warning while somebody aims a missile at the vehicle of the player.
+        void Warn(float dt)
+        {
+            warnT -= dt;
+            var c = me.alive ? me.car : null;
+            if (c == null || warnT > 0 || (c.locked <= 0 && c.hunted <= 0)) return;
+            warnT = c.hunted > 0 ? 0.16f : 0.5f;
+            sounds.Own("tick", 0.8f);
+        }
+    }
+
+    public partial class Hud
+    {
+        float fixT;
+        Car fixes;
+        public void Fixed(Car c) { fixes = c; fixT = 0.9f; }
+
+        /// A bar with the state of a vehicle.
+        void Hull(Flat on, Rect at, Car c)
+        {
+            float k = c.hp / c.make.hp;
+            on.Plate(at, Color.black.With(0.45f), at.height / 2);
+            Bar(on, at, k, k < 0.3f ? Num.Hex(0xff8a6e) : Num.Hex(0xffd37a), k < 0.3f ? Num.Hex(0xc23a24) : Num.Hex(0xe39a2c), at.height / 2);
+        }
+
+        /// The vehicle, who sits where, and its gun. Takes the place of the weapons.
+        void Cabin(Flat on, Car c)
+        {
+            bool touch = game.controls.touch;
+            var me = game.me;
+            var gun = c.arms[me.seat];
+            float wide = touch ? 214 : 300, high = touch ? 64 : 78, x = touch ? w / 2 - wide / 2 : r - wide, y = b - high;
+            on.Plate(new Rect(x, y, wide, high), G1, 4);
+            on.Sign(c.make.id, new(x + 26, y + high * 0.36f), touch ? 36 : 42, Amber);
+            on.Tight(Rubik, new(x + 52, y + (touch ? 20 : 23)), T(c.make.name), touch ? 13 : 15, gun != null ? wide - 130 : wide - 62, Paper);
+            if (gun != null)
+            {
+                bool few = gun.ammo <= gun.Mag * 0.25f && gun.Mag > 1;
+                on.Line(Russo, new(x + wide - 10, y + (touch ? 17 : 20)), me.reload > 0 ? me.reload.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) : gun.ammo.ToString(), touch ? 24 : 28, me.reload > 0 ? Amber : few ? Low : Paper, Side.Right);
+            }
+            // A chair for everybody, filled for whoever sits in it
+            for (int k = 0; k < c.riders.Length; k++)
+            {
+                var at = new Vector2(x + 58 + k * 21, y + high * 0.52f);
+                bool own = k == me.seat, taken = c.riders[k] >= 0;
+                on.Circle(at, 8, taken ? own ? Amber : Num.Hex(0xb9ffd0) : Color.white.With(0.1f), taken ? default : Color.white.With(0.5f), 1.5f);
+                if (c.arms[k] != null || k == 0) on.Sign(k == 0 ? "wheel" : "fire", at, 13, taken ? Ink : Color.white.With(0.7f));
+            }
+            Hull(on, new Rect(x + 10, y + high - 17, wide - 58, 9), c);
+            on.Line(Russo, new(x + wide - 10, y + high - 12), Mathf.CeilToInt(c.hp).ToString(), 15, c.hp < c.make.hp * 0.3f ? Low : Paper, Side.Right);
+            if (touch) return;
+            var keys = me.seat == 0 ? T("W A S D drive, Space brakes, X changes the seat, E gets out") : T("X changes the seat, E gets out");
+            on.Line(Rubik, new(r, y - 12), keys, 13, Paper, Side.Right);
+        }
+
+        /// What can be done here, in a line below the middle.
+        void Offer(Flat on)
+        {
+            fixT -= 0.05f;
+            if (fixT > 0 && fixes != null)
+            {
+                float wide = 190, x = w / 2 - wide / 2, y = h * 0.66f;
+                on.Plate(new Rect(x - 10, y - 24, wide + 20, 42), G1, 4);
+                on.Line(Rubik, new(w / 2, y - 11), T("Repairing"), 14, Paper, Side.Middle);
+                Hull(on, new Rect(x, y + 2, wide, 9), fixes);
+            }
+            int what = game.CanUse(out var car);
+            if (what is not (1 or 3)) return;
+            var text = what == 3 ? T("Take the missile launcher") : $"{T("Get in")}: {T(car.make.name)}";
+            if (!game.controls.touch) text = "E  " + text;
+            float all = Wide(Rubik, text, 17) + 34, top = h * 0.6f;
+            on.Plate(new Rect(w / 2 - all / 2, top - 17, all, 34), G1, 4);
+            on.Line(Rubik, new(w / 2, top), text, 17, Amber, Side.Middle);
+        }
+
+        /// Vehicles and racks on the small map.
+        void Garages(Flat on, System.Func<float, float, Vector2> at, float s)
+        {
+            var m = game.fight;
+            for (int n = 0; n < m.racks.Length; n++) if (m.racks[n] <= 0) on.Sign("missile", at(game.valley.racks[n].x, game.valley.racks[n].y), 14 * s, Num.Hex(0x33402a));
+            foreach (var c in m.cars)
+            {
+                if (!c.Alive || c == game.Drives) continue;
+                int crew = m.Crew(c);
+                bool foe = crew == 1 - game.me.squad, known = !foe || c.hurt < 3;
+                foreach (int n in c.riders) if (n >= 0 && foe && game.spotted[n]) known = true;
+                if (!known) continue;
+                var p = at(c.at.x, c.at.z);
+                on.Circle(p, 11 * s, crew < 0 ? Num.Hex(0xf3ead2) : foe ? Num.Hex(0xff3b1f) : Num.Hex(0x4fd17a), Ink, 1.5f);
+                on.Sign(c.make.id, p, 19 * s, Ink);
+            }
+        }
+
+        /// Frames around vehicles with enemies in sight, the lock of a launcher, and the ring that shows where a slow barrel points.
+        void Armour(Flat on, Vector2 mid)
+        {
+            var m = game.fight;
+            var me = game.me;
+            if (m.cars.Count == 0 || !me.alive) return;
+            var eye = game.camera.transform.position;
+            foreach (var c in m.cars)
+            {
+                if (!c.Alive || m.Crew(c) != 1 - me.squad) continue;
+                float far = (c.Mid - eye).magnitude;
+                bool lockOn = me.locks == c.id && me.lockT > 0;
+                if (far > Match.LockFar || !Project(c.Mid, out var p) || !m.valley.CanSee(eye, c.Mid + new Vector3(0, 0.7f, 0))) continue;
+                float s = Mathf.Clamp(1700 / far / Mathf.Max(0.4f, game.camera.fieldOfView / 66), 12, 90) * (lockOn ? 1.6f - 0.6f * me.lockT : 1);
+                var ink = (lockOn ? me.lockT >= 1 ? Num.Hex(0xff3b1f) : Amber : Num.Hex(0xff5a3c)).With(lockOn ? 1 : 0.7f);
+                foreach (var q in Corners)
+                {
+                    var o = p + q * s;
+                    float l = 5 + s * 0.2f, t = lockOn ? 3 : 2;
+                    on.Box(q.x > 0 ? o.x - l : o.x, o.y - t / 2, l, t, ink);
+                    on.Box(o.x - t / 2, q.y > 0 ? o.y - l : o.y, t, l, ink);
+                }
+                if (c.hurt > 6 && !lockOn) continue;
+                on.Box(p.x - 26, p.y - s - 12, 52, 5, Num.Hex(0x14160f, 0.72f));
+                on.Box(p.x - 25, p.y - s - 11, 50 * Mathf.Clamp01(c.hp / c.make.hp), 3, Num.Hex(0xffb45c));
+            }
+            if (me.hand.w.hunts && me.car == null) on.Line(Rubik, mid + new Vector2(0, 62), T(me.lockT >= 1 ? "Locked on. Fire!" : me.lockT > 0 ? "Locking on" : "No vehicle in the sight"), 15, me.lockT >= 1 ? Num.Hex(0xff6a4e) : Paper, Side.Middle);
+            var own = me.car;
+            if (own == null) return;
+            if ((own.locked > 0 || own.hunted > 0) && now % 0.4f < 0.26f) on.Line(Russo, new(w / 2, h * 0.24f), T(own.hunted > 0 ? "Missile incoming!" : "They are locking on to you"), 24, Num.Hex(0xff5a3c), Side.Middle);
+            if (own.arms[me.seat] == null || !Project(game.barrel, out var at)) return;
+            // The shot goes where the ring is, not where the eyes are
+            if ((at - mid).magnitude < 3) at = mid;
+            on.Arc(at, 12, 0, Tau, 32, Color.black.With(0.4f), 4);
+            on.Arc(at, 12, 0, Tau, 32, (at - mid).magnitude < 14 ? Num.Hex(0xb9ffd0) : Amber, 2);
+        }
+    }
+}

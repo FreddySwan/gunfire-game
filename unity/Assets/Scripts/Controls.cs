@@ -4,7 +4,7 @@ using UnityEngine;
 
 namespace Gunfire
 {
-    public enum Key { None, Fire, Jump, Zoom, Slide, Reload, Swap, Skill, Nade, Menu, View, Board, Crouch }
+    public enum Key { None, Fire, Jump, Zoom, Slide, Reload, Swap, Skill, Nade, Menu, View, Board, Crouch, Use }
 
     /// Touch, mouse and keyboard. All of them end up in the same few numbers.
     public class Controls
@@ -21,7 +21,7 @@ namespace Gunfire
         public enum Chip { Arm, Nade, Board, Mate }
 
         public Vector2 move, look;
-        readonly bool[] down = new bool[13];
+        readonly bool[] down = new bool[14];
         /// `slot` and `toss` are asked for once and taken by the next step. `kind` is the grenade that is thrown next.
         public int slot, kind;
         public bool zoom, toss, touch, active, stickOn;
@@ -265,6 +265,7 @@ namespace Gunfire
             down[(int)Key.Jump] = Input.GetKey(KeyCode.Space);
             down[(int)Key.Reload] = Input.GetKey(KeyCode.R);
             down[(int)Key.Skill] = Input.GetKey(KeyCode.F);
+            down[(int)Key.Use] = Input.GetKey(KeyCode.E);
             down[(int)Key.Slide] = down[(int)Key.Crouch] = Input.GetKey(KeyCode.C) || Input.GetKey(KeyCode.LeftControl);
             if (Input.GetKeyUp(KeyCode.G)) toss = true;
             down[(int)Key.Nade] = Input.GetKey(KeyCode.G);

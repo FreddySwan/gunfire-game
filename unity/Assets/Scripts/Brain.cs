@@ -3,7 +3,7 @@ using UnityEngine;
 namespace Gunfire
 {
     /// Decisions of a bot. It fills in the same wishes that a player's screen and keys do. Follows src/sim/bots.ts of the browser game.
-    public class Brain
+    public partial class Brain
     {
         /// Seconds before the first shot, error of the aim, turning speed, and how often the trigger is pulled.
         static readonly float[][] Skills = { new[] { 0.75f, 0.085f, 4.5f, 0.45f }, new[] { 0.45f, 0.05f, 6.5f, 0.6f }, new[] { 0.26f, 0.028f, 10, 0.8f } };
@@ -35,6 +35,7 @@ namespace Gunfire
             way = new Vector2(f.x, f.z);
             fragT = 3 + m.Rnd() * 5;
             skillT = 2 + m.Rnd() * 6;
+            Unboard();
             wait = m.Rnd() * (m.phase == Phase.Live ? 0.4f : 1.5f);
         }
 
@@ -73,8 +74,9 @@ namespace Gunfire
             wait -= dt;
             if (wait > 0) return;
             if (f.flies != null) { Steer(m, f, f.flies, dt); return; }
+            if (f.car != null) { Travel(m, f, dt); return; }
             int turn = m.tick + f.id;
-            if (turn % Look == 0) LookAround(m, f, dt * Look);
+            if (turn % Look == 0) { LookAround(m, f, dt * Look); SpotCar(m, f); }
             if (seen != null && !seen.alive) seen = null;
             // A blade is no use against somebody far away or behind something
             if (seen != null && f.hand.w.kind == Way.Melee && turn % Look == 0)
@@ -84,8 +86,12 @@ namespace Gunfire
                 if (Num.Long(ox, oz) > (turned ? 18 : 12) || !v.ClearWalk(f.x, f.z, seen.x, seen.z)) seen = null;
             }
             var foe = seen;
-            Vector3? post = foe == null ? Post(m, f) : null;
+            bool hunt = Hunts(m, f);
+            if (hunt) foe = null;
+            Vector3? post = hunt ? prey2.Mid - new Vector3(0, 1, 0) : foe == null ? Post(m, f) : null;
+            // Whoever is on the way to a vehicle or a launcher does not stop for everybody
             bool any = foe != null || post != null;
+            if (any && (board != null || rack >= 0) && f.hurt > 2 && !hunt) { any = false; foe = null; }
             if (any) seenT += dt;
             fragT -= dt;
             skillT -= dt;
@@ -115,8 +121,9 @@ namespace Gunfire
                 float drop = g.shell > 0 ? d * 0.004f - 0.05f : g.kind == Way.Lob ? d * 0.012f : 0;
                 // Rockets go for the ground at somebody's feet
                 wantPitch = Mathf.Atan2(there.y + (g.shell > 0 && g.dmg > 100 && f.y > there.y + 0.5f ? 0.2f : 1) - low * 0.6f - f.y - Fighter.Eye + f.Low, d) + ey + drop;
+                if (g.hunts) { wantPitch -= ey + drop; wantYaw -= ex; }
                 float reach = g.reach * (close ? 0.88f : g.kind == Way.Honk ? 0.8f : 1);
-                if (seenT > sk[0] && Mathf.Abs(Num.Turn(yaw, wantYaw)) < (close ? 0.45f : 0.12f) && d < reach && (close || g.kind == Way.Flame || m.Rnd() < sk[3])) f.keys |= Keys.Fire;
+                if (seenT > sk[0] && Mathf.Abs(Num.Turn(yaw, wantYaw)) < (close ? 0.45f : 0.12f) && d < reach && (!g.hunts || f.lockT >= 1) && (close || g.kind == Way.Flame || m.Rnd() < sk[3])) f.keys |= Keys.Fire;
                 float like = g.kind == Way.Honk ? 4 : g.reach < 20 ? 6 : g.pellets > 1 ? 5 : g.zoom > 2 ? 24 : 12;
                 strafeT -= dt;
                 if (strafeT <= 0)
@@ -309,7 +316,7 @@ namespace Gunfire
             for (int k = (1 - f.squad) * Match.Squad; k < (2 - f.squad) * Match.Squad; k++)
             {
                 var o = m.fighters[k];
-                if (!o.alive) continue;
+                if (!o.alive || o.Inside) continue;
                 float dx = o.x - f.x, dz = o.z - f.z, d = Num.Long(dx, dz);
                 if (d >= close || o.Unseen(f.x, f.z)) continue;
                 if (d > 3 && Mathf.Abs(Num.Turn(yaw, YawTo(dx, dz))) > (o.id == foeId ? 2 : 1.05f)) continue;
@@ -414,6 +421,7 @@ namespace Gunfire
                 way = new Vector2(c.x, c.z);
                 return;
             }
+            if (Seek(m, f, dt)) return;
             // Nearly out: fetch an ammo box
             int points = m.flags.Count;
             if (f.hand.w.kind != Way.Melee && (f.slot > 0 || f.hand.ammo + f.hand.spare < f.hand.Mag))
