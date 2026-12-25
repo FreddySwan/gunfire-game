@@ -72,7 +72,7 @@ namespace Gunfire
             // The map and the way back
             var area = new Rect(x, y, other, Size.y - y - 12 - 56 - 34);
             Plan(area);
-            f.Tight(Rubik, new(x + other / 2, area.yMax + 23), ready ? T(game.valley.name) : T("You come back here: {s}", ("s", at < 0 ? T("Base") : T("Point {s}", ("s", game.valley.points[at].name)))), 16, other, Paper, Side.Middle);
+            f.Tight(Rubik, new(x + other / 2, area.yMax + 23), ready ? T(game.valley.name) : T("You come back here: {s}", ("s", at < 0 || me.nextKind.ride != null ? T("Base") : T("Point {s}", ("s", game.valley.points[at].name)))), 16, other, Paper, Side.Middle);
             var text = went ? T(ready ? "Ready. Waiting for the others" : "Coming back") : T(ready ? "Ready" : "Deploy");
             if (ui.Button(new Rect(x, area.yMax + 34, other, 56), text, true, !went)) { went = true; m.Deploy(me, at); }
         }
@@ -82,13 +82,13 @@ namespace Gunfire
             var f = ui.on;
             const float gap = 6, tall = 44;
             float wide = (r.width - gap * 2) / 3, y = r.y;
-            var list = game.rules.classes.FindAll(c => !c.gone);
+            var list = game.rules.classes.FindAll(c => !c.gone && (c.ride == null || System.Array.Exists(game.valley.cars, q => Make.All[q.kind].id == c.ride)));
             for (int n = 0; n < list.Count; n++)
             {
                 var c = list[n];
                 bool on = c.Is(me.nextKind);
                 var box = new Rect(r.x + n % 3 * (wide + gap), y + n / 3 * (tall + gap), wide, tall);
-                if (ui.Button(box, T(c.name) + (c.price > 0 ? "  " + c.price : ""), on, c.price <= me.points, 17, on || c.price == 0 ? null : new Color(0.27f, 0.22f, 0.1f, 0.95f), default, Side.Left, "class" + c.num)) Pick(c.num, 0);
+                if (ui.Button(box, T(c.name) + (c.price > 0 ? "  " + c.price : ""), on, c.price <= me.points && (on || game.fight.Offered(c, me.squad)), 17, on || c.price == 0 ? null : new Color(0.27f, 0.22f, 0.1f, 0.95f), default, Side.Left, "class" + c.num)) Pick(c.num, 0);
             }
             y += (list.Count + 2) / 3 * (tall + gap);
             var k = me.nextKind;
@@ -103,6 +103,12 @@ namespace Gunfire
                     if (ui.Button(new Rect(r.x + n * (r.width + gap) / 2, y, (r.width - gap) / 2, tall), T(q.skill.name), q.skill == k.skill, true, 17, null, default, Side.Left, q.skill.id)) { Prefs.pick = n == 1; Pick(k.num, me.nextArm); }
                 }
                 y += tall + gap + 2;
+            }
+            if (k.ride != null)
+            {
+                var ride = Make.Of(k.ride);
+                y += ui.Note(r.x, y, r.width, $"{T("Your side can have {n} at a time.", ("n", ride.most))} {T("When you get out you go on as {n}.", ("n", T(me.baseKind.name)))}", 15);
+                return;
             }
             float each = (r.width - gap * (k.arms.Length - 1)) / k.arms.Length, high = Mathf.Min(110, r.yMax - y);
             for (int n = 0; n < k.arms.Length; n++) if (Arm(ui, new Rect(r.x + n * (each + gap), y, each, high), game.rules.guns[k.arms[n]], n == me.nextArm)) Pick(k.num, n);
@@ -162,7 +168,7 @@ namespace Gunfire
             {
                 var p = (n < 0 ? home : new Vector2(v.points[n].x, v.points[n].z)) / Valley.Cell * k + frame.position;
                 p = new(Mathf.Clamp(p.x, frame.x + 18, frame.xMax - 18), Mathf.Clamp(p.y, frame.y + 18, frame.yMax - 18));
-                bool free = Free(n), on = n == at;
+                bool free = Free(n), on = n == (me.nextKind.ride != null ? -1 : at);
                 f.Circle(p, on ? 22 : 18, Hud.Of(n < 0 ? me.squad : game.fight.flags[n].owner), on ? Amber : Color.black.With(0.5f), on ? 3.5f : 2);
                 if (n < 0) f.Sign("base", p, 24, Paper);
                 else f.Text(Rubik, p + new Vector2(0, 7), v.points[n].name, 19, Paper.With(free ? 1 : 0.6f), Side.Middle, false);

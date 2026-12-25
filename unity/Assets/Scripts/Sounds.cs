@@ -123,6 +123,9 @@ namespace Gunfire
             (loopTo[2 + k], loopPitch[2 + k]) = (loud, pitch);
         }
 
+        /// The blades of a helicopter beat the sound of the engine about nine times a second.
+        public void Blades(int k, float loud, float gas) => Engine(k, loud * (0.62f + 0.38f * Mathf.Sin(Time.time * 58)), 0.72f + gas * 0.16f, true);
+
         /// Asks for the hum (0) or the roar (1) in this picture. The loudest wish wins.
         public void Loop(int k, Vector3 place, float loud, float pitch = 1, bool own = false)
         {
@@ -197,7 +200,7 @@ namespace Gunfire
         }
 
         /// Weapons that only this game has borrow the sound of another one.
-        static int Like(Gun w) => w.id switch { "javelin" or "cannon" => 13, "mounted" => 12, "autocannon" => 8, _ => w.num };
+        static int Like(Gun w) => w.id switch { "javelin" or "cannon" or "pods" or "salvo" or "flak" => 13, "mounted" => 12, "autocannon" or "chin" => 8, _ => w.num };
         static string Name(Gun w) => "s" + (w.kind == Way.Melee ? Blade : Like(w));
 
         /// A shot sounds sharp close by and dull from afar.

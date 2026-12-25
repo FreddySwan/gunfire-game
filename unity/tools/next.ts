@@ -11,7 +11,11 @@ export const HEAVY: Weapon[] = [
   as('rocket', { id: 'javelin', name: 'Harpoon', blurb: 'Missile that finds vehicles by itself', hunts: true, dmg: 95, rate: 0.8, mag: 1, spare: 1, reload: 3.4, range: 120, speed: 0.86, zoom: 2.2, shell: 34, blast: 3.6, about: 'Missile launcher from a rack on the map. Keep a vehicle in the middle of the sight until it locks on, then fire.' }),
   as('organ', { id: 'mounted', name: 'Machine gun', blurb: 'Gun on the roof of a vehicle', ramp: false, dmg: 17, rate: 11, mag: 100, spare: 60, reload: 4, range: 90, zoom: 1.6, spread: 0.009, run: 1.1, bloom: 0.8, kick: 0.004, sway: 0.003 }),
   as('organ', { id: 'autocannon', name: 'Autocannon', blurb: '30 mm gun of the fighting vehicle', ramp: false, pen: true, dmg: 40, rate: 4, mag: 20, spare: 60, reload: 3.6, range: 120, zoom: 2.2, wreck: 2, spread: 0.005, run: 1.2, bloom: 0.7, kick: 0.01, sway: 0.003 }),
-  as('rocket', { id: 'cannon', name: 'Cannon', blurb: 'Main gun of the tank', dmg: 140, rate: 1, mag: 1, spare: 90, reload: 3.8, range: 120, zoom: 2.6, shell: 95, blast: 5.5, spread: 0.002, run: 1.4, kick: 0.05, sway: 0.004 }),
+  as('rocket', { id: 'cannon', name: 'Cannon', blurb: 'Main gun of the tank', dmg: 140, rate: 1, mag: 1, spare: 90, reload: 4.2, range: 120, zoom: 2.6, shell: 95, blast: 5.5, spread: 0.002, run: 1.4, kick: 0.05, sway: 0.004 }),
+  as('organ', { id: 'chin', name: 'Chin gun', blurb: '30 mm gun below the nose of the helicopter', ramp: false, pen: true, dmg: 22, rate: 7, mag: 60, spare: 60, reload: 3.4, range: 130, zoom: 1.8, wreck: 1.5, spread: 0.011, run: 1, bloom: 0.9, kick: 0.005, sway: 0.004 }),
+  as('rocket', { id: 'pods', name: 'Rocket pods', blurb: 'Rockets that fly straight ahead', dmg: 55, rate: 5, mag: 12, spare: 60, reload: 7, range: 130, zoom: 1.6, shell: 70, blast: 3.6, spread: 0.022, run: 1, kick: 0.012, sway: 0.006 }),
+  as('rocket', { id: 'salvo', name: 'Rocket salvo', blurb: 'Twelve rockets that come down on a place on the map', dmg: 42, rate: 4, mag: 12, spare: 1, reload: 26, range: 400, zoom: 1, shell: 60, blast: 5, kick: 0, sway: 0 }),
+  as('rocket', { id: 'flak', name: 'Interceptor', blurb: 'Missiles against helicopters', dmg: 30, rate: 2, mag: 3, spare: 1, reload: 18, range: 170, zoom: 1, shell: 40, blast: 3, kick: 0, sway: 0 }),
 ];
 /** How much closer the scopes bring things. The server does not need to know. */
 const GLASS: Record<string, number> = { ghost: 3, postcard: 4, woofer: 5 };
@@ -27,11 +31,14 @@ export const TRICKS: More[] = [
   { id: 'drone', name: 'Drone', blurb: 'Fly a quadcopter that spots enemies and drops bombs. You stand still meanwhile', cool: 18, time: 45 },
   { id: 'wall', name: 'Fire wall', blurb: 'Sets a strip of ground in front of you on fire', cool: 20, time: 5 },
   { id: 'jet', name: 'Jetpack', blurb: 'Hold to rise, let go to hover. Slide brings you down', cool: 4.5, time: 3.2, hover: true },
+  { id: 'screen', name: 'Smoke launchers', blurb: 'A wall of smoke around the tank that hides it and shakes off missiles', cool: 24, time: 0 },
+  { id: 'flares', name: 'Flares', blurb: 'Lead missiles away from the helicopter', cool: 14, time: 2.5 },
+  { id: 'strike', name: 'Strike map', blurb: 'Choose an enemy that your team has spotted. Twelve rockets come down there, or missiles go for a helicopter', cool: 26, time: 0 },
 ];
-const trick = (id: string) => TRICKS.map((q) => q.id).lastIndexOf(id), was = (id: string) => CLASSES.find((q) => q.id === id)!;
+const trick = (id: string) => TRICKS.map((q) => q.id).lastIndexOf(id), was = (id: string) => CLASSES.find((q) => q.id === id)!, at = (id: string) => WEAPONS.findIndex((q) => q.id === id);
 
-/** `other` is a second skill to choose from. `gone` classes cannot be chosen. */
-export type Kind = Omit<Class, 'id'> & { id: string; other?: number; gone?: boolean };
+/** `other` is a second skill to choose from. `gone` classes cannot be chosen, and those with a `ride` start in that vehicle, on open maps only. */
+export type Kind = Omit<Class, 'id'> & { id: string; other?: number; gone?: boolean; ride?: string };
 const change: Record<string, Partial<Kind>> = {
   assault: { skill: trick('ammo'), blurb: 'Reloads 25% faster and supplies the team with ammo' },
   engineer: { other: trick('plates') },
@@ -43,4 +50,7 @@ export const KINDS: Kind[] = [
   ...CLASSES.map((c) => ({ ...c, ...change[c.id] })),
   { ...was('heavy'), id: 'burner', name: 'Flamethrower', blurb: 'Clears rooms and trenches with fire', flaw: 'Reaches only 11 metres. Keep your distance', w: WEAPONS.length, arms: [WEAPONS.length], p: -1, kin: 4, price: 600, hp: 130, armor: 60, speed: 0.98, skill: trick('wall') },
   { ...was('sniper'), id: 'pilot', name: 'Drone pilot', blurb: 'Finds enemies from the air and drops bombs on them', flaw: 'Stands still while the drone flies, and carries no grenades', price: 450, armor: 50, arms: ['labeler', 'popper', 'chugger'].map((id) => WEAPONS.findIndex((q) => q.id === id)), w: WEAPONS.findIndex((q) => q.id === 'labeler'), kin: 3, skill: trick('drone') },
+  { ...was('heavy'), id: 'tanker', name: 'Tank', blurb: 'Starts in a tank with a cannon. A team-mate can take the machine gun', flaw: 'Slow. Launchers, artillery and helicopters find it easily', price: 800, p: -1, kin: 4, hp: 100, armor: 50, speed: 1, heavy: false, skill: trick('screen'), arms: [at('popper')], w: at('popper'), ride: 'tank' },
+  { ...was('assault'), id: 'flyer', name: 'Helicopter', blurb: 'Starts in the air with a chin gun and rockets', flaw: 'Everybody can shoot at it, and missiles bring it down quickly', price: 900, p: -1, kin: 4, hp: 100, armor: 50, skill: trick('flares'), arms: [at('popper')], w: at('popper'), ride: 'heli' },
+  { ...was('engineer'), id: 'battery', name: 'Artillery', blurb: 'Drives a rocket launcher and strikes places on the map from far away', flaw: 'Has no gun for close range. Drones and helicopters destroy it quickly', price: 700, p: -1, kin: 4, hp: 100, armor: 50, skill: trick('strike'), arms: [at('popper')], w: at('popper'), ride: 'battery' },
 ];

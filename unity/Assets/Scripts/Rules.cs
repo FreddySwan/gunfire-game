@@ -25,6 +25,8 @@ namespace Gunfire
     {
         public int num, second, kin, price, jumps;
         public string id, name, blurb, flaw;
+        /// The vehicle this class starts in, or nothing.
+        public string ride;
         public int[] arms;
         public float hp, soak, armor, speed, load, take;
         public bool heavy;
@@ -101,7 +103,7 @@ namespace Gunfire
                 classes.Add(new Kind {
                     num = classes.Count, id = (string)c["id"], name = (string)c["name"], blurb = (string)c["blurb"], flaw = (string)c["flaw"], arms = Pack.L(c["arms"]).ConvertAll(Pack.I).ToArray(),
                     second = (int)F("p"), kin = (int)F("kin"), price = (int)F("price"), jumps = (int)F("jumps"), hp = F("hp"), soak = F("soak"), armor = F("armor"), speed = F("speed"), load = F("load"),
-                    take = F("take"), heavy = (bool)c["heavy"], skill = skills[(int)F("skill")], gone = c.TryGetValue("gone", out var q) && (bool)q });
+                    take = F("take"), heavy = (bool)c["heavy"], skill = skills[(int)F("skill")], gone = c.TryGetValue("gone", out var q) && (bool)q, ride = c.TryGetValue("ride", out q) ? (string)q : null });
                 if (c.TryGetValue("other", out q)) classes[^1].other = classes[^1].With(skills[Pack.I(q)]);
             }
             foreach (var o in Pack.L(d["nades"]))

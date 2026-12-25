@@ -23,6 +23,12 @@ namespace Gunfire
         /// The seat whose rider stands in the open, and how high.
         public int open = -1;
         public float stand;
+        /// Belongs to a class and comes with it. Nobody else can get into it when it is `solo`.
+        public bool bought, solo, flies;
+        /// A second gun of the driver.
+        public string more;
+        /// How many of them a side can have at the same time, and what it brings to destroy one.
+        public int most = 99, worth = 100;
 
         public static readonly Make[] All = {
             new() { id = "truck", name = "Hummer", about = "fast, carries four and has no gun", along = 2.35f, wide = 1.1f, tall = 1.85f, hp = 260, fast = 19, pull = 9, turn = 1.75f, thin = 0.35f, pen = 0.9f, boom = 1.25f,
@@ -31,9 +37,14 @@ namespace Gunfire
                 guns = new[] { null, "mounted", null, null }, pivot = new[] { default, new Vector3(-0.15f, 2.2f, 1.15f), default, default }, swing = new[] { 0, 6f, 0, 0 }, tilt = new[] { default, new Vector2(-0.4f, 0.8f), default, default } },
             new() { id = "ifv", name = "Fighting vehicle", about = "carries four, its cannon goes through light armour", along = 3.3f, wide = 1.5f, tall = 2.5f, hp = 600, fast = 13, pull = 6, turn = 1.25f, tracks = true, thin = 0.05f, pen = 0.6f, boom = 0.9f,
                 guns = new[] { "autocannon", null, null, null }, pivot = new[] { new Vector3(0.2f, 2.12f, 2.35f), default, default, default }, swing = new[] { 2.4f, 0, 0, 0 }, tilt = new[] { new Vector2(-0.2f, 0.7f), default, default, default } },
-            new() { id = "tank", name = "Tank", about = "slow, and only missiles, cannons and other tanks hurt it much", along = 3.5f, wide = 1.75f, tall = 2.45f, hp = 850, fast = 10.5f, pull = 4.5f, turn = 1, tracks = true, thin = 0, pen = 0.2f, boom = 0.6f,
+            new() { id = "tank", name = "Tank", about = "slow, and only missiles, cannons, artillery and other tanks hurt it much", bought = true, most = 2, worth = 250, along = 3.5f, wide = 1.75f, tall = 2.45f, hp = 800, fast = 10.5f, pull = 4.5f, turn = 1, tracks = true, thin = 0, pen = 0.2f, boom = 0.6f,
                 guns = new[] { "cannon", "mounted" }, pivot = new[] { new Vector3(0.1f, 1.9f, 4.6f), new Vector3(-0.35f, 2.72f, 1.05f) }, swing = new[] { 1.5f, 5 }, tilt = new[] { new Vector2(-0.16f, 0.42f), new Vector2(-0.3f, 0.8f) } },
+            new() { id = "heli", name = "Helicopter", about = "fast and high up, but every weapon reaches it, and missiles bring it down", bought = true, solo = true, flies = true, more = "pods", most = 1, worth = 250, along = 4.3f, wide = 1.3f, tall = 3.3f, hp = 560, fast = 21, pull = 11, turn = 1.9f, thin = 0.3f, pen = 0.8f, boom = 1.2f,
+                guns = new[] { "chin" }, pivot = new[] { new Vector3(3, 0.5f, 1.5f) }, swing = new[] { 5f }, tilt = new[] { new Vector2(-1.2f, 0.3f) } },
+            new() { id = "battery", name = "Artillery", about = "strikes places on the map from far away, but has no gun and thin armour", bought = true, solo = true, most = 1, worth = 250, along = 4.45f, wide = 1.3f, tall = 2.7f, hp = 380, fast = 11, pull = 4.5f, turn = 1.1f, thin = 0.3f, pen = 1, boom = 1.7f,
+                guns = new string[] { null }, pivot = new[] { new Vector3(-2.9f, 1.75f, 3.8f) }, swing = new[] { 1.2f }, tilt = new Vector2[1] },
         };
+        public static Make Of(string id) { foreach (var m in All) if (m.id == id) return m; return null; }
 
         /// Places along the outline, for what it runs into.
         Vector2[] rim;
@@ -71,11 +82,22 @@ namespace Gunfire
         /// Who has it in the sight of a launcher, until when, and whether a missile is on its way.
         public float locked, hunted;
         public bool brakes;
+        /// Whose class it belongs to, or -1, and the other gun of the driver.
+        public int own = -1;
+        public Arm more;
+        /// How something that flies moves, whether flares are out, and what the artillery fires at: where, which helicopter, how many are left and when the next one starts.
+        public Vector3 fly;
+        public float decoy, next;
+        public Vector3 target;
+        public int bird, left;
 
         public bool Alive => hp > 0;
         public bool Empty { get { foreach (int n in riders) if (n >= 0) return false; return true; } }
         public Vector3 Mid => at + new Vector3(0, make.tall * 0.55f, 0);
-        public Vector3 Speed => Match.Dir(yaw, 0) * v;
+        public Vector3 Speed => make.flies ? fly : Match.Dir(yaw, 0) * v;
+        /// How high something that flies is above the ground.
+        public float above;
+        public bool Up => make.flies && above > 1.5f;
 
         /// A place of its own, to the right, up and ahead, in the world.
         public Vector3 Point(float right, float up, float ahead)
@@ -92,7 +114,8 @@ namespace Gunfire
         }
 
         public Vector3 Pivot(int seat) => Point(0, make.pivot[seat].y, make.pivot[seat].x);
-        public Vector3 Muzzle(int seat) => Pivot(seat) + Match.Dir(aim[seat], tilt[seat]) * make.pivot[seat].z;
+        /// Where the shots come from. Rockets leave the pods on the wings by turns.
+        public Vector3 Muzzle(int seat) => make.flies && arms[seat].w.shell > 0 ? Point(arms[seat].ammo % 2 * 4.2f - 2.1f, 1, 1.1f) : Pivot(seat) + Match.Dir(aim[seat], tilt[seat]) * make.pivot[seat].z;
 
         /// How far somebody stands from its sides.
         public float Gap(float x, float z)
@@ -242,15 +265,23 @@ namespace Gunfire
             if (valley.cars.Length == 0) return;
             foreach (var q in valley.cars)
             {
-                var m = Make.All[q.kind];
-                var c = new Car { id = ++next, kind = q.kind, make = m, side = q.side, home = q.home, riders = new int[m.guns.Length], arms = new Arm[m.guns.Length], aim = new float[m.guns.Length], wasAim = new float[m.guns.Length], tilt = new float[m.guns.Length], wasTilt = new float[m.guns.Length] };
-                for (int k = 0; k < m.guns.Length; k++) if (m.guns[k] != null) c.arms[k] = new Arm { w = rules.guns.Find(g => g.id == m.guns[k]) };
-                Home(c);
-                cars.Add(c);
+                if (Make.All[q.kind].bought) continue;
+                cars.Add(Build(q));
             }
             byte[] wide = Flow.Costs(valley, true), foot = Flow.Costs(valley, false);
             roads = valley.points.ConvertAll(p => new Flow(valley, wide, p.cell)).ToArray();
             paths = System.Array.ConvertAll(valley.racks, p => new Flow(valley, foot, valley.CellAt(p.x, p.y)));
+        }
+
+        Car Build(Valley.Bay q)
+        {
+            var m = Make.All[q.kind];
+            int n = m.guns.Length;
+            var c = new Car { id = ++next, kind = q.kind, make = m, side = q.side, home = q.home, riders = new int[n], arms = new Arm[n], aim = new float[n], wasAim = new float[n], tilt = new float[n], wasTilt = new float[n] };
+            for (int k = 0; k < n; k++) if (m.guns[k] != null) c.arms[k] = new Arm { w = rules.guns.Find(g => g.id == m.guns[k]) };
+            if (m.more != null) c.more = new Arm { w = rules.guns.Find(g => g.id == m.more) };
+            Home(c);
+            return c;
         }
 
         /// As new, where it belongs.
@@ -267,10 +298,12 @@ namespace Gunfire
                 c.aim[k] = c.wasAim[k] = c.yaw;
                 c.tilt[k] = c.wasTilt[k] = 0;
                 if (c.arms[k] == null) continue;
-                c.arms[k].ammo = c.arms[k].Mag;
-                c.arms[k].spare = c.arms[k].Mag * c.arms[k].w.spare;
+                Load(c.arms[k]);
             }
+            if (c.more != null) Load(c.more);
         }
+
+        static void Load(Arm p) { p.ammo = p.Mag; p.spare = p.Mag * p.w.spare; }
 
         // --- Getting in and out ---
 
@@ -288,7 +321,7 @@ namespace Gunfire
             return -1;
         }
 
-        public bool CanBoard(Fighter f, Car c) => c.Alive && f.alive && f.car == null && f.flies == null && Free(c) >= 0 && Crew(c) != 1 - f.squad;
+        public bool CanBoard(Fighter f, Car c) => c.Alive && !c.make.solo && f.alive && f.car == null && f.flies == null && Free(c) >= 0 && Crew(c) != 1 - f.squad;
 
         /// What the button for getting in would do here: a vehicle, or the number of a rack, or neither.
         public Car CarNear(Fighter f)
@@ -347,6 +380,10 @@ namespace Gunfire
             f.hand = f.packs[f.slot];
             f.reload = f.heat = 0;
             f.fire = 0.4f;
+            bool mine = c.own == f.id;
+            Say(What.Leave, f.id, c.id, 0, mine ? 1 : 0);
+            if (mine) Plain(f, c);
+            if (c.make.flies && c.at.y > valley.FloorAt(c.at.x, c.at.z) + 2.5f) { Bail(f, c); return; }
             float side = f.seat % 2 == 0 ? -1 : 1, wide = c.make.wide + 0.6f, along = c.make.along + 0.6f;
             f.x = c.at.x;
             f.z = c.at.z;
@@ -361,7 +398,6 @@ namespace Gunfire
             f.y = valley.FloorAt(f.x, f.z);
             f.vx = f.vy = f.vz = 0;
             f.was = f.Place;
-            Say(What.Leave, f.id, c.id);
         }
 
         /// Gets in or out, or takes a launcher. True when there was something to do.
@@ -410,8 +446,18 @@ namespace Gunfire
             if (phase != Phase.Live) return;
             if (f.Has(Keys.Use) && !f.used) { f.used = true; Leave(f); return; }
             f.used = f.Has(Keys.Use);
+            if (f.Has(Keys.Skill) && !f.pressed && f.cool <= 0 && c.own == f.id) Trick(f, c);
             f.pressed = f.Has(Keys.Skill);
-            if ((((int)f.keys >> Fighter.SlotBits) & 3) > 0)
+            if ((((int)f.keys >> Fighter.SlotBits) & 3) > 0 && c.more != null)
+            {
+                // Two guns for one seat
+                (c.arms[f.seat], c.more) = (c.more, c.arms[f.seat]);
+                f.hand = c.arms[f.seat];
+                f.reload = f.heat = 0;
+                f.fire = 0.25f;
+                Say(What.Swap, f.id);
+            }
+            else if ((((int)f.keys >> Fighter.SlotBits) & 3) > 0)
                 for (int k = 1; k < c.riders.Length; k++)
                 {
                     int to = (f.seat + k) % c.riders.Length;
@@ -442,10 +488,14 @@ namespace Gunfire
         void Roll()
         {
             for (int k = 0; k < racks.Length; k++) racks[k] = Mathf.Max(0, racks[k] - Tick);
+            Scout();
+            cars.RemoveAll(Gone);
             foreach (var c in cars)
             {
                 if (!c.Alive)
                 {
+                    if (c.make.flies) Fall(c);
+                    if (c.make.bought) { c.dead -= Tick; continue; }
                     c.dead -= Tick;
                     if (c.dead <= 0 && Clear(c)) Home(c);
                     continue;
@@ -455,10 +505,14 @@ namespace Gunfire
                 c.hunted = Mathf.Max(0, c.hunted - Tick);
                 // The crew keeps it running while nobody shoots at it
                 if (c.hurt > 10 && c.hp < c.make.hp && !c.Empty) c.hp = Mathf.Min(c.make.hp, c.hp + c.make.hp * 0.012f * Tick);
-                Drive(c);
+                c.decoy = Mathf.Max(0, c.decoy - Tick);
+                if (c.make.flies) Soar(c); else Drive(c);
+                if (!c.Alive) continue;
                 Meet(c);
+                if (c.make.id == "battery") Battery(c);
                 if (!c.Empty) { c.idle = 0; continue; }
                 c.idle += Tick;
+                if (c.make.bought) continue;
                 if (c.idle < 50 || Num.Long(c.at.x - c.home.x, c.at.z - c.home.y) < 8) continue;
                 // Left somewhere: goes back when nobody is around
                 bool alone = Clear(c);
@@ -477,7 +531,7 @@ namespace Gunfire
         /// Whether there is room where a vehicle belongs.
         bool Clear(Car c)
         {
-            foreach (var o in cars) if (o != c && o.Alive && Num.Long(o.at.x - c.home.x, o.at.z - c.home.y) < 6) return false;
+            foreach (var o in cars) if (o != c && o.Alive && !o.make.flies && Num.Long(o.at.x - c.home.x, o.at.z - c.home.y) < 6) return false;
             foreach (var f in fighters) if (f.alive && Num.Long(f.x - c.home.x, f.z - c.home.y) < 4.5f) return false;
             return true;
         }
@@ -486,7 +540,7 @@ namespace Gunfire
         {
             foreach (var c in cars)
             {
-                if (!c.Alive || c.hp >= c.make.hp || Crew(c) == 1 - f.squad || c.Gap(f.x, f.z) > 2.5f) continue;
+                if (!c.Alive || c.hp >= c.make.hp || Crew(c) == 1 - f.squad || c.Gap(f.x, f.z) > 2.5f || Mathf.Abs(c.at.y - f.y) > 2) continue;
                 c.hp = Mathf.Min(c.make.hp, c.hp + 14);
                 f.fixes += 14;
                 if (f.fixes >= 140) { f.fixes = 0; Earn(f, 40); }
@@ -527,7 +581,7 @@ namespace Gunfire
                 if (!work.Contains(n)) work.Add(n);
             }
             foreach (var o in cars)
-                if (o != c && o.Alive && Depth(c, x, z, yaw, o, out _) is var d && d > 0.02f && d > Depth(c, c.at.x, c.at.z, c.yaw, o, out _)) return false;
+                if (o != c && o.Alive && !o.make.flies && Depth(c, x, z, yaw, o, out _) is var d && d > 0.02f && d > Depth(c, c.at.x, c.at.z, c.yaw, o, out _)) return false;
             return true;
         }
 
@@ -552,7 +606,8 @@ namespace Gunfire
             c.wasYaw = c.yaw;
             for (int k = 0; k < c.aim.Length; k++) { c.wasAim[k] = c.aim[k]; c.wasTilt[k] = c.tilt[k]; }
             float gas = f != null ? f.mz : 0, steer = f != null ? f.mx : 0;
-            c.brakes = f == null || f.Has(Keys.Jump);
+            c.brakes = f == null || f.Has(Keys.Jump) || c.left > 0;
+            if (c.left > 0) steer = 0;
             float want = c.brakes ? 0 : gas * m.fast * (gas < 0 ? 0.45f : 1), rate = c.brakes ? m.pull * 2.2f : Mathf.Abs(gas) < 0.05f ? 4 : want * c.v < 0 ? m.pull * 2 : m.pull * (1.25f - 0.8f * Mathf.Abs(c.v) / m.fast);
             c.v = Mathf.MoveTowards(c.v, want, rate * Tick);
             // Wheels only turn what moves, tracks turn on the spot. Backwards everything is the other way round
@@ -582,7 +637,7 @@ namespace Gunfire
         {
             foreach (var o in cars)
             {
-                if (o == c || !o.Alive || Depth(c, c.at.x + d.x, c.at.z + d.z, c.yaw, o, out var way) <= 0.02f) continue;
+                if (o == c || !o.Alive || o.make.flies || Depth(c, c.at.x + d.x, c.at.z + d.z, c.yaw, o, out var way) <= 0.02f) continue;
                 float push = Mathf.Min(0.12f, d.magnitude) * Mathf.Clamp(c.make.hp / o.make.hp, 0.2f, 1);
                 if (Fits(o, o.at.x + way.x * push, o.at.z + way.y * push, o.yaw) && work.Count == 0) o.at += new Vector3(way.x, 0, way.y) * push;
             }
@@ -593,7 +648,7 @@ namespace Gunfire
         {
             foreach (var f in fighters)
             {
-                if (!f.alive || f.car != null || Mathf.Abs(f.x - c.at.x) > 5 || Mathf.Abs(f.z - c.at.z) > 5 || f.y > c.at.y + c.make.tall - 0.3f) continue;
+                if (!f.alive || f.car != null || Mathf.Abs(f.x - c.at.x) > 5 || Mathf.Abs(f.z - c.at.z) > 5 || f.y > c.at.y + c.make.tall - 0.3f || f.y + 1.7f < c.at.y) continue;
                 var q = c.Local(f.x, f.z);
                 float over = c.make.wide + Aside - Mathf.Abs(q.x), ahead = c.make.along + Aside - Mathf.Abs(q.y);
                 if (over <= 0 || ahead <= 0) continue;
@@ -653,15 +708,18 @@ namespace Gunfire
             foreach (int n in c.riders) if (n >= 0) { fighters[n].brain?.OnHurt(by); if (by.squad != fighters[n].squad) fighters[n].hitBy[by.id] = time; }
             if (c.hp > 0) return;
             c.hp = 0;
-            c.dead = Again;
-            c.v = c.turn = 0;
+            c.dead = c.make.bought ? 14 : Again;
+            c.v = c.turn = c.left = 0;
             events.Add(new Happening { what = What.Wreck, by = by.id, to = c.id, n = c.kind, w = w, a = c.at });
-            Earn(by, c.make.hp >= 500 ? 200 : 100);
+            Earn(by, c.make.bought ? c.make.worth : c.make.hp >= 500 ? 200 : 100);
+            // Whoever goes down with it keeps the class until the next start
+            c.own = -1;
             for (int k = 0; k < c.riders.Length; k++)
             {
                 var f = Rider(c, k);
                 if (f == null) continue;
                 Leave(f);
+                if (f.chute) { f.x = f.below.x; f.z = f.below.y; f.y = valley.FloorAt(f.x, f.z); f.was = f.Place; f.chute = false; f.ground = true; }
                 f.safe = f.act = 0;
                 Hurt(f, by, 999, false, f.Place + Vector3.up, w, by.Place);
             }
@@ -676,7 +734,7 @@ namespace Gunfire
                 var c = cars[k];
                 if (!c.Alive || c == by.car) continue;
                 float d = Mathf.Max(0, c.Gap(at.x, at.z));
-                if (d < r && at.y < c.at.y + c.make.tall + r * 0.5f) Wound(c, dmg * c.make.boom * (1 - d / r * 0.75f), by, new Vector3(at.x, Mathf.Max(at.y, 0.6f), at.z), w);
+                if (d < r && at.y < c.at.y + c.make.tall + r * 0.5f && at.y > c.at.y - r * 0.7f) Wound(c, dmg * c.make.boom * (1 - d / r * 0.75f), by, new Vector3(at.x, Mathf.Max(at.y, 0.6f), at.z), w);
             }
         }
 
@@ -705,7 +763,7 @@ namespace Gunfire
             var d = Dir(f.aimYaw, f.aimPitch);
             foreach (var c in cars)
             {
-                if (!c.Alive || Crew(c) != 1 - f.squad) continue;
+                if (!c.Alive || c.decoy > 0 || Crew(c) != 1 - f.squad) continue;
                 var to = c.Mid - eye;
                 float far = to.magnitude, a = Vector3.Angle(to, d) * Mathf.Deg2Rad;
                 if (far > LockFar || a > gap + 1.2f / far + (c.id == f.locks ? 0.05f : 0) || !valley.CanSee(eye, c.Mid + new Vector3(0, 0.5f, 0))) continue;
@@ -726,6 +784,7 @@ namespace Gunfire
             var c = CarOf(q.seek);
             float speed = Mathf.Min(58, q.v.magnitude + 40 * Tick);
             var d = q.v.normalized;
+            if (c is { Alive: true, decoy: > 0 } && Num.Long(c.at.x - q.at.x, c.at.z - q.at.z) < 60) { q.seek = 0; q.fuse = Mathf.Min(q.fuse, 1.2f); q.v += new Vector3(Rnd() - 0.5f, -0.4f, Rnd() - 0.5f) * 20; return; }
             if (c is { Alive: true })
             {
                 c.hunted = 0.3f;
@@ -757,14 +816,16 @@ namespace Gunfire
         {
             prey2 = null;
             if (m.cars.Count == 0 || f.blind > 0.3f) return;
-            float near = f.hand.w.hunts || f.packs.Exists(p => p.w.hunts) ? 115 : f.car != null ? 95 : 60;
+            float near = f.hand.w.hunts || f.packs.Exists(p => p.w.hunts) ? 115 : f.car != null ? 95 : 60, best = float.PositiveInfinity;
             var eye = f.EyeAt + (f.car != null ? new Vector3(0, 1, 0) : Vector3.zero);
             foreach (var c in m.cars)
             {
                 float d = Num.Long(c.at.x - f.x, c.at.z - f.z);
-                if (!c.Alive || d >= near || m.Crew(c) != 1 - f.squad) continue;
+                // Helicopters go for the artillery first
+                float like = f.car != null && f.car.make.flies && c.make.id == "battery" ? d * 0.4f : d;
+                if (!c.Alive || d >= near || like >= best || m.Crew(c) != 1 - f.squad) continue;
                 if (!m.valley.CanSee(eye, c.Mid + new Vector3(0, 0.6f, 0)) || m.Veiled(eye, c.Mid)) continue;
-                near = d;
+                best = like;
                 prey2 = c;
             }
         }
@@ -818,7 +879,7 @@ namespace Gunfire
             float low = 40;
             foreach (var c in m.cars)
             {
-                if (!m.CanBoard(f, c) || Mathf.Abs(c.v) > 4 || c.hp < c.make.hp * 0.25f) continue;
+                if (!m.CanBoard(f, c) || c.make.flies || Mathf.Abs(c.v) > 4 || c.hp < c.make.hp * 0.25f) continue;
                 float d = Num.Long(c.at.x - f.x, c.at.z - f.z) + (c.make.guns[0] == null && c.make.guns[1] == null ? 8 : 0);
                 if (d >= low || (!far && c.kind < 2)) continue;
                 int coming = 0, seats = 0;
@@ -875,9 +936,12 @@ namespace Gunfire
             var driver = m.Rider(c, 0);
             bool task = at >= 0 && (m.flags[at].owner != f.squad || m.flags[at].n[1 - f.squad] > 0);
 
+            if (c.make.id == "tank" && f.seat == 0 && f.cool <= 0 && !f.pressed && (c.hunted > 0 || c.locked > 0.3f || c.hp < c.make.hp * 0.3f && c.hurt < 1) && m.Rnd() < 0.04f * (1 + m.level)) f.keys |= Keys.Skill;
+            if (c.make.id == "battery") { Shell(m, f, c, dt); return; }
             if (gun != null) Point(m, f, c, gun, dt);
             else if (driver != f) { yaw = Num.Between(yaw, c.yaw, Mathf.Min(1, dt * 4)); f.yaw = f.aimYaw = yaw; f.aimPitch = f.pitch = 0; }
 
+            if (c.make.flies) { Hover(m, f, c, gun, dt); return; }
             if (driver != f)
             {
                 // Nobody drives any more: take over, or go on foot
@@ -965,6 +1029,7 @@ namespace Gunfire
                 seenT = Mathf.Max(0, seenT - dt);
                 float back = alarmT > 0 ? YawTo(alarm.x - f.x, alarm.y - f.z) : c.yaw;
                 alarmT -= dt;
+                if (c.make.flies) return;
                 yaw = Num.Between(yaw, back, Mathf.Min(1, dt * 2));
                 f.yaw = f.aimYaw = yaw;
                 f.pitch = f.aimPitch = 0;

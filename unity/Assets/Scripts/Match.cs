@@ -47,6 +47,9 @@ namespace Gunfire
             /// Damage on top for a vehicle that it hits, the vehicle it follows, and how much it falls.
             public float hard, fall = 1;
             public int seek;
+            /// A rocket of the artillery only flies along its arc: from where, how long, and how far it is already. `heavy` is what it does to vehicles close to where it lands.
+            public Vector3 from, to;
+            public float takes, k, heavy;
             /// What it is called when it knocks somebody out.
             public int w = ByNade;
         }
@@ -143,7 +146,7 @@ namespace Gunfire
         public virtual void Choose(Fighter f, int n, int arm, bool other = false)
         {
             var c = rules.classes[n];
-            if (c.price > f.points || c.gone) return;
+            if (c.price > f.points || c.gone || !Offered(c, f.squad)) return;
             if (other && c.other != null) c = c.other;
             f.nextKind = c;
             f.nextArm = Mathf.Clamp(arm, 0, c.arms.Length - 1);
@@ -159,8 +162,10 @@ namespace Gunfire
         /// Class, weapons and armor for a new life.
         void Kit(Fighter f)
         {
-            if (f.nextKind.price > f.points) { f.nextKind = f.baseKind; f.nextArm = f.baseArm; }
+            if (f.nextKind.price > f.points || !Offered(f.nextKind, f.squad)) { f.nextKind = f.baseKind; f.nextArm = f.baseArm; }
             var c = f.nextKind;
+            // Before the match everybody can change their mind
+            if (f.car != null) Unmount(f);
             f.points -= c.price;
             f.kind = c;
             f.arm = f.nextArm;
@@ -171,6 +176,7 @@ namespace Gunfire
             ArmWith(f, c.arms[f.arm], false);
             // The next life is free again unless they ask for more
             if (c.price > 0) { f.nextKind = f.baseKind; f.nextArm = f.baseArm; }
+            if (c.ride != null) Mount(f, Make.Of(c.ride));
         }
 
         public void ArmWith(Fighter f, int w, bool gold)
@@ -211,7 +217,7 @@ namespace Gunfire
 
         void Spawn(Fighter f)
         {
-            int at = CanSpawn(f.squad, f.at) ? f.at : -1;
+            int at = CanSpawn(f.squad, f.at) && f.nextKind.ride == null ? f.at : -1;
             var best = Vector3.zero;
             float top = float.NegativeInfinity;
             if (at < 0)
@@ -480,6 +486,7 @@ namespace Gunfire
             f.toss = Mathf.Max(0, f.toss - Tick);
             f.fire = Mathf.Max(0, f.fire - Tick);
             if (f.car != null) { Ride(f); return; }
+            if (f.chute) { Glide(f); return; }
             if (Pilot(f)) return;
             float dash = f.dash, slide = f.slide;
             bool up = f.ground;
@@ -601,6 +608,7 @@ namespace Gunfire
             {
                 var q = shells[k];
                 q.was = q.at;
+                if (q.takes > 0) { if (Arc(q)) { shells.RemoveAt(k); Land(q); } continue; }
                 q.fuse -= Tick;
                 if (q.seek > 0) Steer(q);
                 bool hit = Drift(q, Tick), pop = (q.drops && valley.TopAt(q.at.x, q.at.z) > q.at.y) || q.fuse <= 0 || (hit && q.contact) || (hit && valley.hitN.y != 0 && rules.nades[q.kind].splat);

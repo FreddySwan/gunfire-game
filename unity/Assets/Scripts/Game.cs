@@ -27,6 +27,7 @@ namespace Gunfire
         public readonly Controls controls;
         public readonly Meter meter;
         public readonly Deploy deploy;
+        public readonly Strike strike;
         public readonly Bag bag;
         readonly Main app;
         readonly Sounds sounds;
@@ -103,7 +104,7 @@ namespace Gunfire
             gadgets = new Gadgets(town, valley, effects, kit);
             garage = new Garage(town, valley, effects, sounds, kit.cars);
             hands = new Hands(kit);
-            sounds.ground = map is "peak" or "glacier" ? "snow" : map == "fair" ? "sand" : "";
+            sounds.ground = map is "peak" or "glacier" or "frost" ? "snow" : map is "fair" or "dunes" ? "sand" : "";
             controls.menu = () => Pause(!paused);
             controls.watch = n => { if (n == 0) controls.view(); else Watch(n); };
             controls.many = k => me.car != null || me.flies != null ? 0 : k == Key.Swap ? me.packs.Count : me.kind.price > 0 ? 0 : me.nades.Length;
@@ -112,6 +113,7 @@ namespace Gunfire
             hud = new Hud(this, app.canvas);
             app.screen.Up();
             deploy = new Deploy(this, app.ui);
+            strike = new Strike(this, app.ui);
             menu = new Menu(this, app.ui);
             if (net != null) { net.started += Reseat; net.paid += Paid; }
             camera.cullingMask = ~0;
@@ -189,7 +191,7 @@ namespace Gunfire
         {
             if (fight.phase == Phase.Done && !on && !ended) return;
             paused = on;
-            controls.Give(!on && !deploy.open);
+            controls.Give(!on && !deploy.open && !strike.open);
             // Nothing is drawn anew while the match waits
             if (on) { hud.Hide(); sounds.Hush(); }
             if (on) menu.Open(T("Pause"), $"{T(valley.name)}. {(net?.room != null ? $"{T("Room code")}: {net.room["code"]}" : T("Play against bots"))}", false);
@@ -271,7 +273,7 @@ namespace Gunfire
             Watch(between, dt);
             Draw(between, dt);
             sounds.Update();
-            if (!posing) { hud.Update(dt); deploy.Update(); }
+            if (!posing) { hud.Update(dt); deploy.Update(); strike.Update(); }
             if (paused) menu.Draw();
             music.Turn(fight.phase == Phase.Done ? Mood.Menu : fight.phase == Phase.Ready ? Mood.Draw : fight.left < 60 || Mathf.Max(fight.score[0], fight.score[1]) > Match.Goal * 0.88f ? Mood.Hot : Mood.Live);
             if (fight.phase == Phase.Done)
@@ -321,7 +323,7 @@ namespace Gunfire
                 yawTo += nearOff.x * Num.Ease(3, dt) * assist;
                 pitchTo += nearOff.y * Num.Ease(2, dt) * assist;
             }
-            pitchTo = Mathf.Clamp(pitchTo, me.car != null ? -0.8f : -1.4f, me.car != null ? 0.75f : 1.4f);
+            pitchTo = Mathf.Clamp(pitchTo, me.car != null ? me.car.make.flies ? -1.15f : -0.8f : -1.4f, me.car != null ? 0.75f : 1.4f);
             float far = Mathf.Min(1, Num.Long(yawTo - softYaw, pitchTo - softPitch) / 0.12f), k = Num.Ease(controls.touch ? 15 + 24 * far : 34 + 50 * far, dt);
             softYaw += (yawTo - softYaw) * k;
             softPitch += (pitchTo - softPitch) * k;
@@ -352,7 +354,7 @@ namespace Gunfire
                 // Whoever steers a drone stands still
                 if (me.flies == null) { me.yaw = yaw; me.pitch = pitch; }
                 else { me.aimYaw = yaw; me.aimPitch = pitch; }
-                controls.Flying = me.flies != null || (me.kind.skill.hover && !me.ground);
+                controls.Flying = me.flies != null || (me.car?.make.flies ?? false) || (me.kind.skill.hover && !me.ground);
                 me.mx = controls.move.x;
                 me.mz = controls.move.y;
                 // On a touch screen the weapon fires by itself once the crosshair has been on somebody for a moment
@@ -362,6 +364,8 @@ namespace Gunfire
                 Keys If(bool on, Keys k) => on ? k : Keys.None;
                 me.keys = If(fire, Keys.Fire) | If(controls[Key.Jump], Keys.Jump) | If(controls[Key.Reload], Keys.Reload) | If(controls.toss, Keys.Toss) | If(controls[Key.Slide], Keys.Slide)
                     | If(controls[Key.Crouch], Keys.Crouch) | If(controls[Key.Use], Keys.Use) | If(controls[Key.Skill], Keys.Skill) | If(Zoomed, Keys.Zoom) | (Keys)(controls.kind << Fighter.NadeBits) | (Keys)(slot << Fighter.SlotBits);
+                // While the player looks at the strike map the brakes are on
+                if (strike.open) me.keys = Keys.Jump;
                 controls.toss = false;
                 controls.slot = 0;
                 emptyT -= Match.Tick;
@@ -600,13 +604,13 @@ namespace Gunfire
             }
             if (blade) return;
             muzzle = who.car != null ? who.car.Muzzle(who.seat) : own ? hands.Muzzle : s.Muzzle;
-            if (who.car != null) garage.Fired(fight.cars.IndexOf(who.car), who.seat, w.shell > 0);
+            if (who.car != null) garage.Fired(who.car, who.seat, w.shell > 0);
             // Nobody sees shots that start and end out of sight
             close = town.InSight(muzzle.x, muzzle.z);
             if (close && (s.visible || own || who.car != null) && !e.late)
             {
                 effects.Flash(muzzle, (own ? 0.16f : who.car != null ? w.shell > 0 ? 1.1f : 0.36f : 0.22f) + w.dmg * w.pellets * 0.0009f);
-                if (w.shell > 0 && who.car != null) { shake = Mathf.Max(shake, who == focus ? 0.8f : 0); for (int k = 0; k < 7; k++) effects.Puff(muzzle, Match.Dir(who.aimYaw, 0) * Rnd(1, 7) + new Vector3(Rnd(-1, 1), Rnd(0, 1.5f), Rnd(-1, 1)), 0.3f, 1.1f, new Color(0.62f, 0.58f, 0.5f, 0.5f), 1.8f); }
+                if (w.shell > 0 && who.car != null) { shake = Mathf.Max(shake, who == focus ? who.car.make.id == "tank" ? 0.8f : 0.2f : 0); for (int k = 0; k < 7; k++) effects.Puff(muzzle, Match.Dir(who.aimYaw, 0) * Rnd(1, 7) + new Vector3(Rnd(-1, 1), Rnd(0, 1.5f), Rnd(-1, 1)), 0.3f, 1.1f, new Color(0.62f, 0.58f, 0.5f, 0.5f), 1.8f); }
                 var shell = own ? hands.Shell : s.Shell;
                 if (who == focus && who.car == null && !string.IsNullOrEmpty(shell))
                 {

@@ -74,7 +74,7 @@ namespace Gunfire
             for (int c = 0; c < tiny.Length; c++)
             {
                 bool wall = v.heights[c] == Valley.Wall;
-                Color32 q = v.heights[c] != v.floors[c] ? Num.Hex(0x7b8068) : v.floors[c] > 0 ? (v.floors[c] > 1 ? Num.Hex(0xded6bb) : Num.Hex(0xa89a74)) : v.kinds[c] == 1 ? Num.Hex(0x9bdcf2) : v.kinds[c] == 2 ? Amber : Num.Hex(0xc3b892);
+                Color32 q = v.heights[c] != v.floors[c] ? Num.Hex(0x7b8068) : v.floors[c] > 0 ? (v.floors[c] > 1 ? Num.Hex(0xded6bb) : Num.Hex(0xa89a74)) : v.kinds[c] == 1 ? Num.Hex(0x9bdcf2) : v.kinds[c] == 2 ? Amber : v.kinds[c] == 3 ? Num.Hex(0x96938a) : v.kinds[c] == 4 ? Num.Hex(v.white ? 0xb9b6ac : 0xa8956a) : Num.Hex(v.white ? 0xdfe4e6 : 0xc3b892);
                 tiny[c] = wall ? Num.Hex(0x474d49) : q;
                 Fill(c % v.w * s, c / v.w * s, s, s, wall ? new Color32(32, 37, 27, 0) : q);
             }
@@ -277,7 +277,7 @@ namespace Gunfire
                 Life(on);
                 if (me.flies != null) Flight(on, me.flies); else if (me.car != null) Cabin(on, me.car); else Weapon(on);
                 if (c.touch) Buttons(on);
-                else if (me.car == null) Skill(on);
+                else if (me.car == null || me.car.own == me.id) Skill(on);
             }
             // The two buttons in the corner
             foreach (var key in new[] { Key.View, Key.Menu })
@@ -499,9 +499,12 @@ namespace Gunfire
             if (me.car is Car car)
             {
                 foreach (var k in new[] { Key.Reload, Key.Zoom, Key.Nade, Key.Skill, Key.Slide, Key.Swap }) c.hidden.Add(k);
-                if (car.arms[me.seat] == null) c.hidden.Add(Key.Fire); else c.hidden.Remove(Key.Zoom);
+                bool battery = car.make.id == "battery";
+                if (car.own == me.id) c.hidden.Remove(Key.Skill);
+                if (car.make.flies) { c.hidden.Remove(Key.Slide); c.hidden.Remove(Key.Swap); }
+                if (car.arms[me.seat] == null) { if (!battery) c.hidden.Add(Key.Fire); } else c.hidden.Remove(Key.Zoom);
                 if (me.seat > 0) c.hidden.Add(Key.Jump);
-                if (System.Array.IndexOf(car.riders, -1) >= 0) c.hidden.Remove(Key.Swap);
+                if (!car.make.solo && System.Array.IndexOf(car.riders, -1) >= 0) c.hidden.Remove(Key.Swap);
             }
             int next = game.NextSlot();
             foreach (var (key, (at, size, fade)) in c.buttons)
@@ -537,12 +540,14 @@ namespace Gunfire
                     on.Line(Rubik, tag, me.nades[nade].ToString(), 13, Ink.With(a), Side.Middle, false);
                     break;
                 case Key.Use: on.Sign(me == null ? "truck" : me.car != null ? "exit" : what == 3 ? "missile" : "enter", at, r * 1.15f, held ? Ink.With(a) : Amber.With(a)); break;
-                case Key.Jump when me?.car != null: on.Sign("brake", at, r * 1.1f, ink); break;
+                case Key.Fire when me?.car?.make.id == "battery": on.Sign("strike", at, r * 1.15f, ink); break;
+                case Key.Jump when me?.car != null && !me.car.make.flies: on.Sign("brake", at, r * 1.1f, ink); break;
+                case Key.Swap when me?.car?.more != null: on.Sign(me.car.more.w.shell > 0 ? "missile" : "fire", at, r * 1.1f, ink); break;
                 case Key.Swap when me?.car != null: on.Sign("seat", at, r * 1.1f, ink); break;
                 case Key.Swap: on.Gun(gun, new Rect(at.x - r * 0.81f, at.y - r * 0.52f, r * 1.62f, r * 1.05f), Color.white.With(a)); break;
                 case Key.Skill: on.Sign("dash", at, 29 * k, Amber.With(a)); break;
                 case Key.Fire when me?.flies != null: on.Sign("bomb", at, r * 1.1f, ink); break;
-                case Key.Jump or Key.Slide when me != null && (me.flies != null || (me.kind.skill.hover && !me.ground)):
+                case Key.Jump or Key.Slide when me != null && (me.flies != null || me.car != null || (me.kind.skill.hover && !me.ground)):
                     // Up and down
                     float s = key == Key.Jump ? -1 : 1;
                     foreach (float e in new[] { -0.2f, 0.16f }) for (int n = -1; n < 2; n += 2) on.Line(at + new Vector2(n * r * 0.42f, (e - 0.16f * s) * r), at + new Vector2(0, (e + 0.22f * s) * r), 3.5f * k, ink);

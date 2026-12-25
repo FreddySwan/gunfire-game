@@ -13,6 +13,9 @@ namespace Gunfire
         /// Where the barrel points, on the screen it is a small ring.
         public Vector3 barrel;
 
+        /// Seconds until rockets of the artillery come down here.
+        public float incoming = 99;
+
         public Car Drives => focus.alive ? focus.car : null;
         /// Whether the player looks through the sight of a gun.
         bool Sight(Car c) => c.arms[focus.seat] != null && (Zoomed || Prefs.first);
@@ -69,7 +72,7 @@ namespace Gunfire
             }
             else
             {
-                float far = c.make.along * 1.45f + 3.4f, high = c.make.tall + 0.75f;
+                float far = c.make.along * 1.45f + (c.make.solo ? 5.2f : 3.4f), high = c.make.tall + (c.make.solo ? 2.4f : 0.75f);
                 var from = at + new Vector3(0, high, 0);
                 var back = -d;
                 float free = valley.Raycast(from, back, far + 0.3f) ? Mathf.Max(1, valley.hitT - 0.3f) : far;
@@ -116,7 +119,8 @@ namespace Gunfire
         /// The picture of a map with vehicles: over a tank and a Hummer on their way out.
         void Column(out Vector3 eye, out Vector3 to)
         {
-            var tank = fight.cars.Find(q => q.kind == 3);
+            var tank = fight.cars.Find(q => q.kind == 3) ?? fight.Place(3, 0);
+            var bird = fight.cars.Find(q => q.make.flies) ?? fight.Place(4, 0);
             var other = fight.cars.Find(q => q.kind == 1);
             tank.hp = tank.make.hp;
             tank.at = tank.was = new Vector3(tank.home.x, tank.at.y, tank.home.y);
@@ -124,6 +128,10 @@ namespace Gunfire
             var side = new Vector3(-d.z, 0, d.x);
             other.at = other.was = tank.at + d * 11 - side * 5.5f;
             other.yaw = other.wasYaw = tank.yaw + 0.25f;
+            bird.at = bird.was = tank.at + d * 24 + side * 9 + new Vector3(0, 9, 0);
+            bird.fly = d * 12;
+            bird.yaw = bird.wasYaw = tank.yaw + 0.35f;
+            bird.riders[0] = 0;
             eye = tank.at - d * 7.5f - side * 5 + new Vector3(0, 3.7f, 0);
             to = d * 20 + side * 3.4f - new Vector3(0, 3.6f, 0);
         }
@@ -136,12 +144,12 @@ namespace Gunfire
             staged = true;
             if (int.TryParse(Main.Word("car"), out int kind))
             {
-                var c = fight.cars.Find(q => q.kind == kind && (q.side == me.squad || q.side < 0) && fight.Crew(q) < 0);
+                var c = Make.All[kind].bought ? fight.Place(kind, me.squad) : fight.cars.Find(q => q.kind == kind && (q.side == me.squad || q.side < 0) && fight.Crew(q) < 0);
                 int.TryParse(Main.Word("seat"), out int seat);
                 if (c != null) fight.Sit(me, c, Mathf.Min(seat, c.riders.Length - 1));
                 return;
             }
-            var tank = fight.cars.Find(q => q.kind == 3 && q.side != me.squad);
+            var tank = fight.Place(3, 1 - me.squad);
             var d = Match.Dir(me.yaw, 0);
             for (float far = Main.Word("car") == "wreck" ? 16 : 40; far > 12; far -= 2)
             {
@@ -171,10 +179,11 @@ namespace Gunfire
                     controls.zoom = false;
                     chase = 4;
                     calm = 0;
-                    hud.Toast(T(e.n == 0 ? "You drive" : gun ? "You are at the gun" : "You ride along"));
+                    hud.Toast(c.make.id == "battery" ? T("Stand still and open the strike map") : c.make.flies ? T("You fly") : T(e.n == 0 ? "You drive" : gun ? "You are at the gun" : "You ride along"));
                     break;
                 case What.Leave:
                     if (!mine || !me.alive) break;
+                    if (c != null && c.make.bought && e.w == 1) hud.Toast(T("You go on as {n}", ("n", T(me.kind.name))));
                     sounds.Own("deploy", 0.5f);
                     controls.zoom = false;
                     if (focus == me) rig.Reset(me.y);
@@ -205,6 +214,8 @@ namespace Gunfire
         void Warn(float dt)
         {
             warnT -= dt;
+            incoming = me.alive && fight.cars.Count > 0 ? fight.Incoming(me) : 99;
+            if (incoming < 9 && warnT <= 0) { warnT = Mathf.Clamp(incoming * 0.22f, 0.12f, 0.6f); sounds.Own("tick", 0.9f); }
             var c = me.alive ? me.car : null;
             if (c == null || warnT > 0 || (c.locked <= 0 && c.hunted <= 0)) return;
             warnT = c.hunted > 0 ? 0.16f : 0.5f;
@@ -241,8 +252,15 @@ namespace Gunfire
                 bool few = gun.ammo <= gun.Mag * 0.25f && gun.Mag > 1;
                 on.Line(Russo, new(x + wide - 10, y + (touch ? 17 : 20)), me.reload > 0 ? me.reload.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) : gun.ammo.ToString(), touch ? 24 : 28, me.reload > 0 ? Amber : few ? Low : Paper, Side.Right);
             }
+            if (c.make.id == "battery")
+            {
+                bool ready = me.cool <= 0 && c.left <= 0;
+                on.Line(Russo, new(x + wide - 10, y + (touch ? 17 : 20)), c.left > 0 ? c.left.ToString() : ready ? T("Ready") : Mathf.CeilToInt(me.cool).ToString(), ready ? 18 : touch ? 24 : 28, ready ? Num.Hex(0xb9ffd0) : Amber, Side.Right);
+            }
+            // The other gun, with what is left in it
+            if (c.more != null) on.Tight(Rubik, new(x + 52, y + high * 0.58f), $"{T(gun.w.name)} · {T(c.more.w.name)} {c.more.ammo}", 11, wide - 62, Paper.With(0.8f));
             // A chair for everybody, filled for whoever sits in it
-            for (int k = 0; k < c.riders.Length; k++)
+            for (int k = 0; k < c.riders.Length && !c.make.solo; k++)
             {
                 var at = new Vector2(x + 58 + k * 21, y + high * 0.52f);
                 bool own = k == me.seat, taken = c.riders[k] >= 0;
@@ -252,7 +270,7 @@ namespace Gunfire
             Hull(on, new Rect(x + 10, y + high - 17, wide - 58, 9), c);
             on.Line(Russo, new(x + wide - 10, y + high - 12), Mathf.CeilToInt(c.hp).ToString(), 15, c.hp < c.make.hp * 0.3f ? Low : Paper, Side.Right);
             if (touch) return;
-            var keys = me.seat == 0 ? T("W A S D drive, Space brakes, X changes the seat, E gets out") : T("X changes the seat, E gets out");
+            var keys = c.make.flies ? T("W A S D fly, Space up, C down, X other gun, F flares, E jump out") : c.make.id == "battery" ? T("F or a click opens the strike map, E gets out") : c.make.bought && me.seat == 0 ? T("W A S D drive, F smoke, X changes the seat, E gets out") : me.seat == 0 ? T("W A S D drive, Space brakes, X changes the seat, E gets out") : T("X changes the seat, E gets out");
             on.Line(Rubik, new(r, y - 12), keys, 13, Paper, Side.Right);
         }
 
@@ -286,7 +304,7 @@ namespace Gunfire
                 if (!c.Alive || c == game.Drives) continue;
                 int crew = m.Crew(c);
                 bool foe = crew == 1 - game.me.squad, known = !foe || c.hurt < 3;
-                foreach (int n in c.riders) if (n >= 0 && foe && game.spotted[n]) known = true;
+                foreach (int n in c.riders) if (n >= 0 && foe && (game.spotted[n] || m.Spotted(m.fighters[n]))) known = true;
                 if (!known) continue;
                 var p = at(c.at.x, c.at.z);
                 on.Circle(p, 11 * s, crew < 0 ? Num.Hex(0xf3ead2) : foe ? Num.Hex(0xff3b1f) : Num.Hex(0x4fd17a), Ink, 1.5f);
@@ -300,6 +318,7 @@ namespace Gunfire
             var m = game.fight;
             var me = game.me;
             if (m.cars.Count == 0 || !me.alive) return;
+            if (game.incoming < 9 && now % 0.4f < 0.28f) on.Line(Russo, new(w / 2, h * 0.3f), T(me.car != null ? "Artillery! Drive away" : "Artillery! Take cover"), 24, Num.Hex(0xff5a3c), Side.Middle);
             var eye = game.camera.transform.position;
             foreach (var c in m.cars)
             {

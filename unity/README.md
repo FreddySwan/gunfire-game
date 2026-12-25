@@ -1,6 +1,6 @@
 # The game on Unity
 
-The whole game, made again on Unity for Android and for browsers, also on iPhones: eight maps, one of them open with vehicles, ten classes with a character of their own, bots, matches online
+The whole game, made again on Unity for Android and for browsers, also on iPhones: ten maps, three of them open with vehicles, thirteen classes with a character of their own, bots, matches online
 through the game server, accounts, shop, inventory, cases, daily tasks, sounds and music. The browser game in `src/` does not depend on this folder.
 
 ## How it works
@@ -12,8 +12,8 @@ through the game server, accounts, shop, inventory, cases, daily tasks, sounds a
 - `tools/outfits.ts` says what every class wears. `tools/fit.ts` lays plates, pouches and leaves on the body below, so that they follow its shape. `tools/sights.ts` has the sights and how far in front of the eye each weapon is held.
 - `tools/outfits.ts` has what each class wears. Clothes, hat, face and outfit are one mesh, so that a soldier is drawn at once.
 - `Match.cs`, `Fighter.cs` and `Brain.cs` follow `src/sim/` with the same rules and numbers. They draw nothing. `Trial.cs` plays whole matches with them.
-- `tools/next.ts` has what only this version has so far: the flamethrower, the drone pilot, ammo and armor packs, a jetpack that hovers, and what these classes cost. `Tricks.cs` plays it.
-  `tools/steppe.ts` lays out the open map and `tools/cars.ts` models the vehicles. `Cars.cs` has their rules and how bots use them, `Garage.cs` draws them, `Cabin.cs` has the view from them.
+- `tools/next.ts` has what only this version has so far: the flamethrower, the drone pilot, the tank, the helicopter and the artillery, ammo and armor packs, a jetpack that hovers, and what these classes cost. `Tricks.cs` plays it.
+  `tools/fields.ts` lays out the open maps and `tools/cars.ts` models the vehicles. `Cars.cs` has their rules and how bots use them, `Garage.cs` draws them, `Cabin.cs` has the view from them. `Rides.cs` has the classes that are a vehicle, `Strike.cs` the map the artillery fires from, `Guide.cs` the guide in the menu.
   The game server does not know any of it yet, so matches online go by its own classes and skills.
 - `Net.cs` and `Link.cs` talk to the game server of the browser game, so that people on both versions can play together. `Bag.cs` asks it for accounts and purchases.
 - `Home.cs`, `Vault.cs`, `Menu.cs`, `Deploy.cs` and `Hud.cs` draw all menus with `Ui.cs`. The texts are those of the browser game, in Ukrainian and English.
