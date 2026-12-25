@@ -1,0 +1,10 @@
+brine
+fair
+peak
+harbour
+bazaar
+glacier
+valley
+steppe
+dunes
+frost
