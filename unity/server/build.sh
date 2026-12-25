@@ -5,4 +5,4 @@ to=$(mkdir -p "$1" && cd "$1" && pwd)
 cd "$(dirname "$0")"
 dotnet publish -c Release -r linux-x64 -o obj/out
 cp obj/out/arena "$to/arena"
-python3 ../tools/arena.py "$to/data"
+python3 ../tools/arena.py "$to/files"

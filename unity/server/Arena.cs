@@ -18,7 +18,7 @@ static class Arena
 
     static int Main(string[] a)
     {
-        var from = a.Length > 0 ? a[0] : Path.Combine(AppContext.BaseDirectory, "data");
+        var from = a.Length > 0 ? a[0] : Path.Combine(AppContext.BaseDirectory, "files");
         rules = new Rules(new Pack(File.ReadAllBytes(Path.Combine(from, "rules.bin"))).head);
         // In the order in which the game lists them
         var maps = File.ReadAllText(Path.Combine(from, "maps.txt")).Split('\n');
