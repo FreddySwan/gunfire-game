@@ -54,6 +54,16 @@ The browser version looks for the game server at the address it comes from. With
 Words after the question mark of the browser version's address, or on the command line: `map=harbour` starts a match there, `at=20` at that second of it, `class=3`, `skill=1` and
 `side=1` choose who to be, `car=0` to `car=3` with `seat=1` starts in a vehicle, `car=foe` and `car=wreck` show an enemy tank and a wreck, `rich` gives enough points for every class, `demo` lets a bot play for you, `touch` shows the buttons, `server=` names another game server, and `join=` goes into a room by its code.
 
+## Houses
+
+`tools/dens.ts` builds the houses of Dust Plain and White Airfield out of pieces: walls, floors, steps, glass and furniture. `Valley.Shatter` finds the pieces that a blast
+takes away, and `Match.Crack` those that a bullet does. Bots walk around houses, not into them. To start in a place, add `spot=x,z,yaw` to the address.
+
+## Bomb and boss
+
+`Siege.cs` has the rules of the bomb mode and `Raid.cs` those of the waves and the boss, each with how bots play it. `Modes.cs` shows both. To try them at once, add `mode=2` or `mode=3`
+with a `map`.
+
 ## Hide and seek
 
 `Assets/Scripts/Hunt.cs` holds the rules and the bots, `Guise.cs` what the player sees. One seeker has their eyes closed for 25 seconds and then 210 seconds to find up to eight
