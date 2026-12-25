@@ -348,8 +348,6 @@ namespace Gunfire
             lod = -1;
         }
 
-        public void Size(float k) { if (root.transform.localScale.x != k) root.transform.localScale = Vector3.one * k; }
-
         /// Hidden soldiers only keep count. `faint` is how hard it is to make somebody out.
         public void Update(Vector3 at, float yaw, float pitch, float dt, bool seen, float far, float faint = 0)
         {

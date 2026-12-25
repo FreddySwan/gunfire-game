@@ -17,6 +17,11 @@ export const HEAVY: Weapon[] = [
   as('rocket', { id: 'salvo', name: 'Rocket salvo', blurb: 'Twelve rockets that come down on a place on the map', dmg: 42, rate: 4, mag: 12, spare: 1, reload: 26, range: 400, zoom: 1, shell: 60, blast: 5, kick: 0, sway: 0 }),
   as('rocket', { id: 'flak', name: 'Interceptor', blurb: 'Missiles against helicopters', dmg: 30, rate: 2, mag: 3, spare: 1, reload: 18, range: 170, zoom: 1, shell: 40, blast: 3, kick: 0, sway: 0 }),
   as('popper', { id: 'whisper', name: 'Whisper', blurb: 'Silenced pistol, only good across a room', dmg: 14, rate: 4.5, mag: 12, spare: 4, reload: 1.3, range: 15, speed: 1.14, zoom: 1.3, spread: 0.014, run: 1.5, bloom: 0.5, kick: 0.01, sway: 0.003, about: 'Silenced pistol of the infiltrator. It is weak and reaches only 15 metres, but hardly anybody hears it.' }),
+  // What an engineer carries, and a launcher for everybody who has to stop a vehicle with one shot
+  as('rattler', { id: 'volt', name: 'Volt', blurb: 'Fifty rounds in a tiny gun', dmg: 14, rate: 14.5, mag: 50, spare: 3, reload: 2.1, about: 'Personal defence weapon. The magazine lies on top and holds fifty rounds, so there is no need to reload in the middle of a fight. Weak beyond 25 metres.' }),
+  as('chugger', { id: 'girder', name: 'Girder', blurb: 'Short carbine for work and for the way there', dmg: 22, rate: 9.5, mag: 30, spare: 3, reload: 1.9, range: 60, zoom: 1.5, about: 'Compact carbine with a sliding stock. Quicker in the hands than a rifle, and still good across a street.' }),
+  as('chugger', { id: 'riveter', name: 'Riveter', blurb: 'Heavy slugs that go through light armour', dmg: 42, rate: 3.2, mag: 12, spare: 3, reload: 2.5, range: 70, wreck: 3, pen: true, zoom: 1.6, about: 'Rifle for slugs. Slow, but it hurts light vehicles and helicopters and takes cover apart three times as fast.' }),
+  as('rocket', { id: 'spike', name: 'Spike', blurb: 'One light rocket against vehicles', dmg: 80, rate: 1, mag: 1, spare: 2, reload: 2.8, range: 120, shell: 62, blast: 3.2, zoom: 1.8, about: 'Light launcher that flies straight. One hit takes most of a car, and two or three stop heavy armour. It does not follow anybody.' }),
 ];
 /** What the infiltrator has instead of a machete. */
 const BLADE = { name: 'Energy Blade', blurb: 'Two cuts, or one from behind', about: 'A long blade with a glowing edge. Useless across a street, final across a table.' };
@@ -24,8 +29,8 @@ const BLADE = { name: 'Energy Blade', blurb: 'Two cuts, or one from behind', abo
 const GLASS: Record<string, number> = { ghost: 3, postcard: 4, woofer: 5 };
 /** What sort of weapon each one is. Weapons of vehicles have no family. */
 const FAMILY: Record<string, string[]> = {
-  pistol: ['popper', 'calmer', 'judge', 'whisper'], smg: ['rattler', 'lifeline', 'corker'], rifle: ['chugger', 'spearhead', 'washer', 'labeler'], marksman: ['ghost'], sniper: ['postcard', 'woofer'],
-  shotgun: ['knocker', 'sapper', 'stub'], lmg: ['organ', 'bastion', 'popcorn'], launcher: ['lobber', 'rocket', 'javelin', 'flare'], special: ['honker', 'hose', 'torch'], melee: ['wrench', 'blade'],
+  pistol: ['popper', 'calmer', 'judge', 'whisper'], smg: ['rattler', 'lifeline', 'corker', 'volt'], rifle: ['chugger', 'spearhead', 'washer', 'labeler', 'girder', 'riveter'], marksman: ['ghost'], sniper: ['postcard', 'woofer'],
+  shotgun: ['knocker', 'sapper', 'stub'], lmg: ['organ', 'bastion', 'popcorn'], launcher: ['lobber', 'rocket', 'javelin', 'flare', 'spike'], special: ['honker', 'hose', 'torch'], melee: ['wrench', 'blade'],
 };
 /** What every family has in common. `crouch` is how much of the spread goes away when somebody crouches, `steady` what is left of it behind the sights, `near` the share of the
  *  range at which bullets begin to lose force, `least` what they still do at the end of it, `draw` the seconds until the weapon is ready, and `walk` the pace while shooting or aiming. */
@@ -52,7 +57,8 @@ const TUNED: Record<string, object> = {
   organ: { dmg: 22, rate: 9, mag: 100, reload: 5, spread: 0.034, run: 2.1, bloom: 0.5, kick: 0.0095, sway: 0.01, speed: 0.82, zoom: 1.5 },
   bastion: { dmg: 21, rate: 9.5, reload: 4.6, spread: 0.032, run: 2.1, bloom: 0.45, kick: 0.0095, sway: 0.009, speed: 0.86, zoom: 1.5 },
   popcorn: { dmg: 18, rate: 8, mag: 70, reload: 4.2, spread: 0.036, run: 1.6, bloom: 0.3, kick: 0.006, sway: 0.008, speed: 0.82 },
-  rocket: { speed: 0.86, reload: 3.2 }, lobber: { speed: 0.92 }, javelin: { speed: 0.82 },
+  volt: { speed: 1.12, range: 38, spread: 0.024, run: 1.15, bloom: 0.75, kick: 0.0048, sway: 0.007 }, girder: { spread: 0.013, run: 2, bloom: 0.9, kick: 0.0085, sway: 0.005, speed: 1.04, draw: 0.3, walk: 0.9 }, riveter: { spread: 0.012, run: 3, bloom: 0.8, kick: 0.03, sway: 0.007, speed: 0.98 },
+  spike: { speed: 0.96, draw: 0.6 }, rocket: { speed: 0.86, reload: 3.2 }, lobber: { speed: 0.92 }, javelin: { speed: 0.82 },
 };
 const family = (id: string) => Object.keys(FAMILY).find((k) => FAMILY[k].includes(id));
 /** The weapon list of the server with ours at the end, first the way the classic server plays it. */
@@ -74,24 +80,25 @@ export const TRICKS: More[] = [
   { id: 'strike', name: 'Strike map', blurb: 'Choose an enemy that your team has spotted. Twelve rockets come down there, or missiles go for a helicopter', cool: 26, time: 0 },
   { id: 'shroud', name: 'Black smoke', blurb: 'Thick smoke around you. Infiltrators see through smoke with night vision', cool: 15, time: 0 },
 ];
-const trick = (id: string) => TRICKS.map((q) => q.id).lastIndexOf(id), was = (id: string) => CLASSES.find((q) => q.id === id)!, at = (id: string) => WEAPONS.findIndex((q) => q.id === id);
+const trick = (id: string) => TRICKS.map((q) => q.id).lastIndexOf(id), was = (id: string) => CLASSES.find((q) => q.id === id)!, at = (id: string) => ARMS.findIndex((q) => q.id === id);
 
 /** `other` is a second skill to choose from. `gone` classes cannot be chosen, and those with a `ride` start in that vehicle, on open maps only.
  *  A `ninja` sees through smoke, kicks off walls and makes no noise. `bombs` are the grenades of a class that costs something. */
-export type Kind = Omit<Class, 'id'> & { id: string; other?: number; gone?: boolean; ride?: string; ninja?: boolean; bombs?: number[] };
+export type Kind = Omit<Class, 'id'> & { id: string; other?: number; gone?: boolean; ride?: string; ninja?: boolean; charges?: number; bombs?: number[] };
 const change: Record<string, Partial<Kind>> = {
-  assault: { skill: trick('ammo'), blurb: 'Reloads 25% faster and supplies the team with ammo' },
-  engineer: { other: trick('plates') },
-  commando: { skill: trick('shroud'), other: trick('cloak'), p: ARMS.length - 1, ninja: true, bombs: [2, 1, 0, 1], blurb: 'A ninja with an energy blade, bombs, smoke, and night vision that sees through any smoke', flaw: 'No armor and only a weak pistol. Keep your distance or stand together' },
+  assault: { p: at('stub'), skill: trick('ammo'), blurb: 'Reloads 25% faster and supplies the team with ammo' },
+  engineer: { other: trick('plates'), arms: ['volt', 'girder', 'riveter', 'lobber'].map(at), w: at('volt'), p: at('spike'), blurb: 'Takes points 50% faster, repairs vehicles and carries a light launcher against them' },
+  sniper: { p: at('corker') },
+  commando: { skill: trick('shroud'), other: trick('cloak'), p: at('whisper'), ninja: true, charges: 2, bombs: [2, 1, 0, 1], blurb: 'A ninja with an energy blade, bombs, smoke, and night vision that sees through any smoke', flaw: 'No armor and only a weak pistol. Keep your distance or stand together' },
   hunter: { gone: true },
-  heavy: { price: 500, p: -1, arms: [at('bastion')], w: at('bastion'), hp: 120, armor: 100, speed: 0.9, blurb: '120 health, 100 armor and a machine gun that pins people down', flaw: 'Slower than the others, without grenades or a second gun' },
+  heavy: { price: 500, p: at('judge'), arms: [at('bastion')], w: at('bastion'), hp: 120, armor: 100, speed: 0.9, blurb: '120 health, 100 armor and a machine gun that pins people down', flaw: 'Slower than the others and without grenades' },
   rocketeer: { skill: trick('jet'), p: at('rattler'), blurb: 'Rises above the cover, hangs in the air and fires rockets from there' },
   juggernaut: { gone: true },
 };
 export const KINDS: Kind[] = [
   ...CLASSES.map((c) => ({ ...c, ...change[c.id] })),
-  { ...was('heavy'), id: 'burner', name: 'Flamethrower', blurb: 'Clears rooms and trenches with fire', flaw: 'Reaches only 11 metres. Keep your distance', w: WEAPONS.length, arms: [WEAPONS.length], p: -1, kin: 4, price: 600, hp: 130, armor: 60, speed: 0.98, skill: trick('wall') },
-  { ...was('sniper'), id: 'pilot', name: 'Drone pilot', blurb: 'Bombs enemies from the air, or sends a machine gun on tracks', flaw: 'Stands still while the drone flies, and carries no grenades', price: 450, armor: 50, arms: ['labeler', 'popper', 'chugger'].map((id) => WEAPONS.findIndex((q) => q.id === id)), w: WEAPONS.findIndex((q) => q.id === 'labeler'), kin: 3, skill: trick('drone'), other: trick('rover') },
+  { ...was('heavy'), id: 'burner', name: 'Flamethrower', blurb: 'Clears rooms and trenches with fire', flaw: 'Reaches only 11 metres. Keep your distance', w: at('torch'), arms: [at('torch')], p: at('popper'), kin: 4, price: 600, hp: 130, armor: 60, speed: 0.98, skill: trick('wall') },
+  { ...was('sniper'), id: 'pilot', name: 'Drone pilot', blurb: 'Bombs enemies from the air, or sends a machine gun on tracks', flaw: 'Stands still while the drone flies, and carries no grenades', price: 450, armor: 50, arms: ['labeler', 'popper', 'chugger'].map(at), w: at('labeler'), p: at('flare'), kin: 3, skill: trick('drone'), other: trick('rover') },
   { ...was('heavy'), id: 'tanker', name: 'Tank', blurb: 'Starts in a tank with a cannon. A team-mate can take the machine gun', flaw: 'Slow. Launchers, artillery and helicopters find it easily', price: 800, p: -1, kin: 4, hp: 100, armor: 50, speed: 1, heavy: false, skill: trick('screen'), arms: [at('popper')], w: at('popper'), ride: 'tank' },
   { ...was('assault'), id: 'flyer', name: 'Helicopter', blurb: 'Starts in the air with a chin gun and rockets', flaw: 'Everybody can shoot at it, and missiles bring it down quickly', price: 900, p: -1, kin: 4, hp: 100, armor: 50, skill: trick('flares'), arms: [at('popper')], w: at('popper'), ride: 'heli' },
   { ...was('engineer'), id: 'battery', name: 'Artillery', blurb: 'Drives a rocket launcher and strikes places on the map from far away', flaw: 'Has no gun for close range. Drones and helicopters destroy it quickly', price: 700, p: -1, kin: 4, hp: 100, armor: 50, skill: trick('strike'), arms: [at('popper')], w: at('popper'), ride: 'battery' },

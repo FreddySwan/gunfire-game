@@ -84,7 +84,7 @@ namespace Gunfire
                     break;
                 case Gunfire.Beat.Wave: hud.Banner(T("Wave {n}", ("n", e.by)), T("Here they come!"), 2.4f); sounds.Own("live"); music.Sting("go"); break;
                 case Gunfire.Beat.Clear: hud.Banner(T("Wave {n} is beaten", ("n", e.by)), T("Health and ammo are full again"), 2.6f); sounds.Own("plant"); break;
-                case Gunfire.Beat.Boss: hud.Banner(T("The boss is here!"), T(e.to == 1 ? "A heavy tank. Take launchers from the racks, or get in yourselves" : "A giant with a machine gun. The back is the weak spot"), 4); sounds.Own("finale", 0.5f); music.Sting("go"); break;
+                case Gunfire.Beat.Boss: hud.Banner(T("The boss is here!"), T("A walking machine. Bullets do nothing, only launchers and explosives hurt it"), 4); sounds.Own("finale", 0.5f); music.Sting("go"); break;
             }
             return true;
         }

@@ -9,7 +9,7 @@ namespace Gunfire
     {
         Garage garage;
         /// Seconds since the player last turned the view, the turn of the hull that the view has followed, and how far the camera is behind.
-        float calm, hullYaw, chase = 8, warnT;
+        float calm, hullYaw, chase = 8, warnT, toneT;
         /// Where the barrel points, on the screen it is a small ring.
         public Vector3 barrel;
 
@@ -20,15 +20,15 @@ namespace Gunfire
         /// Whether the player looks through the sight of a gun.
         bool Sight(Car c) => c.arms[focus.seat] != null && (Zoomed || Prefs.first);
 
-        /// What the button for vehicles does here: 0 nothing, 1 get in, 2 get out, 3 take a launcher.
+        /// What the button for vehicles does here: 0 nothing, 1 get in, 2 get out, 3 take a launcher, 4 the bomb of the round, 5 stick a bomb on.
         public int CanUse(out Car car)
         {
             car = null;
             if (fight.AtBomb(me) > 0) return 4;
-            if (fight.cars.Count == 0 || !me.alive || fight.phase != Phase.Live || me.flies != null) return 0;
+            if (!me.alive || fight.phase != Phase.Live || me.flies != null) return 0;
             if (me.car != null) return 2;
             car = fight.CarNear(me);
-            return car != null ? 1 : fight.RackNear(me) >= 0 ? 3 : 0;
+            return car != null ? 1 : fight.RackNear(me) >= 0 ? 3 : fight.CanStick(me, out _, out _) ? 5 : 0;
         }
 
         /// The picture from behind a vehicle, or through a sight.
@@ -138,6 +138,27 @@ namespace Gunfire
         }
 
         bool staged;
+        /// For looking at the boss: `?mode=3&boss=look` puts the player in front of it once.
+        void Face()
+        {
+            if (staged || fight.boss < 0 || fight.fighters[fight.boss].car is not Car c) return;
+            staged = true;
+            float yaw = c.yaw + Mathf.PI;
+            for (int n = 0; n < 40; n++)
+            {
+                float a = c.yaw + n * 0.4f, far = 17 - n % 3 * 3;
+                var at = c.at + Match.Dir(a, 0) * far;
+                if (!valley.Free(at.x, at.z, 1) || !valley.CanSee(at + Vector3.up * 1.7f, c.Mid)) continue;
+                (me.x, me.y, me.z) = (at.x, valley.FloorAt(at.x, at.z), at.z);
+                yaw = a + Mathf.PI;
+                break;
+            }
+            me.hp = 99999;
+            me.safe = 999;
+            me.was = me.Place;
+            Face(yaw);
+        }
+
         /// For looking at vehicles in a browser: `?car=3&seat=1` starts in one, and `?car=foe` puts an enemy tank in front of a launcher.
         void Staged()
         {
@@ -191,7 +212,7 @@ namespace Gunfire
                     if (focus == me) rig.Reset(me.y);
                     break;
                 case What.Launcher:
-                    if (mine) { sounds.Own("ammo"); hud.Toast(T("Launcher taken. Hold a vehicle in the sight until it locks on")); }
+                    if (mine) { sounds.Own("ammo"); hud.Toast(T(e.n < 0 ? "You have a missile launcher against the boss" : "Launcher taken. Hold a vehicle in the sight until it locks on")); }
                     break;
                 case What.Fixed:
                     if (c == null) break;
@@ -217,6 +238,8 @@ namespace Gunfire
         void Warn(float dt)
         {
             warnT -= dt;
+            // The missile hums while it looks, and holds the tone once it has something
+            if (me.alive && me.car == null && me.hand.w.hunts && me.lockT > 0) { toneT -= dt; if (toneT <= 0) { toneT = me.lockT >= 1 ? 0.09f : 0.34f - 0.2f * me.lockT; sounds.Own("tick", me.lockT >= 1 ? 0.8f : 0.5f); } } else toneT = 0;
             incoming = me.alive && fight.cars.Count > 0 ? fight.Incoming(me) : 99;
             if (incoming < 9 && warnT <= 0) { warnT = Mathf.Clamp(incoming * 0.22f, 0.12f, 0.6f); sounds.Own("tick", 0.9f); }
             var c = me.alive ? me.car : null;
@@ -289,8 +312,8 @@ namespace Gunfire
                 Hull(on, new Rect(x, y + 2, wide, 9), fixes);
             }
             int what = game.CanUse(out var car);
-            if (what is not (1 or 3)) return;
-            var text = what == 3 ? T("Take the missile launcher") : $"{T("Get in")}: {T(car.make.name)}";
+            if (what is not (1 or 3 or 5)) return;
+            var text = what == 5 ? T("Stick a bomb on") : what == 3 ? T("Take the missile launcher") : $"{T("Get in")}: {T(car.make.name)}";
             if (!game.controls.touch) text = "E  " + text;
             float all = Wide(Rubik, text, 17) + 34, top = h * 0.6f;
             on.Plate(new Rect(w / 2 - all / 2, top - 17, all, 34), G1, 4);
@@ -315,14 +338,88 @@ namespace Gunfire
             }
         }
 
+        static readonly Color Lit = Num.Hex(0xa9ffb4);
+
+        /// The square around a vehicle in the sight of a launcher. It closes while the missile learns what it looks at.
+        void Gate(Flat on, Vector2 p, float s, float k, float far, Car c)
+        {
+            bool set = k >= 1;
+            var ink = set ? Num.Hex(0xff5038) : Lit;
+            if (k <= 0) { on.Frame(new Rect(p.x - s, p.y - s, s * 2, s * 2), ink.With(0.75f)); }
+            else
+            {
+                float t = set ? 4 : 3, l = s * (0.25f + 0.55f * k);
+                foreach (var q in Corners)
+                {
+                    var o = p + q * s;
+                    on.Box(q.x > 0 ? o.x - l : o.x, o.y - t / 2, l, t, ink);
+                    on.Box(o.x - t / 2, q.y > 0 ? o.y - l : o.y, t, l, ink);
+                }
+                if (set && now % 0.3f < 0.2f) { on.Box(p.x - s * 1.5f, p.y - 1, s * 0.42f, 2, ink); on.Box(p.x + s * 1.08f, p.y - 1, s * 0.42f, 2, ink); on.Box(p.x - 1, p.y - s * 1.5f, 2, s * 0.42f, ink); on.Box(p.x - 1, p.y + s * 1.08f, 2, s * 0.42f, ink); }
+            }
+            on.Line(Russo, new(p.x, p.y + s + 13), $"{T(c.make.name)}  {Mathf.RoundToInt(far)} {T("m")}", 13, ink, Side.Middle, false);
+            on.Box(p.x - 26, p.y - s - 12, 52, 5, Num.Hex(0x061008, 0.8f));
+            on.Box(p.x - 25, p.y - s - 11, 50 * Mathf.Clamp01(c.hp / c.make.hp), 3, ink);
+        }
+
+        /// The eye at the box on the left of the launcher: a green picture in a rubber frame, with the tube beside it and lights for what the missile does.
+        void Seeker(Flat on)
+        {
+            if (game.scope < 0.5f) { on.Box(0, 0, w, h, Color.black.With(game.scope * 2)); return; }
+            var me = game.me;
+            float k = Mathf.Clamp01(game.scope * 2 - 1), high = h * 0.4f, wide = Mathf.Min(high * 1.42f, w * 0.44f);
+            Vector2 mid = new(w / 2, h / 2), tl = mid - new Vector2(wide, high), br = mid + new Vector2(wide, high);
+            // A little green over everything, darker towards the edge, and the lines of the screen
+            on.Box(tl.x, tl.y, wide * 2, high * 2, Num.Hex(0x2f9a4c, 0.3f));
+            for (float y = tl.y; y < br.y; y += 4) on.Box(tl.x, y, wide * 2, 1.2f, Num.Hex(0x031006, 0.22f));
+            float roll = tl.y + now * 55 % (high * 2);
+            on.Box(tl.x, roll, wide * 2, Mathf.Min(26, br.y - roll), Num.Hex(0xb8ffc4, 0.045f));
+            Color dark = Num.Hex(0x020a04, 0.85f), none = Num.Hex(0x020a04, 0);
+            Vector2 tr = new(br.x, tl.y), bl = new(tl.x, br.y), d1 = new(wide * 0.3f, high * 0.3f), d2 = new(-d1.x, d1.y);
+            on.Quad(tl, tl + d1, tr + d2, tr, dark, none);
+            on.Quad(bl, bl - d2, br - d1, br, dark, none);
+            on.Quad(tl, tl + d1, bl - d2, bl, dark, none);
+            on.Quad(tr, tr + d2, br - d1, br, dark, none);
+            // Rubber and housing around the picture. The tube lies on the right, because the sight sits on its left
+            Color rubber = Num.Hex(0x0b0c0b), box = Num.Hex(0x1b1e19);
+            on.Box(0, 0, w, tl.y, box); on.Box(0, br.y, w, h - br.y, box); on.Box(0, tl.y, tl.x, high * 2, box); on.Box(br.x, tl.y, w - br.x, high * 2, box);
+            for (int n = 0; n < 4; n++) on.Frame(new Rect(tl.x - 5 - n * 5, tl.y - 5 - n * 5, wide * 2 + 10 + n * 10, high * 2 + 10 + n * 10), n % 2 == 0 ? rubber : Num.Hex(0x2a2e27), 5);
+            float tube = br.x + (w - br.x) * 0.42f;
+            for (int n = 0; n < 14; n++) { float a = n / 13f, lit = Mathf.Sin(a * Mathf.PI * 0.8f + 0.25f); on.Box(tube + (w - tube) * a, 0, (w - tube) / 13f + 1, h, Color.Lerp(Num.Hex(0x14180f), Num.Hex(0x59643f), lit * 0.85f)); }
+            on.Box(tube, h * 0.2f, w - tube, 16, Num.Hex(0xc9a51c, 0.75f)); on.Box(tube, h * 0.2f + 22, w - tube, 7, Num.Hex(0x0c0d0a, 0.8f)); on.Box(tube, h * 0.78f, w - tube, 30, Num.Hex(0x0c0d0a, 0.65f));
+            // The cross, with a gap for the target
+            foreach (int n in Ways) { on.Box(mid.x + n * (n < 0 ? wide * 0.92f : 46), mid.y - 0.8f, n < 0 ? wide * 0.92f - 46 : wide * 0.92f - 46, 1.6f, Lit.With(0.7f)); on.Box(mid.x - 0.8f, mid.y + n * (n < 0 ? high * 0.86f : 40), 1.6f, high * 0.86f - 40, Lit.With(0.7f)); }
+            for (int n = -4; n < 5; n++) if (n != 0) { on.Box(mid.x + n * wide * 0.2f - 0.7f, mid.y - 5, 1.4f, 10, Lit.With(0.7f)); on.Box(mid.x - 5, mid.y + n * high * 0.19f - 0.7f, 10, 1.4f, Lit.With(0.7f)); }
+            on.Circle(mid, 2.2f, Lit, default);
+            // Lights above the picture, and what goes on below it
+            bool set = me.lockT >= 1, seek = me.lockT > 0;
+            (string, bool, Color)[] lights = { ("DAY", true, Lit), ("NFOV", true, Lit), ("SEEK", seek && !set, Amber), ("LOCK", set, Num.Hex(0xff5038)), ("TOP", set, Lit), ("MSL", me.hand.ammo > 0, me.hand.ammo > 0 ? Lit : Amber) };
+            float each = wide * 2 / lights.Length;
+            for (int n = 0; n < lights.Length; n++)
+            {
+                var (name, lit, c) = lights[n];
+                var at = new Vector2(tl.x + each * (n + 0.5f), tl.y + 15);
+                on.Line(Russo, at, name, 12, lit ? c : Lit.With(0.25f), Side.Middle, false);
+            }
+            on.Line(Russo, new(tl.x + 14, br.y - 15), $"{me.hand.w.zoom:0.#}×".Replace(',', '.'), 13, Lit, Side.Left, false);
+            if (game.Far < 89) on.Line(Russo, new(br.x - 14, br.y - 15), $"{Mathf.RoundToInt(game.Far)} {T("m")}", 13, Lit, Side.Right, false);
+            if (seek && !set) { on.Frame(new Rect(mid.x - 80, br.y - 40, 160, 8), Lit.With(0.8f)); on.Box(mid.x - 78, br.y - 38, 156 * me.lockT, 4, Amber); }
+            on.Line(Rubik, new(mid.x, br.y - 16), T(set ? "Locked on. Fire!" : seek ? "Locking on" : "No vehicle in the sight"), 15, set ? Num.Hex(0xff6a4e) : Lit, Side.Middle, false);
+            if (k < 1) on.Box(0, 0, w, h, Color.black.With(1 - k));
+        }
+        static readonly int[] Ways = { -1, 1 };
+
         /// Frames around vehicles with enemies in sight, the lock of a launcher, and the ring that shows where a slow barrel points.
         void Armour(Flat on, Vector2 mid)
         {
             var m = game.fight;
             var me = game.me;
             if (m.cars.Count == 0 || !me.alive) return;
+            bool seeker = me.car == null && me.hand.w.hunts && game.scope > 0.5f;
             if (game.incoming < 9 && now % 0.4f < 0.28f) on.Line(Russo, new(w / 2, h * 0.3f), T(me.car != null ? "Artillery! Drive away" : "Artillery! Take cover"), 24, Num.Hex(0xff5a3c), Side.Middle);
             var eye = game.camera.transform.position;
+            // On foot only the sight of a launcher finds vehicles
+            if (me.car == null && !seeker) { if (me.hand.w.hunts) on.Line(Rubik, mid + new Vector2(0, 62), T("Aim to look for vehicles"), 15, Paper, Side.Middle); return; }
             foreach (var c in m.cars)
             {
                 if (!c.Alive || m.Crew(c) != 1 - me.squad) continue;
@@ -330,6 +427,7 @@ namespace Gunfire
                 bool lockOn = me.locks == c.id && me.lockT > 0;
                 if (far > Match.LockFar || !Project(c.Mid, out var p) || !m.valley.CanSee(eye, c.Mid + new Vector3(0, 0.7f, 0))) continue;
                 float s = Mathf.Clamp(1700 / far / Mathf.Max(0.4f, game.camera.fieldOfView / 66), 12, 90) * (lockOn ? 1.6f - 0.6f * me.lockT : 1);
+                if (seeker) { Gate(on, p, s, lockOn ? me.lockT : 0, far, c); continue; }
                 var ink = (lockOn ? me.lockT >= 1 ? Num.Hex(0xff3b1f) : Amber : Num.Hex(0xff5a3c)).With(lockOn ? 1 : 0.7f);
                 foreach (var q in Corners)
                 {
@@ -342,7 +440,6 @@ namespace Gunfire
                 on.Box(p.x - 26, p.y - s - 12, 52, 5, Num.Hex(0x14160f, 0.72f));
                 on.Box(p.x - 25, p.y - s - 11, 50 * Mathf.Clamp01(c.hp / c.make.hp), 3, Num.Hex(0xffb45c));
             }
-            if (me.hand.w.hunts && me.car == null) on.Line(Rubik, mid + new Vector2(0, 62), T(me.lockT >= 1 ? "Locked on. Fire!" : me.lockT > 0 ? "Locking on" : "No vehicle in the sight"), 15, me.lockT >= 1 ? Num.Hex(0xff6a4e) : Paper, Side.Middle);
             var own = me.car;
             if (own == null) return;
             if ((own.locked > 0 || own.hunted > 0) && now % 0.4f < 0.26f) on.Line(Russo, new(w / 2, h * 0.24f), T(own.hunted > 0 ? "Missile incoming!" : "They are locking on to you"), 24, Num.Hex(0xff5a3c), Side.Middle);

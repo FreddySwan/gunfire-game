@@ -186,6 +186,13 @@ namespace Gunfire
                 if (!Known(shells, s.id, s.at, out var q)) Part(q, kit.things[Look(m, s)], town.surface);
                 var at = Vector3.Lerp(s.was, s.at, k);
                 q.root.transform.position = at;
+                if (s.sticks)
+                {
+                    // Its light blinks faster and faster
+                    q.age += dt;
+                    if (Mathf.Sin(q.age * (6 + q.age * 9)) > 0) { effects.Dot(at + new Vector3(0, 0.09f, 0), 0.1f, new Color(1, 0.12f, 0.06f, 1)); effects.Dot(at + new Vector3(0, 0.09f, 0), 0.34f, new Color(1, 0.1f, 0.05f, 0.35f)); }
+                    continue;
+                }
                 if (s.contact && s.v.sqrMagnitude > 625)
                 {
                     // Shells are drawn along the third axis, with the tip towards its negative end
@@ -303,11 +310,12 @@ namespace Gunfire
         /// What a shell looks like, by the weapon that fired it.
         static string Look(Match m, Match.Shell s)
         {
+            if (s.sticks) return "sticky";
             if (s.drops) return "bomb";
             if (!s.contact) return "nade" + s.kind;
             // The classic server does not say which weapon it was
             var g = s.w >= 0 && s.w < m.rules.guns.Count ? m.rules.guns[s.w] : s.by < m.fighters.Count && m.fighters[s.by].hand?.w.kind == Way.Lob ? m.fighters[s.by].hand.w : null;
-            return g?.id switch { "javelin" => "missile", "salvo" => "heavyrocket", "flak" => "interceptor", "cannon" => "slug", "rocket" or "pods" => "rocket", "flare" => "ember", null => "nade" + s.kind, _ => "pellet" };
+            return g?.id switch { "javelin" => "missile", "salvo" => "heavyrocket", "flak" => "interceptor", "cannon" => "slug", "rocket" or "pods" or "spike" => "rocket", "flare" => "ember", null => "nade" + s.kind, _ => "pellet" };
         }
 
         /// A few solid balls that grow and shrink, with soft edges around them. Clear eyes only see a thin haze and its edge.

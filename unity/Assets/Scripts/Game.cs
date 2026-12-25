@@ -164,6 +164,8 @@ namespace Gunfire
                 me.name = Prefs.name != "" ? Prefs.name : T("You");
                 if (Main.Word("rich") != null) me.points = 9999;
                 if (me.human) fight.Choose(me, Prefs.kind, Prefs.arm, Prefs.pick);
+                // `boss` in the address goes straight to the last wave of a raid
+                if (Main.Word("boss") != null) fight.Last();
                 Cast();
                 bag.Begin();
             }
@@ -330,7 +332,7 @@ namespace Gunfire
         /// From 0 to 1, how far the camera has come from behind the shoulder to the sights.
         public float lean;
         /// How much closer things look. While a round goes into a rifle with a scope, nobody looks through it.
-        public float Near => Zoomed && !(me.hand.w.scoped && me.reload > 0) ? me.hand.w.zoom : 1;
+        public float Near => Zoomed && !((me.hand.w.scoped || me.hand.w.hunts) && me.reload > 0) ? me.hand.w.zoom : 1;
         /// How far away the thing under the crosshair is.
         public float Far => foeFar;
         public bool Zoomed => controls.zoom && me.alive && me.flies == null && me.hand.w.kind != Way.Melee && !me.arming && !Unarmed && !fight.Hides(me);
@@ -402,6 +404,7 @@ namespace Gunfire
                 if (fire && me.alive && me.flies == null && arm.ammo + arm.spare <= 0 && emptyT <= 0) { emptyT = 0.4f; sounds.Own("empty"); }
             }
             if (net == null && Main.Word("car") != null) Staged();
+            if (net == null && Main.Word("boss") == "look") Face();
             fight.Step();
             if (fight is Link { recast: true }) Cast();
             foreach (var e in fight.events) Happened(e);
@@ -529,6 +532,7 @@ namespace Gunfire
                     sounds.At(e.n switch { 0 => "boom", 1 => "flour", 2 => "glitter", _ => "burn" }, e.a);
                     break;
                 case What.Toss:
+                    if (e.w == Match.BySticky) { if (by == focus) hands.toss.Go(); if (by != null) soldiers[by.id].toss.Go(); Heard("deploy"); break; }
                     if (e.w != Match.ByDrone && by != null) { if (by == focus) hands.toss.Go(); soldiers[by.id].toss.Go(); }
                     Heard("toss");
                     break;
@@ -653,9 +657,9 @@ namespace Gunfire
                 else sounds.Shot(w, new Vector3(who.x, who.y + 1.4f, who.z));
             }
             if (blade) return;
-            if (w.hunts || w.id == "rocket") Blast(who, s, own);
-            muzzle = who.car != null ? who.car.Muzzle(who.seat) : own ? hands.Muzzle : s.Muzzle;
-            if (who.car != null) garage.Fired(who.car, who.seat, w.shell > 0);
+            if (w.hunts || w.id is "rocket" or "spike") Blast(who, s, own);
+            muzzle = who.car != null ? who.car.make.aside > 0 && w.shell > 0 ? who.car.Pod : who.car.Muzzle(who.seat) : own ? hands.Muzzle : s.Muzzle;
+            if (who.car != null && !(who.car.make.aside > 0 && w.shell > 0)) garage.Fired(who.car, who.seat, w.shell > 0);
             // Nobody sees shots that start and end out of sight
             close = town.InSight(muzzle.x, muzzle.z);
             if (close && (s.visible || own || who.car != null) && !e.late)
@@ -767,7 +771,7 @@ namespace Gunfire
             {
                 var blow = kind switch { "lucky" => Hud.Blow.Lucky, "head" => Hud.Blow.Head, "guard" => Hud.Blow.Guard, "armor" => Hud.Blow.Armor, _ => Hud.Blow.Plain };
                 if (e.w != Match.BySentry) { hud.Mark(blow, e.d); sounds.Own(kind); }
-                hud.Number(to.id, e.d, blow, new Vector3(to.x, to.y + 1.45f * to.size, to.z), to.id == fight.boss ? fight.BossLeft : to.hp / to.kind.hp, to.armor / Mathf.Max(100, to.kind.armor));
+                hud.Number(to.id, e.d, blow, new Vector3(to.x, to.y + 1.45f, to.z), to.hp / to.kind.hp, to.armor / Mathf.Max(100, to.kind.armor));
             }
             if (to != me) return;
             hud.Hurt(e.d - e.soak, e.soak, from);
@@ -944,7 +948,7 @@ namespace Gunfire
             rush += (hurry - rush) * Num.Ease(f.dash > 0 ? 26 : 9, dt);
             shake = Mathf.Max(0, shake - dt * 2.4f);
             camera.fieldOfView = Mathf.Lerp(camera.fieldOfView, 2 * Mathf.Rad2Deg * Mathf.Atan(Mathf.Tan((66 + 6 * rush) * Mathf.Deg2Rad / 2) / (zoomed ? Near : 1)), Num.Ease(16, dt));
-            bool glass = zoomed && me.hand.w.scoped && me.reload <= 0;
+            bool glass = zoomed && (me.hand.w.scoped || me.hand.w.hunts) && me.reload <= 0;
             scope = Mathf.MoveTowards(scope, glass ? 1 : 0, dt / (glass ? 0.2f : 0.12f));
             // Through sights one looks with the own eyes, also when the camera is behind the shoulder
             lean = f.alive ? Mathf.MoveTowards(lean, zoomed && (Prefs.sights || Prefs.first) ? 1 : 0, dt / 0.16f) : 0;
@@ -1097,7 +1101,6 @@ namespace Gunfire
                 if (f.Exposed && Drives == f.car && f == focus && Sight(f.car)) at.y -= 50;
                 var to = at - c;
                 float far = to.magnitude;
-                s.Size(f.size);
                 bool seen = f.Inside || fight.Hides(f) ? false : f == focus ? !eyes : (Vector3.Dot(to, forward) > -2 && Shows(f.id, c, at)) || above.Sees(at.x, at.z), cloak = f.Uses("cloak");
                 float faint = !cloak ? 0 : f.squad == me.squad ? 0.55f : f.Unseen(focus.x, focus.z) ? 0.97f : 0.7f;
                 s.Update(at, own ? yaw : Num.Between(f.wasYaw, f.yaw, k), own ? pitch : Mathf.Lerp(f.wasPitch, f.pitch, k), dt, seen, far < fine || f == focus ? far / near : float.PositiveInfinity, faint);
@@ -1115,6 +1118,7 @@ namespace Gunfire
             Guises(k);
             if (eyes && hands.Glows) effects.Glow(hands.On(Soldier.Foot), hands.On(Soldier.Tip), hands.Cuts, 0.75f);
             garage.Update(fight, k, dt, c, Drives, Drives != null && Sight(Drives));
+            shake = Mathf.Max(shake, garage.Quake);
             Warn(dt);
             Bomb(k, dt);
             gadgets.Update(fight, k, dt, me.squad, eyes ? focus.id : -1, Prefs.first ? Flown : null, Night);

@@ -109,7 +109,8 @@ namespace Gunfire
                 if (Num.Long(ox, oz) > (turned ? 18 : 12) || !v.ClearWalk(f.x, f.z, seen.x, seen.z)) seen = null;
             }
             var foe = seen;
-            bool hunt = Hunts(m, f);
+            // Whoever has a bomb for it runs up to a vehicle instead of shooting at it
+            bool stick = f.charges > 0 && prey2 != null && foe == null && Sticks(m, f), hunt = !stick && Hunts(m, f);
             if (hunt) foe = null;
             Vector3? post = hunt ? prey2.Mid - new Vector3(0, 1, 0) : foe == null ? Post(m, f) : null;
             // Whoever is on the way to a vehicle or a launcher does not stop for everybody
@@ -144,7 +145,7 @@ namespace Gunfire
                 float drop = g.shell > 30 ? d * 0.0006f - 0.02f : g.shell > 0 ? d * 0.004f - 0.05f : g.kind == Way.Lob ? d * 0.012f : 0;
                 // Rockets go for the ground at somebody's feet
                 wantPitch = Mathf.Atan2(there.y + (g.shell > 0 && g.dmg > 100 && f.y > there.y + 0.5f ? 0.2f : 1) - low * 0.6f - f.y - Fighter.Eye + f.Low, d) + ey + drop;
-                if (g.hunts) { wantPitch -= ey + drop; wantYaw -= ex; }
+                if (g.hunts) { wantPitch -= ey + drop; wantYaw -= ex; f.keys |= Keys.Zoom; }
                 float reach = g.reach * (close ? 0.88f : g.kind == Way.Honk ? 0.8f : 1);
                 if (seenT > sk[0] && Mathf.Abs(Num.Turn(yaw, wantYaw)) < (close ? 0.45f : 0.12f) && d < reach && (!g.hunts || f.lockT >= 1) && (close || g.kind == Way.Flame || m.Rnd() < sk[3])) f.keys |= Keys.Fire;
                 float like = g.kind == Way.Honk ? 4 : g.reach < 20 ? 6 : g.pellets > 1 ? 5 : g.zoom > 2 ? 24 : 12;
@@ -456,7 +457,7 @@ namespace Gunfire
         /// Near points that are not theirs, or that somebody is taking from them, and not all the same one.
         int Plan(Match m, Fighter f)
         {
-            if (m.Raids) return m.camp;
+            if (m.Raids) return f.id == m.boss ? Stalk(m, f) : m.camp;
             int best = 0;
             float low = float.PositiveInfinity;
             for (int k = 0; k < m.flags.Count; k++)

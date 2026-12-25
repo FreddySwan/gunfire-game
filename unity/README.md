@@ -61,6 +61,8 @@ takes away, and `Match.Crack` those that a bullet does. Bots walk around houses,
 
 ## Bomb and boss
 
+The boss is a walking machine that only explosives hurt: `Walker.cs` moves its legs and `unity/tools/mech.ts` builds it. `Charges.cs` has the sticky bombs. Add `mode=3&boss=look` to stand in front of the boss at once.
+
 `Siege.cs` has the rules of the bomb mode and `Raid.cs` those of the waves and the boss, each with how bots play it. `Modes.cs` shows both. To try them at once, add `mode=2` or `mode=3`
 with a `map`.
 

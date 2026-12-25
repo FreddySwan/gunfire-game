@@ -52,6 +52,9 @@ namespace Gunfire
             /// A rocket of the artillery only flies along its arc: from where, how long, and how far it is already. `heavy` is what it does to vehicles close to where it lands.
             public Vector3 from, to;
             public float takes, k, heavy;
+            /// A bomb that sticks to a wall, or at a place of its own on the vehicle in `seek`.
+            public bool sticks;
+            public Vector3 pin;
             /// What it is called when it knocks somebody out.
             public int w = ByNade;
         }
@@ -184,6 +187,7 @@ namespace Gunfire
             f.armor = c.armor;
             f.hp = c.hp;
             for (int k = 0; k < 4; k++) f.nades[k] = c.nades[k];
+            f.charges = c.charges;
             f.cool = f.act = 0;
             ArmWith(f, c.arms[f.arm], false);
             // The next life is free again unless they ask for more
@@ -268,7 +272,6 @@ namespace Gunfire
             f.yaw = f.aimYaw = f.wasYaw = best.z;
             f.pitch = f.aimPitch = f.wasPitch = 0;
             f.Born();
-            f.size = 1;
             f.alive = true;
             f.rush = f.slow = f.marked = f.blind = f.chainT = f.down = f.toss = 0;
             f.chain = 0;
@@ -522,6 +525,7 @@ namespace Gunfire
                 p.spare = Mathf.FloorToInt(Mathf.Min(most, p.spare + Mathf.Max(p.Mag, Mathf.CeilToInt(most / 6))));
                 any = true;
             }
+            if (f.charges < f.kind.charges) { f.charges++; any = true; }
             // Whoever only had the spare weapon out because the main one was empty gets the main one back
             if (any && f.forced) Swap(f, 0);
             return any;
@@ -568,12 +572,9 @@ namespace Gunfire
             if (f.Has(Keys.Skill) && f.cool <= 0 && !(f.kind.skill.id is "drone" or "rover" && f.pressed)) UseSkill(f);
             f.pressed = f.Has(Keys.Skill);
             if (f.flies != null) return;
-            if (cars.Count > 0)
-            {
-                if (f.Has(Keys.Use) && !f.used) Use(f);
-                f.used = f.Has(Keys.Use);
-                if (f.car != null) return;
-            }
+            if (f.Has(Keys.Use) && !f.used && (cars.Count == 0 || !Use(f))) Stick(f);
+            f.used = f.Has(Keys.Use);
+            if (f.car != null) return;
             int slot = ((int)f.keys >> Fighter.SlotBits) & 3;
             if (slot > 0) Swap(f, Mathf.Min(slot, f.packs.Count) - 1);
             // With nothing left the next best weapon comes out by itself
@@ -651,7 +652,7 @@ namespace Gunfire
         {
             float speed = g.shell > 0 ? g.shell : 21;
             bool fast = speed > 30;
-            var q = new Shell { id = ++next, by = f.id, fuse = 2.2f, dmg = g.dmg * Force(f), contact = true, blast = g.blast > 0 ? g.blast : 4.2f, burn = g.burn, w = g.num, hard = g.id == "cannon" ? 160 : g.hunts ? 300 : g.shell > 38 ? 90 : 40, fall = !fast ? 1 : f.car != null ? 0.25f : 0.1f };
+            var q = new Shell { id = ++next, by = f.id, fuse = 2.2f, dmg = g.dmg * Force(f), contact = true, blast = g.blast > 0 ? g.blast : 4.2f, burn = g.burn, w = g.num, hard = g.id == "cannon" ? 160 : g.hunts ? 300 : g.id == "spike" ? 240 : g.shell > 38 ? 90 : 40, fall = !fast ? 1 : f.car != null ? 0.25f : 0.1f };
             float y = f.aimYaw, p = f.aimPitch;
             f.aimYaw = yaw;
             f.aimPitch = pitch;
@@ -680,6 +681,7 @@ namespace Gunfire
                 q.was = q.at;
                 if (q.takes > 0) { if (Arc(q)) { shells.RemoveAt(k); Land(q); } continue; }
                 q.fuse -= Tick;
+                if (q.sticks) { if (Ticks(q)) shells.Remove(q); continue; }
                 if (q.seek > 0 || q.looks) Steer(q);
                 // Whatever flies goes through windows
                 float len = q.v.magnitude * Tick;
@@ -1032,7 +1034,6 @@ namespace Gunfire
             {
                 var f = fighters[n];
                 if (!f.alive || f.Inside) continue;
-                float big = f.size;
                 if (f.lure > 0)
                 {
                     if (!seen.Contains(f.id) && Meets(f, o, d, out float at) && at < hitT) { best = f; hitT = at; hitHead = false; }
@@ -1040,17 +1041,17 @@ namespace Gunfire
                 }
                 float lx = f.x - o.x, lz = f.z - o.z, flat = lx * lx + lz * lz, b = lx * d.x + lz * d.z;
                 // Far off the line
-                if (b < -1 || flat * a - b * b > 0.3f * big * big * a || seen.Contains(f.id)) continue;
-                float low = f.Low * big, ly = f.y + HeadY * big - low - o.y, m = b + ly * d.y, off = flat + ly * ly - m * m;
-                if (m > 0 && off < HeadR * HeadR * big * big)
+                if (b < -1 || flat * a - b * b > 0.3f * a || seen.Contains(f.id)) continue;
+                float low = f.Low, ly = f.y + HeadY - low - o.y, m = b + ly * d.y, off = flat + ly * ly - m * m;
+                if (m > 0 && off < HeadR * HeadR)
                 {
-                    float t = m - Mathf.Sqrt(HeadR * HeadR * big * big - off);
+                    float t = m - Mathf.Sqrt(HeadR * HeadR - off);
                     if (t < hitT) { best = f; hitT = Mathf.Max(0, t); hitHead = true; }
                 }
-                float q = b * b - a * (flat - Fighter.Radius * Fighter.Radius * big * big);
+                float q = b * b - a * (flat - Fighter.Radius * Fighter.Radius);
                 if (a <= 1e-6f || q <= 0) continue;
                 float u = (b - Mathf.Sqrt(q)) / a, y = o.y + d.y * u;
-                if (u > 0 && u < hitT && y > f.y && y < f.y + BodyTop * big - low) { best = f; hitT = u; hitHead = false; }
+                if (u > 0 && u < hitT && y > f.y && y < f.y + BodyTop - low) { best = f; hitT = u; hitHead = false; }
             }
             return best;
         }

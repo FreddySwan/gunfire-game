@@ -71,6 +71,7 @@ new('pin', -20, 2, lambda n: layers((part('C_6', secs=0.12, k=1.4), 0.7, 0), (on
 new('bounce', -19, 3, lambda n: layers((one(HIT, 'impactMetal_light_*', n, k=1.1, secs=0.2), 0.8, 0), (one(HIT, 'impactSoft_medium_*', n, secs=0.15), 0.7, 0)))
 new('land', -20, 3, lambda n: layers((one(HIT, 'impactSoft_heavy_*', n, k=1.1, secs=0.25), 0.9, 0), (kit(f'{RPG}/footstep0{n + 1}.ogg', secs=0.2), 0.8, 0), (cloth(n), 0.4, 0.03)))
 new('duck', -27, 3, lambda n: cloth(n, 0.9))
+new('stomp', -9, 3, lambda n: layers((thump(46, 0.3), 1, 0), (one(HIT, 'impactPlate_heavy_*', n, k=0.42, secs=0.7), 0.6, 0.01), (one(HIT, 'impactMetal_heavy_*', n, k=0.55, secs=0.4), 0.3, 0.03), (hiss(0.35, 200, 1400, 0.3), 0.12, 0.05)))
 new('boom', -7.5, 4, lambda n: layers(cut(gun(['W_29P', 'M_21P', 'O_21P', 'K_22P'][n], n), 0, 2.3, [0.38, 0.42, 0.34, 0.46][n], lo=28, fall=1.2), (cut(gun('N_30P', n), 0, 0.9, 0.62 + n * 0.05, lo=60, fall=0.4, dec=0.9), 0.75, 0), (fork(['rocket_strong_explosion', 'gren_strong_explosion1', 'gren_strong_explosion2', 'rocket_strong_explosion'][n], secs=1.6, k=0.85, fall=0.6), 0.6, 0), (sine(70 - n * 5, 23, 0.9, 1.0), 0.8, 0.004)))
 
 # --- The world around. Loops run over themselves at the end, so that nobody hears where they begin ---
