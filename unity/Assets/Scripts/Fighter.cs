@@ -44,7 +44,7 @@ namespace Gunfire
         public bool ground = true;
         /// A jetpack is at work right now, and whether it only keeps its height.
         public bool lift, hover;
-        bool floats;
+        public bool floats;
         /// The drone that is being steered, whether the skill was wanted a step ago, how long the clothes burn on, and who lit them.
         public Drone flies;
         public bool pressed;

@@ -82,16 +82,19 @@ namespace Gunfire
             var f = ui.on;
             const float gap = 6, tall = 44;
             float wide = (r.width - gap * 2) / 3, y = r.y;
+            // What has been paid for before the match is worn already, and the next life is a free one again
+            bool worn = game.fight.phase == Phase.Ready && me.kind.price > 0 && me.nextKind.Is(me.baseKind);
+            var k = worn ? me.kind : me.nextKind;
+            int arm = worn ? me.arm : me.nextArm;
             var list = game.rules.classes.FindAll(c => !c.gone && (c.ride == null || System.Array.Exists(game.valley.cars, q => Make.All[q.kind].id == c.ride)));
             for (int n = 0; n < list.Count; n++)
             {
                 var c = list[n];
-                bool on = c.Is(me.nextKind);
+                bool on = c.Is(k);
                 var box = new Rect(r.x + n % 3 * (wide + gap), y + n / 3 * (tall + gap), wide, tall);
                 if (ui.Button(box, T(c.name) + (c.price > 0 ? "  " + c.price : ""), on, c.price <= me.points && (on || game.fight.Offered(c, me.squad)), 17, on || c.price == 0 ? null : new Color(0.27f, 0.22f, 0.1f, 0.95f), default, Side.Left, "class" + c.num)) Pick(c.num, 0);
             }
             y += (list.Count + 2) / 3 * (tall + gap);
-            var k = me.nextKind;
             var more = k.flaw != "" ? $" {T("Weakness")}: {T(k.flaw)}." : "";
             y += ui.Flow(r.x, y, r.width, 16, Side.Left, (T(k.blurb) + ".", Amber), ($"{T(k.skill.name)}: {T(k.skill.blurb)}.", Paper), (more, Num.Hex(0xff9a80))) + 8;
             // Some classes have two skills to choose from
@@ -100,7 +103,7 @@ namespace Gunfire
                 for (int n = 0; n < 2; n++)
                 {
                     var q = n == 0 ? list.Find(c => c.Is(k)) : list.Find(c => c.Is(k)).other;
-                    if (ui.Button(new Rect(r.x + n * (r.width + gap) / 2, y, (r.width - gap) / 2, tall), T(q.skill.name), q.skill == k.skill, true, 17, null, default, Side.Left, q.skill.id)) { Prefs.pick = n == 1; Pick(k.num, me.nextArm); }
+                    if (ui.Button(new Rect(r.x + n * (r.width + gap) / 2, y, (r.width - gap) / 2, tall), T(q.skill.name), q.skill == k.skill, true, 17, null, default, Side.Left, q.skill.id)) { Prefs.pick = n == 1; Pick(k.num, arm); }
                 }
                 y += tall + gap + 2;
             }
@@ -111,7 +114,7 @@ namespace Gunfire
                 return;
             }
             float each = (r.width - gap * (k.arms.Length - 1)) / k.arms.Length, high = Mathf.Min(110, r.yMax - y);
-            for (int n = 0; n < k.arms.Length; n++) if (Arm(ui, new Rect(r.x + n * (each + gap), y, each, high), game.rules.guns[k.arms[n]], n == me.nextArm)) Pick(k.num, n);
+            for (int n = 0; n < k.arms.Length; n++) if (Arm(ui, new Rect(r.x + n * (each + gap), y, each, high), game.rules.guns[k.arms[n]], n == arm)) Pick(k.num, n);
         }
 
         /// A button with a weapon.

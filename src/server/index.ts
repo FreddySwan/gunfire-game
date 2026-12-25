@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { gearOf, personOf } from '../sim/items.ts';
 import type { ClientMsg, ServerMsg } from '../sim/protocol.ts';
+import { ArenaRoom, openArena } from './arena.ts';
 import { api, openAccounts, sessionKey } from './accounts.ts';
 import { Room, cleanName, runLoop, type Player } from '../sim/room.ts';
 
@@ -18,7 +19,7 @@ const here = fileURLToPath(new URL('.', import.meta.url));
 const ROOT = resolve(process.env.STATIC_DIR || (existsSync(join(here, 'client')) ? join(here, 'client') : 'dist/client'));
 const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json', '.webp': 'image/webp', '.mp3': 'audio/mpeg', '.gz': 'application/octet-stream', '.webmanifest': 'application/manifest+json' };
 
-const rooms = new Map<string, Room>(), accounts = openAccounts();
+const rooms = new Map<string, Room>(), accounts = openAccounts(), arena = openArena(rooms);
 
 // Text files are packed once and kept, which cuts the first download to about a quarter.
 const packed = new Map<string, Promise<Buffer>>(), br = promisify(brotliCompress), gz = promisify(gzip);
@@ -38,7 +39,7 @@ function mark(file: string) {
 
 const http = createServer((req, res) => {
   const path = decodeURIComponentSafe((req.url ?? '/').split('?')[0]);
-  if (path === '/health') { res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ ok: true, rooms: rooms.size })); return; }
+  if (path === '/health') { res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ ok: true, rooms: rooms.size, arena: arena?.version ?? 0 })); return; }
   if (path.startsWith('/api/')) { api(accounts, path, req, res).catch((e) => { console.error(e); if (!res.headersSent) res.writeHead(500, { 'content-type': 'application/json' }); res.end('{"error":"Something went wrong. Try again."}'); }); return; }
   if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405).end(); return; }
   let file = normalize(join(ROOT, path));
@@ -113,7 +114,7 @@ wss.on('connection', (ws: WebSocket, req) => {
     if (m.t === 'create') {
       leave(true);
       if (rooms.size >= MAX_ROOMS) { send({ t: 'error', m: 'The server is full. Try again in a few minutes.' }); return; }
-      const r = new Room(newCode());
+      const r = arena?.speaks(m.v) ? new ArenaRoom(newCode(), arena) : new Room(newCode());
       r.onReward = (p, tally) => {
         const got = accounts && p.account ? accounts.reward(p.account, tally) : { r: null, p: null };
         if (got.p) p.person = personOf(got.p);
@@ -124,7 +125,8 @@ wss.on('connection', (ws: WebSocket, req) => {
     } else if (m.t === 'join') {
       leave(true);
       const r = rooms.get(String(m.code).toUpperCase());
-      if (r) enter(r, m.name, m.token, m.look, m.badge); else send({ t: 'error', m: 'No game with that code. It may have ended.' });
+      if (r instanceof ArenaRoom && !arena?.speaks(m.v)) send({ t: 'error', m: 'This game needs the newest version. Update and join again.' });
+      else if (r) enter(r, m.name, m.token, m.look, m.badge); else send({ t: 'error', m: 'No game with that code. It may have ended.' });
     } else if (m.t === 'leave') leave(true);
     else if (room && me) room.handle(me, m);
   });
@@ -137,9 +139,9 @@ runLoop(() => {
   for (const [code, r] of rooms) {
     if (r.online) { r.emptySince = 0; r.tick(); continue; }
     r.emptySince ||= now;
-    if (now - r.emptySince > 60_000) rooms.delete(code);
+    if (now - r.emptySince > 60_000) { r.close(); rooms.delete(code); }
   }
 });
 
 http.listen(PORT, '0.0.0.0', () => console.log(`Gunfire server on :${PORT}`));
-for (const s of ['SIGTERM', 'SIGINT'] as const) process.on(s, () => { for (const c of wss.clients) c.close(1012); http.close(); setTimeout(() => { accounts?.close(); process.exit(0); }, 300); });
+for (const s of ['SIGTERM', 'SIGINT'] as const) process.on(s, () => { for (const c of wss.clients) c.close(1012); arena?.stop(); http.close(); setTimeout(() => { accounts?.close(); process.exit(0); }, 300); });

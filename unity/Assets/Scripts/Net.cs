@@ -137,6 +137,8 @@ namespace Gunfire
         public static double Now => Time.realtimeSinceStartupAsDouble;
 
         public bool Busy => on;
+        /// Whether the room has everything that matches against bots have, or only what the browser game knows.
+        public bool Full => (go ?? room) is Note m && m.ContainsKey("arena");
         public bool Hosting => room != null && Equals(room["host"], room["you"]);
 
         /// Opens a new room, or joins one by its code.
@@ -193,7 +195,7 @@ namespace Gunfire
                 open = true;
                 tries = 0;
                 broken = false;
-                var me = new List<(string, object)> { ("name", Prefs.name != "" ? Prefs.name : Words.T("Player")), ("token", token), ("look", new int[4]), ("badge", new int[2]) };
+                var me = new List<(string, object)> { ("name", Prefs.name != "" ? Prefs.name : Words.T("Player")), ("token", token), ("look", new int[4]), ("badge", new int[2]), ("v", Front.Version) };
                 if (code != "") me.Add(("code", code));
                 Say(code != "" ? "join" : "create", me.ToArray());
             }

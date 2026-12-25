@@ -108,6 +108,8 @@ namespace Gunfire
             ["F or a click opens the strike map, E gets out"] = "F або клік відкриває мапу удару, E вийти",
             ["W A S D drive, F smoke, X changes the seat, E gets out"] = "W A S D їхати, F дим, X змінити місце, E вийти",
             ["Artillery! Drive away"] = "Артилерія! Відʼїжджай",
+            ["This game needs the newest version. Update and join again."] = "Для цієї гри потрібна найновіша версія. Онови гру й увійди ще раз.",
+            ["The match has stopped. Start a new one."] = "Матч зупинився. Почніть новий.",
             ["Artillery! Take cover"] = "Артилерія! В укриття",
             ["Your side can have {n} at a time."] = "Одночасно на бік: {n}.",
             ["When you get out you go on as {n}."] = "Коли вийдеш, продовжиш як {n}.",
