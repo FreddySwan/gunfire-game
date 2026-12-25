@@ -86,6 +86,9 @@ namespace Gunfire
         public readonly Dictionary<int, float> hitBy = new();
         /// Grenades left of each kind.
         public readonly int[] nades = { 1, 1, 1, 1 };
+        /// What somebody has turned into while hiding, counted from 1, and which way it is turned.
+        public int lure;
+        public float veer;
         float ledge;
 
         public Vector3 Place => new Vector3(x, y, z);

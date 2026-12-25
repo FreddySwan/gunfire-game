@@ -12,6 +12,8 @@ export type ClientMsg =
   /** How good the bots are, and in an arena also how many there are at most. */
   | { t: 'bots'; level: number; n?: number }
   | { t: 'map'; map: number }
+  /** Whether the next match is hide and seek. Only in an arena. */
+  | { t: 'mode'; hunt: boolean }
   | { t: 'start' }
   | { t: 'again' }
   | { t: 'cmd'; c: Cmd[] }
@@ -25,8 +27,8 @@ export type ClientMsg =
 
 export interface LobbyPlayer { id: number; name: string; squad: number; on: boolean; look: Look; person: Person }
 export type ServerMsg =
-  | { t: 'lobby'; code: string; you: number; host: number; players: LobbyPlayer[]; level: number; map: number; playing: boolean; arena?: number; bots?: number }
-  | { t: 'go'; you: number; every: number; map: number; names: string[]; humans: boolean[]; looks: Look[]; gear: Gear[]; people: Person[]; levels?: number[]; arena?: number }
+  | { t: 'lobby'; code: string; you: number; host: number; players: LobbyPlayer[]; level: number; map: number; playing: boolean; arena?: number; bots?: number; hunt?: boolean; round?: number }
+  | { t: 'go'; you: number; every: number; map: number; names: string[]; humans: boolean[]; looks: Look[]; gear: Gear[]; people: Person[]; levels?: number[]; arena?: number; hunt?: boolean; round?: number }
   | { t: 'reward'; r: Reward | null; p: Profile | null }
   | { t: 'snap'; s: Snap }
   | { t: 'pong'; n: number }

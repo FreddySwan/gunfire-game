@@ -37,6 +37,7 @@ namespace Gunfire
         public Link(Valley v, Rules r, Net n) : base(v, r)
         {
             net = n;
+            hunt = n.go != null && n.go.TryGetValue("hunt", out var seek) && seek is true;
             for (int i = 0; i < Squad * 2; i++)
             {
                 var c = r.classes[0];
@@ -436,7 +437,8 @@ namespace Gunfire
             if (up && !f.ground && (f.vy > 2 || f.vault > 0) && !f.lift && !f.chute) Say(What.Jump, you);
             f.fire = Mathf.Max(0, f.fire - Tick);
             f.toss = Mathf.Max(0, f.toss - Tick);
-            if (phase != Phase.Live || busy || !hands) return;
+            if (Hides(f)) Veer(f);
+            if (phase != Phase.Live || busy || !hands || Hides(f) || Hiding) return;
             var p = f.hand;
             var g = p.w;
             bool fire = f.Has(Keys.Fire);

@@ -29,7 +29,8 @@ import { laid, THINGS } from './outfits.ts';
 import { FLYING, OWN, type Piece } from './arms.ts';
 import { ninja, STANCES } from './ninja.ts';
 import { ARMS, KINDS, TRICKS } from './next.ts';
-import { FIELDS } from './fields.ts';
+import { FIELDS as OPEN } from './fields.ts';
+import { DECOYS, yule } from './yule.ts';
 import { cars } from './cars.ts';
 import { CASES, CASE_PRICE, ITEMS, PATTERNS, RANKS, shopOf } from '../../src/sim/items.ts';
 import { COLORS, ICONS, TITLES } from '../../src/sim/people.ts';
@@ -37,6 +38,9 @@ import { MASTERY_MAX, POOL, missionsOf } from '../../src/sim/progress.ts';
 import { COUNT, J } from '../../src/client/motion.ts';
 import { strideOf } from '../../src/client/gait.ts';
 
+/** Maps that only this game has. What one of them has to offer beyond the others is left out where it is missing. */
+interface Only { posts?: number[]; items?: number[][]; dim?: number; bright?: number; firm?: boolean }
+const FIELDS = [...OPEN, yule] as ((typeof OPEN)[0] & Only)[];
 void container; void FENCE; await MeshoptSimplifier.ready;
 /** A model as fine as it was made. */
 const piecesOf = modelPieces as (id: string) => { body: THREE.BufferGeometry[]; clip: THREE.BufferGeometry[]; bolt: THREE.BufferGeometry | null; rounds: THREE.BufferGeometry | null; glass: THREE.BufferGeometry | null };
@@ -72,13 +76,15 @@ class Mesh {
     // Pictures repeat, so whole turns can go. Small numbers keep their precision when the engine packs them.
     for (const k of [0, 1]) { let sum = 0; for (let i = k; i < this.uv.length; i += 2) sum += this.uv[i]; const by = Math.round(sum / (this.uv.length / 2)); for (let i = k; i < this.uv.length; i += 2) this.uv[i] -= by; }
     // The engine reads whole numbers of eight bits wrongly, so they travel in the digits of larger ones.
-    const n = this.pos.length / 3, look = new Float32Array(n * 2), pull = new Float32Array(this.bones.length / 4), { a, b, bones } = this, man = pull.length > 0, shine = (v: number) => Math.round((v / 255) * 3);
+    const n = this.pos.length / 3, look = new Float32Array(n * 2), pull = new Float32Array(this.bones.length / 4), { a, b, bones } = this, man = pull.length > 0, shine = (v: number) => Math.round(Math.min(1, (v / 255) * bright) * 3);
     for (let i = 0; i < n; i++) { const o = i * 4; look[i * 2] = a[o] + a[o + 1] * 256 + a[o + 2] * 65536; look[i * 2 + 1] = b[o] + a[o + 3] * 64 + (man ? Math.min(3, b[o + 2]) * 16384 + LIFTS.indexOf(b[o + 1]) * 65536 + shine(b[o + 3]) * 262144 : b[o + 2] * 16384 + shine(b[o + 3]) * 4194304); if (man) pull[i] = bones[o] + bones[o + 1] * 32 + bones[o + 2] * 1024; }
     return { n, t: this.tris, ...(this.bare ? { bare: this.bare } : {}), box: [...box.min.toArray(), ...box.max.toArray()].map((v) => +v.toFixed(3)), pos: p.put(new Float32Array(this.pos)), nor: p.put(new Float32Array(this.nor)), uv: p.put(new Float32Array(this.uv)), look: p.put(look), ix: p.put(new Int32Array(this.ix)), ...(man ? { pull: p.put(pull) } : {}) };
   }
 }
 /** How much brighter neutral pictures are shown, in tenths. */
 const LIFTS = [10, 26, 90];
+/** How much stronger lamps shine on a map at night. */
+let bright = 1;
 const S = new Surfaces([]);
 
 // --- The map ---------------------------------------------------------------------------------------
@@ -92,7 +98,7 @@ new Surfaces([...sides('valley'), 'rusty_painted_metal', 'container_side', 'worn
 new Surfaces(['grass', 'foliage', 'straw']);
 for (const map of PLACES.filter((m) => m.id === ONLY)) {
 const { w: W, h: H } = map, theme = THEMES[map.id], style = theme.style, world = new Pack(), open = FIELDS.find((f) => f.map === map);
-aimSun(map.id);
+aimSun(map.id); bright = open?.bright ?? 1;
 /** Squares are this many cells wide. */
 const STEP = W > 128 ? 10 : 8, NX = Math.ceil(W / STEP), NZ = Math.ceil(H / STEP), square = (x: number, z: number) => Math.max(0, Math.min(NZ - 1, Math.floor(z / CELL / STEP))) * NX + Math.max(0, Math.min(NX - 1, Math.floor(x / CELL / STEP)));
 
@@ -121,7 +127,7 @@ const placed: { model: string; x: number; y: number; z: number; turn: number; si
 map.props.forEach((p, n) => {
   if (p.prop === 'ride') return;
   const r = rnd(p.x * 31 + p.y), turn = Math.floor(rnd(p.x * 7 + p.y * 3) * 4) * (Math.PI / 2), v = Math.floor(r * 3);
-  placed.push({ model: open ? open.modelFor(p.prop, p.x, p.y, v) : p.prop === 'counter' && theme.kind !== 'fair' && v === 2 ? 'block' : `${p.prop}${v}`, x: (p.x + 0.5) * CELL, y: p.base, z: (p.y + 0.5) * CELL, turn, big: true, n: TOUGH[p.prop] ? n : undefined });
+  placed.push({ model: open ? open.modelFor(p.prop, p.x, p.y, v) : p.prop === 'counter' && theme.kind !== 'fair' && v === 2 ? 'block' : `${p.prop}${v}`, x: (p.x + 0.5) * CELL, y: p.base, z: (p.y + 0.5) * CELL, turn, big: true, n: TOUGH[p.prop] && !open?.firm ? n : undefined });
 });
 const rides = map.props.filter((p) => p.prop === 'ride'), middle = (a: number[]) => (Math.min(...a) + Math.max(...a) + 1) * CELL / 2;
 if (rides.length) placed.push({ model: 'bunker', x: middle(rides.map((p) => p.x)), y: 0, z: middle(rides.map((p) => p.y)), turn: 0, big: true });
@@ -195,7 +201,7 @@ EYES.forEach((y, e) => {
 
 // --- Routes ------------------------------------------------------------------------------------------
 // Bots only ever walk to capture points, ammo boxes and the two bases, so all ways can be known beforehand.
-const goals = [...map.points.map((p) => p.cell), ...map.ammoSpots.map(([x, z]) => map.cellAt(x, z)), ...map.spawns.map((s) => map.cellAt(...s[2]))], routes = new Int32Array(goals.length * W * H);
+const goals = [...map.points.map((p) => p.cell), ...map.ammoSpots.map(([x, z]) => map.cellAt(x, z)), ...(open?.posts ?? []), ...map.spawns.map((s) => map.cellAt(...s[2]))], routes = new Int32Array(goals.length * W * H);
 goals.forEach((g, n) => routes.set(map.distanceField(g), n * W * H));
 const edges = (map as unknown as { edges: Uint8Array }).edges, inside = (map as unknown as { inside: Uint8Array }).inside;
 
@@ -216,11 +222,13 @@ const all = (f: (q: (typeof squares)[0]) => number) => squares.reduce((n, q) => 
 const triangles = ['triangles: walls', all((q) => q.walls.tris), 'near', all((q) => q.near.tris), 'far', all((q) => q.far.tris), 'outside', outside.tris, 'land', rim.tris, 'ground', earth.ix.length / 3];
 // Walls are drawn together with whatever stands in front of them, because every single shape costs the processor time. What can break stays at the start.
 for (const q of squares) { q.near.join(q.walls); q.far.join(q.walls); }
+if (open?.items) Object.assign(world.head, { items: open.items, decoys: DECOYS.map(([name, r, h]) => [name, r, h]), lures: DECOYS.map(([, , , id]) => { const m = new Mesh(); m.add(model(id)[0]); return m.save(world); }), posts: open.posts!.length });
+if (open?.dim) world.head.dim = open.dim;
 Object.assign(world.head, {
   cars: open?.cars ?? [], racks: open?.racks ?? [],
   w: W, h: H, step: STEP, eyes: EYES, nx: NX, nz: NZ, row, heights: world.put(map.heights), floor: world.put(map.floor), edges: world.put(edges), inside: world.put(inside), easy: world.put(easy), seen: world.put(seen), routes: world.put(routes), goals,
   points: map.points.map((p, k) => ({ name: p.name, x: p.x, z: p.z, cell: p.cell, cells: p.cells, rim: rims[k] })), spawns: map.spawns.map((s) => s.map(([x, z]) => [x, z, +map.spawnYaw(x, z).toFixed(3)])), ammoSpots: map.ammoSpots, crateSpots: map.crateSpots,
-  id: map.id, name: map.name, haze: theme.haze, snow: theme.style.snow ? 1 : 0, photo: theme.photo ?? map.id, kinds: world.put(open?.lanes ?? map.ground), props: map.props.map((p) => [p.prop, p.x, p.y, p.base, TOUGH[p.prop]?.hp ?? 0]), ice: ice.save(world), rubble: rubble.map((m) => m.save(world)),
+  id: map.id, name: map.name, haze: theme.haze, snow: theme.style.snow ? 1 : 0, photo: theme.photo ?? map.id, kinds: world.put(open?.lanes ?? map.ground), props: map.props.map((p) => [p.prop, p.x, p.y, p.base, open?.firm ? 0 : TOUGH[p.prop]?.hp ?? 0]), ice: ice.save(world), rubble: rubble.map((m) => m.save(world)),
   ground: { data: world.put(ground), w: X, h: Z, high: HIGH }, earth: { pos: world.put(new Float32Array(earth.pos)), ix: world.put(new Int32Array(earth.ix)) },
   squares: squares.map((q, k) => ({ box: boxes[k].isEmpty() ? null : [...boxes[k].min.toArray(), ...boxes[k].max.toArray()], near: q.near.save(world), far: q.far.save(world), cuts: q.cuts })), outside: outside.save(world), rim: rim.save(world), ammo: ammo.save(world), beacon: beacon.save(world), frag: frag.save(world),
   sun: { dir: SUN.toArray(), color: col(theme.sun[2]), power: theme.sun[3], sky: theme.sky, fog: col(theme.fog), turn: (theme.sun[0] - TURNS[theme.photo ?? map.id]) / 360 },

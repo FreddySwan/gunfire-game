@@ -81,14 +81,23 @@ export function openArena(rooms: Map<string, Room>): Arena | null {
   return existsSync(file) ? new Arena(file, rooms) : null;
 }
 
+/** The map with things that one can turn into, and how many steps the next round of hide and seek waits. */
+const HUNT_MAP = 'yule', REST = 30 * 10;
+
 export class ArenaRoom extends Room {
   private readonly arena: Arena;
   /** How many bots play at most. With as many as there are places they fill every empty one. */
   private bots = SQUAD_SIZE * 2;
+  /** Hide and seek instead of a battle. Counts its rounds, whose turn it is to seek, and the steps since the last one ended. */
+  private hunt = false; private round = 0; private turn = 0; private rest = 0;
+  /** The program may still tell about the match before. */
+  private fresh = false;
+  /** Everybody gets the side that was chosen for the round. */
+  private dealing = false;
   constructor(code: string, arena: Arena) { super(code); this.arena = arena; }
 
   protected override get maps() { return this.arena.maps || super.maps; }
-  protected override get more() { return { arena: 1, bots: this.bots }; }
+  protected override get more() { return { arena: 1, bots: this.bots, hunt: this.hunt, round: this.round }; }
   protected override kin(f: Fighter) { return (f as unknown as { kin: number }).kin; }
   protected override vacant(f: Fighter) { return (f as unknown as { gone: boolean }).gone; }
   /** Playing against nobody earns nothing. */
@@ -96,14 +105,60 @@ export class ArenaRoom extends Room {
   private say = (m: object) => this.arena.say({ r: this.code, ...m });
 
   protected override make(names: string[]) {
-    this.say({ t: 'start', map: this.arena.names[this.playing], level: this.level, names: names.slice(0, SQUAD_SIZE * 2) });
+    this.say({ t: 'start', map: this.arena.names[this.playing], level: this.level, hunt: this.hunt, names: names.slice(0, SQUAD_SIZE * 2) });
     return new Mirror(names, this.say) as unknown as World;
   }
 
-  override start() { if (this.arena.version) { super.start(); this.balance(); } }
+  override start() {
+    if (!this.arena.version) return;
+    this.round++;
+    this.rest = 0;
+    this.fresh = true;
+    if (!this.hunt) { super.start(); this.balance(); return; }
+    this.roles();
+    // The choice for battles stays as it was
+    const map = this.map;
+    this.map = Math.max(0, this.arena.names.indexOf(HUNT_MAP));
+    this.dealing = true;
+    super.start();
+    this.dealing = false;
+    this.map = map;
+    this.fill();
+  }
 
-  override join(...a: Parameters<Room['join']>) { const p = super.join(...a); this.balance(); return p; }
-  override drop(p: Player, forGood = false) { super.drop(p, forGood); this.balance(); }
+  /** One person seeks, another one every round. Somebody alone takes turns with a bot. */
+  private roles() {
+    const n = this.players.length, who = this.turn++ % Math.max(2, n);
+    this.players.forEach((p, k) => { p.squad = k === who ? 0 : 1; });
+    // There is room for eight to hide. Whoever is left helps to seek
+    this.players.filter((p) => p.squad === 1).slice(SQUAD_SIZE).forEach((p) => { p.squad = 0; });
+  }
+
+  /** Bots hide together with the people, and one of them seeks when nobody else does. */
+  private fill() {
+    const w = this.world as unknown as Mirror, people = [0, 1].map((s) => w.fighters.filter((f) => f.squad === s && f.human).length);
+    const seek = people[0] ? 0 : 1, hide = Math.min(SQUAD_SIZE - people[1], Math.max(people[1] ? 0 : 1, this.bots - seek)), want = [seek, hide];
+    for (const f of w.fighters) if (!f.human) w.clear(f.id, want[f.squad]-- <= 0);
+  }
+
+  override join(...a: Parameters<Room['join']>) {
+    const p = super.join(...a);
+    if (!this.hunt) this.balance();
+    return p;
+  }
+  /** Bots go on for whoever leaves in the middle of a round of hide and seek. */
+  override drop(p: Player, forGood = false) { super.drop(p, forGood); if (!this.hunt) this.balance(); }
+  /** Whoever comes later hides, or watches until the next round. */
+  protected override side(p: Player) { return this.hunt && !this.dealing ? 1 : super.side(p); }
+
+  /** The next round of hide and seek with everybody who is still here. */
+  private next() {
+    this.close();
+    this.world = null;
+    this.players = this.players.filter((o) => o.send);
+    for (const o of this.players) o.seat = -1;
+    if (this.players.length) this.start(); else this.lobby();
+  }
 
   /** How many bots each side gets: the teams are as even as they can be, with at most eight on a side. */
   private share(w: Mirror) {
@@ -143,6 +198,7 @@ export class ArenaRoom extends Room {
       case 'deploy': if (i >= 0) this.say({ t: 'deploy', i, at: Math.round(num(m.at, -1, 9)) }); return;
       case 'strike': if (i >= 0) this.say({ t: 'strike', i, x: num(m.x, 0, 1e4), z: num(m.z, 0, 1e4), bird: Math.round(num(m.bird, 0, 1e9)) }); return;
       case 'bots': if (p.id === this.host && !this.world && m.n !== undefined) this.bots = Math.round(num(m.n, 0, SQUAD_SIZE * 2)); super.handle(p, m); return;
+      case 'mode': if (p.id === this.host && !this.world && this.arena.names.includes(HUNT_MAP)) { this.hunt = m.hunt === true; this.turn = 0; this.lobby(); } return;
       case 'again': { const had = this.world; super.handle(p, m); if (had && !this.world) this.close(); return; }
       default: super.handle(p, m);
     }
@@ -167,6 +223,9 @@ export class ArenaRoom extends Room {
     const w = this.world as unknown as Mirror | null;
     if (!w) return;
     const [, , live, score, shared, events, ...mine] = q;
+    if (this.fresh && shared.includes('"ph":"done"')) return;
+    this.fresh = false;
+    if (this.hunt && w.phase === 'done' && ++this.rest > REST) { this.next(); return; }
     w.phase = live === '1' ? 'live' : w.phase === 'done' ? 'done' : 'ready';
     const own = new Map<number, string>();
     for (const m of mine) {
@@ -179,6 +238,8 @@ export class ArenaRoom extends Room {
       if (e === 'done') w.phase = 'done';
       return e === 'ko' ? { e, by: v[0], to: v[1] } : e === 'take' ? { e, who: v } : { e, squad: v[0] };
     });
+    // Whoever hides well hardly moves
+    if (this.hunt && w.phase === 'done') for (const p of this.players) if (p.moves > 30) p.moves = Infinity;
     this.tell(ev as World['events'], this.world!);
     const text = shared.slice(0, -1);
     for (const p of this.players) {

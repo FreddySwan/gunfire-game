@@ -10,7 +10,7 @@ import type { House, Thing } from '../../src/client/town.ts';
 const N = 150, EDGE = 3;
 /** One half is planned, and the other one is the same, turned around the middle. */
 const turn = ([x, y, w, h]: Rect): Rect => [N - x - w, N - y - h, w, h], both = (list: Rect[]) => list.flatMap((q) => [q, turn(q)]), spot = ([x, y]: Cell): Cell => [N - 1 - x, N - 1 - y], twice = (list: Cell[]) => list.flatMap((q) => [q, spot(q)]);
-const rnd = (n: number) => { const s = Math.sin(n * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); };
+export const rnd = (n: number) => { const s = Math.sin(n * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); };
 
 type Ground = 'steppe' | 'desert' | 'snow';
 /** Half of an open map, in cells. */
@@ -94,10 +94,11 @@ const EARTH: Record<Ground, { bank: Look; scar: Look; tufts: number }> = {
 };
 
 // --- What grows and lies there ----------------------------------------------------------------------
-const LEAVES: Look = { s: 'foliage', size: 1.5 }, BARK: Look = { s: 'straw', size: 1.1, c: [0.5, 0.45, 0.42] }, STONE: Look = { s: 'rock_face', size: 2.6, c: [1.15, 1.12, 1.05] }, STRAW: Look = { s: 'straw', size: 1.25, c: [1.05, 1, 0.92] };
+export const LEAVES: Look = { s: 'foliage', size: 1.5 };
+const BARK: Look = { s: 'straw', size: 1.1, c: [0.5, 0.45, 0.42] }, STONE: Look = { s: 'rock_face', size: 2.6, c: [1.15, 1.12, 1.05] }, STRAW: Look = { s: 'straw', size: 1.25, c: [1.05, 1, 0.92] };
 const tone = (q: Look, r: number, g: number, b: number): Look => ({ ...q, c: [r, g, b] });
 /** Lays a picture on a shape from the side that each triangle faces. `round` smooths the light. */
-function put(to: Soup, g: THREE.BufferGeometry, look: Look, light: (y: number) => number = () => 1) {
+export function put(to: Soup, g: THREE.BufferGeometry, look: Look, light: (y: number) => number = () => 1) {
   const q = g.index ? g.toNonIndexed() : g; q.computeBoundingBox(); const p = q.getAttribute('position'), n = q.getAttribute('normal'), a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
   for (let i = 0; i < p.count; i += 3) {
     a.fromBufferAttribute(p, i); b.fromBufferAttribute(p, i + 1); c.fromBufferAttribute(p, i + 2); const f = b.clone().sub(a).cross(c.clone().sub(a)), [x, y, z] = [Math.abs(f.x), Math.abs(f.y), Math.abs(f.z)], uv: number[] = [];
@@ -106,7 +107,7 @@ function put(to: Soup, g: THREE.BufferGeometry, look: Look, light: (y: number) =
   }
 }
 /** A lump with bumps: a crown of leaves, or a stone when `edge` keeps it closer to a box. */
-function lump(rx: number, ry: number, rz: number, x: number, y: number, z: number, seed: number, around: number, high: number, rough: number, edge = 0) {
+export function lump(rx: number, ry: number, rz: number, x: number, y: number, z: number, seed: number, around: number, high: number, rough: number, edge = 0) {
   const g = new THREE.SphereGeometry(1, around, high), p = g.getAttribute('position');
   for (let i = 0; i < p.count; i++) {
     const v = new THREE.Vector3().fromBufferAttribute(p, i), k = 1 + rough * (Math.sin(v.x * 5 + seed) * Math.cos(v.y * 4.3 + seed * 2.1) + 0.6 * Math.sin(v.z * 7.1 + seed * 1.3 + v.y * 3)), m = Math.max(Math.abs(v.x), Math.abs(v.y), Math.abs(v.z)); v.multiplyScalar(k * (1 + edge * (1 / m - 1)));
@@ -118,7 +119,7 @@ function lump(rx: number, ry: number, rz: number, x: number, y: number, z: numbe
   return g;
 }
 /** Small twigs that stick out of a crown and break up its outline. */
-function twigs(to: Soup, many: number, rx: number, ry: number, rz: number, y: number, seed: number, look: Look) {
+export function twigs(to: Soup, many: number, rx: number, ry: number, rz: number, y: number, seed: number, look: Look) {
   for (let k = 0; k < many; k++) {
     const a = rnd(seed + k) * 6.283, h = rnd(seed + k + 0.3) * 1.8 - 0.8, w = Math.sqrt(Math.max(0, 1 - h * h)), n = new THREE.Vector3(Math.cos(a) * w, h, Math.sin(a) * w), at = new THREE.Vector3(n.x * rx, y + n.y * ry, n.z * rz), s = 0.32 + rnd(seed + k + 0.6) * 0.34, t = new THREE.Vector3(-n.z, 0.5 - rnd(k), n.x).normalize().multiplyScalar(s), u = n.clone().multiplyScalar(0.85).add(new THREE.Vector3(0, 0.55, 0)).multiplyScalar(s * 1.3), P = [at.clone().sub(t), at.clone().add(t), at.clone().add(u)], uv = [rnd(k), 0, rnd(k) + s * 2, 0, rnd(k) + s, s * 1.5];
     // Both sides of a leaf get the light of the crown

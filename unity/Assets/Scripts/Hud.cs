@@ -186,7 +186,7 @@ namespace Gunfire
             bool shown = !game.deploy.open && !game.Paused;
             if (panels.Visible != shown) { glass.Visible = panels.Visible = messages.Visible = top.Visible = shown; Again(); }
             if (!shown) return;
-            if (!hinted && game.controls.touch && Alive && game.fight.phase == Phase.Live && toastT <= 0)
+            if (!hinted && !game.Hunt && game.controls.touch && Alive && game.fight.phase == Phase.Live && toastT <= 0)
             {
                 // Told in the first matches only
                 hinted = true;
@@ -275,7 +275,7 @@ namespace Gunfire
             if (!watching)
             {
                 Life(on);
-                if (me.flies != null) Flight(on, me.flies); else if (me.car != null) Cabin(on, me.car); else Weapon(on);
+                if (me.flies != null) Flight(on, me.flies); else if (me.car != null) Cabin(on, me.car); else if (!game.fight.Hides(me)) Weapon(on);
                 if (c.touch) Buttons(on);
                 else if (me.car == null || me.car.own == me.id) Skill(on);
             }
@@ -335,7 +335,7 @@ namespace Gunfire
                 on.Line(Rubik, new(left + 8, mid), text, 12, c);
                 left += wide + 5;
             }
-            Tag(T(me.kind.name), Paper);
+            Tag(T(game.Hunt ? me.squad == 0 ? "Seeker" : "Hider" : me.kind.name), Paper);
             if (me.alive && me.burn > 0) Tag(T("On fire!"), Bad);
             if (me.alive && (me.safe > 0 || me.slow > 0)) Tag(T(me.safe > 0 ? "Protected" : "Soaked!"), Ice);
             if (me.armor <= 0) return;
@@ -360,7 +360,7 @@ namespace Gunfire
             bool touch = c.touch, blade = arm.w.kind == Way.Melee, few = !blade && arm.ammo <= arm.Mag * 0.25f;
             var name = arm.gold ? T("Golden {w}", ("w", T(arm.w.name))) : T(arm.w.name);
             float pad = touch ? middle ? 9 : 12 : 14, big = touch ? 27 : 34, small = touch ? 12 : 13, line = small * 1.4f, mag = touch ? 6 : 7;
-            float spare = blade ? 0 : Wide(Rubik, "/ " + arm.spare, 16) + 6, count = spare + (blade ? 30 : Wide(Russo, arm.ammo.ToString(), big));
+            float spare = blade || game.Hunt ? 0 : Wide(Rubik, "/ " + arm.spare, 16) + 6, count = spare + (blade ? 30 : Wide(Russo, arm.ammo.ToString(), big));
             float inner = Mathf.Max(touch ? 92 : 112, Mathf.Max(Wide(Rubik, name, small), count)), wide = touch ? inner + pad * 2 : 8 + 104 + 8 + inner + 14, high = touch ? 65.2f : 76.6f;
             float each = 70, tall = 38, room = 5, slots = me.packs.Count * (each + room) - room, between = 6;
             float x = !touch ? r - wide : middle ? r - 230 - wide : w / 2 - wide / 2, sx = r - slots, y = b - high, sy = y - between - tall;
@@ -373,7 +373,7 @@ namespace Gunfire
             if (blade) on.Sign("inf", new(right - 14, mid), 30, Paper);
             else
             {
-                on.Text(Rubik, new(right, foot), "/ " + arm.spare, 16, arm.spare <= 0 ? Low : Paper, Side.Right);
+                if (!game.Hunt) on.Text(Rubik, new(right, foot), "/ " + arm.spare, 16, arm.spare <= 0 ? Low : Paper, Side.Right);
                 on.Line(Russo, new(right - spare, mid), arm.ammo.ToString(), big, few ? Low : Paper, Side.Right);
             }
             var bar = new Rect(right - inner, y + high - (touch ? 5 : 7) - mag, inner, mag);
@@ -405,7 +405,7 @@ namespace Gunfire
             }
 
             // Grenades. Most classes that cost points carry none
-            if (!me.kind.Throws) return;
+            if (!me.kind.Throws || game.Hunt) return;
             each = 46;
             float total = me.nades.Length * (each + room) - room;
             x = r - total;
@@ -460,6 +460,10 @@ namespace Gunfire
             return (Mathf.Clamp01(busy ? me.act / Mathf.Max(0.1f, s.time) : 1 - me.cool / Mathf.Max(0.1f, s.cool)), busy, ready);
         }
 
+        string Trick => !game.Hunt ? game.me.kind.skill.id : game.me.squad == 0 ? "scan" : "cloak";
+        /// What the key of the skill does right now.
+        string Tricks => !game.Hunt ? T(game.me.kind.skill.name) : game.me.squad == 0 ? T("Bells") : game.under >= 0 ? $"{T("Turn into")}: {T(game.valley.decoys[game.valley.items[game.under].kind].name)}" : T("Another look");
+
         /// The skill of the class: the ring fills while it recovers.
         void Ring(Flat on, Vector2 at, float r, float icon, float fade)
         {
@@ -469,20 +473,20 @@ namespace Gunfire
             if (fullT > 0) { float q = 1 - fullT / 0.7f; on.Circle(at, r + 26 * q, default, Amber.With(0.7f * (1 - q) * fade), 4); }
             on.Arc(at, r + 0.5f, -Quarter, -Quarter + Tau, 48, Num.Hex(0xfff6de, 0.16f * fade), 3);
             on.Arc(at, r + 0.5f, -Quarter, -Quarter + Tau * k, Mathf.CeilToInt(48 * k) + 1, (busy ? Color.white : Amber).With(fade), 3);
-            on.Sign(me.kind.skill.id, at, icon, (busy ? Color.white : Amber).With((busy || ready ? 1 : 0.32f) * fade));
+            on.Sign(Trick, at, icon, (busy ? Color.white : Amber).With((busy || ready ? 1 : 0.32f) * fade));
             if (!busy && !ready) on.Line(Russo, at, Mathf.CeilToInt(me.cool).ToString(), 20, Paper.With(fade), Side.Middle);
         }
 
         /// The skill beside the grenades on a computer.
         void Skill(Flat on)
         {
-            float y = (!game.me.kind.Throws ? b - 126 - 2 : NadesAt - 2) - 5 - 23, size = tight ? 21 : 23;
+            float y = (!game.me.kind.Throws || game.Hunt ? b - 126 - 2 : NadesAt - 2) - 5 - 23, size = tight ? 21 : 23;
             var at = new Vector2(r - size, y);
             on.Circle(at, size, G1, default);
             Ring(on, at, size, 25, 1);
             on.Plate(new Rect(r + 5 - 17, y + size + 4 - 16, 17, 16), Amber, 3);
             on.Line(Rubik, new(r - 3.5f, y + size - 4), "F", 11, Ink, Side.Middle, false);
-            on.Line(Rubik, new(r - size * 2 - 8, y), T(game.me.kind.skill.name), 13, Paper, Side.Right);
+            on.Line(Rubik, new(r - size * 2 - 8, y), Tricks, 13, Paper, Side.Right);
         }
 
         void Buttons(Flat on)
@@ -494,6 +498,8 @@ namespace Gunfire
             if (!me.kind.Throws) c.hidden.Add(Key.Nade);
             if (me.packs.Count < 2) c.hidden.Add(Key.Swap);
             if (me.flies != null) foreach (var k in new[] { Key.Reload, Key.Zoom, Key.Nade, Key.Swap }) c.hidden.Add(k);
+            if (game.Hunt) { c.hidden.Add(Key.Nade); c.hidden.Add(Key.Swap); }
+            if (game.fight.Hides(me)) foreach (var k in new[] { Key.Fire, Key.Reload, Key.Zoom }) c.hidden.Add(k);
             int use = game.CanUse(out _);
             if (use == 0) c.hidden.Add(Key.Use);
             if (me.car is Car car)
@@ -619,10 +625,47 @@ namespace Gunfire
             on.Line(Russo, at, game.valley.points[k].name, letter, Paper.With(a), Side.Middle, shade);
         }
 
+        /// How many are still hidden and how many were found, with the clock between them.
+        void Chase(Flat on, Match m)
+        {
+            float side = Mathf.Clamp(w * 0.13f, 78, 150), clock = narrow ? 92 : 112;
+            int hidden = m.Hidden, all = m.fighters.FindAll(f => f.squad == 1 && !f.gone).Count;
+            for (int k = 0; k < 2; k++)
+            {
+                var at = new Rect(k == 0 ? w / 2 - clock / 2 - 4 - side : w / 2 + clock / 2 + 4, U, side, 44);
+                on.Plate(at, G1, 4);
+                on.Line(Russo, new(at.center.x, U + 16), (k == 0 ? hidden : all - hidden).ToString(), 22, k == 1 - game.me.squad ? Paper : Amber, Side.Middle);
+                on.Line(Rubik, new(at.center.x, U + 34), T(k == 0 ? "Hidden" : "Found"), 12, Paper.With(0.85f), Side.Middle);
+            }
+            bool wait = m.phase == Phase.Ready || m.Hiding;
+            int left = Mathf.Max(0, Mathf.CeilToInt(wait ? game.Opens : m.left));
+            on.Plate(new Rect(w / 2 - clock / 2, U, clock, 48), G1, 4);
+            on.Line(Russo, new(w / 2, U + 17), $"{left / 60}:{left % 60:00}", 22, !wait && left <= 30 ? Num.Hex(0xff9a80) : Paper, Side.Middle);
+            on.Line(Rubik, new(w / 2, U + 36), T(wait ? "Hiding" : "Seeking"), 12, wait ? Ice : Amber, Side.Middle);
+            game.controls.chips.RemoveAll(q => q.what == Chip.Board);
+            game.controls.chips.Add((new Rect(w / 2 - clock / 2 - side, 0, clock + side * 2, U + 48), Chip.Board, 0));
+        }
+
+        /// Nothing but darkness and a clock, as long as the seeker keeps the eyes closed.
+        void Blindfold(Flat on)
+        {
+            on.Box(0, 0, w, h, Num.Hex(0x0d1420));
+            for (int k = 0; k < 40; k++)
+            {
+                // Snow falls in front of closed eyes
+                float x = Mathf.Repeat(k * 0.377f + Mathf.Sin(now * 0.4f + k) * 0.02f, 1) * w, y = Mathf.Repeat(k * 0.613f + now * (0.03f + k % 5 * 0.012f), 1) * h;
+                on.Circle(new(x, y), 1.5f + k % 4, Color.white.With(0.1f + k % 3 * 0.08f), default);
+            }
+            on.Line(Rubik, new(w / 2, h / 2 - 66), T("The others are hiding"), 20, Paper, Side.Middle);
+            on.Line(Russo, new(w / 2, h / 2 - 8), Mathf.Max(0, Mathf.CeilToInt(game.Opens)).ToString(), 78, Amber, Side.Middle);
+            on.Line(Rubik, new(w / 2, h / 2 + 58), T("Shoot at things that look wrong. The bells tell where to look"), tight || narrow ? 13 : 16, Paper.With(0.85f), Side.Middle);
+        }
+
         /// Score, clock and points at the top.
         void Score(Flat on)
         {
             var m = game.fight;
+            if (m.hunt) { Chase(on, m); return; }
             int own = game.me.squad, count = m.flags.Count;
             float ring = narrow ? 20 : 23, room = narrow ? 3 : 4, pad = narrow ? 6 : 9, side = Mathf.Clamp(w * 0.15f, 78, 190), rings = count * (ring + room) - room, time = narrow ? 18 : 21,
                 clock = Mathf.Max(narrow ? 74 : 92, rings + pad * 2), x = w / 2 - side - 4 - clock / 2, inner = narrow ? 7 : 10, head = narrow ? 4 : 5;
@@ -669,7 +712,7 @@ namespace Gunfire
             for (int n = 0; n < v.ammoSpots.Length; n++) if (m.boxes[n] <= 0) Square(On(v.ammoSpots[n].x, v.ammoSpots[n].y), 4, 3, Num.Hex(0x2f8a3a));
             foreach (var c in m.crates) Square(On(c.x, c.z), 4, 4, Num.Hex(0x59633f));
             // The points: how far each one reaches, in the colour of whoever holds it
-            for (int n = 0; n < m.flags.Count; n++)
+            for (int n = 0; n < m.flags.Count && !m.hunt; n++)
             {
                 var p = On(v.points[n].x, v.points[n].z);
                 var c = Mapped[m.flags[n].owner + 1];
@@ -715,7 +758,7 @@ namespace Gunfire
                 bool own = q.by == null || q.by == q.to;
                 var how = own ? "" : Cause(q.w);
                 float slip = Mathf.Clamp01((now - q.at) / 0.2f), a = slip, to = r + 30 * (1 - slip), mid = y + 13, x = to - 8;
-                string caught = own ? T("caught an explosion") : "", lucky = q.lucky ? T("critical") : "";
+                string caught = own ? T(game.Hunt ? "shot at real things" : "caught an explosion") : "", lucky = q.lucky ? T("critical") : "";
                 float Who(Fighter f) => 25 + Wide(Rubik, f.name, 13);
                 float wide = 16 + Who(q.to) + (own ? 7 + Wide(Rubik, caught, 13) : 7 + Who(q.by)) + (how != "" ? 49 : 0) + (q.head ? 22 : 0) + (lucky != "" ? 7 + Wide(Rubik, lucky, 13) : 0);
                 var box = new Rect(to - wide, y, wide, 26);
@@ -743,6 +786,11 @@ namespace Gunfire
         {
             var m = game.fight;
             var me = game.me;
+            if (m.hunt)
+            {
+                if (me.alive && m.phase == Phase.Live && m.Hides(me) && !game.controls[Key.Board]) on.Line(Rubik, new(w / 2, h * 0.5f + 46), (game.controls.touch ? "" : "F: ") + Tricks, 15, game.under >= 0 ? Amber : Paper, Side.Middle);
+                return;
+            }
             if (m.phase != Phase.Live || !me.alive) return;
             int k = game.valley.PointAt(me.x, me.z), foes = 0;
             string text;
@@ -892,7 +940,7 @@ namespace Gunfire
             {
                 float left = x + pad + side * (column + 16), top = y;
                 on.Plate(new Rect(left, top, column, cap), Heads[side], 3);
-                on.Line(Russo, new(left + 6, top + cap / 2), T(side == 0 ? "Raiders" : "Wardens"), 20, Paper, Side.Left, false);
+                on.Line(Russo, new(left + 6, top + cap / 2), T(game.Hunt ? side == 0 ? "Seeker" : "Hiders" : side == 0 ? "Raiders" : "Wardens"), 20, Paper, Side.Left, false);
                 on.Line(Russo, new(left + column - 6, top + cap / 2), game.fight.score[side].ToString(), 20, Paper, Side.Right, false);
                 top += cap;
                 on.Line(Rubik, new(left + 6, top + head / 2), T("Player"), low ? 10.5f : 13, Paper, Side.Left, false);
@@ -997,6 +1045,7 @@ namespace Gunfire
         {
             var mid = new Vector2(w / 2, h / 2);
             var me = game.me;
+            if (game.Blind) { Blindfold(on); return; }
             var cam = game.camera;
             view = cam.projectionMatrix * cam.worldToCameraMatrix;
             if (game.Flown is Drone drone) Snow(on, drone);
@@ -1108,7 +1157,7 @@ namespace Gunfire
                         if (at.x > w * 0.65f && at.y < h * 0.62f + 40) right = Mathf.Min(w * 0.35f, Mathf.Max(right, w - at.x + r + 22));
                     }
                 // On a phone they would cover too much. The small map and the score show the points there
-                if (!touch && game.scope < 0.5f) for (int k = 0; k < m.flags.Count; k++)
+                if (!touch && !m.hunt && game.scope < 0.5f) for (int k = 0; k < m.flags.Count; k++)
                 {
                     var p = game.valley.points[k];
                     float far = Num.Long(p.x - game.Spot.x, p.z - game.Spot.z);

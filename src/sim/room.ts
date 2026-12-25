@@ -123,12 +123,16 @@ export class Room {
   /** Called when nobody will play here any more. */
   close() {}
 
+  /** On which side somebody gets a seat. */
+  protected side(p: Player): 0 | 1 { return p.squad; }
+
   /** Puts a player in a bot's seat, on their squad when there is room. */
   private sit(p: Player) {
     const w = this.world!;
     const open = (f: Fighter, s: number) => f.squad === s && !f.human && !this.players.some((o) => o !== p && o.seat === f.id);
     const free = (s: number) => w.fighters.find((f) => open(f, s) && this.vacant(f)) ?? w.fighters.find((f) => open(f, s));
     if (p.seat < 0) {
+      p.squad = this.side(p);
       const f = free(p.squad) ?? free(1 - p.squad);
       if (!f) return;
       p.seat = f.id; p.squad = f.squad;
@@ -147,7 +151,7 @@ export class Room {
   }
 
   /** What else the lobby tells. */
-  protected get more(): { arena?: number; bots?: number } { return {}; }
+  protected get more(): { arena?: number; bots?: number; hunt?: boolean; round?: number } { return {}; }
   protected lobby() {
     for (const p of this.players) p.send?.({
       ...this.more, t: 'lobby', code: this.code, you: p.id, host: this.host, level: this.level, map: this.map, playing: !!this.world,

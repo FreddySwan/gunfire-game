@@ -78,7 +78,10 @@ namespace Gunfire
 
         string Picked() { int n = Pack.I(net.room["map"]); return n < 0 ? null : app.maps[n].id; }
 
-        Main.Place Map() => app.maps.Find(m => m.id == Prefs.map) ?? app.maps[0];
+        Main.Place Map() => Prefs.mode == 1 && page == null && app.maps.Find(m => m.id == Feast) is Main.Place yule ? yule : app.maps.Find(m => m.id == Prefs.map) ?? app.maps[0];
+
+        /// The map with things to turn into.
+        const string Feast = "yule";
 
         // --- The first page ---
 
@@ -98,15 +101,21 @@ namespace Gunfire
             if (ui.Edit("name", new Rect(edge, y, wide, 48), ref Prefs.name, T("Your name"), 14)) Prefs.Save();
             if (Prefs.name.Length > 14) Prefs.name = Prefs.name[..14];
             y += 58;
-            if (ui.Button(new Rect(edge, y, wide, 68), T("Play against bots"), true, true, 26)) { Prefs.Save(); app.Fight(Prefs.map); return; }
+            if (ui.Button(new Rect(edge, y, wide, 68), T("Play against bots"), true, true, 26)) { Prefs.Save(); app.Fight(map.id); return; }
             y += 78;
             if (net.there) { if (ui.Button(new Rect(edge, y, wide, 54), T("With friends"))) { why = ""; Go(Online); } y += 64; }
             bool Half(int k, string title, string value) => ui.Field(new Rect(edge + k * (wide + 10) / 2, y, (wide - 10) / 2, 62), T(title), value);
-            if (Half(0, "Map", T(map.name))) Go(() => Maps(Prefs.map, n => { Prefs.map = app.maps[n].id; Prefs.Save(); Go(null); }, () => Go(null)));
-            if (Half(1, "Class", T(app.rules.classes[app.rules.Fit(Prefs.kind)].name))) Go(Classes);
+            if (ui.Field(new Rect(edge, y, wide, 62), T("Mode"), T(Prefs.mode == 0 ? "Battle for points" : "Hide and seek"))) { Prefs.mode = 1 - Prefs.mode; Prefs.Save(); return; }
             y += 72;
+            if (Prefs.mode == 0)
+            {
+                if (Half(0, "Map", T(map.name))) Go(() => Maps(Prefs.map, n => { Prefs.map = app.maps[n].id; Prefs.Save(); Go(null); }, () => Go(null)));
+                if (Half(1, "Class", T(app.rules.classes[app.rules.Fit(Prefs.kind)].name))) Go(Classes);
+                y += 72;
+            }
+            else y += ui.Note(edge, y, wide, T("One player seeks. The others turn into things on the map and hide."), 16) + 10;
             if (Half(0, "Bots", T(Levels[Prefs.level]))) { Prefs.level = (Prefs.level + 1) % 3; Prefs.Save(); }
-            if (Half(1, "Side", T(Prefs.side == 0 ? "Raiders" : "Wardens"))) { Prefs.side = 1 - Prefs.side; Prefs.Save(); }
+            if (Half(1, Prefs.mode == 1 ? "Your role" : "Side", T(Prefs.mode == 1 ? Prefs.side == 0 ? "Seeker" : "Hider" : Prefs.side == 0 ? "Raiders" : "Wardens"))) { Prefs.side = 1 - Prefs.side; Prefs.Save(); }
             y += 72;
             if (ui.Button(new Rect(edge, y, wide, 52), T("Classes and vehicles"), icon: "guide")) { about = app.rules.Fit(Prefs.kind); held = 0; ui.ToTop("guide list"); ui.ToTop("guide text"); Go(Guide); }
             y += 62;
@@ -282,7 +291,14 @@ namespace Gunfire
             Sheet($"{T("Room code")}: {key}", Leave, (x, y, wide) =>
             {
                 float half = (wide - 12) / 2;
-                if (ui.Field(new Rect(x, y, half, 62), T("Map"), map < 0 ? T("Random") : T(app.maps[map].name), host)) Go(() => Maps(map < 0 ? "" : app.maps[map].id, n => { net.Say("map", ("map", n)); Go(Online); }, () => Go(Online), !net.Full));
+                bool hunt = r.TryGetValue("hunt", out var seek) && seek is true;
+                if (seek != null)
+                {
+                    if (ui.Field(new Rect(x, y, wide, 62), T("Mode"), T(hunt ? "Hide and seek" : "Battle for points"), host)) net.Say("mode", ("hunt", !hunt));
+                    y += 74;
+                }
+                if (hunt) ui.Field(new Rect(x, y, half, 62), T("Map"), T(app.maps.Find(m => m.id == Feast)?.name ?? ""), false);
+                else if (ui.Field(new Rect(x, y, half, 62), T("Map"), map < 0 ? T("Random") : T(app.maps[map].name), host)) Go(() => Maps(map < 0 ? "" : app.maps[map].id, n => { net.Say("map", ("map", n)); Go(Online); }, () => Go(Online), !net.Full));
                 if (ui.Field(new Rect(x + half + 12, y, half, 62), T("Bot difficulty"), T(Levels[Mathf.Clamp(level, 0, 2)]), host)) net.Say("bots", ("level", (level + 1) % 3));
                 y += 74;
                 var all = Pack.L(r["players"]).ConvertAll(Pack.D);
@@ -299,7 +315,15 @@ namespace Gunfire
                     if (ui.Button(new Rect(x + wide - 65, y + 5, 60, 46), "+", enabled: host && bots < places, size: 28)) Many(bots + 1);
                     y += 68;
                 }
-                for (int side = 0; side < 2; side++)
+                if (hunt)
+                {
+                    float room = 52 + (all.Count + 1) / 2 * 27;
+                    ui.on.Plate(new Rect(x, y, wide, room), Ink, 8);
+                    ui.on.Tight(Russo, new(x + 14, y + 32), T("Players"), 22, half, Amber);
+                    for (int k = 0; k < all.Count; k++) ui.on.Tight(Rubik, new(x + 14 + k % 2 * half, y + 62 + k / 2 * 27), (string)all[k]["name"] + (Equals(all[k]["id"], r["host"]) ? $" ({T("host")})" : ""), 20, half - 28, Equals(all[k]["id"], r["you"]) ? Amber : all[k]["on"] is true ? Paper : Paper.With(0.4f));
+                    y += room + 12;
+                }
+                for (int side = 0; side < 2 && !hunt; side++)
                 {
                     var team = all.FindAll(p => Pack.I(p["squad"]) == side);
                     bool mine = team.Exists(p => Equals(p["id"], r["you"]));
@@ -314,10 +338,10 @@ namespace Gunfire
                         at += 25;
                     }
                 }
-                y += 274;
+                if (!hunt) y += 274;
                 if (ui.Button(new Rect(x, y, wide, 66), T(host ? "Start game" : "Waiting for the host"), true, host)) net.Say("start");
                 y += 76;
-                return y + ui.Note(x, y, wide, T(bots >= 0 ? "The bots are shared out so that the teams are even, with up to eight on each side." : "Bots fill the empty spots, eight on each side."), 16);
+                return y + ui.Note(x, y, wide, T(hunt ? "One player seeks, another one every round. The others turn into things and hide. The next round starts by itself." : bots >= 0 ? "The bots are shared out so that the teams are even, with up to eight on each side." : "Bots fill the empty spots, eight on each side."), 16);
             }, at => { if (ui.Button(at, T("Copy the code"), size: 18)) Typing.Copy(key); });
         }
     }

@@ -174,6 +174,15 @@ namespace Gunfire
             ["Rises above the cover, hangs in the air and fires rockets from there"] = "Злітає над укриттями, зависає й стріляє звідти ракетами",
             ["Battery"] = "Батарея", ["Bombs"] = "Бомби", ["Signal"] = "Сигнал", ["The signal is getting weak"] = "Сигнал слабшає", ["On fire!"] = "Горить!",
             ["Drone shot down"] = "Дрон збито", ["Your drone was shot down"] = "Твій дрон збито", ["The drone is back"] = "Дрон повернувся", ["Skill"] = "Навичка",
+            ["Mode"] = "Режим", ["Battle for points"] = "Бій за точки", ["Hide and seek"] = "Хованки", ["Your role"] = "Твоя роль", ["Seeker"] = "Шукач", ["Hider"] = "Ховаєшся", ["Hiders"] = "Ховаються",
+            ["New Year Square"] = "Новорічна площа", ["One player seeks. The others turn into things on the map and hide."] = "Один гравець шукає. Інші перетворюються на предмети на мапі й ховаються.",
+            ["One player seeks, another one every round. The others turn into things and hide. The next round starts by itself."] = "Один гравець шукає, щораунду інший. Решта перетворюються на предмети й ховаються. Наступний раунд починається сам.",
+            ["Players"] = "Гравці", ["You are the seeker"] = "Ти шукаєш", ["You are hiding"] = "Ти ховаєшся", ["Close your eyes. The others are hiding"] = "Заплющ очі. Інші ховаються", ["Turn into a thing and stand still"] = "Перетворись на предмет і не рухайся",
+            ["Go and find them!"] = "Шукай!", ["The seeker is coming!"] = "Шукач іде!", ["Some things here are not what they seem"] = "Деякі предмети тут несправжні", ["Stand still"] = "Не рухайся", ["The seeker rings the bells!"] = "Шукач дзвонить у дзвіночки!",
+            ["Out of strength"] = "Забракло сил", ["You were found"] = "Тебе знайшли", ["Every miss costs health"] = "Кожен промах забирає здоровʼя", ["Found!"] = "Знайдено!", ["{n} was found"] = "Знайдено: {n}", ["Everybody was found"] = "Усіх знайдено", ["The hiders win!"] = "Ті, хто ховався, перемогли!", ["The seeker wins!"] = "Шукач переміг!", ["Nobody found you"] = "Тебе ніхто не знайшов", ["Found: {n}"] = "Знайдено: {n}",
+            ["Hiding"] = "Ховаються", ["Seeking"] = "Пошук", ["Hidden"] = "Сховано", ["Found"] = "Знайдено", ["Turn into"] = "Стати", ["Another look"] = "Інший вигляд", ["Bells"] = "Дзвіночки", ["The others are hiding"] = "Інші ховаються", ["Get ready"] = "Приготуйся", ["shot at real things"] = "стріляв по справжніх предметах",
+            ["Back to the room"] = "До кімнати", ["Next round soon"] = "Скоро наступний раунд", ["Shoot at things that look wrong. The bells tell where to look"] = "Стріляй по підозрілих предметах. Дзвіночки підкажуть, де шукати",
+            ["Red gift"] = "Червоний подарунок", ["Tall gift"] = "Високий подарунок", ["Snowman"] = "Сніговик", ["Candy cane"] = "Карамельна тростина", ["Little fir"] = "Ялинка", ["Barrel"] = "Бочка", ["Lantern"] = "Ліхтар", ["Sack of presents"] = "Мішок подарунків", ["Firewood"] = "Дрова", ["Nutcracker"] = "Лускунчик",
             ["Knocked out {a}, was out {b} times"] = "Нокаутів: {a}, програно сутичок: {b}",
         };
 
@@ -198,6 +207,8 @@ namespace Gunfire
         public static string name = "", map = "valley", lang = "uk", token = "", key = "";
         /// 0 easy, 1 normal, 2 hard; and 0 for the Raiders, 1 for the Wardens.
         public static int level = 1, side, kind, arm;
+        /// 0 a battle for points, 1 hide and seek. There 0 is the side of the seeker.
+        public static int mode;
         /// The second skill of a class that has two of them.
         public static bool pick;
         /// Step of the sharpness, or -1 for a picture that adapts by itself.
@@ -220,6 +231,7 @@ namespace Gunfire
             key = S("key", key);
             level = I("level", level);
             side = I("side", side);
+            mode = I("mode", mode);
             kind = I("kind", kind);
             arm = I("arm", arm);
             pick = I("pick", 0) != 0;
@@ -239,7 +251,7 @@ namespace Gunfire
         public static void Save()
         {
             foreach (var (k, v) in new[] { ("name", name), ("map", map), ("lang", lang), ("token", token), ("key", key) }) PlayerPrefs.SetString(k, v);
-            foreach (var (k, v) in new[] { ("level", level), ("side", side), ("kind", kind), ("arm", arm), ("pick", pick ? 1 : 0), ("sharp", sharp), ("auto", auto ? 1 : 0), ("help", help ? 1 : 0), ("layout", layout), ("first", first ? 1 : 0), ("sights", sights ? 1 : 0), ("rate", rate ? 1 : 0) }) PlayerPrefs.SetInt(k, v);
+            foreach (var (k, v) in new[] { ("level", level), ("side", side), ("mode", mode), ("kind", kind), ("arm", arm), ("pick", pick ? 1 : 0), ("sharp", sharp), ("auto", auto ? 1 : 0), ("help", help ? 1 : 0), ("layout", layout), ("first", first ? 1 : 0), ("sights", sights ? 1 : 0), ("rate", rate ? 1 : 0) }) PlayerPrefs.SetInt(k, v);
             foreach (var (k, v) in new[] { ("sens", sens), ("scoped", scoped), ("music", music), ("effects", effects) }) PlayerPrefs.SetFloat(k, v);
             PlayerPrefs.Save();
         }

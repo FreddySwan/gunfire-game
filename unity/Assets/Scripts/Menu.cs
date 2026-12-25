@@ -97,7 +97,7 @@ namespace Gunfire
             }
             if (Next(net != null ? "Leave game" : "Main menu", false)) { game.Quit(); return; }
             if (net == null) { if (Next("New match", over)) { game.Restart(); return; } }
-            else if (over && Next(net.Hosting ? "Play again" : "Waiting for the host", true, net.Hosting)) net.Say("again");
+            else if (over && Next(net.Hosting ? game.Hunt ? "Back to the room" : "Play again" : game.Hunt ? "Next round soon" : "Waiting for the host", true, net.Hosting)) net.Say("again");
             if (!over && Next("Resume", true)) { game.Pause(false); return; }
             y += 72;
             if (over)

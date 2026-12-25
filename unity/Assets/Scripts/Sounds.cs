@@ -7,7 +7,7 @@ namespace Gunfire
     public class Sounds
     {
         /// Sounds that are heard from further away than nine metres.
-        static readonly Dictionary<string, float> Carry = new() { ["boom"] = 26, ["finale"] = 60, ["glitter"] = 20, ["scrap"] = 16, ["smash"] = 13, ["sentry"] = 13 };
+        static readonly Dictionary<string, float> Carry = new() { ["boom"] = 26, ["finale"] = 60, ["glitter"] = 20, ["scrap"] = 16, ["smash"] = 13, ["sentry"] = 13, ["jingle"] = 24 };
         /// How each weapon sounds from far away: 0 pistols and submachine guns, 1 rifles, 2 heavy rifles, 3 shotguns, -1 for quiet ones.
         static readonly int[] Far = { 0, 0, 1, 3, 2, 3, -1, 0, 2, 1, -1, -1, 2, 3, 0, -1, 1, 0, 3, -1, 1, -1, 3, 2, 3, -1, -1 };
         /// Which set of loading sounds a weapon has. None for the shovel.
@@ -259,6 +259,11 @@ namespace Gunfire
         /// How long the short piece keeps the rest down.
         float duck = 1, rest;
 
+        /// The New Year map has a piece of its own that goes on through the whole match.
+        public bool yule;
+        AudioSource feast;
+        float bright;
+
         public Music()
         {
             var root = new GameObject("Music");
@@ -273,6 +278,7 @@ namespace Gunfire
             }
             for (int k = 0; k < 4; k++) (tracks[k] = New(true)).clip = Resources.Load<AudioClip>("Baked/music_" + Layers[k]);
             brief = New(false);
+            feast = New(true);
         }
 
         public void Turn(Mood to)
@@ -306,10 +312,20 @@ namespace Gunfire
             for (int k = 0; k < 4; k++)
             {
                 float to = Mix[(int)mood][k];
+                if (yule && k > 0) to = 0;
                 loud[k] += (to - loud[k]) * Num.Ease(2, dt);
                 if (loud[k] < 0.004f && to == 0 && (k == 0 || mood <= Mood.Menu)) { if (tracks[k].isPlaying) tracks[k].Stop(); continue; }
                 tracks[k].volume = Mathf.Min(1, loud[k] * duck * Prefs.music * All);
             }
+            bool on = yule && mood > Mood.Menu;
+            if (on && !feast.isPlaying)
+            {
+                feast.clip ??= Resources.Load<AudioClip>("Baked/music_yule");
+                feast.Play();
+            }
+            bright += ((on ? mood == Mood.Hot ? 0.44f : 0.34f : 0) - bright) * Num.Ease(2, dt);
+            feast.volume = Mathf.Min(1, bright * duck * Prefs.music * All);
+            if (!on && bright < 0.004f && feast.isPlaying) feast.Stop();
         }
     }
 }

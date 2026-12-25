@@ -31,7 +31,7 @@ namespace Gunfire
         {
             var m = game.fight;
             var me = game.me;
-            bool ready = m.phase == Phase.Ready, on = me.human && (ready || (m.phase == Phase.Live && !me.alive && me.down > LookBack));
+            bool ready = m.phase == Phase.Ready, on = me.human && !m.hunt && (ready || (m.phase == Phase.Live && !me.alive && me.down > LookBack));
             if (on != open)
             {
                 open = on;

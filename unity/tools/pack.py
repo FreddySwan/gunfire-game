@@ -136,3 +136,5 @@ def rest():
 
 shutil.copyfile(ROOT / 'unity/tools/people/people.jpg', OUT / 'people.jpg')
 surfaces(), sounds(), music(), icons(), rest()
+# The New Year map has music of its own
+subprocess.run(['python3', ROOT / 'unity/tools/yule.py'], check=True)

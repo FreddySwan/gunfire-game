@@ -32,6 +32,13 @@ namespace Gunfire
             public float x, z, foot, top, tough, whole, left;
         }
 
+        /// A thing that somebody can turn into: how wide and high it is.
+        public class Decoy { public string name; public float r, h; }
+        /// One such thing that really stands on the map.
+        public struct Item { public int kind; public Vector3 at; public float turn; }
+        public readonly Decoy[] decoys = new Decoy[0];
+        public readonly Item[] items = new Item[0];
+
         public readonly string id, name;
         public readonly int w, h;
         /// Snow lies on it.
@@ -99,6 +106,8 @@ namespace Gunfire
             crateSpots = Places("crateSpots");
             racks = d.ContainsKey("racks") ? Places("racks") : new Vector2[0];
             cars = d.TryGetValue("cars", out var bays) ? Pack.L(bays).ConvertAll(o => { var q = Pack.L(o).ConvertAll(Pack.F); return new Bay { kind = (int)q[0], side = (int)q[4], home = new Vector3(q[1], q[2], q[3]) }; }).ToArray() : new Bay[0];
+            if (d.TryGetValue("decoys", out var kindsOf)) decoys = Pack.L(kindsOf).ConvertAll(o => { var q = Pack.L(o); return new Decoy { name = (string)q[0], r = Pack.F(q[1]), h = Pack.F(q[2]) }; }).ToArray();
+            if (d.TryGetValue("items", out var lie)) items = Pack.L(lie).ConvertAll(o => { var q = Pack.L(o).ConvertAll(Pack.F); return new Item { kind = (int)q[0], at = new Vector3(q[1], q[2], q[3]), turn = q[4] }; }).ToArray();
             foreach (var o in Pack.L(d["points"]))
             {
                 var q = Pack.D(o);
@@ -116,6 +125,37 @@ namespace Gunfire
                 }
                 points.Add(s);
             }
+        }
+
+        /// Where a ray enters something round that stands upright.
+        public static bool Drum(Vector3 at, float r, float high, Vector3 o, Vector3 d, out float t)
+        {
+            t = 0;
+            float lx = at.x - o.x, lz = at.z - o.z, a = d.x * d.x + d.z * d.z, b = lx * d.x + lz * d.z, q = b * b - a * (lx * lx + lz * lz - r * r);
+            if (a > 1e-6f)
+            {
+                if (q <= 0) return false;
+                t = (b - Mathf.Sqrt(q)) / a;
+                float y = o.y + d.y * t;
+                if (t > 0 && y >= at.y && y <= at.y + high) return true;
+            }
+            if (d.y > -1e-4f || o.y < at.y + high) return false;
+            t = (at.y + high - o.y) / d.y;
+            return Num.Long(o.x + d.x * t - at.x, o.z + d.z * t - at.z) < r;
+        }
+
+        /// The first thing on a line that one can turn into, or -1. `hitT` is how far away it is.
+        public int ItemOn(Vector3 o, Vector3 d, float far)
+        {
+            int best = -1;
+            float low = Raycast(o, d, far) ? Mathf.Min(far, hitT + 1.2f) : far;
+            for (int n = 0; n < items.Length; n++)
+            {
+                var q = decoys[items[n].kind];
+                if (Drum(items[n].at, q.r + 0.12f, q.h + 0.1f, o, d, out float t) && t < low) { low = t; best = n; }
+            }
+            hitT = low;
+            return best;
         }
 
         /// Takes a prop away, or puts it back.
