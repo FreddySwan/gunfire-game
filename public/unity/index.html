@@ -7,7 +7,7 @@
 <link rel="manifest" href="app.webmanifest">
 <meta name="theme-color" content="#14170f">
 <title>Gunfire</title>
-<meta name="claude:search" content="The team shooter Gunfire made with the Unity engine: eight maps, one of them open with vehicles, ten classes, skills, grenades, matches against bots and online with friends, with touch buttons or a keyboard and mouse.">
+<meta name="claude:search" content="The team shooter Gunfire made with the Unity engine: ten maps, three of them open with vehicles, thirteen classes, skills, grenades, matches against bots and online with friends, with touch buttons or a keyboard and mouse.">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -105,7 +105,7 @@ button:focus-visible { outline: 3px solid #ece6d3; }
 		};
 		return createUnityInstance($('unity-canvas'), {
 			dataUrl: data, frameworkUrl: 'Build/web.framework.js', codeUrl: code,
-			streamingAssetsUrl: 'StreamingAssets', companyName: 'Gunfire', productName: 'Gunfire', productVersion: '0.10.0',
+			streamingAssetsUrl: 'StreamingAssets', companyName: 'Gunfire', productName: 'Gunfire', productVersion: '0.11.0',
 			matchWebGLToCanvasSize: true, autoSyncPersistentDataPath: true, devicePixelRatio: window.devicePixelRatio,
 		}).then((u) => { window.unity = u;
 			// Tab shows the score. The browser would take it as a wish to leave the page
