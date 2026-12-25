@@ -116,7 +116,10 @@ namespace Gunfire
             cover.Visible = true;
             cover.Up();
             Flat.Fit();
-            cover.Box(0, 0, Flat.Size.x, Flat.Size.y, new Color(0.078f, 0.094f, 0.066f));
+            // Pictures lie below shapes, so the ground is one as well
+            cover.Picture(Texture2D.whiteTexture, new Rect(0, 0, Flat.Size.x, Flat.Size.y), new Rect(0, 0, 1, 1), new Color(0.078f, 0.094f, 0.066f));
+            float wide = Mathf.Min(520, Flat.Size.x * 0.7f), high = wide / Flat.LogoForm;
+            cover.Logo(new Rect((Flat.Size.x - wide) / 2, Flat.Size.y / 2 - high - 50, wide, high));
             var rows = text.Split('\n');
             for (int k = 0; k < rows.Length; k++) cover.Text(Flat.Rubik, new Vector2(Flat.Size.x / 2, Flat.Size.y / 2 - 8 + k * 42), rows[k], 28, Ui.Paper, Flat.Side.Middle);
             cover.Show();

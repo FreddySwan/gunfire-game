@@ -47,5 +47,10 @@ const browser = await chromium.launch(), page = await browser.newPage({ viewport
 await page.setContent(`<body style="margin:0;background:transparent"><svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" style="display:block">${svg}</svg>`);
 writeFileSync(new URL('icons.png', to), await page.screenshot({ omitBackground: true }));
 writeFileSync(new URL('iconnames.json', to), JSON.stringify(names));
+// The logo of the page before the game, for the start screen
+const high = 288, logo = readFileSync(new URL('../Assets/WebGLTemplates/Gunfire/logo.svg', import.meta.url), 'utf8');
+await page.setViewportSize({ width: 1290, height: high });
+await page.setContent(`<body style="margin:0;background:transparent"><style>svg { display: block; width: 1290px; height: ${high}px }</style>${logo}`);
+writeFileSync(new URL('logo.png', to), await page.screenshot({ omitBackground: true }));
 await browser.close();
 console.log(`${names.length} icons, ${w}x${h}`);

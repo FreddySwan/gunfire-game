@@ -63,7 +63,7 @@ namespace Gunfire
 
             PlayerSettings.companyName = "Gunfire";
             PlayerSettings.productName = "Gunfire";
-            PlayerSettings.bundleVersion = "0.9.0";
+            PlayerSettings.bundleVersion = "0.9.1";
             PlayerSettings.colorSpace = ColorSpace.Gamma;
             PlayerSettings.enableFrameTimingStats = true;
             PlayerSettings.stripEngineCode = true;
@@ -84,7 +84,7 @@ namespace Gunfire
             PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Android, "game.gunfire.unity");
             PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
             PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel25;
-            PlayerSettings.Android.bundleVersionCode = 10;
+            PlayerSettings.Android.bundleVersionCode = 11;
             PlayerSettings.Android.renderOutsideSafeArea = true;
             // The same graphics interface as in the Godot trial, so that only the engines differ
             PlayerSettings.SetUseDefaultGraphicsAPIs(BuildTarget.Android, false);
@@ -182,7 +182,16 @@ namespace Gunfire
         {
             Stack("surfaces.png", 8, 8, 1);
             Stack("people.jpg", 4, 3, 2);
-            TextureImporter a;
+            TextureImporter a = (TextureImporter)AssetImporter.GetAtPath("Assets/Resources/Baked/logo.png");
+            if (a.npotScale != TextureImporterNPOTScale.None)
+            {
+                a.npotScale = TextureImporterNPOTScale.None;
+                a.alphaIsTransparency = true;
+                a.mipmapEnabled = true;
+                a.wrapMode = TextureWrapMode.Clamp;
+                a.textureCompression = TextureImporterCompression.Uncompressed;
+                a.SaveAndReimport();
+            }
             // The game copies these into one picture with everything flat
             a = (TextureImporter)AssetImporter.GetAtPath("Assets/Resources/Baked/icons.png");
             if (a.isReadable) return;

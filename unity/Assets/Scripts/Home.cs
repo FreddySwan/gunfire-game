@@ -94,7 +94,7 @@ namespace Gunfire
 
             float y = ui.Scroll("front", new Rect(edge, 0, wide, Size.y)) + 18;
             Logo(new(edge, y), wide);
-            y += 84;
+            y += Mathf.Min(wide, 390) / Flat.LogoForm + 34;
             if (ui.Edit("name", new Rect(edge, y, wide, 48), ref Prefs.name, T("Your name"), 14)) Prefs.Save();
             if (Prefs.name.Length > 14) Prefs.name = Prefs.name[..14];
             y += 58;
@@ -114,19 +114,12 @@ namespace Gunfire
             Corner(edge);
         }
 
-        /// The name of the game, with a sight in place of the letter in the middle.
+        /// The logo, and what the game is about.
         void Logo(Vector2 at, float wide)
         {
-            var on = ui.on;
-            const int size = 52;
-            on.Text(Russo, new(at.x, at.y + 50), "GUN", size, Paper);
-            float x = at.x + Wide(Russo, "GUN", size) + 4;
-            on.Text(Russo, new(x, at.y + 50), "FIRE", size, Amber);
-            on.Box(at.x, at.y + 62, 64, 4, Amber);
-            on.Tight(Rubik, new(at.x + 74, at.y + 69), T("Take and hold the points"), 14, wide - 80, Paper.With(0.7f));
-            x += Wide(Russo, "FIRE", size) + 34;
-            on.Circle(new(x, at.y + 31), 20, default, Paper.With(0.9f), 3);
-            foreach (var d in new[] { Vector2.up, Vector2.down, Vector2.left, Vector2.right }) on.Line(new Vector2(x, at.y + 31) + d * 12, new Vector2(x, at.y + 31) + d * 27, 4, Amber);
+            float w = Mathf.Min(wide, 390);
+            ui.on.Logo(new(at.x, at.y, w, w / Flat.LogoForm));
+            ui.on.Tight(Rubik, new(at.x + 2, at.y + w / Flat.LogoForm + 21), T("Take and hold the points"), 15, wide, Paper.With(0.8f));
         }
 
         /// The account, and what belongs to it, on the right.

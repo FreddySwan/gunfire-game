@@ -329,6 +329,11 @@ namespace Gunfire
             Four(l, new(on.x, on.y), new(on.xMax, on.y), new(on.xMax, on.yMax), new(on.x, on.yMax), new(from.x, from.yMax), new(from.xMax, from.yMax), new(from.xMax, from.y), new(from.x, from.y), c, c);
         }
 
+        /// How many times wider than high the logo is.
+        public const float LogoForm = 860f / 192;
+        static Texture2D logo;
+        public void Logo(Rect on) => Picture(logo ? logo : logo = Resources.Load<Texture2D>("Baked/logo"), on, new Rect(0, 0, 1, 1), Color.white);
+
         /// The part of a picture that covers a rectangle of another form.
         public static Rect Cover(Texture what, Rect on, float middle = 0.5f)
         {

@@ -2,8 +2,12 @@
 <html lang="uk">
 <head>
 <meta charset="utf-8">
+<link rel="icon" type="image/svg+xml" href="icon.svg">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="manifest" href="app.webmanifest">
+<meta name="theme-color" content="#14170f">
 <title>Gunfire</title>
-<meta name="claude:search" content="The team shooter Gunfire made with the Unity engine: seven maps, nine classes, skills, grenades, matches against bots and online with friends, with touch buttons or a keyboard and mouse.">
+<meta name="claude:search" content="The team shooter Gunfire made with the Unity engine: eight maps, one of them open with vehicles, ten classes, skills, grenades, matches against bots and online with friends, with touch buttons or a keyboard and mouse.">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -11,8 +15,8 @@
 html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; background: #14170f; color: #ece6d3; font: 17px/1.4 system-ui, sans-serif; touch-action: none; -webkit-user-select: none; user-select: none; }
 canvas { position: fixed; inset: 0; display: block; width: 100%; height: 100%; outline: none; touch-action: none; }
 #cover { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 16px; padding: 16px; text-align: center; background: #14170f; }
-h1 { margin: 0; font-size: 44px; line-height: 1.1; }
-h1 b { color: #e9a92c; }
+h1 { margin: 0; }
+h1 img { display: block; width: min(520px, 84vw); height: auto; }
 p { margin: 0; max-width: 34em; }
 #bar { width: min(320px, 80vw); height: 6px; background: #2c3325; }
 #fill { width: 0; height: 100%; background: #e9a92c; }
@@ -28,7 +32,7 @@ button:focus-visible { outline: 3px solid #ece6d3; }
 <body>
 <canvas id="unity-canvas" tabindex="-1"></canvas>
 <div id="cover">
-	<h1>GUN<b>FIRE</b></h1>
+	<h1><img src="logo.svg" alt="Gunfire" width="860" height="192"></h1>
 	<p id="turn">Поверніть телефон боком</p>
 	<div id="bar"><div id="fill"></div></div>
 	<p id="say" role="status">Завантаження…</p>
