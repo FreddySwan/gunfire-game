@@ -33,7 +33,7 @@ namespace Gunfire
             public Transform hull, turret, gun, roof, rotor, fan, legs;
             public readonly List<Piece> all = new();
             public readonly List<Transform> wheels = new();
-            public float turn, spin, steer, lean, roll, dust, smoke, kick, kick2, gone, wasV;
+            public float turn, spin, steer, lean, roll, dust, smoke, kick, kick2, gone, wasV, until;
             public int rough = -1;
             public bool dead;
         }
@@ -45,7 +45,7 @@ namespace Gunfire
         readonly Material burnt;
         readonly Dictionary<string, Model> models;
         readonly List<Shown> shown = new();
-        readonly List<(Piece at, Vector3 place)> racks = new();
+        readonly List<(Piece[] all, Vector3 place)> racks = new();
         float t;
 
         public Garage(Town to, Valley v, Effects e, Sounds s, Dictionary<string, Model> all)
@@ -60,9 +60,14 @@ namespace Gunfire
             foreach (var p in v.racks)
             {
                 var place = new Vector3(p.x, v.FloorAt(p.x, p.y), p.y);
-                var q = Add(null, models["rack"], "body", null);
-                q.r.transform.SetPositionAndRotation(place, Quaternion.Euler(0, p.x * 47, 0));
-                racks.Add((q, place));
+                // The stand, and every launcher that lies on it
+                var parts = new Piece[1 + Match.Tubes];
+                for (int k = 0; k < parts.Length; k++)
+                {
+                    parts[k] = Add(null, models["rack"], k == 0 ? "body" : "tube" + (k - 1), null);
+                    parts[k].r.transform.SetPositionAndRotation(place, Quaternion.Euler(0, p.x * 47, 0));
+                }
+                racks.Add((parts, place));
             }
         }
 
@@ -156,7 +161,8 @@ namespace Gunfire
                 var at = Vector3.Lerp(c.was, c.at, k);
                 if ((c.at - c.was).sqrMagnitude > 25) at = c.at;
                 float yaw = Num.Between(c.wasYaw, c.yaw, k), far = (at - eye).magnitude;
-                bool see = q.gone < 14 && (c == mine || c.make.flies || town.InSight(at.x, at.z)) && !(inside && c == mine);
+                if (town.Sees(eye, at, c.make.tall)) q.until = t + 0.4f;
+                bool see = q.gone < 14 && (c == mine || c.make.flies || (q.until > t)) && !(inside && c == mine);
                 if (q.root.activeSelf != see) q.root.SetActive(see);
                 // The loudest engine but one's own
                 if (!dead && c.riders[0] >= 0 && c != mine) { float v = (0.35f + 0.65f * Mathf.Abs(c.v) / c.make.fast) * (c.make.flies ? 2.2f : c.make.tracks ? 1.5f : 1) / (1 + Mathf.Pow(far / (c.make.flies ? 24 : 14), 1.6f)); if (v > loud) { loud = v; noisy = c; } }
@@ -216,11 +222,19 @@ namespace Gunfire
                 if ((dead && q.gone < 11) || (left < 0.2f && !dead))
                     for (int e = 0; e < (dead ? 9 : 3); e++) { float a = e * 2.4f, tall = (dead ? 1.25f - q.gone * 0.08f : 0.45f) * (0.8f + 0.3f * Mathf.Sin(t * 11 + e * 2)); effects.Flame(at + new Vector3(Mathf.Cos(a) * c.make.wide * 0.6f, c.make.tall * 0.62f + tall * 0.6f, Mathf.Sin(a) * c.make.wide * 0.6f), tall, Mathf.Sin(t * 7 + e) * 0.15f, new Color(1, 0.36f, 0.06f, 0.9f)); }
             }
-            foreach (var (q, place) in racks)
+            for (int n = 0; n < racks.Count; n++)
             {
+                var (all, place) = racks[n];
                 float far = (place - eye).sqrMagnitude;
-                q.r.enabled = far < 120 * 120 && town.InSight(place.x, place.z);
-                q.f.sharedMesh = q.shapes[far > 2500 ? 2 : far > 300 ? 1 : 0];
+                bool see = far < 120 * 120 && town.Sees(eye, place, 1.2f);
+                int left = m.OnRack(n);
+                for (int e = 0; e < all.Length; e++)
+                {
+                    var q = all[e];
+                    // The upper ones go first
+                    q.r.enabled = see && e <= left;
+                    if (q.r.enabled) q.f.sharedMesh = q.shapes[far > 2500 ? 2 : far > 300 ? 1 : 0];
+                }
             }
             if (mine != null && mine.Alive && mine.riders[0] >= 0) { float gas = Mathf.Abs(mine.v) / mine.make.fast; if (mine.make.flies) sounds.Blades(0, 0.42f, gas); else sounds.Engine(0, 0.2f + 0.2f * gas, (mine.make.tracks ? 0.62f : 0.95f) + gas * (mine.make.tracks ? 0.5f : 0.9f), mine.make.tracks); }
             if (noisy != null) { float gas = Mathf.Abs(noisy.v) / noisy.make.fast; if (noisy.make.flies) sounds.Blades(1, Mathf.Min(0.6f, loud * 0.6f), gas); else sounds.Engine(1, Mathf.Min(0.5f, loud * 0.6f), (noisy.make.tracks ? 0.62f : 0.95f) + gas * (noisy.make.tracks ? 0.5f : 0.9f), noisy.make.tracks); }

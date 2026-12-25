@@ -147,7 +147,9 @@ namespace Gunfire
                     else if (r < 0.2f && d > 5) f.keys |= Keys.Slide;
                     duck = r > 0.7f && d > 9 && !close && v.CanSee(new Vector3(f.x, f.y + 0.95f, f.z), there + new Vector3(0, 1.1f, 0));
                 }
-                if (duck) f.keys |= Keys.Crouch;
+                // Everybody uses the weapon the way it wants to be used: scopes and long distances from behind the sights, machine guns low
+                if (g.family is "sniper" or "marksman" || d > 16 && g.family is "rifle" or "lmg" or "pistol") f.keys |= Keys.Zoom;
+                if (duck || g.family == "lmg" && d > 11 && v.CanSee(new Vector3(f.x, f.y + 0.95f, f.z), there + new Vector3(0, 1.1f, 0))) f.keys |= Keys.Crouch;
                 if (close)
                 {
                     // There is one way to win: run up to them
@@ -197,7 +199,7 @@ namespace Gunfire
             f.yaw = f.aimYaw = yaw;
             f.pitch = f.aimPitch = pitch;
 
-            Grenade(m, f, foe);
+            if (windT > 0) Wind(f, dt); else Grenade(m, f, foe);
             if (!skill.jet && f.cool <= 0 && skillT <= 0)
             {
                 skillT = skill.id == "blitz" ? 0.1f : 0.4f + m.Rnd() * 0.6f;
@@ -354,6 +356,18 @@ namespace Gunfire
             if (lostT > 2) { foeId = -1; seenT = 0; }
         }
 
+        float windT, windYaw, windPitch;
+        int windK;
+
+        /// Holds a grenade back for a moment, then lets go.
+        void Wind(Fighter f, float dt)
+        {
+            windT -= dt;
+            f.aimYaw = windYaw;
+            f.aimPitch = windPitch;
+            f.keys = f.keys & ~(Keys.Fire | Keys.Zoom) | (windT > 0 ? Keys.Hold : Keys.Toss) | (Keys)(windK << Fighter.NadeBits);
+        }
+
         /// Throws whatever fits the moment: something that hurts at a known enemy, cover or a flash before entering a point.
         void Grenade(Match m, Fighter f, Fighter foe)
         {
@@ -374,9 +388,9 @@ namespace Gunfire
             int k = 0, pick = m.Pick(have);
             foreach (int q in kinds) if (f.nades[q] > 0 && pick-- == 0) k = q;
             float v = m.rules.nades[k].speed, arc = 0.5f * Mathf.Asin(Mathf.Min(1, 16 * d * 0.8f / (v * v)));
-            f.aimYaw = YawTo(at.x - f.x, at.z - f.z) + (m.Rnd() - 0.5f) * 0.12f;
-            f.aimPitch = Mathf.Max(-0.2f, arc - 0.2f + (at.y - f.y) / d);
-            f.keys = f.keys & ~Keys.Fire | Keys.Toss | (Keys)(k << Fighter.NadeBits);
+            // The arm goes back first
+            (windT, windK, windYaw, windPitch) = (0.4f, k, YawTo(at.x - f.x, at.z - f.z) + (m.Rnd() - 0.5f) * 0.12f, Mathf.Max(-0.2f, arc - 0.2f + (at.y - f.y) / d));
+            Wind(f, 0);
             fragT = 6 + m.Rnd() * 9;
         }
 

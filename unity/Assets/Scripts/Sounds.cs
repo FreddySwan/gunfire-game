@@ -7,7 +7,7 @@ namespace Gunfire
     public class Sounds
     {
         /// Sounds that are heard from further away than nine metres.
-        static readonly Dictionary<string, float> Carry = new() { ["boom"] = 26, ["finale"] = 60, ["glitter"] = 20, ["scrap"] = 16, ["smash"] = 13, ["sentry"] = 13, ["jingle"] = 24 };
+        static readonly Dictionary<string, float> Carry = new() { ["boom"] = 26, ["finale"] = 60, ["glitter"] = 20, ["scrap"] = 16, ["smash"] = 13, ["sentry"] = 13, ["jingle"] = 24, ["war"] = 60, ["whiz"] = 5, ["ric"] = 12 };
         /// How each weapon sounds from far away: 0 pistols and submachine guns, 1 rifles, 2 heavy rifles, 3 shotguns, -1 for quiet ones.
         static readonly int[] Far = { 0, 0, 1, 3, 2, 3, -1, 0, 2, 1, -1, -1, 2, 3, 0, -1, 1, 0, 3, -1, 1, -1, 3, 2, 3, -1, -1 };
         /// Which set of loading sounds a weapon has. None for the shovel.
@@ -22,8 +22,8 @@ namespace Gunfire
         readonly Dictionary<string, AudioClip[]> clips = new();
         readonly AudioSource[] voices = new AudioSource[Voices], flat = new AudioSource[Mine];
         /// Goes on for as long as somebody asks for it: the hum of the closest drone, and the roar of fire.
-        readonly AudioSource[] loops = new AudioSource[5];
-        readonly float[] loopTo = new float[5], loopPitch = { 1, 1, 1, 1, 1 };
+        readonly AudioSource[] loops = new AudioSource[7];
+        readonly float[] loopTo = new float[7], loopPitch = { 1, 1, 1, 1, 1, 1, 1 };
         readonly AudioClip[] engines = new AudioClip[2];
         readonly List<(float loud, AudioClip clip, Vector3 at)> wish = new();
         int next, flatNext;
@@ -53,7 +53,7 @@ namespace Gunfire
             {
                 (loops[k] = New()).loop = true;
                 loops[k].volume = 0;
-                loops[k].clip = k == 0 ? Hum() : k == 1 ? Roar() : k == 4 ? Static() : engines[0];
+                loops[k].clip = k == 0 ? Hum() : k == 1 ? Roar() : k == 4 ? Static() : k == 5 ? null : k == 6 ? Any("fly") : engines[0];
             }
         }
 
@@ -156,6 +156,30 @@ namespace Gunfire
             return Clip("static", v);
         }
 
+        /// What the air around a map sounds like, under everything else: "wind", "snow", "sea", "town" or nothing.
+        public string air = "";
+        const int Around = 5, Rockets = 6;
+
+        /// A rocket on its way. The closest one is heard.
+        public void Flies(Vector3 at) => Loop(Rockets, at, 1.1f, 1.05f);
+
+        /// Something dull far away, now and then, on any side.
+        float warT = 8;
+        void Afar()
+        {
+            if (air == "") return;
+            loopTo[Around] = 0.8f;
+            loopPitch[Around] = 1;
+            var clip = Any("air_" + air);
+            if (loops[Around].clip != clip) loops[Around].clip = clip;
+            if ((warT -= Time.unscaledDeltaTime) > 0 || Prefs.effects <= 0) return;
+            warT = Random.Range(16f, 34f);
+            var far = Any("war");
+            if (!far) return;
+            Play(voices[next], far, Random.Range(0.25f, 0.6f), Random.Range(-0.8f, 0.8f), 0.08f);
+            next = (next + 1) % Voices;
+        }
+
         public void Hush() { foreach (var s in loops) { s.Stop(); s.volume = 0; } }
 
         public void Watch(Vector3 at, Vector3 r) { ear = at; right = r; }
@@ -204,9 +228,11 @@ namespace Gunfire
         /// Starts the loudest sounds of the last moment. In a large fight nobody hears the others anyway.
         public void Update()
         {
+            Afar();
             for (int k = 0; k < loops.Length; k++)
             {
                 var s = loops[k];
+                if (!s.clip) continue;
                 float ease = Num.Ease(14, Time.unscaledDeltaTime);
                 s.volume += (loopTo[k] * Prefs.effects * All - s.volume) * ease;
                 s.pitch += (loopPitch[k] - s.pitch) * ease;
@@ -224,7 +250,7 @@ namespace Gunfire
 
         /// Weapons that only this game has borrow the sound of another one.
         static int Like(Gun w) => w.id switch { "javelin" or "cannon" or "pods" or "salvo" or "flak" => 13, "mounted" => 12, "autocannon" or "chin" => 8, "whisper" => 21, _ => w.num };
-        static string Name(Gun w) => "s" + (w.kind == Way.Melee ? Blade : Like(w));
+        string Name(Gun w) => clips.ContainsKey("s" + w.id) ? "s" + w.id : "s" + (w.kind == Way.Melee ? Blade : Like(w));
 
         /// A shot sounds sharp close by and dull from afar.
         public void Shot(Gun w, Vector3 place)
@@ -238,6 +264,9 @@ namespace Gunfire
         }
 
         public void ShotOwn(Gun w) { if (w.id == "cannon") Own("boom", 0.8f); if (w.kind != Way.Flame) Own(Name(w), 0.75f); }
+
+        /// A weapon comes out. Every family sounds different.
+        public void Raise(Gun w) => Own("up_" + w.family, 0.8f);
 
         /// The magazine leaves, the new one goes in, the action closes: `step` is out, in or act.
         public void Reload(string step, Gun w) { int k = Loads[Like(w)]; if (k >= 0) Own(step + k, 0.8f); }

@@ -336,6 +336,15 @@ namespace Gunfire
 
         public bool InSight(float x, float z) => on[Square(x, z) * 2] || on[Square(x, z) * 2 + 1];
 
+        /// The same for something tall that moves. The list only knows about walls and what stands still, so whatever it leaves out is
+        /// looked for once more: at its foot, in its middle and at its top.
+        public bool Sees(Vector3 from, Vector3 at, float tall)
+        {
+            if (InSight(at.x, at.z) || (at - from).sqrMagnitude < 100) return true;
+            for (int k = 0; k < 3; k++) if (valley.CanSee(from, at + new Vector3(0, 0.2f + tall * k * 0.5f, 0))) return true;
+            return false;
+        }
+
         Vector3 also;
         float alsoR;
 

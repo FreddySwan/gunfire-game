@@ -211,7 +211,7 @@ namespace Gunfire
             f.slot = slot;
             f.hand = f.packs[slot];
             f.reload = f.heat = 0;
-            f.fire = 0.35f;
+            f.fire = f.hand.w.draw;
         }
 
         /// Takes out another weapon. An empty one stays where it is.
@@ -420,6 +420,20 @@ namespace Gunfire
         /// Nobody takes a point while flying over it.
         int PointOf(Fighter f) => f.alive && f.y - valley.FloorAt(f.x, f.z) < 2.4f ? valley.PointAt(f.x, f.z) : -1;
 
+        /// The side that holds more points than the other, or -1 while nobody does.
+        public int Leader
+        {
+            get
+            {
+                int more = 0;
+                foreach (var q in flags) if (q.owner >= 0) more += q.owner * 2 - 1;
+                return more > 0 ? 1 : more < 0 ? 0 : -1;
+            }
+        }
+
+        /// What the side gets for a vehicle of the others that it destroyed. Everybody in it counts on top.
+        public const int WreckGives = 3;
+
         void HoldPoints()
         {
             foreach (var q in flags) q.n[0] = q.n[1] = 0;
@@ -450,10 +464,12 @@ namespace Gunfire
                     else if (owner != side && Mathf.Abs(q.lean) == 1) { q.owner = side; Taken(k, side, true); }
                 }
                 else if (q.n[0] == 0) q.lean = Mathf.MoveTowards(q.lean, owner < 0 ? 0 : owner * 2 - 1, Tick / 16);
-                if (q.owner < 0) continue;
-                held[q.owner] += Tick;
-                if (held[q.owner] >= Hold) { held[q.owner] -= Hold; score[q.owner]++; }
             }
+            // Only the side that holds more points than the other scores for them, with every point it has
+            int lead = Leader;
+            if (lead < 0) return;
+            foreach (var q in flags) if (q.owner == lead) held[lead] += Tick;
+            while (held[lead] >= Hold) { held[lead] -= Hold; score[lead]++; }
         }
 
         void Taken(int k, int side, bool full)
@@ -503,8 +519,14 @@ namespace Gunfire
         public static float SpreadOf(Gun g, float v, bool ground, bool zoom, float heat, float crouch)
         {
             float running = Mathf.Clamp01((v - 0.8f) / 4);
-            return (g.spread * (1 + (g.run - 1) * running) * (1 + g.bloom * heat) + (ground || g.spread == 0 ? 0 : 0.03f)) * (zoom ? 0.55f : 1) * (1 - 0.3f * crouch);
+            return (g.spread * (1 + (g.run - 1) * running) * (1 + g.bloom * heat) + (ground || g.spread == 0 ? 0 : 0.03f)) * (zoom ? g.steady : 1) * (1 - g.crouch * crouch);
         }
+
+        /// How many points a side holds.
+        public int Held(int side) { int n = 0; foreach (var q in flags) if (q.owner == side) n++; return n; }
+
+        /// What a bullet still does after so many metres.
+        static float Fade(Gun g, float t) => Mathf.Max(g.least, 1 - Mathf.Max(0, t - g.reach * g.near) / g.reach * (1 - g.least) / Mathf.Max(0.05f, Mathf.Min(1 - g.near, 0.6f)));
 
         /// Running speed with everything that changes it.
         public static float SpeedOf(Fighter f) => f.Uses("siege") ? 0 : f.hand.w.speed * f.kind.speed * (f.rush > 0 ? 1.35f : 1) * (f.slow > 0 && !f.Guarded ? 0.6f : 1);
@@ -514,9 +536,10 @@ namespace Gunfire
 
         protected void Apply(Fighter f)
         {
-            const Keys hands = Keys.Fire | Keys.Toss | Keys.Skill;
+            const Keys hands = Keys.Fire | Keys.Toss | Keys.Hold | Keys.Skill;
             // Both hands are busy on a fence
             if (f.vault > 0) f.keys &= ~hands;
+            f.arming = false;
             f.toss = Mathf.Max(0, f.toss - Tick);
             f.fire = Mathf.Max(0, f.fire - Tick);
             if (f.car != null) { Ride(f); return; }
@@ -546,8 +569,9 @@ namespace Gunfire
             if (f.hand.ammo + f.hand.spare <= 0 && f.fire <= 0)
                 for (int k = 0; k < f.packs.Count; k++)
                     if (f.packs[k].ammo + f.packs[k].spare > 0) { f.forced = Swap(f, k); break; }
-            Trigger(f);
-            int kind = ((int)f.keys >> Fighter.NadeBits) & 3;
+            int kind = f.nade = ((int)f.keys >> Fighter.NadeBits) & 3;
+            f.arming = f.Has(Keys.Hold) && f.nades[kind] > 0 && f.toss <= 0;
+            if (!f.Busy) Trigger(f); else f.heat = Mathf.Max(0, f.heat - Tick * 1.5f);
             if (f.Has(Keys.Toss) && f.nades[kind] > 0 && f.toss <= 0)
             {
                 f.nades[kind]--;
@@ -898,7 +922,7 @@ namespace Gunfire
                     else hit = Strike(f, o, d, far);
                     float t = hit != null ? hitT : far;
                     events.Add(new Happening { what = What.Line, by = f.id, w = g.num, a = o, b = o + d * t, normal = hit != null ? Vector3.zero : side });
-                    if (hit != null) { Deal(hit, power * force * Mathf.Max(0.55f, 1 - Mathf.Max(0, g.reach - rest + t - g.reach * 0.35f) / g.reach), o + d * t); break; }
+                    if (hit != null) { Deal(hit, power * force * Fade(g, g.reach - rest + t), o + d * t); break; }
                     if (car != null) { Dent(car, g, power * force, f, o + d * t); break; }
                     if (bird != null) { Wear(bird, power * force, f); break; }
                     if (post != null) { Wear(post, power * force * g.wreck, f); break; }

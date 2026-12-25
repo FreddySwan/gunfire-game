@@ -16,7 +16,7 @@ namespace Gunfire
         bool gold;
         int kind = -1;
         Matrix4x4 place = Matrix4x4.identity;
-        float drawn = 1, kick, twist, swing = 9, steps, stride, toss = 9, breath, rush;
+        float drawn = 1, kick, twist, swing = 9, steps, stride, breath, rush;
         Vector2 turned;
         /// From 0 to 1, how far the sights have come up.
         public float aimed;
@@ -34,7 +34,8 @@ namespace Gunfire
         public void Shot(float push) { kick = Mathf.Min(1.4f, kick + 0.45f + push * 14); twist = Random.Range(-1f, 1f); }
         bool second;
         public void Blow() { swing = 0; second = !second; }
-        public void Toss() => toss = 0;
+        /// A grenade that is held back or thrown.
+        public readonly Soldier.Toss toss = new();
 
         public Vector3 Muzzle => shape != null ? place.MultiplyPoint3x4(new Vector3(0, shape.bore, shape.tip)) : Vector3.zero;
         public Vector3 On(Vector3 at) => place.MultiplyPoint3x4(at);
@@ -62,29 +63,33 @@ namespace Gunfire
                 swing = 9;
             }
             if (kind != f.kind.num) kit.Dress(mat, kind = f.kind.num);
-            drawn = Mathf.Min(1, drawn + dt / 0.3f);
+            // What is heavy takes longer to come up, and lags behind the view
+            float heavy = gun.family switch { "lmg" or "launcher" => 1.7f, "sniper" => 1.4f, "smg" or "pistol" or "melee" => 0.65f, _ => 1 };
+            drawn = Mathf.Min(1, drawn + dt / Mathf.Clamp(gun.draw * 0.9f, 0.18f, 0.9f));
             swing += dt;
-            toss += dt;
+            toss.Update(f, dt);
             breath += dt;
             kick *= Mathf.Exp(-11 * dt);
             float pace = Num.Long(f.vx, f.vz);
             stride += ((f.ground ? Mathf.Min(1, pace / 6) : 0) - stride) * Num.Ease(8, dt);
             steps += dt * (6 + pace * 0.75f);
             rush += ((f.ground && f.reload <= 0 && !zoomed ? f.Sprint : 0) - rush) * Num.Ease(9, dt);
-            turned += (turn / Mathf.Max(dt, 0.004f) * 0.12f - turned) * Num.Ease(10, dt);
-            turned = Vector2.ClampMagnitude(turned, 1);
-            aimed += ((zoomed && f.reload <= 0 ? 1 : 0) - aimed) * Num.Ease(13, dt);
-            float a = aimed, calm = 1 - a * 0.85f, away = 1 - Mathf.SmoothStep(0, 1, drawn), step = 0.012f * calm * stride * (1 + rush), off = Mathf.Sin(Mathf.Clamp01(toss / 0.45f) * Mathf.PI), wave = Mathf.Sin(steps);
+            turned += (turn / Mathf.Max(dt, 0.004f) * 0.12f * heavy - turned) * Num.Ease(10 / heavy, dt);
+            turned = Vector2.ClampMagnitude(turned, heavy);
+            aimed += ((zoomed && f.reload <= 0 ? 1 : 0) - aimed) * Num.Ease(13 / heavy, dt);
+            float a = aimed, calm = 1 - a * 0.85f, away = 1 - Mathf.SmoothStep(0, 1, drawn), step = 0.012f * calm * stride * (1 + rush) * (0.6f + 0.4f * heavy), off = toss.Out, wave = Mathf.Sin(steps);
             var at = new Vector3(0.185f * (1 - a), -0.19f * (1 - a) - shape.sight * a, Mathf.Lerp(-0.43f, -shape.far - shape.mount, a));
             at += new Vector3(Mathf.Cos(steps) * step - turned.x * 0.03f * calm,
-                -wave * wave * step + turned.y * 0.02f * calm + Mathf.Sin(breath * 1.9f) * 0.003f * calm - away * 0.34f - rush * 0.05f - off * 0.16f,
+                -wave * wave * step + turned.y * 0.02f * calm + Mathf.Sin(breath * 1.9f) * 0.003f * calm - away * 0.34f - rush * 0.05f - off * 0.06f,
                 kick * (0.055f - 0.035f * a) + rush * 0.03f);
-            var way = Quaternion.Euler(new Vector3(kick * 0.07f * calm - away * 0.7f - rush * 0.12f + turned.y * 0.04f * calm - off * 0.4f,
+            var way = Quaternion.Euler(new Vector3(kick * 0.07f * calm - away * 0.7f - rush * 0.12f + turned.y * 0.04f * calm + off * 0.06f,
                 0.05f * (1 - a) + rush * 0.42f - turned.x * 0.05f * calm + twist * kick * 0.02f,
                 turned.x * -0.06f * calm + rush * 0.12f - twist * kick * 0.03f * calm) * Mathf.Rad2Deg);
 
             float row = shape.row;
-            if (Soldier.Over(shape, f, swing, second, out float over) && f.reload > 0)
+            bool throws = toss.Row(shape, true, out float over);
+            if (throws) at += new Vector3(0.05f, 0, 0) * off;
+            else if (Soldier.Over(shape, f, swing, second, out over, true) && f.reload > 0)
             {
                 // The hands come to the middle, where one can see what they do
                 float part = f.reload / (gun.reload * f.kind.load);
@@ -109,6 +114,7 @@ namespace Gunfire
             var body = eye * Matrix4x4.Scale(new Vector3(k, k, 1)) * Matrix4x4.TRS(at, way, Vector3.one) * shape.own.inverse;
             place = body * shape.own;
             if (hidden) return;
+            if (throws && toss.Holds) Graphics.RenderMesh(new RenderParams(kit.paint) { worldBounds = new Bounds(eye.GetColumn(3), Vector3.one * 8) }, kit.things["nade" + f.nade], 0, Matrix4x4.TRS(body.MultiplyPoint3x4(shape.Palm(over)), eye.rotation, Vector3.one * 0.62f));
             var how = new RenderParams(mat) { worldBounds = new Bounds(eye.GetColumn(3), Vector3.one * 8) };
             Graphics.RenderMesh(how, kit.arms[f.squad * kit.arms.Count / 2 + f.kind.num], 0, body);
             Graphics.RenderMesh(how, shape.lods[0], 0, body);

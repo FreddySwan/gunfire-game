@@ -16,6 +16,10 @@ namespace Gunfire
         /// What one looks through: `dot` is a light in the glass, `ladder` has marks for rounds that fall, `post` is only the metal on the barrel, `ring` shows where all the pellets go, `scope` fills the picture.
         public string aim;
         public bool scoped;
+        /// What sort of weapon it is, and what this means: how much of the spread is gone when crouched and what is left of it behind the sights,
+        /// the share of its range at which bullets begin to lose force and how much stays in the end, the time to get it ready, and how fast one walks while shooting or aiming.
+        public string family;
+        public float crouch, steady, near, least, draw, walk;
         /// Follows vehicles, or gets through their armour.
         public bool hunts, pen;
     }
@@ -79,7 +83,7 @@ namespace Gunfire
         /// With `server` only what the server plays by.
         public Rules(Dictionary<string, object> d, bool server = false)
         {
-            foreach (var o in Pack.L(d["weapons"]))
+            foreach (var o in Pack.L(d[server ? "old" : "weapons"]))
             {
                 var w = Pack.D(o);
                 float F(string k, float or = 0) => w.TryGetValue(k, out var q) ? Pack.F(q) : or;
@@ -93,7 +97,8 @@ namespace Gunfire
                     mag = (int)F("mag"), pellets = (int)F("pellets", 1), spare = (int)F("spare"), dmg = F("dmg"), rate = F("rate"), reload = F("reload"), spread = F("spread"), run = F("run"),
                     bloom = F("bloom"), kick = F("kick"), sway = F("sway"), reach = F("range"), speed = F("speed"), zoom = F("zoom"), shell = F("shell"), blast = F("blast"), slow = F("slow"),
                     mark = F("mark"), rush = F("rush"), heal = F("heal"), wreck = F("wreck", 1), ramp = B("ramp"), pierce = B("pierce"), punch = B("punch"), burn = B("burn"), hunts = B("hunts"), pen = B("pen"),
-                    aim = S("aim"), scoped = S("aim") == "scope" });
+                    aim = S("aim"), scoped = S("aim") == "scope",
+                    family = S("family"), crouch = F("crouch", 0.3f), steady = F("steady", 0.55f), near = F("near", 0.35f), least = F("least", 0.55f), draw = F("draw", 0.35f), walk = F("walk", 1) });
             }
             foreach (var o in Pack.L(d["skills"]))
             {

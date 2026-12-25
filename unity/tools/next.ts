@@ -22,8 +22,42 @@ export const HEAVY: Weapon[] = [
 const BLADE = { name: 'Energy Blade', blurb: 'Two cuts, or one from behind', about: 'A long blade with a glowing edge. Useless across a street, final across a table.' };
 /** How much closer the scopes bring things. The server does not need to know. */
 const GLASS: Record<string, number> = { ghost: 3, postcard: 4, woofer: 5 };
-/** The weapon list of the server with ours at the end. */
-export const ARMS: Weapon[] = [...WEAPONS.map((q) => ({ ...q, zoom: GLASS[q.id] ?? q.zoom, ...(q.id === 'blade' ? BLADE : {}) })), TORCH, ...HEAVY];
+/** What sort of weapon each one is. Weapons of vehicles have no family. */
+const FAMILY: Record<string, string[]> = {
+  pistol: ['popper', 'calmer', 'judge', 'whisper'], smg: ['rattler', 'lifeline', 'corker'], rifle: ['chugger', 'spearhead', 'washer', 'labeler'], marksman: ['ghost'], sniper: ['postcard', 'woofer'],
+  shotgun: ['knocker', 'sapper', 'stub'], lmg: ['organ', 'bastion', 'popcorn'], launcher: ['lobber', 'rocket', 'javelin', 'flare'], special: ['honker', 'hose', 'torch'], melee: ['wrench', 'blade'],
+};
+/** What every family has in common. `crouch` is how much of the spread goes away when somebody crouches, `steady` what is left of it behind the sights, `near` the share of the
+ *  range at which bullets begin to lose force, `least` what they still do at the end of it, `draw` the seconds until the weapon is ready, and `walk` the pace while shooting or aiming. */
+const HABITS: Record<string, object> = {
+  pistol: { crouch: 0.2, steady: 0.55, near: 0.3, least: 0.45, draw: 0.18, walk: 1 },
+  smg: { crouch: 0.12, steady: 0.7, near: 0.28, least: 0.35, draw: 0.22, walk: 0.97 },
+  rifle: { crouch: 0.35, steady: 0.4, near: 0.5, least: 0.7, draw: 0.4, walk: 0.8 },
+  marksman: { crouch: 0.4, steady: 0.12, near: 0.8, least: 0.85, draw: 0.5, walk: 0.65 },
+  sniper: { crouch: 0.45, steady: 0.03, near: 1, least: 1, draw: 0.75, walk: 0.5 },
+  shotgun: { crouch: 0.1, steady: 0.85, near: 0.25, least: 0.2, draw: 0.45, walk: 0.88 },
+  lmg: { crouch: 0.68, steady: 0.7, near: 0.6, least: 0.8, draw: 0.95, walk: 0.58 },
+  launcher: { crouch: 0.4, steady: 0.4, draw: 0.8, walk: 0.7 }, special: { draw: 0.45, walk: 0.85 }, melee: { draw: 0.15, walk: 1 },
+};
+/** Numbers of single weapons that make their family plain: submachine guns are light, quick and short, machine guns heavy and wild until somebody crouches, scopes useless from the hip. */
+const TUNED: Record<string, object> = {
+  popper: { speed: 1.12, range: 55, run: 1.6 }, calmer: { speed: 1.12, run: 1.6 }, judge: { dmg: 52, kick: 0.055, speed: 1.08, run: 2.4 }, whisper: { speed: 1.16 },
+  rattler: { dmg: 15, rate: 14, mag: 36, range: 38, speed: 1.12, spread: 0.028, run: 1.15, bloom: 0.8, kick: 0.0055, sway: 0.009 },
+  lifeline: { dmg: 16, rate: 12.5, range: 40, speed: 1.12, spread: 0.022, run: 1.15, bloom: 0.7, kick: 0.005, sway: 0.006 },
+  corker: { dmg: 12, rate: 15, range: 30, speed: 1.14, spread: 0.024, run: 1.2, bloom: 1.1, kick: 0.009, sway: 0.009 },
+  chugger: { dmg: 25, spread: 0.012 }, spearhead: { spread: 0.013 }, washer: { spread: 0.009, kick: 0.005 }, labeler: { spread: 0.011, speed: 1.04 },
+  ghost: { dmg: 48, spread: 0.022, run: 2.2, kick: 0.034, speed: 0.96 },
+  postcard: { dmg: 95, rate: 0.75, spread: 0.05, run: 1.6, kick: 0.085, speed: 0.9 }, woofer: { dmg: 135, spread: 0.055, run: 1.6, kick: 0.095, speed: 0.86 },
+  knocker: { dmg: 16, range: 24, kick: 0.062 }, sapper: { dmg: 11, kick: 0.036 }, stub: { dmg: 13, range: 14, kick: 0.075, speed: 1.06 },
+  organ: { dmg: 22, rate: 9, mag: 100, reload: 5, spread: 0.034, run: 2.1, bloom: 0.5, kick: 0.0095, sway: 0.01, speed: 0.82, zoom: 1.5 },
+  bastion: { dmg: 21, rate: 9.5, reload: 4.6, spread: 0.032, run: 2.1, bloom: 0.45, kick: 0.0095, sway: 0.009, speed: 0.86, zoom: 1.5 },
+  popcorn: { dmg: 18, rate: 8, mag: 70, reload: 4.2, spread: 0.036, run: 1.6, bloom: 0.3, kick: 0.006, sway: 0.008, speed: 0.82 },
+  rocket: { speed: 0.86, reload: 3.2 }, lobber: { speed: 0.92 }, javelin: { speed: 0.82 },
+};
+const family = (id: string) => Object.keys(FAMILY).find((k) => FAMILY[k].includes(id));
+/** The weapon list of the server with ours at the end, first the way the classic server plays it. */
+export const PLAIN: Weapon[] = [...WEAPONS.map((q) => ({ ...q, zoom: GLASS[q.id] ?? q.zoom, ...(q.id === 'blade' ? BLADE : {}) })), TORCH, ...HEAVY];
+export const ARMS: Weapon[] = PLAIN.map((q) => { const f = family(q.id); return f ? { ...q, family: f, ...HABITS[f], ...TUNED[q.id] } as unknown as Weapon : q; });
 
 /** `hover` lets a jetpack hang in the air. */
 interface More { id: string; name: string; blurb: string; cool: number; time: number; hover?: boolean }

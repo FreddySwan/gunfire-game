@@ -39,7 +39,7 @@ namespace Gunfire
     public class Host : Match
     {
         /// Goes up whenever the messages or the rules change in a way that an older copy of the game would not understand.
-        public const int Version = 3;
+        public const int Version = 4;
         /// How many steps can wait, and how far back a shot can reach for somebody with a slow connection.
         const int Backlog = 15;
         const float Rewind = 0.35f;
@@ -185,7 +185,7 @@ namespace Gunfire
                 o.N(Bits(f.alive, f.ground, f.safe > 0, f.reload > 0, f.hand.gold, false, f.rush > 0, f.slow > 0, f.marked > 0, f.slide > 0, f.Sprint > 0.5f, f.blind > 0.5f, f.Guarded, f.dash > 0, f.crouch > 0.5f, f.vault > 0, f.lift && f.alive, f.Uses("cloak")));
                 o.N(f.hand.w.num).N(f.kills).N(f.deaths).N(f.assists).N(Mathf.CeilToInt(f.hand.ammo * 10f / Mathf.Max(1, f.hand.Mag))).N(f.kind.num);
                 // From here on only this game reads it
-                o.N(f.car?.id ?? 0).N(f.seat).N(Bits(f.chute, f.hover, f.burn > 0, f.act > 0, f.kind.other != null && f.kind != rules.classes[f.kind.num], f.gone)).N(f.points);
+                o.N(f.car?.id ?? 0).N(f.seat).N(Bits(f.chute, f.hover, f.burn > 0, f.act > 0, f.kind.other != null && f.kind != rules.classes[f.kind.num], f.gone, f.arming, (f.nade & 1) != 0, (f.nade & 2) != 0)).N(f.points);
                 if (f.lure > 0) o.N(f.lure);
                 o.Shut(']');
             }

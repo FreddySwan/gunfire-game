@@ -42,6 +42,7 @@ namespace Gunfire
             valley = v;
             effects = e;
             kit = k;
+            kit.paint = town.surface;
             cloud = Town.Make("Cloud");
             black = Town.Make("Cloud");
             black.SetFloat(ShadeId, 0.2f);
