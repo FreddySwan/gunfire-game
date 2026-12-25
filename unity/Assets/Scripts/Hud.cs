@@ -227,7 +227,7 @@ namespace Gunfire
             }
             Points();
             Measure();
-            if (game.scope > 0 || looked) { looked = game.scope > 0; if (looked) Scope(glass); glass.Show(); }
+            if (game.scope > 0 || looked) { looked = game.scope > 0; if (looked) { if (game.me.hand.w.hunts) Seeker(glass); else Scope(glass); } glass.Show(); }
             wait -= dt;
             if (wait <= 0) { wait = 0.1f; Panels(panels); panels.Show(); }
             turn -= dt;
@@ -256,12 +256,13 @@ namespace Gunfire
         /// The place of a side or of nobody in the lists of colours.
         public static Color Of(int owner) => Held[owner + 1];
 
-        string Cause(int w) => w >= Match.ByCar && w < Match.ByCar + Make.All.Length ? T(Make.All[w - Match.ByCar].name) : w == Match.ByDrone ? T("Drone") : w == Match.ByRover ? T("Ground drone") : w == Match.BySentry ? T("Sentry gun") : w >= Match.ByNade ? T(game.rules.nades[w - Match.ByNade].name) : w >= 0 ? T(game.rules.guns[w].name) : "";
+        string Cause(int w) => w >= Match.ByCar && w < Match.ByCar + Make.All.Length ? T(Make.All[w - Match.ByCar].name) : w == Match.ByDrone ? T("Drone") : w == Match.ByRover ? T("Ground drone") : w == Match.BySticky ? T("Sticky bomb") : w == Match.BySentry ? T("Sentry gun") : w >= Match.ByNade ? T(game.rules.nades[w - Match.ByNade].name) : w >= 0 ? T(game.rules.guns[w].name) : "";
 
         /// The picture of a weapon, a grenade or the sentry gun.
         static void Tool(Flat on, int w, Rect at)
         {
             if (w >= Match.ByCar && w < Match.ByCar + Make.All.Length) on.Sign(Make.All[w - Match.ByCar].id, at.center, at.height * 1.3f, Color.white);
+            else if (w == Match.BySticky) on.Sign("sticky", at.center, at.height * 1.15f, Color.white);
             else if (w == Match.ByRover) on.Sign("rover", at.center, at.height * 1.15f, Color.white);
             else if (w == Match.ByDrone) on.Sign("drone", at.center, at.height * 1.15f, Color.white);
             else if (w == Match.BySentry) on.Small(Stage.SentryAt, at.center, at.height, Color.white);
@@ -437,6 +438,17 @@ namespace Gunfire
                 else on.Line(Rubik, new(at.xMax - 7, at.yMax - 9.8f), q.ammo.ToString(), 12, Color.white.With(a), Side.Right);
             }
 
+            // Sticky bombs stand to the left of the grenades, or in their place
+            if (me.kind.charges > 0 && !game.Hunt)
+            {
+                var at = new Rect(r - 46 - (me.kind.Throws ? me.nades.Length * (46 + room) : 0), NadesAt, 46, tall);
+                float a = me.charges > 0 ? 1 : 0.28f;
+                on.Plate(at, G2.With(0.5f * a), 4);
+                on.Sign("sticky", at.center, 30, Amber.With(a));
+                on.Line(Rubik, new(at.xMax - 5, at.yMax - 9), me.charges.ToString(), 12, Color.white.With(a), Side.Right);
+                if (!me.kind.Throws) on.Line(Rubik, new(r, NadesAt + 38 + 2 + 9.1f), T("Sticky bomb"), 13, Paper, Side.Right);
+            }
+
             // Grenades. Most classes that cost points carry none
             if (!me.kind.Throws || game.Hunt) return;
             each = 46;
@@ -586,7 +598,7 @@ namespace Gunfire
                     on.Circle(tag, 10, Amber.With(a), default);
                     on.Line(Rubik, tag, me.nades[nade].ToString(), 13, Ink.With(a), Side.Middle, false);
                     break;
-                case Key.Use: on.Sign(me == null ? "truck" : me.car != null ? "exit" : what == 3 ? "missile" : what == 4 ? "nade0" : "enter", at, r * 1.15f, held ? Ink.With(a) : Amber.With(a)); break;
+                case Key.Use: on.Sign(me == null ? "truck" : me.car != null ? "exit" : what == 3 ? "missile" : what == 4 ? "nade0" : what == 5 ? "sticky" : "enter", at, r * 1.15f, held ? Ink.With(a) : Amber.With(a)); break;
                 case Key.Fire when me?.car?.make.id == "battery": on.Sign("strike", at, r * 1.15f, ink); break;
                 case Key.Jump when me?.car != null && !me.car.make.flies: on.Sign("brake", at, r * 1.1f, ink); break;
                 case Key.Swap when me?.car?.more != null: on.Sign(me.car.more.w.shell > 0 ? "missile" : "fire", at, r * 1.1f, ink); break;

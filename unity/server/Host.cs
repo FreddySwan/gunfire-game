@@ -39,7 +39,7 @@ namespace Gunfire
     public class Host : Match
     {
         /// Goes up whenever the messages or the rules change in a way that an older copy of the game would not understand.
-        public const int Version = 6;
+        public const int Version = 7;
         /// How many steps can wait, and how far back a shot can reach for somebody with a slow connection.
         const int Backlog = 15;
         const float Rewind = 0.35f;
@@ -203,7 +203,7 @@ namespace Gunfire
             o.Shut(']').Key("j").Open('[');
             foreach (var q in shells)
             {
-                o.Open('[').N(q.id).N(q.at).N(q.kind).N(Bits(q.contact, q.drops, q.seek > 0)).N(q.by).N(q.w);
+                o.Open('[').N(q.id).N(q.at).N(q.kind).N(Bits(q.contact, q.drops, q.seek > 0 && !q.sticks, q.sticks)).N(q.by).N(q.w);
                 if (q.takes > 0) o.N(q.takes).N(q.k, 3).N(q.to);
                 o.Shut(']');
             }
@@ -219,7 +219,7 @@ namespace Gunfire
             for (int k = 0; k < valley.plain; k += 4) o.s.Append(Missing(k, valley.plain));
             o.s.Append('"');
             if (Bombs) o.Key("bm").Open('[').N(attack).N(sites[0]).N(sites[1]).N((int)stage).N(carrier).N(bomb).N(worker).N(toil).Shut(']');
-            if (Raids) o.Key("bo").Open('[').N(wave).N(rest).N(foes).N(lives).N(boss).N(bossMost).N(camp).N(boss >= 0 && fighters[boss].size > 1 ? 1 : 0).Shut(']');
+            if (Raids) o.Key("bo").Open('[').N(wave).N(rest).N(foes).N(lives).N(boss).N(camp).Shut(']');
             // Pieces of houses go round in small parts, for whoever came later or missed something
             if (valley.props.Count > valley.plain)
             {
@@ -262,6 +262,7 @@ namespace Gunfire
             o.Key("frozen").B(Frozen(f) || !f.alive);
             N("reload", f.reload, 2); N("blind", f.blind, 2);
             o.Key("nades").Open('['); foreach (int n in f.nades) o.N(n); o.Shut(']');
+            o.Key("ch").N(f.charges);
             o.Key("pts").N(f.points).Key("cls").N(f.kind.num).Key("arm").N(f.arm).Key("next").N(f.nextKind.num).Key("narm").N(f.nextArm).Key("base").N(f.baseKind.num);
             o.Key("two").N(Bits(f.kind != rules.classes[f.kind.num], f.nextKind != rules.classes[f.nextKind.num]));
             N("auto", f.alive ? 0 : Mathf.Max(0, Auto - f.down), 2);

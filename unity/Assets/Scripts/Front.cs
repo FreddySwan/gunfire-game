@@ -11,7 +11,7 @@ namespace Gunfire
     public class Front : Link
     {
         /// Has to be the same as in Host.cs.
-        public const int Version = 6;
+        public const int Version = 7;
 
         int salvo, flak;
         /// Where the own vehicle was drawn last. Repeating steps moves it on its own.
@@ -85,8 +85,7 @@ namespace Gunfire
             if (s.TryGetValue("bo", out told))
             {
                 var q = L(told);
-                (wave, rest, foes, lives, boss, bossMost, camp) = (I(q[0]), F(q[1]), I(q[2]), I(q[3]), I(q[4]), F(q[5]), I(q[6]));
-                foreach (var f in fighters) f.size = f.id == boss && I(q[7]) > 0 ? Giant : 1;
+                (wave, rest, foes, lives, boss, camp) = (I(q[0]), F(q[1]), I(q[2]), I(q[3]), I(q[4]), I(q[5]));
             }
             var list = L(s["rk"]);
             // Rounds with a bomb have no racks
@@ -162,6 +161,7 @@ namespace Gunfire
             f.lift = (I(row[8]) & (int)Is.Lifts) != 0;
             f.floats = m["fl"] is true;
             f.burn = F(m["burn"]);
+            f.charges = I(m["ch"]);
             f.baseKind = rules.classes[I(m["base"])];
             var sight = L(m["lock"]);
             f.locks = I(sight[0]);
@@ -267,6 +267,7 @@ namespace Gunfire
             s.contact = (bits & 1) != 0;
             s.drops = (bits & 2) != 0;
             s.seek = (bits & 4) != 0 ? 1 : 0;
+            s.sticks = (bits & 8) != 0;
             s.by = I(q[6]);
             s.w = I(q[7]);
             if (q.Count < 13) return;
@@ -306,7 +307,7 @@ namespace Gunfire
                 // The own shot was already seen and heard: only the bullets are new. Rockets of the artillery start later than the order
                 case What.Shot: e.late = mine && e.w != salvo && e.w != flak; break;
                 case What.Bonk or What.Honk or What.Jump or What.Slide: if (mine) return; break;
-                case What.Toss: if (mine && e.w != ByDrone) return; break;
+                case What.Toss: if (mine && e.w is not (ByDrone or BySticky)) return; break;
                 case What.Skill: if (mine && rules.skills[e.n].dash) return; break;
                 case What.Bump: if (Wheel?.id == e.to) return; break;
                 case What.Spawn: if (mine) { sent.Clear(); fighters[you].yaw = F(Row(now, you)[4]); } break;

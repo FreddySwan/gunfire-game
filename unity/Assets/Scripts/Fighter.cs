@@ -72,6 +72,8 @@ namespace Gunfire
 
         public float hp = 100, armor;
         public bool alive = true, ready;
+        /// Bombs left that stick to vehicles and walls.
+        public int charges;
         /// Main weapon, second weapon and melee weapon, and which one is in the hands.
         public readonly List<Arm> packs = new();
         public int slot, at = -1, kills, deaths, assists, points, arm, nextArm, baseArm, chain;
@@ -98,9 +100,7 @@ namespace Gunfire
 
         public Vector3 Place => new Vector3(x, y, z);
         public float Low => Mathf.Max(slide > 0 ? 0.55f : 0, crouch * 0.55f);
-        /// How much bigger than others somebody is.
-        public float size = 1;
-        public Vector3 EyeAt => new Vector3(x, y + (Eye - Low) * size, z);
+        public Vector3 EyeAt => new Vector3(x, y + Eye - Low, z);
         public float Sprint => Mathf.Clamp01((run - 0.5f) / 0.35f);
         public bool Has(Keys k) => (keys & k) != 0;
         /// Whether a skill works right now.

@@ -30,10 +30,11 @@ namespace Gunfire
         {
             public GameObject root;
             public int id;
-            public Transform hull, turret, gun, roof, rotor, fan, legs;
+            public Transform hull, turret, gun, roof, rotor, fan, legs, barrels;
+            public Walker walker;
             public readonly List<Piece> all = new();
             public readonly List<Transform> wheels = new();
-            public float turn, spin, steer, lean, roll, dust, smoke, kick, kick2, gone, wasV, until;
+            public float turn, whirl, spin, steer, lean, roll, dust, smoke, kick, kick2, gone, wasV, until;
             public int rough = -1;
             public bool dead;
         }
@@ -76,7 +77,7 @@ namespace Gunfire
 
         Piece Add(Shown to, Model m, string part, Transform on)
         {
-            var q = new Piece { shapes = m.parts[part] };
+            var q = new Piece { shapes = m.parts.TryGetValue(part, out var all) ? all : m.parts[part[..^1]] };
             q.r = town.Add(q.shapes[0], town.surface, on);
             q.f = q.r.GetComponent<MeshFilter>();
             to?.all.Add(q);
@@ -108,6 +109,8 @@ namespace Gunfire
                 q.gun = Joint("Gun", q.turret, new Vector3(0, p.y, 0));
                 Add(q, m, m.parts.ContainsKey("gun") ? "gun" : "gun" + paint, q.gun);
             }
+            if (m.parts.ContainsKey("barrels")) { q.barrels = Joint("Barrels", q.gun, new Vector3(c.make.aside, -0.05f, 0)); Add(q, m, "barrels", q.barrels); }
+            if (m.parts.ContainsKey("thigh")) q.walker = new Walker(q.root.transform, q.hull, (part, on) => Add(q, m, part, on));
             if (m.parts.ContainsKey("roof")) { q.roof = Joint("Roof", q.hull, new Vector3(0, c.make.pivot[1].y, -c.make.pivot[1].x)); Add(q, m, "roof", q.roof); }
             // Blades of a helicopter, and what the artillery stands on while it fires
             if (m.parts.ContainsKey("rotor")) { q.rotor = Joint("Rotor", q.hull, new Vector3(0, 3.72f, -0.1f)); Add(q, m, "rotor", q.rotor); q.fan = Joint("Fan", q.hull, new Vector3(-0.3f, 3.2f, 6.8f)); Add(q, m, "fan", q.fan); }
@@ -116,7 +119,20 @@ namespace Gunfire
         }
 
         /// The gun of a seat fired.
-        public void Fired(Car c, int seat, bool big) { var q = shown.Find(o => o.id == c.id); if (q == null) return; big &= c.make.guns[seat] == "cannon"; if (seat == 0 || q.roof == null) q.kick = big ? 0.42f : 0.09f; else q.kick2 = 0.05f; if (big) q.lean += 0.035f; }
+        public void Fired(Car c, int seat, bool big) { var q = shown.Find(o => o.id == c.id); if (q == null) return; big &= c.make.guns[seat] == "cannon"; if (seat == 0 || q.roof == null) q.kick = big ? 0.42f : q.barrels ? 0.04f : 0.09f; else q.kick2 = 0.05f; if (big) q.lean += 0.035f; }
+
+        /// How hard the ground shakes under the eye since the last look.
+        public float Quake { get { float k = quake; quake = 0; return k; } }
+        float quake;
+
+        /// A heavy foot comes down: dust, a thud, and a shake for whoever is close.
+        void Stomp(Vector3 at, float far)
+        {
+            sounds.At("stomp", at, 0.9f, 22);
+            if (far > 70) return;
+            quake = Mathf.Max(quake, 0.42f * (1 - far / 30));
+            for (int k = 0; k < 9; k++) { float a = k * 0.7f; effects.Puff(at + new Vector3(Mathf.Cos(a) * 0.5f, 0.12f, Mathf.Sin(a) * 0.5f), new Vector3(Mathf.Cos(a) * 2.4f, 0.5f, Mathf.Sin(a) * 2.4f), 0.3f, 0.9f, new Color(0.62f, 0.55f, 0.42f, 0.36f), 1.9f); }
+        }
 
         /// Flares that fall behind a helicopter, and dust below one that hangs low.
         void Wash(Car c, Vector3 at, Shown q, float dt)
@@ -186,6 +202,13 @@ namespace Gunfire
                 q.root.transform.SetPositionAndRotation(at, Quaternion.Euler(0, yaw * Mathf.Rad2Deg, 0));
                 q.hull.localRotation = Quaternion.Euler((-q.lean + Mathf.Sin(t * 23 + n) * shake) * Mathf.Rad2Deg, 0, (q.roll + Mathf.Sin(t * 17 + n * 2) * shake) * Mathf.Rad2Deg);
                 q.hull.localPosition = new Vector3(0, dead ? -0.12f : c.riders[0] >= 0 ? Mathf.Sin(t * 41 + n) * 0.004f : 0, 0);
+                if (q.walker != null)
+                {
+                    q.hull.localRotation = Quaternion.identity;
+                    if (q.walker.Update(valley, at, yaw, dead ? Vector3.zero : c.Speed, dead, dt) is { } step) Stomp(step, far);
+                    q.whirl = dead ? 0 : Mathf.MoveTowards(q.whirl, q.kick > 0.012f ? 1500 : 0, dt * 1400);
+                    q.barrels.Rotate(0, 0, q.whirl * dt);
+                }
                 q.spin += c.v / (c.make.id == "battery" ? 0.55f : 0.47f) * dt;
                 if (q.rotor) { q.rotor.Rotate(0, q.turn * dt * Mathf.Rad2Deg, 0); q.fan.Rotate(q.turn * 1.7f * dt * Mathf.Rad2Deg, 0, 0); if (far < 70 && !dead) Wash(c, at, q, dt); }
                 if (q.legs && q.legs.gameObject.activeSelf != (!dead && c.tilt[0] > 0.3f)) q.legs.gameObject.SetActive(!dead && c.tilt[0] > 0.3f);

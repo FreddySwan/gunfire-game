@@ -27,6 +27,10 @@ namespace Gunfire
         public bool bought, solo, flies;
         /// A second gun of the driver.
         public string more;
+        /// How far to the right of the middle its gun sits. Missiles then leave from the other side.
+        public float aside;
+        /// What is lower than this does not stop it.
+        public float step = 0.4f;
         /// How many of them a side can have at the same time, and what it brings to destroy one.
         public int most = 99, worth = 100;
 
@@ -43,6 +47,9 @@ namespace Gunfire
                 guns = new[] { "chin" }, pivot = new[] { new Vector3(3, 0.5f, 1.5f) }, swing = new[] { 5f }, tilt = new[] { new Vector2(-1.2f, 0.3f) } },
             new() { id = "battery", name = "Artillery", about = "strikes places on the map from far away, but has no gun and thin armour", bought = true, solo = true, most = 1, worth = 250, along = 4.45f, wide = 1.3f, tall = 2.7f, hp = 380, fast = 11, pull = 4.5f, turn = 1.1f, thin = 0.3f, pen = 1, boom = 1.7f,
                 guns = new string[] { null }, pivot = new[] { new Vector3(-2.9f, 1.75f, 3.8f) }, swing = new[] { 1.2f }, tilt = new Vector2[1] },
+            // The boss of the raids walks on two legs. Nothing but explosions hurts it
+            new() { id = "mech", name = "Walker", about = "the boss of the raids. Walks on two legs, and only rockets and other explosives hurt it", bought = true, solo = true, most = 1, worth = 600, along = 1.3f, wide = 1.5f, tall = 5.3f, hp = 1500, fast = 4.6f, pull = 5, turn = 1.3f, tracks = true, thin = 0, pen = 0, boom = 1,
+                guns = new[] { "mounted" }, pivot = new[] { new Vector3(0, 4.15f, 2.05f) }, swing = new[] { 1.7f }, tilt = new[] { new Vector2(-0.95f, 0.7f) }, aside = 2, step = 1.3f },
         };
         public static Make Of(string id) { foreach (var m in All) if (m.id == id) return m; return null; }
 
@@ -117,7 +124,10 @@ namespace Gunfire
 
         public Vector3 Pivot(int seat) => Point(0, make.pivot[seat].y, make.pivot[seat].x);
         /// Where the shots come from. Rockets leave the pods on the wings by turns.
-        public Vector3 Muzzle(int seat) => make.flies && arms[seat].w.shell > 0 ? Point(arms[seat].ammo % 2 * 4.2f - 2.1f, 1, 1.1f) : Pivot(seat) + Match.Dir(aim[seat], tilt[seat]) * make.pivot[seat].z;
+        public Vector3 Muzzle(int seat) => make.flies && arms[seat].w.shell > 0 ? Point(arms[seat].ammo % 2 * 4.2f - 2.1f, 1, 1.1f) : Beside(seat, make.aside) + Match.Dir(aim[seat], tilt[seat]) * make.pivot[seat].z;
+        /// Where the missiles leave the box on the other arm.
+        public Vector3 Pod => Beside(0, -make.aside) + Match.Dir(aim[0], tilt[0]);
+        Vector3 Beside(int seat, float right) => Pivot(seat) + new Vector3(Mathf.Cos(aim[seat]), 0, -Mathf.Sin(aim[seat])) * right;
 
         /// How far somebody stands from its sides.
         public float Gap(float x, float z)
@@ -269,7 +279,7 @@ namespace Gunfire
         void Park()
         {
             racks = new float[valley.racks.Length];
-            if (valley.cars.Length == 0) return;
+            if (valley.cars.Length == 0 && !Raids) return;
             foreach (var q in valley.cars)
             {
                 if (Make.All[q.kind].bought) continue;
@@ -409,21 +419,22 @@ namespace Gunfire
         }
 
         /// Gets in or out, or takes a launcher. True when there was something to do.
-        void Use(Fighter f)
+        bool Use(Fighter f)
         {
-            if (f.car != null) { Leave(f); return; }
-            if (f.flies != null || f.vault > 0) return;
+            if (f.car != null) { Leave(f); return true; }
+            if (f.flies != null || f.vault > 0) return false;
             var c = CarNear(f);
-            if (c != null) { Sit(f, c, Free(c)); return; }
+            if (c != null) { Sit(f, c, Free(c)); return true; }
             int k = RackNear(f);
-            if (k < 0) return;
+            if (k < 0) return false;
             racks[k] += RackT;
             Lend(f);
             Say(What.Launcher, f.id, 0, k);
+            return true;
         }
 
         /// Hands over a launcher.
-        public void Lend(Fighter f)
+        public void Lend(Fighter f, bool draw = true)
         {
             var p = new Arm { w = rules.guns[rules.missile] };
             p.ammo = p.Mag;
@@ -431,8 +442,8 @@ namespace Gunfire
             // It takes the place of the second weapon until it is empty
             f.kept = f.packs.Count > 2 ? f.packs[1] : null;
             if (f.kept != null) f.packs[1] = p; else f.packs.Insert(Mathf.Min(1, f.packs.Count), p);
-            HoldArm(f, f.packs.IndexOf(p));
-            f.forced = false;
+            if (draw || !f.packs.Contains(f.hand)) { HoldArm(f, f.packs.IndexOf(p)); f.forced = false; }
+            else f.slot = f.packs.IndexOf(f.hand);
         }
 
         /// Throws an empty launcher away.
@@ -519,7 +530,7 @@ namespace Gunfire
                 c.locked = Mathf.Max(0, c.locked - Tick);
                 c.hunted = Mathf.Max(0, c.hunted - Tick);
                 // The crew keeps it running while nobody shoots at it
-                if (c.hurt > 10 && c.hp < c.make.hp && !c.Empty) c.hp = Mathf.Min(c.make.hp, c.hp + c.make.hp * 0.012f * Tick);
+                if (c.hurt > 10 && c.hp < c.make.hp && !c.Empty && c.make.step < 1) c.hp = Mathf.Min(c.make.hp, c.hp + c.make.hp * 0.012f * Tick);
                 c.decoy = Mathf.Max(0, c.decoy - Tick);
                 if (!Driven(c)) Go(c);
                 if (!c.Alive) continue;
@@ -596,7 +607,7 @@ namespace Gunfire
             {
                 int e = valley.CellAt(x + p.x * k - p.y * s, z - p.x * s - p.y * k);
                 if (e < 0) return false;
-                if (valley.heights[e] - c.at.y < 0.4f) continue;
+                if (valley.heights[e] - c.at.y < c.make.step) continue;
                 int n = valley.propIn[e];
                 if (guess != null && guess.Contains(n)) continue;
                 if (n < 0 || valley.props[n].tough <= 0) return false;
@@ -619,7 +630,7 @@ namespace Gunfire
                     float px = i * wide, pz = j * 0.5f * along;
                     int e = valley.CellAt(x + px * k - pz * s, z - px * s - pz * k);
                     if (e < 0) return 2;
-                    if (valley.heights[e] - valley.floors[e] < 0.4f) continue;
+                    if (valley.heights[e] - valley.floors[e] < c.make.step) continue;
                     int n = valley.propIn[e];
                     if (n < 0 || valley.props[n].tough <= 0) return 2;
                     worst = 1;
@@ -852,7 +863,8 @@ namespace Gunfire
         /// The vehicle that somebody with a launcher has in sight, and for how long.
         void Track(Fighter f)
         {
-            if (f.car != null || !f.hand.w.hunts || f.hand.ammo <= 0) { f.locks = 0; f.lockT = 0; return; }
+            // Only a look through the sight finds a vehicle
+            if (f.car != null || !f.hand.w.hunts || f.hand.ammo <= 0 || !f.Has(Keys.Zoom)) { f.locks = 0; f.lockT = 0; return; }
             Car best = null;
             float gap = 0.16f;
             var eye = f.EyeAt;
@@ -938,7 +950,7 @@ namespace Gunfire
         void Unboard() { board = prey2 = null; rack = spot = spotFor = -1; dodge = false; thinkT = wheel = pedal = spotT = boardT = waitT = carT = crewT = slipT = huntT = jamT = 0; }
 
         /// Whether a weapon does anything to a vehicle.
-        static bool Hurts(Gun g, Car c) => g.hunts || g.pen || g.kind == Way.Lob && g.dmg > 50 || g.kind != Way.Lob && g.kind != Way.Melee && g.kind != Way.Honk && c.make.thin > 0.2f;
+        static bool Hurts(Gun g, Car c) => g.hunts || g.pen && c.make.pen > 0 || g.kind == Way.Lob && g.dmg > 50 || g.kind != Way.Lob && g.kind != Way.Melee && g.kind != Way.Honk && c.make.thin > 0.2f;
 
         /// The closest vehicle with enemies in it that can be seen.
         void SpotCar(Match m, Fighter f)
@@ -964,6 +976,7 @@ namespace Gunfire
         {
             if (m.cars.Count == 0) return false;
             int k = f.packs.FindIndex(p => p.w.hunts && p.ammo + p.spare > 0);
+            if (k < 0 && prey2 != null) k = f.packs.FindIndex(p => p.w.id == "spike" && p.ammo + p.spare > 0);
             huntT = prey2 != null ? 5 : huntT - Match.Tick;
             if (prey2 != null && k >= 0)
             {
@@ -971,7 +984,7 @@ namespace Gunfire
                 return f.slot == k;
             }
             // It stays out for a moment, in case the vehicle shows up again
-            if (f.hand.w.hunts && f.reload <= 0 && (huntT <= 0 || seen != null)) f.keys |= (Keys)(1 << Fighter.SlotBits);
+            if ((f.hand.w.hunts || f.hand.w.id == "spike") && f.reload <= 0 && (huntT <= 0 || seen != null)) f.keys |= (Keys)(1 << Fighter.SlotBits);
             return prey2 != null && seen == null && Hurts(f.hand.w, prey2);
         }
 
@@ -979,6 +992,7 @@ namespace Gunfire
         bool Seek(Match m, Fighter f, float dt)
         {
             if (m.cars.Count == 0) return false;
+            if (Sticks(m, f)) return true;
             boardT -= dt;
             if (board != null)
             {
@@ -1027,7 +1041,7 @@ namespace Gunfire
         /// Finds a rack when it is this one's turn to deal with armour.
         bool Armour(Match m, Fighter f)
         {
-            if (f.hand.w.kind == Way.Lob || f.packs.Exists(p => p.w.hunts)) return false;
+            if (f.hand.w.kind == Way.Lob || f.packs.Exists(p => p.w.hunts || p.w.id == "spike" && p.ammo + p.spare > 0)) return false;
             bool near = false;
             foreach (var c in m.cars) if (c.Alive && m.Crew(c) == 1 - f.squad && Num.Long(c.at.x - f.x, c.at.z - f.z) < 120) near = true;
             if (!near) return false;
