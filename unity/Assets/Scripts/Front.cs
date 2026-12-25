@@ -308,6 +308,7 @@ namespace Gunfire
                 case What.Skill: if (mine && rules.skills[e.n].dash) return; break;
                 case What.Bump: if (Wheel?.id == e.to) return; break;
                 case What.Spawn: if (mine) { sent.Clear(); fighters[you].yaw = F(Row(now, you)[4]); } break;
+                case What.Break: if (valley.props[e.n].block) valley.Break(e.n, true); break;
                 case What.Done: winner = e.by; break;
             }
             events.Add(e);

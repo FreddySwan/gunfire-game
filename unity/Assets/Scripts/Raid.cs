@@ -86,7 +86,7 @@ namespace Gunfire
             Camp();
             wave = 0;
             rest = 6;
-            lives = 5 + Team * 4;
+            lives = 5 + Team * (cars.Count > 0 ? 4 : 5);
             stallT = 0;
             left = RaidLong;
             foreach (var f in fighters) if (f.squad == 1) { f.alive = f.ready = false; f.hp = 0; }
@@ -130,7 +130,7 @@ namespace Gunfire
             foreach (var f in fighters) if (f.squad == 0 && !f.gone) Earn(f, fell ? 1000 : 250);
             if (fell) { End(0); return; }
             Tell(Beat.Clear, wave);
-            lives += 2 + Team / 2;
+            lives += 2 + (cars.Count > 0 ? Team / 2 : Team);
             rest = Rest;
             foreach (var f in fighters)
             {
@@ -180,7 +180,7 @@ namespace Gunfire
             else
             {
                 f.armor = 0;
-                f.hp = bossMost = 900 + 340 * Team;
+                f.hp = bossMost = 700 + 270 * Team;
                 f.size = Giant;
             }
             Tell(Beat.Boss, f.id, f.car != null ? 1 : 0, f.Place);
