@@ -40,6 +40,8 @@ through the game server, accounts, shop, inventory, cases, daily tasks, sounds a
 Unity 6000.3.31f1 with its Android and Web modules and an activated licence, Node, Python with Pillow and NumPy, and ffmpeg are needed. `build.sh` does all the steps.
 To open the project in the editor, run the three tools and `Gunfire.Build.Prepare` first.
 
+In a room for friends the host chooses how many bots play and how good they are. `src/server/arena.ts` shares them out between the sides and leaves the other places empty.
+
 `Gunfire.Build.Check` compares the rules with those of the browser game and plays a match between bots on every map.
 
 The browser version looks for the game server at the address it comes from. Without one there are only matches against bots.

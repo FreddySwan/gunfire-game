@@ -12,15 +12,19 @@ import type { Fighter, World } from '../sim/world.ts';
 /** What the room knows about a match that runs elsewhere. It has the parts of `World` that a room uses. */
 class Mirror {
   phase = 'ready';
-  readonly fighters: { id: number; squad: 0 | 1; name: string; human: boolean; look: Look; gear: Gear; kin: number }[];
+  readonly fighters: { id: number; squad: 0 | 1; name: string; human: boolean; gone: boolean; look: Look; gear: Gear; kin: number }[];
+  /** The place that a player left last. */
+  left = -1;
   private readonly say: (m: object) => void;
 
   constructor(names: string[], say: (m: object) => void) {
     this.say = say;
-    this.fighters = Array.from({ length: SQUAD_SIZE * 2 }, (_, id) => ({ id, squad: id < SQUAD_SIZE ? 0 : 1, name: names[id] ?? `Bot ${id}`, human: false, look: [0, 0, 0, 0], gear: NO_GEAR, kin: 0 }));
+    this.fighters = Array.from({ length: SQUAD_SIZE * 2 }, (_, id) => ({ id, squad: id < SQUAD_SIZE ? 0 : 1, name: names[id] ?? `Bot ${id}`, human: false, gone: false, look: [0, 0, 0, 0], gear: NO_GEAR, kin: 0 }));
   }
-  seatHuman(i: number, name: string, look: Look, gear: Gear) { Object.assign(this.fighters[i], { name, look, gear, human: true }); this.say({ t: 'seat', i, name, on: true }); }
-  seatBot(i: number, name: string) { Object.assign(this.fighters[i], { name, human: false }); this.say({ t: 'seat', i, name, on: false }); }
+  seatHuman(i: number, name: string, look: Look, gear: Gear) { Object.assign(this.fighters[i], { name, look, gear, human: true, gone: false }); this.say({ t: 'seat', i, name, on: true }); }
+  seatBot(i: number, name: string) { Object.assign(this.fighters[i], { name, human: false }); this.left = i; this.say({ t: 'seat', i, name, on: false }); }
+  /** Leaves a place empty, or gives it back to its bot. */
+  clear(i: number, gone: boolean) { this.fighters[i].gone = gone; this.say({ t: 'gone', i, on: gone }); }
 }
 
 /** The running program, started again when it stops by itself. */
@@ -79,11 +83,16 @@ export function openArena(rooms: Map<string, Room>): Arena | null {
 
 export class ArenaRoom extends Room {
   private readonly arena: Arena;
+  /** How many bots play at most. With as many as there are places they fill every empty one. */
+  private bots = SQUAD_SIZE * 2;
   constructor(code: string, arena: Arena) { super(code); this.arena = arena; }
 
   protected override get maps() { return this.arena.maps || super.maps; }
-  protected override get more() { return { arena: 1 }; }
+  protected override get more() { return { arena: 1, bots: this.bots }; }
   protected override kin(f: Fighter) { return (f as unknown as { kin: number }).kin; }
+  protected override vacant(f: Fighter) { return (f as unknown as { gone: boolean }).gone; }
+  /** Playing against nobody earns nothing. */
+  protected override pays(p: Player, w: World) { return w.fighters.some((f) => f.squad !== w.fighters[p.seat].squad && !this.vacant(f)); }
   private say = (m: object) => this.arena.say({ r: this.code, ...m });
 
   protected override make(names: string[]) {
@@ -91,7 +100,34 @@ export class ArenaRoom extends Room {
     return new Mirror(names, this.say) as unknown as World;
   }
 
-  override start() { if (this.arena.version) super.start(); }
+  override start() { if (this.arena.version) { super.start(); this.balance(); } }
+
+  override join(...a: Parameters<Room['join']>) { const p = super.join(...a); this.balance(); return p; }
+  override drop(p: Player, forGood = false) { super.drop(p, forGood); this.balance(); }
+
+  /** How many bots each side gets: the teams are as even as they can be, with at most eight on a side. */
+  private share(w: Mirror) {
+    const people = [0, 1].map((s) => w.fighters.filter((f) => f.squad === s && f.human).length), bots = [0, 0];
+    for (let n = Math.min(this.bots, SQUAD_SIZE * 2 - people[0] - people[1]); n > 0; n--) {
+      const more = people[0] + bots[0] - people[1] - bots[1];
+      // The odd one helps the side with fewer people
+      bots[more > 0 || (more === 0 && people[0] > people[1]) ? 1 : 0]++;
+    }
+    return bots;
+  }
+
+  /** Leaves the places empty that neither people nor the bots of the room need. */
+  private balance() {
+    const w = this.world as unknown as Mirror | null;
+    if (!w || w.phase === 'done') return;
+    this.share(w).forEach((want, squad) => {
+      const all = w.fighters.filter((f) => f.squad === squad && !f.human), bots = all.filter((f) => !f.gone);
+      let more = want - bots.length;
+      // Whoever has just left makes room first, then the last bots of the side
+      for (const f of bots.sort((a, b) => Number(b.id === w.left) - Number(a.id === w.left) || b.id - a.id)) if (more < 0) { w.clear(f.id, true); more++; }
+      for (const f of all) if (more > 0 && f.gone) { w.clear(f.id, false); more--; }
+    });
+  }
 
   override handle(p: Player, m: ClientMsg) {
     const i = this.world ? p.seat : -1;
@@ -106,6 +142,7 @@ export class ArenaRoom extends Room {
       case 'class': if (i >= 0) this.say({ t: 'class', i, n: Math.round(num(m.i, 0, 99)), arm: Math.round(num(m.arm, 0, 9)), o: m.o === true }); return;
       case 'deploy': if (i >= 0) this.say({ t: 'deploy', i, at: Math.round(num(m.at, -1, 9)) }); return;
       case 'strike': if (i >= 0) this.say({ t: 'strike', i, x: num(m.x, 0, 1e4), z: num(m.z, 0, 1e4), bird: Math.round(num(m.bird, 0, 1e9)) }); return;
+      case 'bots': if (p.id === this.host && !this.world && m.n !== undefined) this.bots = Math.round(num(m.n, 0, SQUAD_SIZE * 2)); super.handle(p, m); return;
       case 'again': { const had = this.world; super.handle(p, m); if (had && !this.world) this.close(); return; }
       default: super.handle(p, m);
     }

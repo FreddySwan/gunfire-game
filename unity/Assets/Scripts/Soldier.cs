@@ -325,7 +325,7 @@ namespace Gunfire
             }
             dead = !f.alive;
             gone = dead ? gone + dt : 0;
-            bool show = seen && gone < 6 && f.hand != null;
+            bool show = seen && gone < 6 && f.hand != null && !f.gone;
             if (show != visible || gone > 0 || lod < 0)
             {
                 body.enabled = show;

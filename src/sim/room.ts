@@ -34,7 +34,7 @@ export class Room {
   onReward: ((p: Player, m: Tally) => { r: Reward | null; p: Profile | null } | null) | null = null;
   readonly code: string;
   readonly every: number;
-  private nextId = 1; private tickN = 0; protected playing = -1; private bots: string[] = [];
+  private nextId = 1; private tickN = 0; protected playing = -1; private spares: string[] = [];
   /** Maps to choose from. */
   protected get maps() { return MAPS.length; }
 
@@ -96,7 +96,7 @@ export class Room {
   }
 
   private botName() {
-    const used = new Set([...(this.world?.fighters.map((f) => f.name) ?? []), ...this.bots]);
+    const used = new Set([...(this.world?.fighters.map((f) => f.name) ?? []), ...this.spares]);
     return BOT_NAMES.find((n) => !used.has(n)) ?? 'Spare';
   }
 
@@ -115,13 +115,19 @@ export class Room {
 
   protected make(names: string[]) { return new World(names, this.level, Math.random, MAPS[this.playing]); }
 
+  /** Whether nobody plays in this place, not even a bot. */
+  protected vacant(_: Fighter) { return false; }
+  /** Whether a match is worth something for them. */
+  protected pays(_: Player, _w: World) { return true; }
+
   /** Called when nobody will play here any more. */
   close() {}
 
   /** Puts a player in a bot's seat, on their squad when there is room. */
   private sit(p: Player) {
     const w = this.world!;
-    const free = (s: number) => w.fighters.find((f) => f.squad === s && !f.human && !this.players.some((o) => o !== p && o.seat === f.id));
+    const open = (f: Fighter, s: number) => f.squad === s && !f.human && !this.players.some((o) => o !== p && o.seat === f.id);
+    const free = (s: number) => w.fighters.find((f) => open(f, s) && this.vacant(f)) ?? w.fighters.find((f) => open(f, s));
     if (p.seat < 0) {
       const f = free(p.squad) ?? free(1 - p.squad);
       if (!f) return;
@@ -141,7 +147,7 @@ export class Room {
   }
 
   /** What else the lobby tells. */
-  protected get more(): { arena?: number } { return {}; }
+  protected get more(): { arena?: number; bots?: number } { return {}; }
   protected lobby() {
     for (const p of this.players) p.send?.({
       ...this.more, t: 'lobby', code: this.code, you: p.id, host: this.host, level: this.level, map: this.map, playing: !!this.world,
@@ -189,7 +195,7 @@ export class Room {
   private finish(squad: number, w: World) {
     const paid = new Set<number>();
     for (const p of this.players) {
-      if (!p.send || p.seat < 0 || !this.onReward) continue;
+      if (!p.send || p.seat < 0 || !this.onReward || !this.pays(p, w)) continue;
       p.tally.won = w.fighters[p.seat].squad === squad;
       // Standing still all match, or a second window on the same account, earns nothing.
       const idle = p.moves < 150 * p.tally.mins || !p.tally.mins, twice = p.account > 0 && paid.has(p.account); paid.add(p.account);

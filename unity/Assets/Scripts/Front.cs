@@ -136,6 +136,7 @@ namespace Gunfire
                 var q = Row(s, f.id);
                 f.car = CarOf(I(q[15]));
                 f.seat = I(q[16]);
+                f.gone = (I(q[17]) & 32) != 0;
             }
         }
 

@@ -97,6 +97,7 @@ static class Arena
         switch (what)
         {
             case "seat": p.m.Seat(i, (string)d["name"], d["on"] is true); break;
+            case "gone": p.m.Clear(p.m.fighters[i], d["on"] is true); break;
             case "cmd": p.m.Want(i, Pack.L(d["c"])); break;
             case "class": p.m.Class(i, (int)F("n"), (int)F("arm"), d["o"] is true); break;
             case "deploy": p.m.Come(i, (int)F("at")); break;

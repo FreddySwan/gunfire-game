@@ -20,6 +20,7 @@ namespace Gunfire
             ["At least 8 characters. There is no way to recover it yet, so write it down."] = "Щонайменше 8 символів. Відновити пароль поки не можна, тож запиши його.",
             ["Create a room and send its code to your friends. Bots take the empty places."] = "Створи кімнату й надішли друзям її код. Порожні місця займуть боти.",
             ["Create a room"] = "Створити кімнату", ["Bots fill the empty spots, eight on each side."] = "Порожні місця займуть боти, по вісім на кожному боці.",
+            ["Bot difficulty"] = "Складність ботів", ["Number of bots"] = "Кількість ботів", ["The bots are shared out so that the teams are even, with up to eight on each side."] = "Боти розподіляються так, щоб команди були рівні, до восьми на кожному боці.",
             ["Switch side"] = "Перейти сюди", ["Copy the code"] = "Копіювати код", ["Play against bots"] = "Грати з ботами",
             ["{n} points on the map"] = "точок на мапі: {n}", ["Hold {s}"] = "Утримуй точку {s}",
             ["The map could not be loaded. Check the connection"] = "Не вдалося завантажити мапу. Перевір зʼєднання", ["Start"] = "Старт", ["Skills"] = "Навички",
