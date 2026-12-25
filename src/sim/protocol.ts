@@ -9,7 +9,8 @@ export type ClientMsg =
   | { t: 'create'; name: string; token: string; look: Look; badge?: Badge; v?: number }
   | { t: 'join'; code: string; name: string; token: string; look: Look; badge?: Badge; v?: number }
   | { t: 'squad'; squad: 0 | 1 }
-  | { t: 'bots'; level: number }
+  /** How good the bots are, and in an arena also how many there are at most. */
+  | { t: 'bots'; level: number; n?: number }
   | { t: 'map'; map: number }
   | { t: 'start' }
   | { t: 'again' }
@@ -24,7 +25,7 @@ export type ClientMsg =
 
 export interface LobbyPlayer { id: number; name: string; squad: number; on: boolean; look: Look; person: Person }
 export type ServerMsg =
-  | { t: 'lobby'; code: string; you: number; host: number; players: LobbyPlayer[]; level: number; map: number; playing: boolean; arena?: number }
+  | { t: 'lobby'; code: string; you: number; host: number; players: LobbyPlayer[]; level: number; map: number; playing: boolean; arena?: number; bots?: number }
   | { t: 'go'; you: number; every: number; map: number; names: string[]; humans: boolean[]; looks: Look[]; gear: Gear[]; people: Person[]; levels?: number[]; arena?: number }
   | { t: 'reward'; r: Reward | null; p: Profile | null }
   | { t: 'snap'; s: Snap }

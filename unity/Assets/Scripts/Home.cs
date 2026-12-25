@@ -283,9 +283,22 @@ namespace Gunfire
             {
                 float half = (wide - 12) / 2;
                 if (ui.Field(new Rect(x, y, half, 62), T("Map"), map < 0 ? T("Random") : T(app.maps[map].name), host)) Go(() => Maps(map < 0 ? "" : app.maps[map].id, n => { net.Say("map", ("map", n)); Go(Online); }, () => Go(Online), !net.Full));
-                if (ui.Field(new Rect(x + half + 12, y, half, 62), T("Bots"), T(Levels[Mathf.Clamp(level, 0, 2)]), host)) net.Say("bots", ("level", (level + 1) % 3));
+                if (ui.Field(new Rect(x + half + 12, y, half, 62), T("Bot difficulty"), T(Levels[Mathf.Clamp(level, 0, 2)]), host)) net.Say("bots", ("level", (level + 1) % 3));
                 y += 74;
                 var all = Pack.L(r["players"]).ConvertAll(Pack.D);
+                // Older servers do not know how many bots there should be, and fill all places
+                int places = Match.Squad * 2 - all.Count, bots = r.TryGetValue("bots", out var told) ? Mathf.Min(Pack.I(told), places) : -1;
+                if (bots >= 0)
+                {
+                    // With all places taken by bots they also take those that people leave
+                    void Many(int n) => net.Say("bots", ("level", level), ("n", n >= places ? Match.Squad * 2 : n));
+                    ui.on.Plate(new Rect(x, y, wide, 56), Ink, 8);
+                    ui.on.Tight(Rubik, new(x + 16, y + 35), T("Number of bots"), 21, wide - 230, Paper);
+                    if (ui.Button(new Rect(x + wide - 200, y + 5, 60, 46), "−", enabled: host && bots > 0, size: 28)) Many(bots - 1);
+                    ui.on.Tight(Russo, new(x + wide - 102, y + 37), bots.ToString(), 25, 70, Paper, Side.Middle);
+                    if (ui.Button(new Rect(x + wide - 65, y + 5, 60, 46), "+", enabled: host && bots < places, size: 28)) Many(bots + 1);
+                    y += 68;
+                }
                 for (int side = 0; side < 2; side++)
                 {
                     var team = all.FindAll(p => Pack.I(p["squad"]) == side);
@@ -304,7 +317,7 @@ namespace Gunfire
                 y += 274;
                 if (ui.Button(new Rect(x, y, wide, 66), T(host ? "Start game" : "Waiting for the host"), true, host)) net.Say("start");
                 y += 76;
-                return y + ui.Note(x, y, wide, T("Bots fill the empty spots, eight on each side."), 16);
+                return y + ui.Note(x, y, wide, T(bots >= 0 ? "The bots are shared out so that the teams are even, with up to eight on each side." : "Bots fill the empty spots, eight on each side."), 16);
             }, at => { if (ui.Button(at, T("Copy the code"), size: 18)) Typing.Copy(key); });
         }
     }

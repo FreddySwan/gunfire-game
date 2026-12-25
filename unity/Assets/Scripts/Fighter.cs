@@ -35,6 +35,8 @@ namespace Gunfire
         public int id, squad;
         public string name = "";
         public bool human;
+        /// Nobody plays in this place, not even a bot.
+        public bool gone;
         public Brain brain;
 
         public float x, y, z, vx, vy, vz, yaw, pitch;

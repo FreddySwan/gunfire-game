@@ -281,6 +281,23 @@ namespace Gunfire
             return n;
         }
 
+        /// Takes somebody out of the match, or lets them in again.
+        public void Clear(Fighter f, bool gone)
+        {
+            if (f.gone == gone) return;
+            f.gone = gone;
+            if (!gone)
+            {
+                f.down = Respawn;
+                if (phase == Phase.Ready) Spawn(f);
+                return;
+            }
+            if (f.car != null) Leave(f);
+            if (f.flies != null) Recall(f);
+            f.alive = f.ready = false;
+            f.hp = f.act = 0;
+        }
+
         void Earn(Fighter f, int n) { f.points += n; Say(What.Points, f.id, 0, n); }
 
         // --- Step ---
@@ -307,6 +324,7 @@ namespace Gunfire
                 f.wasYaw = f.yaw;
                 f.wasPitch = f.pitch;
                 if (f.flies != null) { f.flies.was = f.flies.at; f.flies.wasYaw = f.flies.yaw; }
+                if (f.gone) continue;
                 if (!f.human) f.brain.Think(this, f, Tick);
                 bool was = f.alive;
                 Turn(f);

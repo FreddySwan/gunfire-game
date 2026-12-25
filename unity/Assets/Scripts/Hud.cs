@@ -887,7 +887,7 @@ namespace Gunfire
             float column = (wide - pad * 2 - 16) / 2;
             Fighter best = null;
             static float Worth(Fighter f) => f.kills * 2 + f.assists - f.deaths * 0.5f;
-            foreach (var f in game.fight.fighters) if (best == null || Worth(f) > Worth(best)) best = f;
+            foreach (var f in game.fight.fighters) if (!f.gone && (best == null || Worth(f) > Worth(best))) best = f;
             for (int side = 0; side < 2; side++)
             {
                 float left = x + pad + side * (column + 16), top = y;
@@ -920,7 +920,7 @@ namespace Gunfire
 
         static List<Fighter> Table(Match m, int side)
         {
-            var all = m.fighters.FindAll(f => f.squad == side);
+            var all = m.fighters.FindAll(f => f.squad == side && !f.gone);
             all.Sort((a, b) => (b.kills * 2 + b.assists - b.deaths * 0.5f).CompareTo(a.kills * 2 + a.assists - a.deaths * 0.5f));
             return all;
         }
