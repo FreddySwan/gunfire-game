@@ -30,7 +30,9 @@ namespace Gunfire
         class Hit { public Vector3 from; public float t, wide; public bool armor; }
 
         readonly Game game;
-        readonly Flat panels, messages, top;
+        readonly Flat glass, panels, messages, top;
+        bool looked, hinted;
+        float toastFor = 2.4f;
         readonly Texture2D plan;
         /// By place in the match.
         readonly Person[] people = new Person[Match.Squad * 2];
@@ -51,6 +53,7 @@ namespace Gunfire
         public Hud(Game g, Canvas canvas)
         {
             game = g;
+            glass = new Flat(canvas, "Glass");
             panels = new Flat(canvas, "Panels");
             messages = new Flat(canvas, "Messages");
             top = new Flat(canvas, "Hud");
@@ -102,7 +105,7 @@ namespace Gunfire
         }
 
         public void Banner(string text, string more = "", float time = 2.5f) { banner = text; sub = more; bannerT = text != "" ? time : 0; turn = 0; }
-        public void Toast(string text) { toast = text; toastT = 2.4f; }
+        public void Toast(string text) { toast = text; toastT = toastFor = 2.4f; }
         /// Points for something the player did.
         public void Gain(int n) { gained = gainT > 0 ? gained + n : n; gainT = 1.6f; gainAt = now; }
         public void Feed(Fighter by, Fighter to, int w, bool head, bool lucky) { feed.Add((by, to, w, head, lucky, now)); if (feed.Count > 4) feed.RemoveAt(0); }
@@ -181,10 +184,18 @@ namespace Gunfire
             if (moved != Moved) { moved = Moved; Again(); }
             // The screens for choosing a class and for the pause lie over all of this
             bool shown = !game.deploy.open && !game.Paused;
-            if (panels.Visible != shown) { panels.Visible = messages.Visible = top.Visible = shown; Again(); }
+            if (panels.Visible != shown) { glass.Visible = panels.Visible = messages.Visible = top.Visible = shown; Again(); }
             if (!shown) return;
+            if (!hinted && game.controls.touch && Alive && game.fight.phase == Phase.Live && toastT <= 0)
+            {
+                // Told in the first matches only
+                hinted = true;
+                int told = PlayerPrefs.GetInt("hinted", 0);
+                if (told < 3) { PlayerPrefs.SetInt("hinted", told + 1); Toast(T("Hold the weapon or grenade button to choose another one")); toastT = toastFor = 5; }
+            }
             Points();
             Measure();
+            if (game.scope > 0 || looked) { looked = game.scope > 0; if (looked) Scope(glass); glass.Show(); }
             wait -= dt;
             if (wait <= 0) { wait = 0.1f; Panels(panels); panels.Show(); }
             turn -= dt;
@@ -346,23 +357,13 @@ namespace Gunfire
             var me = game.me;
             var c = game.controls;
             var arm = me.hand;
-            bool touch = c.touch, row = touch && !narrow, blade = arm.w.kind == Way.Melee, few = !blade && arm.ammo <= arm.Mag * 0.25f;
+            bool touch = c.touch, blade = arm.w.kind == Way.Melee, few = !blade && arm.ammo <= arm.Mag * 0.25f;
             var name = arm.gold ? T("Golden {w}", ("w", T(arm.w.name))) : T(arm.w.name);
             float pad = touch ? middle ? 9 : 12 : 14, big = touch ? 27 : 34, small = touch ? 12 : 13, line = small * 1.4f, mag = touch ? 6 : 7;
             float spare = blade ? 0 : Wide(Rubik, "/ " + arm.spare, 16) + 6, count = spare + (blade ? 30 : Wide(Russo, arm.ammo.ToString(), big));
             float inner = Mathf.Max(touch ? 92 : 112, Mathf.Max(Wide(Rubik, name, small), count)), wide = touch ? inner + pad * 2 : 8 + 104 + 8 + inner + 14, high = touch ? 65.2f : 76.6f;
-            // The boxes for all weapons
-            float each = touch ? narrow ? 44 : middle ? 47 : 58 : 70, tall = row ? 50 : 38, room = touch && middle ? 4 : 5, slots = me.packs.Count * (each + room) - room, between = row ? middle ? 5 : 7 : 6;
-            float x, sx, y = b - high, sy;
-            if (!touch) { x = r - wide; sx = r - slots; sy = y - between - tall; }
-            else if (row)
-            {
-                float all = slots + between + wide;
-                sx = middle ? r - 230 - all : w / 2 - all / 2;
-                x = sx + slots + between;
-                sy = b - tall;
-            }
-            else { x = w / 2 - wide / 2; sx = w / 2 - slots / 2; sy = y - between - tall; }
+            float each = 70, tall = 38, room = 5, slots = me.packs.Count * (each + room) - room, between = 6;
+            float x = !touch ? r - wide : middle ? r - 230 - wide : w / 2 - wide / 2, sx = r - slots, y = b - high, sy = y - between - tall;
 
             on.Plate(new Rect(x, y, wide, high), G1, 4);
             if (!touch) on.Gun(arm.w.num, new Rect(x + 8, y + high / 2 - 25, 104, 50), arm.gold ? Num.Hex(0xffd977) : Color.white);
@@ -384,32 +385,31 @@ namespace Gunfire
                 for (int k = 1; k <= marks; k++) on.Box(bar.x + inner * k / marks - 1, bar.y, 1, mag, Num.Hex(0x141811, 0.9f));
             }
 
+            if (me.nades[c.kind] <= 0) for (int k = 0; k < me.nades.Length; k++) if (me.nades[k] > 0) { c.kind = k; break; }
+            // For thumbs the buttons show what else there is, when they are held
+            if (touch) return;
             for (int k = 0; k < me.packs.Count; k++)
             {
                 var q = me.packs[k];
                 var at = new Rect(sx + k * (each + room), sy, each, tall);
                 bool pick = k == me.slot, sharp = q.w.kind == Way.Melee;
-                float a = sharp || q.ammo > 0 ? 1 : 0.45f, pic = touch ? narrow ? 46 : middle ? 48 : 56 : 62;
+                float a = sharp || q.ammo > 0 ? 1 : 0.45f, pic = 62;
                 on.Plate(at, (pick ? G1 : G2).With((pick ? 0.72f : 0.5f) * a), 4);
                 on.clip = new Rect(at.x + 2, at.y + 2, each - 4, tall - 4);
                 on.Gun(q.w.num, new Rect(at.center.x - pic / 2, at.center.y - pic / 4, pic, pic / 2), (q.gold ? Num.Hex(0xffd977) : Color.white).With(a));
                 on.clip = null;
                 if (pick) on.Frame(at, Amber.With(a));
-                if (!touch) on.Line(Rubik, new(at.x + 7, at.y + 10), (k + 1).ToString(), 11, Color.white.With(a));
+                on.Line(Rubik, new(at.x + 7, at.y + 10), (k + 1).ToString(), 11, Color.white.With(a));
                 if (sharp) on.Sign("inf", new(at.xMax - 13, at.yMax - 9.5f), 13, Color.white.With(a));
                 else on.Line(Rubik, new(at.xMax - 7, at.yMax - 9.8f), q.ammo.ToString(), 12, Color.white.With(a), Side.Right);
-                c.chips.Add((at, Chip.Arm, k));
             }
 
             // Grenades. Classes that cost points carry none
             if (me.kind.price > 0) return;
-            if (me.nades[c.kind] <= 0) for (int k = 0; k < me.nades.Length; k++) if (me.nades[k] > 0) { c.kind = k; break; }
-            each = touch ? 38 : 46;
-            tall = touch ? 32 : 38;
-            room = 5;
+            each = 46;
             float total = me.nades.Length * (each + room) - room;
-            x = touch ? w / 2 - total / 2 : r - total;
-            y = touch ? b - (narrow ? 112 : 68) - tall : NadesAt;
+            x = r - total;
+            y = NadesAt;
             for (int k = 0; k < me.nades.Length; k++)
             {
                 var at = new Rect(x + k * (each + room), y, each, tall);
@@ -419,9 +419,8 @@ namespace Gunfire
                 on.Small(k, at.center, tall, Color.white.With(a));
                 if (pick) on.Frame(at, Amber.With(a));
                 if (me.nades[k] > 1) on.Line(Rubik, new(at.xMax - 5, at.yMax - 9), me.nades[k].ToString(), 12, Color.white, Side.Right);
-                c.chips.Add((at, Chip.Nade, k));
             }
-            if (!touch) on.Line(Rubik, new(r, NadesAt + 38 + 2 + 9.1f), T(game.rules.nades[c.kind].name), 13, Paper, Side.Right);
+            on.Line(Rubik, new(r, NadesAt + 38 + 2 + 9.1f), T(game.rules.nades[c.kind].name), 13, Paper, Side.Right);
         }
 
         /// What a drone has left, where weapons are otherwise shown.
@@ -592,7 +591,7 @@ namespace Gunfire
             if (game.fight.cars.Count > 0) Offer(on);
             if (toastT > 0)
             {
-                float a = Mathf.Min(1, Mathf.Min(toastT, 2.4f - toastT + 0.05f) * 5), wide = Wide(Rubik, toast, 16) + 32;
+                float a = Mathf.Min(1, Mathf.Min(toastT, toastFor - toastT + 0.05f) * 5), wide = Wide(Rubik, toast, 16) + 32;
                 on.Plate(new Rect(w / 2 - wide / 2, h * 0.8f - 42.4f, wide, 42.4f), Paper.With(a), 4);
                 on.Line(Rubik, new(w / 2, h * 0.8f - 21.2f), toast, 16, Ink.With(a), Side.Middle, false);
             }
@@ -951,6 +950,7 @@ namespace Gunfire
             }
             var c = game.controls;
             if (!c.touch || !me.alive) return;
+            if (c.choosing != Key.None) Choice(on, c);
             if (c.stickOn) Stick(on, c.stick, c.knob, (Controls.Stick + 10) / Flat.OnePoint / 68, c.knob.magnitude >= 0.8f, 1);
         }
 
@@ -1041,7 +1041,8 @@ namespace Gunfire
                         var (at, r, _) = Layout.Of(k, new Vector2(w, h));
                         if (at.x > w * 0.65f && at.y < h * 0.62f + 40) right = Mathf.Min(w * 0.35f, Mathf.Max(right, w - at.x + r + 22));
                     }
-                for (int k = 0; k < m.flags.Count; k++)
+                // On a phone they would cover too much. The small map and the score show the points there
+                if (!touch && game.scope < 0.5f) for (int k = 0; k < m.flags.Count; k++)
                 {
                     var p = game.valley.points[k];
                     float far = Num.Long(p.x - game.Spot.x, p.z - game.Spot.z);
@@ -1070,7 +1071,7 @@ namespace Gunfire
                         float a = (q - mid).magnitude < 60 ? 0.35f : 1;
                         on.Circle(q - new Vector2(0, 7.5f), 12, Num.Hex(0xc8402a, a), Color.white.With(a), 2);
                         on.Line(Russo, q - new Vector2(0, 7.5f), "!", 15, Paper.With(a), Side.Middle);
-                        on.Line(Rubik, q + new Vector2(0, 12), $"{Mathf.RoundToInt(far)} {T("m")}", 13, Paper.With(a), Side.Middle);
+                        if (!touch) on.Line(Rubik, q + new Vector2(0, 12), $"{Mathf.RoundToInt(far)} {T("m")}", 13, Paper.With(a), Side.Middle);
                     }
             }
             var eye = game.camera.transform.position;
@@ -1134,6 +1135,77 @@ namespace Gunfire
             on.Circle(p, 3, Amber, default);
         }
 
+        /// What a held button offers: weapons or grenades in an arc around it.
+        void Choice(Flat on, Controls c)
+        {
+            var me = game.me;
+            for (int k = 0; k < c.many(c.choosing); k++)
+            {
+                var at = c.Choice(k, out float r);
+                bool nade = c.choosing == Key.Nade, can = c.has(c.choosing, k), pick = k == c.over, now = k == (nade ? c.kind : me.slot);
+                float a = can ? 1 : 0.4f;
+                on.Circle(at, pick ? r * 1.12f : r, pick ? Amber.With(0.92f) : Num.Hex(0x20251b, 0.92f * a), default);
+                on.Arc(at, (pick ? r * 1.12f : r) - 1, 0, Tau, 40, (now ? Amber : Line2).With(a), now ? 2.5f : 1.5f);
+                string text;
+                if (nade)
+                {
+                    on.Small(k, at - new Vector2(0, 2), r * 1.5f, Color.white.With(a));
+                    text = me.nades[k].ToString();
+                }
+                else
+                {
+                    var q = me.packs[k];
+                    on.Gun(q.w.num, q.w.kind == Way.Melee ? new Rect(at.x - r * 1.15f, at.y - r * 0.7f, r * 2.3f, r * 1.4f) : new Rect(at.x - r * 0.88f, at.y - r * 0.62f, r * 1.76f, r * 1.05f), (q.gold ? Num.Hex(0xffd977) : Color.white).With(a));
+                    text = q.w.kind == Way.Melee ? "" : $"{q.ammo}/{q.spare}";
+                }
+                if (text != "") on.Line(Rubik, at + new Vector2(0, r * 0.66f), text, 11, pick ? Ink : Color.white.With(a), Side.Middle, !pick);
+                if (pick)
+                {
+                    // The name stays clear of the thumb
+                    var name = T(nade ? game.rules.nades[k].name : me.packs[k].w.name);
+                    float wide = Wide(Rubik, name, 13) + 16, x = Mathf.Clamp(at.x + (c.buttons[c.choosing].at.x > w / 2 ? -r * 1.12f - 6 - wide : r * 1.12f + 6), 4, w - wide - 4);
+                    on.Plate(new Rect(x, at.y - 12, wide, 24), G1, 4);
+                    on.Line(Rubik, new(x + 8, at.y), name, 13, Paper);
+                }
+            }
+        }
+
+        /// Through the scope: a round picture in the dark, with thin lines that show where the round goes and how far it is.
+        void Scope(Flat on)
+        {
+            float k = Mathf.Clamp01(game.scope * 2 - 1), R = h * 0.47f, far = Mathf.Max(w, h);
+            var mid = new Vector2(w / 2, h / 2);
+            // The eye comes to the glass in the dark
+            if (game.scope < 0.5f) { on.Box(0, 0, w, h, Color.black.With(game.scope * 2)); return; }
+            const int Steps = 72;
+            for (int n = 0; n < Steps; n++)
+            {
+                float a = Tau * n / Steps, e = Tau * (n + 1) / Steps;
+                Vector2 p = new(Mathf.Cos(a), Mathf.Sin(a)), q = new(Mathf.Cos(e), Mathf.Sin(e));
+                Vector2 In(Vector2 d, float r) => mid + d * r;
+                on.Quad(In(p, R), In(p, far), In(q, far), In(q, R), Color.black);
+                on.Quad(In(p, R * 0.9f), In(p, R), In(q, R), In(q, R * 0.9f), Color.black.With(0.16f), Color.black.With(0.95f));
+                on.Quad(In(p, R * 0.66f), In(p, R * 0.9f), In(q, R * 0.9f), In(q, R * 0.66f), Color.black.With(0), Color.black.With(0.16f));
+            }
+            on.Arc(mid, R + 3, 0, Tau, Steps, Num.Hex(0x2a2d28), 3);
+            var ink = Num.Hex(0x0a0b09, 0.9f);
+            float step = R / 11;
+            for (int s = 0; s < 4; s++)
+            {
+                var d = new Vector2(Mathf.Cos(s * Quarter), Mathf.Sin(s * Quarter));
+                var o = new Vector2(-d.y, d.x);
+                on.Line(mid + d * 7, mid + d * R * 0.6f, 1.3f, ink);
+                on.Line(mid + d * R * 0.6f, mid + d * R, 4.5f, ink);
+                for (int n = 1; n <= 6; n++) { float half = n % 2 == 0 ? 6 : 3.5f; on.Line(mid + d * step * n - o * half, mid + d * step * n + o * half, 1.2f, ink); }
+            }
+            on.Circle(mid, 5, Num.Hex(0xff3a24, 0.3f), default);
+            on.Circle(mid, 1.9f, Num.Hex(0xff4a30), default);
+            var side = mid + new Vector2(-R * 0.62f, R * 0.52f);
+            on.Line(Russo, side, $"{game.me.hand.w.zoom:0.0}×".Replace(',', '.'), 14, Num.Hex(0xff5a40, 0.85f), Side.Left, false);
+            if (game.Far < 89) on.Line(Russo, side - new Vector2(0, 18), $"{Mathf.RoundToInt(game.Far)} {T("m")}", 14, Num.Hex(0xff5a40, 0.85f), Side.Left, false);
+            if (k < 1) on.Box(0, 0, w, h, Color.black.With(1 - k));
+        }
+
         /// The gap in the crosshair is the real spread of the shots. While reloading a ring takes its place.
         void Aim(Flat on, Vector2 mid, float dt)
         {
@@ -1141,6 +1213,7 @@ namespace Gunfire
             if (me.flies != null) { Bombsight(on, mid); return; }
             if (me.car != null && me.car.arms[me.seat] == null) return;
             var gun = me.hand.w;
+            if (game.scope > 0.5f) return;
             float to = 3 + (gun.kind == Way.Melee ? 5 : Mathf.Tan(Match.SpreadOf(gun, Num.Long(me.vx, me.vz), me.ground, game.Zoomed, me.heat, me.crouch)) / Mathf.Tan(game.camera.fieldOfView * Mathf.Deg2Rad / 2) * mid.y);
             gap += (to - gap) * Num.Ease(16, dt);
             if (me.reload > 0)
@@ -1150,6 +1223,15 @@ namespace Gunfire
                 on.Arc(mid, 27.8f, 0, Tau, 40, Num.Hex(0x141811, 0.75f), 9.3f);
                 on.Arc(mid, 27.8f, -Quarter, -Quarter + Tau * k, Mathf.CeilToInt(40 * k) + 1, Amber, 7);
                 on.Line(Russo, mid, me.reload.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture), 19, Color.white, Side.Middle);
+                return;
+            }
+            if (game.eyes && game.Zoomed && gun.dot)
+            {
+                // The light in the glass of a reflex sight
+                on.Arc(mid, 11, 0, Tau, 28, Num.Hex(0xff3a24, 0.55f), 1.4f);
+                for (int k = 0; k < 4; k++) { var d = new Vector2(Mathf.Cos(k * Quarter), Mathf.Sin(k * Quarter)); on.Line(mid + d * 11, mid + d * 15, 1.6f, Num.Hex(0xff3a24, 0.7f)); }
+                on.Circle(mid, 5, Num.Hex(0xff3a24, 0.25f), default);
+                on.Circle(mid, 2.2f, Num.Hex(0xff5a40), default);
                 return;
             }
             float g = Mathf.Round(gap) + 1;

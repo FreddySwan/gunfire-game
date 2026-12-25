@@ -40,5 +40,5 @@ const change: Record<string, Partial<Kind>> = {
 export const KINDS: Kind[] = [
   ...CLASSES.map((c) => ({ ...c, ...change[c.id] })),
   { ...was('heavy'), id: 'burner', name: 'Flamethrower', blurb: 'Clears rooms and trenches with fire', flaw: 'Reaches only 11 metres. Keep your distance', w: WEAPONS.length, arms: [WEAPONS.length], p: -1, kin: 4, price: 600, hp: 130, armor: 60, speed: 0.98, skill: trick('wall') },
-  { ...was('sniper'), id: 'pilot', name: 'Drone pilot', blurb: 'Finds enemies from the air and drops bombs on them', arms: ['labeler', 'popper', 'chugger'].map((id) => WEAPONS.findIndex((q) => q.id === id)), w: WEAPONS.findIndex((q) => q.id === 'labeler'), kin: 3, skill: trick('drone') },
+  { ...was('sniper'), id: 'pilot', name: 'Drone pilot', blurb: 'Finds enemies from the air and drops bombs on them', flaw: 'Stands still while the drone flies, and carries no grenades', price: 450, armor: 50, arms: ['labeler', 'popper', 'chugger'].map((id) => WEAPONS.findIndex((q) => q.id === id)), w: WEAPONS.findIndex((q) => q.id === 'labeler'), kin: 3, skill: trick('drone') },
 ];

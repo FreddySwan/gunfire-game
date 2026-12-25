@@ -1,13 +1,14 @@
 // Reads people of the Microsoft Rocketbox library (MIT), sets them on the joints of the game and writes their shapes down for people.py.
 //   git clone --filter=blob:none https://github.com/microsoft/Microsoft-Rocketbox
-//   node unity/tools/people.mjs <Rocketbox>/Assets/Avatars/Professions <folder for the raw shapes>
+//   node unity/tools/people.mjs <Rocketbox>/Assets/Avatars <folder for the raw shapes>
 import { readFileSync, writeFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { resolve } from 'node:path';
 
 Object.assign(globalThis, { window: globalThis, self: globalThis, document: { createElementNS: () => ({ addEventListener() {}, removeEventListener() {} }) } });
 const THREE = await import('three'), { FBXLoader } = await import('three/examples/jsm/loaders/FBXLoader.js');
-const [, , FROM, TO] = process.argv, NAMES = ['Military_Male_01', 'Police_Male_04', 'Military_Male_04', 'Military_Male_05', 'Military_Male_03', 'Police_Male_02', 'Police_Male_06', 'Military_Female_01', 'Business_Male_01', 'Fire_Male_07', 'Military_Male_06'];
+// Some of them only lend a head, a suit or boots, see CAST in people.py
+const [, , FROM, TO] = process.argv, NAMES = ['Military_Male_01', 'Medical_Female_03', 'Military_Male_04', 'Military_Male_05', 'Military_Male_03', 'Police_Male_02', 'Sports_Male_01', 'Military_Female_01', 'Sports_Female_02', 'Female_Adult_05', 'Fire_Male_07', 'Military_Male_06', 'Sports_Male_04'];
 const pack = gunzipSync(readFileSync('src/client/assets/soldiers.gz')), men = JSON.parse(pack.subarray(4, 4 + pack.readUInt32LE(0))), J = Object.fromEntries(men.joints.map((n, i) => [n, i])), rest = men.bones.warden.map((p) => new THREE.Vector3(...p));
 
 /** Their joints and ours. Their back is divided at other heights. */
@@ -20,7 +21,7 @@ const JOINT = (n) => {
 const ours = (v) => new THREE.Vector3(-v.x, v.y, -v.z).multiplyScalar(0.01);
 
 for (const name of NAMES) {
-  const file = readFileSync(resolve(FROM, name, 'Export', `${name}.fbx`)), root = new FBXLoader().parse(file.buffer.slice(file.byteOffset, file.byteOffset + file.length), ''); root.updateMatrixWorld(true);
+  const file = readFileSync(resolve(FROM, /_Adult_/.test(name) ? 'Adults' : 'Professions', name, 'Export', `${name}.fbx`)), root = new FBXLoader().parse(file.buffer.slice(file.byteOffset, file.byteOffset + file.length), ''); root.updateMatrixWorld(true);
   let mesh; const at = {}; root.traverse((o) => { if (o.isSkinnedMesh) mesh = o; if (o.isBone) at[o.name] = ours(o.getWorldPosition(new THREE.Vector3())); });
   const g = mesh.geometry, n = g.attributes.position.count, mats = [].concat(mesh.material).map((m) => m.name.replace(/^[a-z]+\d+_/, '')), of = new Uint8Array(n); for (const q of g.groups) of.fill(q.materialIndex, q.start, q.start + q.count);
   // Every limb is turned and stretched from its old joints to the new ones. The body stays as it is.
@@ -48,5 +49,5 @@ for (const name of NAMES) {
     sum.copy(p).applyMatrix4(m); side.copy(q).applyMatrix3(new THREE.Matrix3().getNormalMatrix(m)).normalize();
     pos.set(sum.toArray(), i * 3); nor.set(side.toArray(), i * 3); uv.set([g.attributes.uv.getX(i), g.attributes.uv.getY(i)], i * 2);
   }
-  writeFileSync(resolve(TO, `${name}.json`), JSON.stringify({ n, mats })); writeFileSync(resolve(TO, `${name}.bin`), Buffer.concat([pos, nor, uv, pull, of].map((a) => Buffer.from(a.buffer)))); console.log(name, n / 3, mats.join(' '));
+  writeFileSync(resolve(TO, `${name}.json`), JSON.stringify({ n, mats, head: at.Bip01_Head.toArray() })); writeFileSync(resolve(TO, `${name}.bin`), Buffer.concat([pos, nor, uv, pull, of].map((a) => Buffer.from(a.buffer)))); console.log(name, n / 3, mats.join(' '));
 }

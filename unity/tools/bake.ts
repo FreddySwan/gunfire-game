@@ -23,7 +23,7 @@ import { DEFS, PAINT } from '../../src/client/arsenal.ts';
 // @ts-expect-error bake.mjs makes this one public
 import { model as modelPieces } from '../../src/client/guns.ts';
 import { suitOf } from '../../src/client/paint.ts';
-import { pieces, THINGS, TORCH_PARTS } from './outfits.ts';
+import { laid, THINGS, TORCH_PARTS } from './outfits.ts';
 import { ARMS, KINDS, TRICKS } from './next.ts';
 import { CARS, RACKS, STEPPE, grow, modelFor, paint, shapes, themeOf, wild } from './steppe.ts';
 import { cars } from './cars.ts';
@@ -255,9 +255,11 @@ const crowd = (() => {
 const PHOTO = 63;
 /** Cloth and webbing of both sides, in light. Pictures of both are grey and reflect this much. */
 const DYES = [['#83694a', '#5e4c31'], ['#434f5b', '#2a3239']].map((q) => q.map((c) => new THREE.Color(c))), GREY = 0.4;
+/** The dark suits of the Hunter and the Infiltrator keep only a breath of the colour of their side. */
+const SUITS: Record<number, THREE.Color[][]> = Object.fromEntries([[6, '#3b352f', '#2f363e'], [8, '#211d1b', '#1a1d22']].map(([k, a, b]) => [k, [a, b].map((c) => [new THREE.Color(c), new THREE.Color(c)])]));
 /** One of the crowd in the colours of a side, with fewer triangles when `rough` and `bulk` metres thicker. The hands are those of the old figure, which know how to hold a weapon. */
 function person(who: number, role: Role, rough: boolean, bulk = 0) {
-  const q = crowd[who], m = new Mesh(), R = q.rows, tint = DYES[role === RAIDER ? 0 : 1];
+  const q = crowd[who], m = new Mesh(), R = q.rows, tint = SUITS[who]?.[role === RAIDER ? 0 : 1] ?? DYES[role === RAIDER ? 0 : 1];
   for (let i = 0; i < q.corners; i++) {
     const o = i * 12, kind = R[o + 11], c = kind === 1 || kind === 2 ? tint[kind - 1] : null; m.pos.push(R[o] / 5000, R[o + 1] / 5000, R[o + 2] / 5000); const n = new THREE.Vector3(R[o + 3], R[o + 4], R[o + 5]).normalize(); if (bulk && R[o + 8] !== J.Head && R[o + 9] !== J.Head && m.pos[i * 3 + 1] > 0.4) { m.pos[i * 3] += n.x * bulk; m.pos[i * 3 + 2] += n.z * bulk; } m.nor.push(n.x, n.y, n.z); m.uv.push(R[o + 6] / 8192, R[o + 7] / 8192);
     m.a.push(...(c ? [c.r, c.g, c.b].map((v) => Math.min(255, Math.round((v / GREY) * 100))) : [100, 100, 100]), 255); m.b.push(PHOTO, 10, c ? kind : 0, 0); m.bones.push(R[o + 8], R[o + 9], R[o + 10], 255 - R[o + 10]);
@@ -276,10 +278,12 @@ function complete(who: number, role: Role, rough: boolean, extra: Mesh, bulk = 0
   const p = person(who, role, rough, bulk), m = p.body, top = p.top; m.join(p.hands); m.join(extra); const bare = m.ix.length; m.ix.push(...top); const r = part(m, () => true); r.bare = bare; return r;
 }
 /** Arms alone, for the view through the player's own eyes. */
-function arms(who: number, role: Role) {
+function arms(who: number, role: Role, extra: Mesh) {
   const p = person(who, role, false), m = p.body, on = new Set<number>([J.LeftArm, J.LeftForeArm, J.LeftHand, J.RightArm, J.RightForeArm, J.RightHand]), of = (v: number) => [0, 1].reduce((n, k) => n + (on.has(m.bones[v * 4 + k]) ? m.bones[v * 4 + 2 + k] : 0), 0), ix = m.ix; m.ix = [];
   for (let i = 0; i < ix.length; i += 3) if (Math.min(of(ix[i]), of(ix[i + 1]), of(ix[i + 2])) > 140) m.ix.push(ix[i], ix[i + 1], ix[i + 2]);
-  m.join(p.hands); return part(m, () => true);
+  // Of what the class wears only the forearms are ever seen
+  const low = new Set<number>([J.LeftForeArm, J.LeftHand, J.RightForeArm, J.RightHand]);
+  m.join(p.hands); m.join(part(extra, (v) => low.has(extra.bones[v * 4]))); return part(m, () => true);
 }
 /** How closely a weapon is looked at: in the player's own hands, in the hands of somebody close by, or further away. */
 const CLOSE = [0, 1, 2];
@@ -312,7 +316,7 @@ function simple(g: THREE.BufferGeometry, off: number) {
 /** Whose model a weapon is made from. */
 const MADE: Record<string, string> = { blade: 'machete', torch: 'hose', javelin: 'rocket', mounted: 'organ', autocannon: 'organ', cannon: 'rocket' };
 function same(id: string) { return MADE[id] ?? id; }
-const def = (id: string) => (id === 'torch' ? { ...DEFS.hose, muzzle: -0.58 } : DEFS[same(id)]), dyes = (id: string) => (id === 'torch' ? ['#3d4038', '#2a2c2e'] : id === 'javelin' ? ['#55603a', '#23261f'] : PAINT[same(id)] ?? null);
+const def = (id: string) => (id === 'torch' ? { ...DEFS.hose, muzzle: -0.58 } : DEFS[same(id)]), dyes = (id: string) => (id === 'torch' ? ['#3d4038', '#2a2c2e'] : id === 'javelin' ? ['#55603a', '#23261f'] : id === 'woofer' ? ['#2a2c2f', '#1b1d1f'] : PAINT[same(id)] ?? null);
 const DIRS = 8, inv = (role: Role) => bonesOf(role).map((p) => new THREE.Matrix4().makeTranslation(-p[0], -p[1], -p[2]));
 /** Plays one movement on a figure and writes down where all its joints are. */
 function record(weapon: number, n: number, dt: number, o: { v?: [number, number]; warm?: number; pose?: Record<string, unknown>; before?: (v: FighterView) => void; each?: (k: number) => Record<string, unknown> }) {
@@ -362,8 +366,13 @@ function plain(m: Mesh, { g, color, on }: { g: THREE.BufferGeometry; color: THRE
   }
   for (let i = 0; i < (ix ?? p).count; i += 3) m.ix.push(corner(i), corner(i + 2), corner(i + 1));
 }
+const BULK = (k: number) => (KINDS[k].id === 'juggernaut' ? 0.022 : 0);
 /** What a class wears on top, each piece on its own joint. */
-function dress(k: number, role: Role) { const m = new Mesh(); for (const q of pieces(k, KINDS[k].id)) plain(m, q, bonesOf(role)[q.joint], q.joint); return m; }
+function dress(k: number, role: Role, rough: boolean, bulk = 0) {
+  const p = person(CAST[k], role, false, bulk), skin = { pos: p.body.pos, ix: [...p.body.ix, ...p.top], bones: p.body.bones }, [cloth, web] = DYES[role === RAIDER ? 0 : 1], m = new Mesh();
+  for (const q of laid(KINDS[k].id, skin, bonesOf(role), { cloth, web, mark: role === RAIDER ? '#d2542a' : '#3f93d6' }, rough)) plain(m, q, [0, 0, 0], q.joint);
+  return m;
+}
 /** Something that is made of plain shapes only. */
 const built = (id: string) => { const m = new Mesh(); for (const q of THINGS[id]()) plain(m, q); console.log(id, m.tris); return m.save(men); };
 /** Who plays which class, from the list in people.mjs. */
@@ -381,14 +390,19 @@ function heads() {
   }
   return { faces, hats };
 }
+if (process.env.LOOK) {
+  // Everybody at rest, for a quick look without the engine, in rest
+  const all = PEOPLE.map(([r, c]) => { const m = complete(CAST[c], r, false, dress(c, r, false, BULK(c)), BULK(c)); console.log(r, KINDS[c].id, m.tris); return { id: KINDS[c].id, who: CAST[c], pos: m.pos.map((v) => +v.toFixed(4)), nor: m.nor.map((v) => +v.toFixed(2)), uv: m.uv.map((v) => +v.toFixed(4)), a: m.a, b: m.b, ix: m.ix }; });
+  writeFileSync(process.env.LOOK, JSON.stringify({ people: all, names: S.names, drone: (() => { const m = new Mesh(); for (const q of THINGS.drone()) plain(m, q); return { pos: m.pos, nor: m.nor, uv: m.uv, a: m.a, b: m.b, ix: m.ix }; })() })); process.exit(0);
+}
 Object.assign(men.head, {
   bones: BONES, spine: J.Spine2, columns: COLS, rows: TALL, poses: men.put(half), clips: [...table, ...ARMS.slice(WEAPONS.length).map((q) => table[GUNS.indexOf(same(q.id))])], dirs: DIRS, reach: { run: strideOf(5.4), back: strideOf(5.4, true), sprint: strideOf(6.75), creep: 1.45 },
-  men: PEOPLE.map(([r, c]) => ({ role: r, lods: [false, true].map((rough) => { const m = complete(CAST[c], r, rough, dress(c, r), KINDS[c].id === 'juggernaut' ? 0.022 : 0); console.log('soldier', r, KINDS[c].id, rough, m.tris, m.pos.length / 3); return m.save(men); }) })), cast: CAST,
+  men: PEOPLE.map(([r, c]) => ({ role: r, lods: [false, true].map((rough) => { const m = complete(CAST[c], r, rough, dress(c, r, rough, BULK(c)), BULK(c)); console.log('soldier', r, KINDS[c].id, rough, m.tris, m.pos.length / 3); return m.save(men); }) })), cast: CAST,
   cars: cars(S).map(({ parts, ...q }) => ({ ...q, parts: Object.fromEntries(Object.entries(parts).map(([n, g]) => [n, g.map((s) => { const m = new Mesh(); m.add(s); console.log('car', n, m.tris); return m.save(men); })])) })),
   things: Object.fromEntries([...['nade0', 'nade1', 'nade2', 'nade3', 'supply', 'sentrylegs', 'sentryhead', 'sentryguns', 'medkit', 'sentrybox', 'tablet', 'case'].map((n) => [n, thing(n)]), ...Object.keys(THINGS).map((n) => [n, built(n)])]), items: ITEMS, patterns: PATTERNS,
   guns: [...ARMS.map((q) => q.id), ...SHAPES].map((id) => ({ id, dye: dyes(id), melee: !!def(id).melee, muzzle: def(id).muzzle, bore: def(id).bore, sight: def(id).sight, shell: def(id).shell, port: def(id).port, lods: CLOSE.map((k) => { const m = gun(id, k); console.log(id, k, m.tris); return m.save(men); }) })),
   ...heads(),
-  arms: PEOPLE.map(([r, c]) => { const m = arms(CAST[c], r); console.log('arms', m.tris); return m.save(men); }),
+  arms: PEOPLE.map(([r, c]) => { const m = arms(CAST[c], r, dress(c, r, false)); console.log('arms', m.tris); return m.save(men); }),
   suits: [RAIDER, WARDEN].map((r) => { const s = suitOf(undefined, r, ''); return [s.a, s.b, s.c, s.d]; }),
   weapons: ARMS, classes: KINDS, skills: TRICKS, nades: NADES,
   // What the server plays by

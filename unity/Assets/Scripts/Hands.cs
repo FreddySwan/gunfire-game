@@ -39,6 +39,9 @@ namespace Gunfire
         public Vector3 Port => shape != null ? place.MultiplyPoint3x4(shape.port) : Vector3.zero;
         public string Shell => shape != null ? shape.shell : "";
 
+        /// Behind the glass of a scope neither the weapon nor the hands are seen.
+        public bool hidden;
+
         /// `turn` is how far the view moved in this frame, `eye` the camera's own matrix.
         public void Update(Fighter f, int[] gear, bool zoomed, Vector2 turn, float fov, Matrix4x4 eye, float dt)
         {
@@ -89,6 +92,7 @@ namespace Gunfire
             float k = Mathf.Tan(fov * Mathf.Deg2Rad / 2) / Mathf.Tan(Fov * Mathf.Deg2Rad / 2);
             var body = eye * Matrix4x4.Scale(new Vector3(k, k, 1)) * Matrix4x4.TRS(at, way, Vector3.one) * shape.hold.inverse;
             place = body * shape.hold;
+            if (hidden) return;
             var how = new RenderParams(mat) { worldBounds = new Bounds(eye.GetColumn(3), Vector3.one * 8) };
             Graphics.RenderMesh(how, kit.arms[f.squad * kit.arms.Count / 2 + f.kind.num], 0, body);
             Graphics.RenderMesh(how, shape.lods[0], 0, body);
