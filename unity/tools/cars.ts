@@ -4,15 +4,16 @@ import * as THREE from 'three';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { Soup, type Look, type P3 } from '../../src/client/soup.ts';
 import type { Surfaces } from '../../src/client/kit.ts';
+import { autocannonTrim, boxesTrim, cannonTrim, carrierTrim, carrierTurretTrim, chinTrim, heliTrim, jeepTrim, lorryTrim, machineTrim, ringTrim, rotorTrim, tankTrim, tankTurretTrim, wheelTrim } from './trim.ts';
 
 /** Paint of the Raiders, of the Wardens, and of those that belong to nobody. */
 const PAINTS: Look[] = [{ s: 'print0', size: 4.2, c: [1.25, 1.22, 1.15] }, { s: 'print1', size: 4.2, c: [1.2, 1.22, 1.25] }, { s: 'green_metal_rust', size: 2.4, c: [2.1, 1.9, 1.7] }];
-const dark = (q: Look, k: number): Look => ({ ...q, c: q.c!.map((v) => v * k) as P3 });
-const BLACK: Look = { s: 'plain', c: [0.045, 0.045, 0.045] }, RUBBER: Look = { s: 'cloth', size: 0.5, c: [0.11, 0.11, 0.11] }, GLASS: Look = { s: 'plain', c: [0.05, 0.075, 0.09] }, IRON: Look = { s: 'steel', size: 1, c: [0.2, 0.2, 0.21] }, LAMP: Look = { s: 'plain', c: [2.2, 2.1, 1.8], glow: 0.35 }, RED: Look = { s: 'plain', c: [1.1, 0.08, 0.05] }, CANVAS: Look = { s: 'cloth', size: 0.6, c: [0.72, 0.66, 0.48] }, TREAD: Look = { s: 'steel', size: 0.8, c: [0.24, 0.225, 0.2] };
+export const dark = (q: Look, k: number): Look => ({ ...q, c: q.c!.map((v) => v * k) as P3 });
+export const BLACK: Look = { s: 'plain', c: [0.045, 0.045, 0.045] }, RUBBER: Look = { s: 'cloth', size: 0.5, c: [0.11, 0.11, 0.11] }, GLASS: Look = { s: 'plain', c: [0.05, 0.075, 0.09] }, IRON: Look = { s: 'steel', size: 1, c: [0.2, 0.2, 0.21] }, LAMP: Look = { s: 'plain', c: [2.2, 2.1, 1.8], glow: 0.35 }, RED: Look = { s: 'plain', c: [1.1, 0.08, 0.05] }, CANVAS: Look = { s: 'cloth', size: 0.6, c: [0.72, 0.66, 0.48] }, TREAD: Look = { s: 'steel', size: 0.8, c: [0.24, 0.225, 0.2] };
 
 /** Everything here is built with x to the right, y up and f ahead. */
-class Plates {
-  constructor(readonly s: Soup, readonly fine: boolean) {}
+export class Plates {
+  constructor(readonly s: Soup, readonly fine: boolean, readonly near = false) {}
   /** A flat polygon seen against the clock from outside. */
   face(p: P3[], look: Look, dirt = false) {
     const q = p.map(([x, y, f]): P3 => [x, y, -f]), a = new THREE.Vector3(...q[0]), n = new THREE.Vector3(); for (let i = 1; i + 1 < q.length; i++) n.add(new THREE.Vector3(...q[i]).sub(a).cross(new THREE.Vector3(...q[i + 1]).sub(a))); n.normalize();
@@ -176,15 +177,16 @@ export interface Car { id: string; wheels: P3[]; parts: Record<string, THREE.Buf
 export function cars(all: Surfaces): Car[] {
   // The cloth of both sides lies behind the surfaces, see surfaces() in pack.py
   const S: Surfaces = Object.create(all, { layer: { value: (name: string) => (name.startsWith('print') ? all.names.length + +name[5] : all.layer(name)) } });
-  const both = (f: (p: Plates) => void) => [true, false].map((fine) => { const s = new Soup(S); f(new Plates(s, fine)); return mergeVertices(s.raw()); }), W: P3[] = [[-0.93, 0.47, 1.47], [0.93, 0.47, 1.47], [-0.93, 0.47, -1.47], [0.93, 0.47, -1.47]];
+  // From close by, from further away, and from afar
+  const both = (f: (p: Plates) => void) => [2, 1, 0].map((k) => { const s = new Soup(S); f(new Plates(s, k > 0, k > 1)); return mergeVertices(s.raw()); }), W: P3[] = [[-0.93, 0.47, 1.47], [0.93, 0.47, 1.47], [-0.93, 0.47, -1.47], [0.93, 0.47, -1.47]];
   const painted = (n: number, all: Record<string, (p: Plates, q: Look) => void>) => Object.fromEntries(Object.entries(all).flatMap(([id, f]) => PAINTS.slice(0, n).map((q, k) => [id + k, both((p) => f(p, q))])));
   return [
-    { id: 'truck', wheels: W, parts: { ...painted(3, { body: (p, q) => jeep(p, q, false) }), wheel: both(wheel) } },
-    { id: 'gunner', wheels: W, parts: { ...painted(3, { body: (p, q) => jeep(p, q, true), turret: ring }), gun: both((p) => machine(p, 1.15)), wheel: both(wheel) } },
-    { id: 'ifv', wheels: [], parts: painted(2, { body: carrier, turret: carrierTurret, gun: autocannon }) },
-    { id: 'tank', wheels: [], parts: { ...painted(2, { body: tank, turret: tankTurret, gun: cannon }), roof: both((p) => machine(p, 1.05)) } },
-    { id: 'heli', wheels: [], parts: { ...painted(2, { body: heli, turret: chinRing }), gun: both(chin), rotor: both(rotor), fan: both(fan) } },
-    { id: 'battery', wheels: [3.35, 1.8, -1.95, -3.25].flatMap((f): P3[] => [[-1.05, 0.55, f], [1.05, 0.55, f]]), parts: { ...painted(2, { body: lorry, turret: mast, gun: boxes, legs }), wheel: both(wheel).map((g) => g.scale(1.25, 1.17, 1.17)) } },
+    { id: 'truck', wheels: W, parts: { ...painted(3, { body: (p, q) => { jeep(p, q, false); jeepTrim(p, q, false); } }), wheel: both((p) => { wheel(p); wheelTrim(p); }) } },
+    { id: 'gunner', wheels: W, parts: { ...painted(3, { body: (p, q) => { jeep(p, q, true); jeepTrim(p, q, true); }, turret: (p, q) => { ring(p, q); ringTrim(p, q); } }), gun: both((p) => { machine(p, 1.15); machineTrim(p, 1.15); }), wheel: both((p) => { wheel(p); wheelTrim(p); }) } },
+    { id: 'ifv', wheels: [], parts: painted(2, { body: (p, q) => { carrier(p, q); carrierTrim(p, q); }, turret: (p, q) => { carrierTurret(p, q); carrierTurretTrim(p, q); }, gun: (p, q) => { autocannon(p, q); autocannonTrim(p); } }) },
+    { id: 'tank', wheels: [], parts: { ...painted(2, { body: (p, q) => { tank(p, q); tankTrim(p, q); }, turret: (p, q) => { tankTurret(p, q); tankTurretTrim(p, q); }, gun: (p, q) => { cannon(p, q); cannonTrim(p, q); } }), roof: both((p) => { machine(p, 1.05); p.can([0, -0.56, 0], [0, -0.05, 0], 0.035, IRON, 8); p.block(0, -0.12, 0, 0.16, 0.06, 0.3, IRON); machineTrim(p, 1.05); }) } },
+    { id: 'heli', wheels: [], parts: { ...painted(2, { body: (p, q) => { heli(p, q); heliTrim(p, q); }, turret: chinRing }), gun: both((p) => { chin(p); chinTrim(p); }), rotor: both((p) => { rotor(p); rotorTrim(p); }), fan: both(fan) } },
+    { id: 'battery', wheels: [3.35, 1.8, -1.95, -3.25].flatMap((f): P3[] => [[-1.05, 0.55, f], [1.05, 0.55, f]]), parts: { ...painted(2, { body: (p, q) => { lorry(p, q); lorryTrim(p, q); }, turret: mast, gun: (p, q) => { boxes(p, q); boxesTrim(p, q); }, legs }), wheel: both((p) => { wheel(p); wheelTrim(p); }).map((g) => g.scale(1.25, 1.17, 1.17)) } },
     { id: 'rack', wheels: [], parts: { body: both(rack) } },
   ];
 }

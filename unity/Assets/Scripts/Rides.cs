@@ -47,7 +47,7 @@ namespace Gunfire
                     if (far > most || (far > 15 && Vector3.Dot(Dir(eye.yaw, 0), new Vector3(dx, 0, dz)) < far * 0.2f)) continue;
                     var from = eye.car != null ? eye.car.at + new Vector3(0, eye.car.make.tall + 0.2f, 0) : eye.EyeAt;
                     var to = o.car != null ? o.car.Mid + new Vector3(0, 0.6f, 0) : new Vector3(o.x, o.y + 1.2f, o.z);
-                    if (valley.CanSee(from, to) && !Veiled(from, to)) Seen(o);
+                    if (valley.CanSee(from, to) && !Veiled(eye, from, to)) Seen(o);
                 }
             }
         }
@@ -111,7 +111,7 @@ namespace Gunfire
             f.arm = f.baseArm;
             f.hp = k.hp;
             f.armor = Mathf.Max(k.armor, 50);
-            for (int n = 0; n < 4; n++) f.nades[n] = 1;
+            for (int n = 0; n < 4; n++) f.nades[n] = k.nades[n];
             f.cool = f.act = 0;
             ArmWith(f, k.arms[Mathf.Min(f.arm, k.arms.Length - 1)], false);
         }
@@ -439,9 +439,7 @@ namespace Gunfire
                 if (m.roads[near].From(c.at.x, c.at.z) > 14)
                 {
                     var to = m.roads[near].Next(c.at.x, c.at.z);
-                    float a = Num.Turn(c.yaw, YawTo(to.x - c.at.x, to.y - c.at.z));
-                    f.mx = Mathf.Clamp(-a * 2.4f, -1, 1);
-                    f.mz = Mathf.Abs(a) > 1.2f ? 0.4f : 0.9f;
+                    Steer(m, f, c, to, 0.9f, dt);
                     return;
                 }
             }

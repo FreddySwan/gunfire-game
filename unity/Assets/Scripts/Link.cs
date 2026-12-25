@@ -284,7 +284,7 @@ namespace Gunfire
             foreach (var o in L(b["j"]))
             {
                 var q = L(o);
-                var s = new Shell { id = I(q[0]), kind = I(q[4]), at = At(q, 1) };
+                var s = new Shell { id = I(q[0]), kind = I(q[4]), at = At(q, 1), w = -1 };
                 foreach (var r in L(a["j"]))
                 {
                     if (I(L(r)[0]) != s.id) continue;

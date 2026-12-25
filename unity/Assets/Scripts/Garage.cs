@@ -8,7 +8,7 @@ namespace Gunfire
     {
         static readonly int WashId = Shader.PropertyToID("_Wash");
         /// So far away the rough shapes take over.
-        const float Rough = 55;
+        const float Rough = 55, Near = 26;
 
         /// The shapes of one vehicle. Parts in the paint of a side end with its number.
         public class Model
@@ -173,7 +173,7 @@ namespace Gunfire
                 else q.lean += (-pull * 0.003f - q.lean) * Num.Ease(5, dt);
                 if (!c.make.flies) q.roll += (Mathf.Clamp(c.turn * c.v * (c.make.tracks ? 0.001f : 0.0042f), -0.09f, 0.09f) - q.roll) * Num.Ease(6, dt);
                 if (!see) continue;
-                int rough = far > Rough ? 1 : 0;
+                int rough = far > Rough ? 2 : far > Near ? 1 : 0;
                 if (rough != q.rough) { q.rough = rough; foreach (var p in q.all) p.f.sharedMesh = p.shapes[rough]; }
                 float speed = Mathf.Abs(c.v), shake = dead ? 0 : speed * (c.make.tracks ? 0.0007f : 0.0005f);
                 if (dead && q.gone > 11) at.y -= (q.gone - 11) * 0.9f;
@@ -220,7 +220,7 @@ namespace Gunfire
             {
                 float far = (place - eye).sqrMagnitude;
                 q.r.enabled = far < 120 * 120 && town.InSight(place.x, place.z);
-                q.f.sharedMesh = q.shapes[far > 900 ? 1 : 0];
+                q.f.sharedMesh = q.shapes[far > 2500 ? 2 : far > 300 ? 1 : 0];
             }
             if (mine != null && mine.Alive && mine.riders[0] >= 0) { float gas = Mathf.Abs(mine.v) / mine.make.fast; if (mine.make.flies) sounds.Blades(0, 0.42f, gas); else sounds.Engine(0, 0.2f + 0.2f * gas, (mine.make.tracks ? 0.62f : 0.95f) + gas * (mine.make.tracks ? 0.5f : 0.9f), mine.make.tracks); }
             if (noisy != null) { float gas = Mathf.Abs(noisy.v) / noisy.make.fast; if (noisy.make.flies) sounds.Blades(1, Mathf.Min(0.6f, loud * 0.6f), gas); else sounds.Engine(1, Mathf.Min(0.5f, loud * 0.6f), (noisy.make.tracks ? 0.62f : 0.95f) + gas * (noisy.make.tracks ? 0.5f : 0.9f), noisy.make.tracks); }

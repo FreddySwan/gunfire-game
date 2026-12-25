@@ -22,7 +22,7 @@ CBUFFER_END
 /// How much a joint follows the aim, from the hips to the weapon
 static const float AIM[23] = { 0., .2, .4, .62, .75, .85, .7, .9, 1., 1., 0., 0., 0., 0., .7, .9, 1., 1., 0., 0., 0., 0., 1. };
 struct Corner { float3 pos : POSITION; float3 nor : NORMAL; float2 uv : TEXCOORD0; float2 look : TEXCOORD1; float pull : TEXCOORD2; };
-struct Spot { float4 pos : SV_POSITION; float2 uv : TEXCOORD0; nointerpolation float3 kind : TEXCOORD1; half4 tint : TEXCOORD2; float3 spot : TEXCOORD3; half3 grain : TEXCOORD4; half3 side : TEXCOORD5; half2 lit : TEXCOORD6; float3 at : TEXCOORD7; };
+struct Spot { float4 pos : SV_POSITION; float2 uv : TEXCOORD0; nointerpolation float4 kind : TEXCOORD1; half4 tint : TEXCOORD2; float3 spot : TEXCOORD3; half3 grain : TEXCOORD4; half3 side : TEXCOORD5; half2 lit : TEXCOORD6; float3 at : TEXCOORD7; };
 float4 Joint(float b, float n, float2 v) { return SAMPLE_TEXTURE2D_LOD(_Poses, sampler_Poses, float2((v.x * 69. + b * 3. + n + .5) / (69. * _Sheet.x), v.y), 0); }
 float3x4 One(float b, float2 v) { return float3x4(Joint(b, 0., v), Joint(b, 1., v), Joint(b, 2., v)); }
 float3x4 Frame(float2 b, float2 w, float row) {
@@ -68,7 +68,7 @@ Spot vert(Corner i) {
 #endif
 #endif
 	o.side = normalize(mul((float3x3)GetObjectToWorldMatrix(), n));
-	o.kind = float3(Digits(i.look.y, 1., 64.), Digits(i.look.y, 16384., 4.), step(21.5, b.x));
+	o.kind = float4(Digits(i.look.y, 1., 64.), Digits(i.look.y, 16384., 4.), step(21.5, b.x), step(21.5, b.x) * Digits(i.look.y, 262144., 4.));
 	float lift = Digits(i.look.y, 65536., 4.);
 	bool gun = o.kind.z > .5, dyed = gun && _GunKind > -.5 && o.kind.y > .5;
 	lift = lift < .5 ? 1. : lift < 1.5 ? 2.63 : dyed ? 9. : 1.;
@@ -149,6 +149,7 @@ half4 frag(Spot i) : SV_Target {
 		float3 look = mul((float3x3)UNITY_MATRIX_V, normalize(i.at - _WorldSpaceCameraPos)), m = mul((float3x3)UNITY_MATRIX_V, n);
 		c = c * .8 + float3(.55, .36, .10) * pow(max(dot(reflect(look, m), float3(.3, .8, .5)), 0.), 6.);
 	}
-	c += glow + float3(.5, .12, .05) * _Lean.w;
+	// Lamps and edges that shine by themselves
+	c += glow + i.tint.rgb * i.kind.w + float3(.5, .12, .05) * _Lean.w;
 	return half4(Film(lerp(c, _HazeColor.rgb, i.lit.y)), 1);
 }

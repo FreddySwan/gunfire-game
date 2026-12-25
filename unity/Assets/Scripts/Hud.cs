@@ -404,8 +404,8 @@ namespace Gunfire
                 else on.Line(Rubik, new(at.xMax - 7, at.yMax - 9.8f), q.ammo.ToString(), 12, Color.white.With(a), Side.Right);
             }
 
-            // Grenades. Classes that cost points carry none
-            if (me.kind.price > 0) return;
+            // Grenades. Most classes that cost points carry none
+            if (!me.kind.Throws) return;
             each = 46;
             float total = me.nades.Length * (each + room) - room;
             x = r - total;
@@ -441,7 +441,7 @@ namespace Gunfire
                 on.Plate(new Rect(sx, sy - 2, each, 6), Color.black.With(0.45f), 2);
                 on.Box(sx, sy - 2, each * Mathf.Clamp01(k), 6, low ? Bad : Amber);
             }
-            float battery = q.t / game.me.kind.skill.time, signal = 1 - Num.Long(q.at.x - game.me.x, q.at.z - game.me.z) / Drone.Reach;
+            float battery = q.t / game.me.kind.skill.time, signal = 1 - q.Far(game.me.Place) / Drone.Reach;
             Row(0, "Battery", battery, battery < 0.2f);
             Row(1, "Signal", Mathf.Clamp01(signal + 0.03f), signal < 0.15f);
         }
@@ -476,7 +476,7 @@ namespace Gunfire
         /// The skill beside the grenades on a computer.
         void Skill(Flat on)
         {
-            float y = (game.me.kind.price > 0 ? b - 126 - 2 : NadesAt - 2) - 5 - 23, size = tight ? 21 : 23;
+            float y = (!game.me.kind.Throws ? b - 126 - 2 : NadesAt - 2) - 5 - 23, size = tight ? 21 : 23;
             var at = new Vector2(r - size, y);
             on.Circle(at, size, G1, default);
             Ring(on, at, size, 25, 1);
@@ -491,7 +491,7 @@ namespace Gunfire
             var me = game.me;
             c.hidden.Clear();
             if (me.hand.w.kind == Way.Melee) { c.hidden.Add(Key.Reload); c.hidden.Add(Key.Zoom); }
-            if (me.kind.price > 0) c.hidden.Add(Key.Nade);
+            if (!me.kind.Throws) c.hidden.Add(Key.Nade);
             if (me.packs.Count < 2) c.hidden.Add(Key.Swap);
             if (me.flies != null) foreach (var k in new[] { Key.Reload, Key.Zoom, Key.Nade, Key.Swap }) c.hidden.Add(k);
             int use = game.CanUse(out _);
@@ -935,12 +935,72 @@ namespace Gunfire
             return c.w > 0.1f;
         }
 
+        static Texture2D snow;
+
+        /// The picture of a drone that is almost out of reach: it goes dark, crackles and jumps. Outside of it the seconds run.
+        void Snow(Flat on, Drone q)
+        {
+            float weak = q.Weak(game.focus.Place), far = q.Far(game.focus.Place) / Drone.Reach;
+            if (weak <= 0.005f) return;
+            if (!snow)
+            {
+                snow = new Texture2D(256, 256, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Repeat, filterMode = FilterMode.Point };
+                var px = new Color32[256 * 256];
+                for (int k = 0; k < px.Length; k++) { byte v = (byte)Random.Range(0, 256); px[k] = new Color32(v, v, v, (byte)Random.Range(40, 256)); }
+                snow.SetPixels32(px);
+                snow.Apply();
+            }
+            var all = new Rect(0, 0, w, h);
+            on.Picture(Texture2D.whiteTexture, all, new Rect(0, 0, 1, 1), new Color(0.02f, 0.03f, 0.03f, 0.72f * weak));
+            const float grain = 2.2f;
+            float wide = w / grain / 256, high = h / grain / 256, flick = 0.75f + 0.25f * Random.value;
+            on.Picture(snow, all, new Rect(Random.value, Random.value, wide, high), new Color(0.8f, 0.86f, 0.84f, Mathf.Min(0.85f, 0.75f * weak * flick)));
+            // Torn strips
+            int strips = Mathf.RoundToInt(weak * 7);
+            for (int k = 0; k < strips; k++)
+            {
+                float tall = Random.Range(3f, 10 + 50 * weak * Random.value), y = Random.value * h;
+                on.Picture(snow, new Rect(0, y, w, tall), new Rect(Random.value, Random.value, wide * 0.12f, tall / grain / 256), new Color(0.85f, 0.95f, 0.92f, 0.25f + 0.5f * weak * Random.value));
+            }
+            float mid = w / 2, top = Mathf.Min(h * 0.3f, h / 2 - 118);
+            if (far <= 1) { if (far > 0.85f) on.Line(Rubik, new(mid, h * 0.4f), T("The signal is getting weak"), 18, Low, Side.Middle); return; }
+            on.Plate(new Rect(mid - 150, top - 26, 300, 116), Color.black.With(0.55f), 6);
+            if (Mathf.Repeat(Time.time, 0.5f) < 0.33f) on.Line(Russo, new(mid, top - 4), T("No signal"), 22, Low, Side.Middle);
+            on.Line(Russo, new(mid, top + 34), Mathf.Max(0, q.away).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture), 40, Color.white, Side.Middle);
+            on.Line(Rubik, new(mid, top + 70), T("Turn back or the drone is lost"), 15, Paper, Side.Middle);
+        }
+
+        /// The place where the player's own rockets come down, seen from above.
+        void Strikes(Flat on)
+        {
+            var q = game.above;
+            if (!q.On || q.Shown <= 0 || !Alive) return;
+            float a = q.Shown, high = Mathf.Clamp(h * 0.29f, 108, 230), wide = high * 1.6f, y = b - (game.controls.touch ? 70 : 0) - high + (1 - a) * 30 - 2;
+            var at = new Rect(w / 2 - wide / 2, y, wide, high);
+            on.Picture(Texture2D.whiteTexture, new Rect(at.x - 3, at.y - 3, wide + 6, high + 6), new Rect(0, 0, 1, 1), new Color(0.05f, 0.055f, 0.045f, a));
+            on.Picture(q.Picture, at, new Rect(0, 0, 1, 1), Color.white.With(a));
+            // The marks of a camera in its corners
+            var ink = Color.white.With(0.75f * a);
+            for (int k = 0; k < 4; k++)
+            {
+                bool left = k % 2 == 0, over = k < 2;
+                float x0 = left ? at.x + 7 : at.xMax - 7, y0 = over ? at.y + 7 : at.yMax - 7;
+                on.Box(x0 - (left ? 0 : 14), y0 - (over ? 0 : 1.5f), 14, 1.5f, ink);
+                on.Box(x0 - (left ? 0 : 1.5f), y0 - (over ? 0 : 14), 1.5f, 14, ink);
+            }
+            if (Mathf.Repeat(Time.time, 1) < 0.6f) on.Circle(new(at.x + 19, at.y + 19), 4, Num.Hex(0xff3b1f).With(a), default);
+            on.Line(Rubik, new(at.x + 29, at.y + 19), T("Strike zone"), 12, Color.white.With(a));
+            if (q.Many > 0) on.Line(Russo, new(at.xMax - 15, at.y + 19), q.Next.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " " + T("s"), 13, Amber.With(a), Side.Right);
+        }
+
         void Top(Flat on, float dt)
         {
             var mid = new Vector2(w / 2, h / 2);
             var me = game.me;
             var cam = game.camera;
             view = cam.projectionMatrix * cam.worldToCameraMatrix;
+            if (game.Flown is Drone drone) Snow(on, drone);
+            Strikes(on);
             Auras(on, dt);
             // The table of scores is one layer below
             bool table = game.controls[Key.Board];
@@ -967,6 +1027,7 @@ namespace Gunfire
             if (me.Guarded) { on.Rim(78, Num.Hex(0x7fd0ff, 0.6f)); Edge(on, 3, Num.Hex(0x7fd0ff, 0.6f)); }
             if (me.dash > 0) on.Rim(Mathf.Min(w, h) * 0.45f, Color.white.With(0.42f));
             if (me.Uses("cloak")) on.Rim(112, Num.Hex(0xbedcd6, 0.55f));
+            if (me.kind.ninja && game.fight.Smoked(me)) on.Rim(140, Num.Hex(0x0c0d12, 0.85f));
             if (me.hp < me.kind.hp)
                 foreach (var z in game.fight.zones)
                     if (z.kind == Match.Stuff.Care && game.fight.fighters[z.by].squad == me.squad && Num.Long(z.at.x - me.x, z.at.z - me.z) < z.r) { on.Rim(74, Num.Hex(0x6fe08a, 0.5f)); break; }
@@ -1133,7 +1194,6 @@ namespace Gunfire
             on.Box(mid.x - 9, mid.y - 0.75f, 18, 1.5f, ink);
             on.Box(mid.x - 0.75f, mid.y - 9, 1.5f, 18, ink);
             var q = game.me.flies;
-            if (Num.Long(q.at.x - game.me.x, q.at.z - game.me.z) > Drone.Reach * 0.87f) on.Line(Rubik, new(mid.x, U + 118), T("The signal is getting weak"), 16, Low, Side.Middle);
             if (q.bombs <= 0 || !Project(game.target, out var p)) return;
             on.Arc(p, 17, 0, Tau, 36, Color.black.With(0.4f), 5);
             on.Arc(p, 17, 0, Tau, 36, Amber, 2.5f);

@@ -168,6 +168,30 @@ namespace Gunfire
             return false;
         }
 
+        /// Every kick off a wall counts like this many jumps, so that three of them are the end.
+        const int Kicks = 4;
+
+        /// Pushes off a wall close by, up and away from it.
+        bool Kick(Valley v)
+        {
+            float px = 0, pz = 0;
+            for (int n = 0; n < 4; n++)
+            {
+                float dx = n == 0 ? 1 : n == 1 ? -1 : 0, dz = n == 2 ? 1 : n == 3 ? -1 : 0;
+                if (Under(v, x + dx * 0.3f, z + dz * 0.3f, y) < 0) { px -= dx; pz -= dz; }
+            }
+            float far = Num.Long(px, pz);
+            if (far < 0.5f) return false;
+            // What leads into the wall is lost, what leads along it stays
+            px /= far;
+            pz /= far;
+            float into = Mathf.Min(0, vx * px + vz * pz);
+            vx += px * (6.5f - into);
+            vz += pz * (6.5f - into);
+            vy = 7.8f;
+            return true;
+        }
+
         static float Arc(float k) => 0.62f * Mathf.Sin(Mathf.PI * Mathf.Clamp01(k));
 
         public void Move(Valley v, float speed, bool frozen, float dt)
@@ -243,9 +267,10 @@ namespace Gunfire
 
             bool jump = !frozen && Has(Keys.Jump), stood = ground;
             if (jump && (!held || !ground) && Over(v, want > 0.5f ? tx / want : -s, want > 0.5f ? tz / want : -k)) { held = true; return; }
-            if (jump && !held && !kind.heavy && (ground || jumps < kind.jumps))
+            if (jump && !held && kind.ninja && !ground && jumps < Kicks * 3 && Kick(v)) jumps += Kicks;
+            else if (jump && !held && !kind.heavy && (ground || (kind.ninja ? jumps % Kicks : jumps) < kind.jumps))
             {
-                vy = 6.9f;
+                vy = kind.ninja ? 7.5f : 6.9f;
                 jumps = ground ? 1 : jumps + 1;
                 ground = false;
             }

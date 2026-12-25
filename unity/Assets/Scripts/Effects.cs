@@ -16,7 +16,7 @@ namespace Gunfire
         static readonly Dictionary<string, (Color color, float fast, float tail, float wide)> Shots = new() {
             ["hose"] = (new Color(0.55f, 0.9f, 1), 46, 1.3f, 0.07f), ["calmer"] = (new Color(0.5f, 1, 0.7f), 110, 1, 0.02f), ["labeler"] = (new Color(1, 0.45f, 0.3f), 150, 3, 0.024f),
             ["woofer"] = (new Color(1, 0.9f, 0.7f), 210, 9, 0.045f), ["postcard"] = (new Color(1, 0.9f, 0.7f), 200, 7, 0.034f), ["ghost"] = (new Color(0.8f, 0.9f, 1), 190, 4, 0.02f),
-            ["mounted"] = (new Color(1, 0.75f, 0.35f), 170, 5, 0.035f), ["autocannon"] = (new Color(1, 0.6f, 0.25f), 150, 6, 0.075f) };
+            ["whisper"] = (new Color(0.6f, 0.8f, 1), 120, 1, 0.016f), ["mounted"] = (new Color(1, 0.75f, 0.35f), 170, 5, 0.035f), ["autocannon"] = (new Color(1, 0.6f, 0.25f), 150, 6, 0.075f) };
 
         class Bit
         {
@@ -33,6 +33,13 @@ namespace Gunfire
         readonly Bit[] bits = new Bit[Most];
         int live, mark, marks, n;
         readonly Mesh mesh = new();
+        /// The same things again, turned to the small camera above. Only made while somebody looks through it.
+        readonly Mesh mesh2 = new();
+        readonly MeshRenderer shown2;
+        bool two;
+        Vector3 right2, up2;
+        /// How large and how turned each spot is that faces the eye. Everything else has a size of 0.
+        readonly Vector2[] round = new Vector2[Room];
         readonly Material mat = Town.Make("Fx");
         NativeArray<Corner> list = new(Room * 4, Allocator.Persistent);
         Vector3 right, up, eye;
@@ -44,6 +51,16 @@ namespace Gunfire
         {
             valley = v;
             for (int k = 0; k < Most; k++) bits[k] = new Bit();
+            foreach (var mesh in new[] { mesh, mesh2 }) Form(mesh);
+            town.Add(mesh, mat).gameObject.layer = Above.Main;
+            shown2 = town.Add(mesh2, mat);
+            shown2.gameObject.layer = Above.Own;
+            shown2.enabled = false;
+            n = Marks;
+        }
+
+        static void Form(Mesh mesh)
+        {
             mesh.MarkDynamic();
             mesh.SetVertexBufferParams(Room * 4, new VertexAttributeDescriptor(VertexAttribute.Position), new VertexAttributeDescriptor(VertexAttribute.Color, VertexAttributeFormat.UNorm8, 4), new VertexAttributeDescriptor(VertexAttribute.TexCoord0));
             var ix = new ushort[Room * 6];
@@ -52,13 +69,14 @@ namespace Gunfire
             mesh.SetIndexBufferParams(ix.Length, IndexFormat.UInt16);
             mesh.SetIndexBufferData(ix, 0, 0, ix.Length);
             mesh.subMeshCount = 1;
-            town.Add(mesh, mat);
-            n = Marks;
         }
 
-        public void Close() { list.Dispose(); Object.Destroy(mesh); Object.Destroy(mat); }
+        public void Close() { list.Dispose(); Object.Destroy(mesh); Object.Destroy(mesh2); Object.Destroy(mat); }
 
         public void Watch(Vector3 at, Vector3 r, Vector3 u) { eye = at; right = r; up = u; }
+
+        /// The second camera, which has to ask again for every picture.
+        public void Watch2(Vector3 at, Vector3 r, Vector3 u) { two = true; right2 = r; up2 = u; }
 
         Bit New(int kind, Vector3 at, float size, Color color, float life)
         {
@@ -206,10 +224,27 @@ namespace Gunfire
         {
             if (n >= Room) return;
             float s = Mathf.Sin(turn) * size, o = Mathf.Cos(turn) * size;
+            round[n] = new Vector2(o, s);
             Four(n++, at, right * o + up * s, up * o - right * s, kind, c);
+            spots = Mathf.Max(spots, n);
         }
 
+        int spots;
+
         public void Dot(Vector3 at, float size, Color c) => Spot(Soft, at, size, 0, c);
+
+        /// The light around an energy blade, behind it as seen from the eye. While it cuts, some of the light stays in the air.
+        public void Glow(Vector3 foot, Vector3 tip, bool cuts, float wide = 1)
+        {
+            var back = ((foot + tip) / 2 - eye).normalized * (0.05f * wide);
+            float beat = 0.9f + 0.1f * Mathf.Sin(Time.time * 31);
+            for (int k = 0; k < 16; k++)
+            {
+                var at = Vector3.Lerp(foot, tip, k / 15f);
+                Dot(at + back, 0.085f * wide * (1 - k * 0.018f), new Color(0.05f, 0.42f, 1, 0.42f * beat));
+                if (cuts && k % 2 == 1) New(Soft, at, 0.05f * wide, new Color(0.2f, 0.6f, 1, 0.5f), 0.16f);
+            }
+        }
 
         /// The soft shade under somebody. Asked for every frame, before Update().
         public void Shade(Vector3 at, float size)
@@ -260,11 +295,29 @@ namespace Gunfire
                     Spot(Soft, b.at, b.size, b.turn, b.color.With(b.color.a * b.life / b.all));
                 }
             }
+            Send(mesh);
+            shown2.enabled = two;
+            if (two)
+                for (int k = Marks; k < n; k++)
+                {
+                    var q = round[k];
+                    if (q == Vector2.zero) continue;
+                    var c = list[k * 4];
+                    Four(k, (c.at + list[k * 4 + 2].at) / 2, right2 * q.x + up2 * q.y, up2 * q.x - right2 * q.y, (int)c.st.z, c.color);
+                }
+            if (two) Send(mesh2);
+            for (int k = Marks; k < spots; k++) round[k] = Vector2.zero;
+            two = false;
+            spots = 0;
+            n = Marks;
+        }
+
+        void Send(Mesh mesh)
+        {
             const MeshUpdateFlags quiet = MeshUpdateFlags.DontRecalculateBounds | MeshUpdateFlags.DontValidateIndices | MeshUpdateFlags.DontNotifyMeshUsers;
             mesh.SetVertexBufferData(list, 0, 0, n * 4, 0, quiet);
             mesh.SetSubMesh(0, new SubMeshDescriptor(0, n * 6), quiet);
             mesh.bounds = new Bounds(new Vector3(valley.w, 0, valley.h), new Vector3(valley.w * 2 + 250, 300, valley.h * 2 + 250));
-            n = Marks;
         }
     }
 }
