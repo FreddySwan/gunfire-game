@@ -8,7 +8,7 @@ using static Gunfire.Words;
 namespace Gunfire
 {
     /// The main menu: a fighter of the chosen class in front of a map, the way into a match, and everything around it.
-    public class Home : IScreen
+    public partial class Home : IScreen
     {
         public static readonly string[] Levels = { "Easy", "Normal", "Hard" };
 
@@ -108,6 +108,8 @@ namespace Gunfire
             if (Half(0, "Bots", T(Levels[Prefs.level]))) { Prefs.level = (Prefs.level + 1) % 3; Prefs.Save(); }
             if (Half(1, "Side", T(Prefs.side == 0 ? "Raiders" : "Wardens"))) { Prefs.side = 1 - Prefs.side; Prefs.Save(); }
             y += 72;
+            if (ui.Button(new Rect(edge, y, wide, 52), T("Classes and vehicles"), icon: "guide")) { about = app.rules.Fit(Prefs.kind); held = 0; ui.ToTop("guide list"); ui.ToTop("guide text"); Go(Guide); }
+            y += 62;
             if (ui.Button(new Rect(edge, y, (wide - 10) / 2, 52), T("Settings"))) Go(Setup);
             if (ui.Button(new Rect(edge + (wide + 10) / 2, y, (wide - 10) / 2, 52), T("How to play"))) Go(Help);
             ui.EndScroll("front", y + 70);
@@ -179,7 +181,8 @@ namespace Gunfire
             var on = ui.on;
             foreach (var c in app.rules.classes)
             {
-                if (c.gone) continue;
+                // Those with a vehicle of their own are bought during a match
+                if (c.gone || c.ride != null) continue;
                 float arms = c.arms.Length * 132, text = wide - arms - 100;
                 float high = 104, top = y;
                 // The plate lies below the words, so its height is known one picture later at most
@@ -227,10 +230,12 @@ namespace Gunfire
             Head("Weapons and grenades");
             Line("fire", "Change weapon", app.controls.touch ? "tap the weapon button for the next one, or hold it and slide to the one you want" : "1 to 3, X or the wheel");
             Line("nade0", "Change grenade", app.controls.touch ? "hold the grenade button and slide to the one you want. A tap throws, holding and moving at once aims" : "4 to 7, then G throws");
-            Line("zoom", "Scope", "Longbow, Lance and Ghost show the view through the glass while you aim, with the distance");
-            Head("Vehicles on Wild Field");
+            Line("zoom", "Aim", "you look through the sight of every weapon. The scopes of Ghost, Longbow and Lance bring things 3, 4 and 5 times closer");
+            Head("Vehicles on open maps");
             Line("enter", "Get in", app.controls.touch ? "the button with a door appears beside a vehicle, and the one with a seat changes places" : "E beside a vehicle, X changes places, Space brakes");
             foreach (var c in Make.All) Line(c.id, c.name, c.about);
+            Line("flares", "Helicopter", app.controls.touch ? "the stick flies, the buttons with arrows go up and down, and the one with a weapon changes between the gun and rockets" : "W A S D fly, Space goes up, C down, X changes between the gun and rockets");
+            Line("strike", "Artillery", "stop, open the strike map with the fire button and tap an enemy that your team has found. Helicopters can be hit too, but flares lead the missiles away");
             Line("missile", "Harpoon", "take it from a rack on the map, keep a vehicle in the sight until it locks on, then fire");
             return y;
         });

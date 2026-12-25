@@ -20,13 +20,15 @@ namespace Gunfire
         /// The engine moved the letters around in its picture, so everything has to be drawn again.
         public static int Moved;
         const float W = 1024, H = 3072;
-        const int Cell = 96, IconsAt = 128, GunsAt = 832;
+        const int Cell = 96, IconsAt = 128, GunsAt = 896;
         /// Pictures of weapons on the sheet.
         public const int GunWide = 256, GunHigh = 128;
         /// Pictures of grenades, the sentry gun and faces, square and eight in a row, below the weapons.
         public const int Thumb = 128;
         /// Shapes that need more than a corner: a wide ring, and the shade along the edges of the screen.
         const int MoreAt = 2816;
+        /// The small map, up to 256 squares each way.
+        const int MapX = 384, MapY = MoreAt;
         static readonly Dictionary<string, Rect> icons = new();
         static int guns, thumbsAt;
 
@@ -52,7 +54,7 @@ namespace Gunfire
         readonly List<Word> words = new();
         readonly GameObject root;
 
-        /// Loads fonts and draws the picture with shapes: a white square, a disc, two rings, the map beside them, icons and weapons below.
+        /// Loads fonts and draws the picture with shapes: a white square, a disc, two rings, icons and weapons below, and the map.
         public static void Prepare()
         {
             Rubik = Resources.Load<Font>("Baked/rubik");
@@ -99,7 +101,7 @@ namespace Gunfire
             for (int k = 0; k < 2; k++) { letters[k] = new Material(shapes.shader); letters[k].SetFloat("_Letters", 1); }
         }
 
-        public static void SetMap(int w, int h, Color32[] px) { sheet.SetPixels32(512, 0, w, h, px); sheet.Apply(); }
+        public static void SetMap(int w, int h, Color32[] px) { sheet.SetPixels32(MapX, MapY, w, h, px); sheet.Apply(); }
 
         /// Adds pictures of the weapons, four in a row, from the first line down.
         public static void AddGuns(Color32[] px, int count)
@@ -237,8 +239,8 @@ namespace Gunfire
 
         public void Box(float x, float y, float w, float h, Color c) => Quad(new(x, y), new(x + w, y), new(x + w, y + h), new(x, y + h), c);
         public void Box(Rect r, Color c) => Box(r.x, r.y, r.width, r.height, c);
-        public void Map(Rect on, Vector2 from, float cells) => Part(on.x, on.y, on.width, on.height, new Rect(512 + from.x, from.y, cells, cells), Color.white);
-        public void Map(Rect on, int w, int h) => Part(on.x, on.y, on.width, on.height, new Rect(512.5f, 0.5f, w - 1, h - 1), Color.white);
+        public void Map(Rect on, Vector2 from, float cells) => Part(on.x, on.y, on.width, on.height, new Rect(MapX + from.x, MapY + from.y, cells, cells), Color.white);
+        public void Map(Rect on, int w, int h) => Part(on.x, on.y, on.width, on.height, new Rect(MapX + 0.5f, MapY + 0.5f, w - 1, h - 1), Color.white);
 
         /// Colours that run from the upper to the lower edge.
         public void Fade(Rect r, Color top, Color low) => Quad(new(r.x, r.yMax), new(r.x, r.y), new(r.xMax, r.y), new(r.xMax, r.yMax), low, top);

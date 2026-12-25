@@ -30,7 +30,7 @@ namespace Gunfire
                 {
                     int c = v.CellAt(f.x, f.z);
                     // Whoever rises over an edge may be up to one step below it for a moment, as in the browser game
-                    if (float.IsNaN(f.x) || c < 0 || v.heights[c] == Valley.Wall || f.y < v.floors[c] - (f.ground ? 0.01f : Valley.Step) || f.hp > f.kind.hp + 0.01f)
+                    if (float.IsNaN(f.x) || f.car?.make.flies != true && !f.chute && ( c < 0 || v.heights[c] == Valley.Wall || f.y < v.floors[c] - (f.ground ? 0.01f : Valley.Step) || f.hp > f.kind.hp + 0.01f))
                         if (++bad < 4) say($"wrong place or health: {f.kind.id} {f.Place} hp {f.hp} vault {f.vault}");
                     // Nobody who is on the way somewhere may stand still for long
                     if (m.tick % 300 != 0) continue;

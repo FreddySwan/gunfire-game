@@ -59,6 +59,9 @@ namespace Gunfire
         /// Somebody on the roof can be hit like everybody else, whoever sits inside cannot.
         public bool Exposed => car != null && car.make.open == seat;
         public bool Inside => car != null && car.make.open != seat;
+        /// Hangs from a parachute, on the way to a place where one can stand.
+        public bool chute;
+        public Vector2 below;
         public float burn;
         public int burnBy;
         public int jumps;
@@ -103,6 +106,7 @@ namespace Gunfire
             burn = 0;
             flies = null;
             car = null;
+            chute = false;
             kept = null;
             locks = 0;
             lockT = rolled = 0;

@@ -21,11 +21,12 @@ import { loadMen, clips, bonesOf } from '../../src/client/body.ts';
 import { FighterView } from '../../src/client/fighter.ts';
 import { DEFS, PAINT } from '../../src/client/arsenal.ts';
 // @ts-expect-error bake.mjs makes this one public
+import { aimOf, cleared, sightParts } from './sights.ts';
 import { model as modelPieces } from '../../src/client/guns.ts';
 import { suitOf } from '../../src/client/paint.ts';
 import { laid, THINGS, TORCH_PARTS } from './outfits.ts';
 import { ARMS, KINDS, TRICKS } from './next.ts';
-import { CARS, RACKS, STEPPE, grow, modelFor, paint, shapes, themeOf, wild } from './steppe.ts';
+import { FIELDS } from './fields.ts';
 import { cars } from './cars.ts';
 import { CASES, CASE_PRICE, ITEMS, PATTERNS, RANKS, shopOf } from '../../src/sim/items.ts';
 import { COLORS, ICONS, TITLES } from '../../src/sim/people.ts';
@@ -78,22 +79,22 @@ const LIFTS = [10, 26, 90];
 const S = new Surfaces([]);
 
 // --- The map ---------------------------------------------------------------------------------------
-await loadScenery(); await loadMen(); THEMES.steppe = themeOf(THEMES.valley as never);
+await loadScenery(); await loadMen(); for (const f of FIELDS) THEMES[f.map.id] = f.themeOf(THEMES.valley as never);
 /** The maps of the browser game, then those that only this game has. */
-const PLACES = [...MAPS, STEPPE];
+const PLACES = [...MAPS, ...FIELDS.map((f) => f.map)];
 const ONLY = process.argv[2], sides = (id: string) => { const { floor, land: far, style } = THEMES[id]; return [floor.base[0], floor.dirt[0], floor.slab[0], far[0], ...[...style.walls, style.trim, style.base, style.roof].map((l) => l.s)]; };
 // Every map asks for its pictures at once, so that all files count them the same way
 new Surfaces([...sides('valley'), 'rusty_painted_metal', 'container_side', 'worn_corrugated_iron', 'weathered_planks', 'rock_face', 'rust_coarse_01', 'sandstone_blocks_05', ...kit.surfaces, ...MAPS.flatMap((m) => sides(m.id))]);
 // After everything else, so that maps that were baked before keep their numbers
 new Surfaces(['grass', 'foliage', 'straw']);
 for (const map of PLACES.filter((m) => m.id === ONLY)) {
-const { w: W, h: H } = map, theme = THEMES[map.id], style = theme.style, world = new Pack(), open = map === STEPPE;
+const { w: W, h: H } = map, theme = THEMES[map.id], style = theme.style, world = new Pack(), open = FIELDS.find((f) => f.map === map);
 aimSun(map.id);
 /** Squares are this many cells wide. */
 const STEP = W > 128 ? 10 : 8, NX = Math.ceil(W / STEP), NZ = Math.ceil(H / STEP), square = (x: number, z: number) => Math.max(0, Math.min(NZ - 1, Math.floor(z / CELL / STEP))) * NX + Math.max(0, Math.min(NX - 1, Math.floor(x / CELL / STEP)));
 
-const big = new Grid(S, STEP * CELL), small = new Grid(S, STEP * CELL), afar = new Grid(S, 1e6), things: Thing[] = [], houses = plots(map, style).filter((h) => !open || !wild(h));
-town(map, style, houses, big, small, things); fences(map, theme.kind, small, things); theme.extra?.(map, afar, small, things); if (open) grow(map, big, things);
+const big = new Grid(S, STEP * CELL), small = new Grid(S, STEP * CELL), afar = new Grid(S, 1e6), things: Thing[] = [], houses = plots(map, style).filter((h) => !open?.wild(h));
+town(map, style, houses, big, small, things); fences(map, theme.kind, small, things); theme.extra?.(map, afar, small, things); open?.grow(map, big, things);
 // Sides of raised floors
 const solid = (i: number, j: number) => i < 0 || j < 0 || i >= W || j >= H || map.heights[j * W + i] === WALL, lip = { ...style.trim, c: [0.85, 0.85, 0.85] as P3 };
 for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
@@ -112,12 +113,12 @@ console.log('small soup', [...(small as unknown as { cells: Map<string, { ix: { 
 each(big, (k, g) => squares[k].walls.add(g)); each(small, (k, g) => squares[k].near.add(g)); each(afar, (_, g) => outside.add(g));
 
 const shape = (s: Shape) => { const g = new THREE.BufferGeometry(), m = s.mat.slice(); for (let k = 0; k < m.length; k += 4) m[k] = S.layer(kit.surfaces[m[k]]); g.setAttribute('position', new THREE.BufferAttribute(s.position, 3)); g.setAttribute('normal', new THREE.BufferAttribute(s.normal, 4, true)); g.setAttribute('uv', new THREE.BufferAttribute(s.uv, 2)); g.setAttribute('mat', new THREE.BufferAttribute(m, 4)); g.setAttribute('tint', new THREE.BufferAttribute(s.tint, 4)); g.setIndex(new THREE.BufferAttribute(s.index, 1)); return g; };
-const models = open ? shapes(S) : new Map<string, [THREE.BufferGeometry, THREE.BufferGeometry]>(), model = (n: string) => { let q = models.get(n); if (!q) { const b = kit.models[n][1] ?? kit.models[n][0]; models.set(n, (q = b.index.length / 3 > 800 ? [shape(crude(b, 750)), shape(crude(b, 220))] : [shape(b), shape(b)])); } return q; };
+const models = open ? open.shapes(S) : new Map<string, [THREE.BufferGeometry, THREE.BufferGeometry]>(), model = (n: string) => { let q = models.get(n); if (!q) { const b = kit.models[n][1] ?? kit.models[n][0]; models.set(n, (q = b.index.length / 3 > 800 ? [shape(crude(b, 750)), shape(crude(b, 220))] : [shape(b), shape(b)])); } return q; };
 const placed: { model: string; x: number; y: number; z: number; turn: number; size?: Thing['size']; big: boolean; n?: number }[] = things.map((t) => ({ ...t, big: t.model === 'barrier' || !!(t as { big?: boolean }).big }));
 map.props.forEach((p, n) => {
   if (p.prop === 'ride') return;
   const r = rnd(p.x * 31 + p.y), turn = Math.floor(rnd(p.x * 7 + p.y * 3) * 4) * (Math.PI / 2), v = Math.floor(r * 3);
-  placed.push({ model: open ? modelFor(p.prop, p.x, p.y, v) : p.prop === 'counter' && theme.kind !== 'fair' && v === 2 ? 'block' : `${p.prop}${v}`, x: (p.x + 0.5) * CELL, y: p.base, z: (p.y + 0.5) * CELL, turn, big: true, n: TOUGH[p.prop] ? n : undefined });
+  placed.push({ model: open ? open.modelFor(p.prop, p.x, p.y, v) : p.prop === 'counter' && theme.kind !== 'fair' && v === 2 ? 'block' : `${p.prop}${v}`, x: (p.x + 0.5) * CELL, y: p.base, z: (p.y + 0.5) * CELL, turn, big: true, n: TOUGH[p.prop] ? n : undefined });
 });
 const rides = map.props.filter((p) => p.prop === 'ride'), middle = (a: number[]) => (Math.min(...a) + Math.max(...a) + 1) * CELL / 2;
 if (rides.length) placed.push({ model: 'bunker', x: middle(rides.map((p) => p.x)), y: 0, z: middle(rides.map((p) => p.y)), turn: 0, big: true });
@@ -149,7 +150,7 @@ const spots = plan(map, theme.kind !== 'snow').image as { data: Uint8Array; widt
 const from = (x: number, z: number, k: number) => { const u = Math.max(0, Math.min(spots.width - 1.001, ((x + 0.5) / X) * spots.width - 0.5)), v = Math.max(0, Math.min(spots.height - 1.001, ((z + 0.5) / Z) * spots.height - 0.5)), a = Math.floor(u), b = Math.floor(v), f = u - a, g = v - b, at = (i: number, j: number) => spots.data[(j * spots.width + i) * 4 + k]; return (at(a, b) * (1 - f) + at(a + 1, b) * f) * (1 - g) + (at(a, b + 1) * (1 - f) + at(a + 1, b + 1) * f) * g; };
 // Dirt, slabs, shadow, light from the sky
 for (let j = 0; j < Z; j++) for (let i = 0; i < X; i++) { const o = (j * X + i) * 4; ground[o] = from(i, j, 0); ground[o + 1] = from(i, j, 1); ground[o + 2] = Math.min(255, Math.round((shade[j * X + i] / HIGH) * 255)); ground[o + 3] = from(i, j, 3); }
-if (open) paint(ground, X, Z, houses, map);
+open?.paint(ground, X, Z, houses, map);
 
 // --- Ground: the fewest rectangles that cover every open cell ---------------------------------------
 const earth = { pos: [] as number[], ix: [] as number[] }, done = new Uint8Array(W * H);
@@ -205,7 +206,7 @@ const rims = map.points.map((p, k) => {
 // Bounce pads: a steel plate with a painted ring. Ice lies on the ground.
 for (const [i, j] of map.pads) { const x = (i + 0.5) * CELL, z = (j + 0.5) * CELL, g = new Grid(S, 1e6), q = g.at(x, z); q.box([x, 0, z], 1.7, 0.05, 1.7, 0, { s: 'rust_coarse_01', size: 1.4, c: [0.6, 0.6, 0.6], metal: 0.4 }); for (let k = 0; k < 4; k++) { const a = (k * Math.PI) / 2; q.box([x + Math.sin(a) * 0.72, 0.05, z + Math.cos(a) * 0.72], 1.5, 0.012, 0.12, a, { s: 'plain', c: [0.85, 0.5, 0.05], glow: 0.06 }); } each(g, (_, m) => squares[square(x, z)].walls.add(m)); }
 const ice = new Mesh(); { const g = new Grid(S, 1e6); for (const [i, j, w, h] of map.ice) g.at(0, 0).quad([[i * CELL, 0.02, (j + h) * CELL], [(i + w) * CELL, 0.02, (j + h) * CELL], [(i + w) * CELL, 0.02, j * CELL], [i * CELL, 0.02, j * CELL]], [0, 1, 0], [[0, 0], [w, 0], [w, h], [0, h]], { s: 'plain', c: [0.42, 0.62, 0.72] }, [1, 1, 1, 1]); each(g, (_, m) => ice.add(m)); }
-const rubble = [open ? 'chaff' : 'wood', 'torn'].map((n) => { const m = new Mesh(); m.add(model(n)[0]); return m; }), rim = new Mesh(); rim.add(land(map, theme, S));
+const rubble = [open?.map.id === 'steppe' ? 'chaff' : 'wood', 'torn'].map((n) => { const m = new Mesh(); m.add(model(n)[0]); return m; }), rim = new Mesh(); rim.add(land(map, theme, S));
 const ammo = new Mesh(); ammo.add(simple(fine('ammo'), 0.003)); const beacon = new Mesh(); beacon.add(simple(fine('beacon'), 0.003)); const frag = new Mesh(); frag.add(simple(fine('nade0'), 0.002));
 const col = (h: string) => { const c = new THREE.Color(h); return [c.r, c.g, c.b].map((v) => +v.toFixed(4)); };
 const all = (f: (q: (typeof squares)[0]) => number) => squares.reduce((n, q) => n + f(q), 0);
@@ -213,10 +214,10 @@ const triangles = ['triangles: walls', all((q) => q.walls.tris), 'near', all((q)
 // Walls are drawn together with whatever stands in front of them, because every single shape costs the processor time. What can break stays at the start.
 for (const q of squares) { q.near.join(q.walls); q.far.join(q.walls); }
 Object.assign(world.head, {
-  cars: open ? CARS : [], racks: open ? RACKS : [],
+  cars: open?.cars ?? [], racks: open?.racks ?? [],
   w: W, h: H, step: STEP, eyes: EYES, nx: NX, nz: NZ, row, heights: world.put(map.heights), floor: world.put(map.floor), edges: world.put(edges), inside: world.put(inside), easy: world.put(easy), seen: world.put(seen), routes: world.put(routes), goals,
   points: map.points.map((p, k) => ({ name: p.name, x: p.x, z: p.z, cell: p.cell, cells: p.cells, rim: rims[k] })), spawns: map.spawns.map((s) => s.map(([x, z]) => [x, z, +map.spawnYaw(x, z).toFixed(3)])), ammoSpots: map.ammoSpots, crateSpots: map.crateSpots,
-  id: map.id, name: map.name, haze: theme.haze, snow: theme.style.snow ? 1 : 0, photo: theme.photo ?? map.id, kinds: world.put(map.ground), props: map.props.map((p) => [p.prop, p.x, p.y, p.base, TOUGH[p.prop]?.hp ?? 0]), ice: ice.save(world), rubble: rubble.map((m) => m.save(world)),
+  id: map.id, name: map.name, haze: theme.haze, snow: theme.style.snow ? 1 : 0, photo: theme.photo ?? map.id, kinds: world.put(open?.lanes ?? map.ground), props: map.props.map((p) => [p.prop, p.x, p.y, p.base, TOUGH[p.prop]?.hp ?? 0]), ice: ice.save(world), rubble: rubble.map((m) => m.save(world)),
   ground: { data: world.put(ground), w: X, h: Z, high: HIGH }, earth: { pos: world.put(new Float32Array(earth.pos)), ix: world.put(new Int32Array(earth.ix)) },
   squares: squares.map((q, k) => ({ box: boxes[k].isEmpty() ? null : [...boxes[k].min.toArray(), ...boxes[k].max.toArray()], near: q.near.save(world), far: q.far.save(world), cuts: q.cuts })), outside: outside.save(world), rim: rim.save(world), ammo: ammo.save(world), beacon: beacon.save(world), frag: frag.save(world),
   sun: { dir: SUN.toArray(), color: col(theme.sun[2]), power: theme.sun[3], sky: theme.sky, fog: col(theme.fog), turn: (theme.sun[0] - TURNS[theme.photo ?? map.id]) / 360 },
@@ -289,7 +290,9 @@ function arms(who: number, role: Role, extra: Mesh) {
 const CLOSE = [0, 1, 2];
 function gun(id: string, level: number) {
   const m = new Mesh();
-  for (const g of gunParts(id)) m.add(simple(g, [0.0002, 0.0015, 0.003][level]), new THREE.Matrix4().makeScale(1.06, 1.06, 1.06));
+  for (const g of gunParts(id)) m.add(simple(cleared(g, aimOf(id, same(id)).clear), [0.0002, 0.0015, 0.003][level]), new THREE.Matrix4().makeScale(1.06, 1.06, 1.06));
+  const aim = aimOf(id, same(id));
+  if (aim.new) for (const s of sightParts(aim, sightOf(id))) plain(m, { ...s, g: s.g.clone().scale(1.06, 1.06, 1.06) }, [0, 0, 0], -1, false);
   if (id === 'torch') for (const s of TORCH_PARTS()) plain(m, { ...s, g: s.g.clone().scale(1.06, 1.06, 1.06) }, [0, 0, 0], -1, false);
   // Painted corners stay marked, because skins dye them
   for (let i = 0; i < m.pos.length / 3; i++) { const o = i * 4; m.b[o + 1] = lift(m.b[o], m.b[o + 2] > 0); m.bones.push(COUNT, COUNT, 255, 0); }
@@ -299,7 +302,7 @@ function gun(id: string, level: number) {
 function gunParts(id: string) {
   const m = piecesOf(same(id));
   // What only the hand holds while loading is not on the weapon
-  return [m.body[0], def(id).loose ? null : m.clip[0], m.bolt, m.rounds, m.glass].filter((g): g is THREE.BufferGeometry => !!g);
+  return [m.body[0], def(id).loose ? null : m.clip[0], m.bolt, m.rounds, aimOf(id, same(id)).new ? null : m.glass].filter((g): g is THREE.BufferGeometry => !!g);
 }
 /** The same geometry with fewer triangles. No surface moves further than `off` metres, so that plates never fall together and leave holes. */
 function simple(g: THREE.BufferGeometry, off: number) {
@@ -314,9 +317,9 @@ function simple(g: THREE.BufferGeometry, off: number) {
 }
 
 /** Whose model a weapon is made from. */
-const MADE: Record<string, string> = { blade: 'machete', torch: 'hose', javelin: 'rocket', mounted: 'organ', autocannon: 'organ', cannon: 'rocket' };
+const MADE: Record<string, string> = { blade: 'machete', torch: 'hose', javelin: 'rocket', mounted: 'organ', autocannon: 'organ', cannon: 'rocket', chin: 'organ', pods: 'rocket', salvo: 'rocket', flak: 'rocket' };
 function same(id: string) { return MADE[id] ?? id; }
-const def = (id: string) => (id === 'torch' ? { ...DEFS.hose, muzzle: -0.58 } : DEFS[same(id)]), dyes = (id: string) => (id === 'torch' ? ['#3d4038', '#2a2c2e'] : id === 'javelin' ? ['#55603a', '#23261f'] : id === 'woofer' ? ['#2a2c2f', '#1b1d1f'] : PAINT[same(id)] ?? null);
+const def = (id: string) => (id === 'torch' ? { ...DEFS.hose, muzzle: -0.58 } : DEFS[same(id)]), sightOf = (id: string) => aimOf(id, same(id)).sight ?? def(id).sight, dyes = (id: string) => (id === 'torch' ? ['#3d4038', '#2a2c2e'] : id === 'javelin' ? ['#55603a', '#23261f'] : id === 'woofer' ? ['#2a2c2f', '#1b1d1f'] : PAINT[same(id)] ?? null);
 const DIRS = 8, inv = (role: Role) => bonesOf(role).map((p) => new THREE.Matrix4().makeTranslation(-p[0], -p[1], -p[2]));
 /** Plays one movement on a figure and writes down where all its joints are. */
 function record(weapon: number, n: number, dt: number, o: { v?: [number, number]; warm?: number; pose?: Record<string, unknown>; before?: (v: FighterView) => void; each?: (k: number) => Record<string, unknown> }) {
@@ -376,7 +379,9 @@ function dress(k: number, role: Role, rough: boolean, bulk = 0) {
 /** Something that is made of plain shapes only. */
 const built = (id: string) => { const m = new Mesh(); for (const q of THINGS[id]()) plain(m, q); console.log(id, m.tris); return m.save(men); };
 /** Who plays which class, from the list in people.mjs. */
-const CAST = [0, 1, 2, 3, 4, 8, 6, 7, 5, 9, 10], PEOPLE = ([RAIDER, WARDEN] as Role[]).flatMap((role) => KINDS.map((_, k): [Role, number] => [role, k]));
+const CAST = [0, 1, 2, 3, 4, 8, 6, 7, 5, 9, 10, 4, 10, 2], PEOPLE = ([RAIDER, WARDEN] as Role[]).flatMap((role) => KINDS.map((_, k): [Role, number] => [role, k]));
+/** Whoever sits in a vehicle of their own is never seen in it, so they share the figure of another class. */
+const LIKE: Record<string, number> = { tanker: 4, flyer: 10, battery: 2 }, kept = new Map<string, unknown>(), once = <T>(key: string, make: () => T): T => { if (!kept.has(key)) kept.set(key, make()); return kept.get(key) as T; }, figure = (c: number) => LIKE[KINDS[c].id] ?? c;
 const LOOKS: [Role, [number, number, number, number]][] = [[RAIDER, [1, 0, 0, 0]], [WARDEN, [0, 0, 0, 0]]];
 /** Heads with every face that can be won, and all hats, for whoever wears something of that. The figures below have it all in one piece. */
 function heads() {
@@ -397,22 +402,22 @@ if (process.env.LOOK) {
 }
 Object.assign(men.head, {
   bones: BONES, spine: J.Spine2, columns: COLS, rows: TALL, poses: men.put(half), clips: [...table, ...ARMS.slice(WEAPONS.length).map((q) => table[GUNS.indexOf(same(q.id))])], dirs: DIRS, reach: { run: strideOf(5.4), back: strideOf(5.4, true), sprint: strideOf(6.75), creep: 1.45 },
-  men: PEOPLE.map(([r, c]) => ({ role: r, lods: [false, true].map((rough) => { const m = complete(CAST[c], r, rough, dress(c, r, rough, BULK(c)), BULK(c)); console.log('soldier', r, KINDS[c].id, rough, m.tris, m.pos.length / 3); return m.save(men); }) })), cast: CAST,
+  men: PEOPLE.map(([r, k]): [Role, number] => [r, figure(k)]).map(([r, c]) => once(`man ${r} ${c}`, () => ({ role: r, lods: [false, true].map((rough) => { const m = complete(CAST[c], r, rough, dress(c, r, rough, BULK(c)), BULK(c)); console.log('soldier', r, KINDS[c].id, rough, m.tris, m.pos.length / 3); return m.save(men); }) }))), cast: CAST,
   cars: cars(S).map(({ parts, ...q }) => ({ ...q, parts: Object.fromEntries(Object.entries(parts).map(([n, g]) => [n, g.map((s) => { const m = new Mesh(); m.add(s); console.log('car', n, m.tris); return m.save(men); })])) })),
   things: Object.fromEntries([...['nade0', 'nade1', 'nade2', 'nade3', 'supply', 'sentrylegs', 'sentryhead', 'sentryguns', 'medkit', 'sentrybox', 'tablet', 'case'].map((n) => [n, thing(n)]), ...Object.keys(THINGS).map((n) => [n, built(n)])]), items: ITEMS, patterns: PATTERNS,
-  guns: [...ARMS.map((q) => q.id), ...SHAPES].map((id) => ({ id, dye: dyes(id), melee: !!def(id).melee, muzzle: def(id).muzzle, bore: def(id).bore, sight: def(id).sight, shell: def(id).shell, port: def(id).port, lods: CLOSE.map((k) => { const m = gun(id, k); console.log(id, k, m.tris); return m.save(men); }) })),
+  guns: [...ARMS.map((q) => q.id), ...SHAPES].map((id) => ({ id, dye: dyes(id), melee: !!def(id).melee, muzzle: def(id).muzzle, bore: def(id).bore, sight: sightOf(id), aim: aimOf(id, same(id)), shell: def(id).shell, port: def(id).port, lods: CLOSE.map((k) => once(`gun ${['mounted', 'autocannon', 'chin', 'pods', 'salvo', 'flak', 'cannon'].includes(id) ? same(id) : id} ${k}`, () => { const m = gun(id, k); console.log(id, k, m.tris); return m.save(men); })) })),
   ...heads(),
-  arms: PEOPLE.map(([r, c]) => { const m = arms(CAST[c], r, dress(c, r, false)); console.log('arms', m.tris); return m.save(men); }),
+  arms: PEOPLE.map(([r, k]) => { const c = figure(k); return once(`arms ${r} ${c}`, () => { const m = arms(CAST[c], r, dress(c, r, false)); console.log('arms', m.tris); return m.save(men); }); }),
   suits: [RAIDER, WARDEN].map((r) => { const s = suitOf(undefined, r, ''); return [s.a, s.b, s.c, s.d]; }),
-  weapons: ARMS, classes: KINDS, skills: TRICKS, nades: NADES,
+  weapons: ARMS.map((q) => ({ ...q, aim: aimOf(q.id, same(q.id)).mark })), classes: KINDS, skills: TRICKS, nades: NADES,
   // What the server plays by
   server: CLASSES,
   // Houses with their tops, which the routes on the ground know nothing about. Drones do
-  roofs: Object.fromEntries(PLACES.map((m) => [m.id, plots(m, THEMES[m.id].style).flatMap((h) => [h.x, h.y, h.w, h.h, m === STEPPE && wild(h) ? 8 : +h.top.toFixed(2)])])),
+  roofs: Object.fromEntries(PLACES.map((m) => [m.id, plots(m, THEMES[m.id].style).flatMap((h) => [h.x, h.y, h.w, h.h, FIELDS.find((f) => f.map === m)?.wild(h) ? 8 : +h.top.toFixed(2)])])),
 });
 // The Ukrainian text of the browser game, and what the menus need to know about the maps before one is loaded
 writeFileSync(resolve(OUT, 'uk.json'), JSON.stringify(UK));
-writeFileSync(resolve(OUT, 'maps.json'), JSON.stringify(PLACES.map((m) => ({ id: m.id, name: m.name, w: m.w, h: m.h, points: m.points.length, ...(m === STEPPE ? { alone: true } : {}) }))));
+writeFileSync(resolve(OUT, 'maps.json'), JSON.stringify(PLACES.map((m) => ({ id: m.id, name: m.name, w: m.w, h: m.h, points: m.points.length, ...(FIELDS.some((f) => f.map === m) ? { alone: true } : {}) }))));
 // Prices, levels and missions. The days at the end let a test compare the choices of the day
 const DAYS = [20000, 20446, 20447, 20500, 21777];
 writeFileSync(resolve(OUT, 'wealth.json'), JSON.stringify({ ranks: RANKS, cases: CASES, price: CASE_PRICE, icons: ICONS, colors: COLORS, titles: TITLES, pool: POOL, mastery: MASTERY_MAX, days: DAYS.map((d) => ({ day: d, shop: shopOf(d).map((q) => q.id), missions: missionsOf(d).map((q, n) => POOL[n].indexOf(q)) })) }));

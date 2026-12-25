@@ -34,6 +34,8 @@ namespace Gunfire
 
         public readonly string id, name;
         public readonly int w, h;
+        /// Snow lies on it.
+        public readonly bool white;
         public readonly float[] heights, floors;
         /// West and north edge of every cell: 0 free, 1 rails, 2 a barrier.
         readonly byte[] edges, inside;
@@ -78,6 +80,7 @@ namespace Gunfire
             kinds = p.Bytes(d["kinds"]);
             id = (string)d["id"];
             name = (string)d["name"];
+            white = Pack.F(d["snow"]) > 0;
             propIn = new int[size];
             Array.Fill(propIn, -1);
             foreach (var o in Pack.L(d["props"]))

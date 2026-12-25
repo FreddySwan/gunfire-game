@@ -287,6 +287,42 @@ namespace Gunfire
             on.Picture(big, r, new Rect(0, 0, 1, 1), Color.white);
         }
 
+        float spin;
+
+        /// A vehicle in the paint of a side that slowly turns, with its blades going round.
+        public void Vehicle(Flat on, Rect r, Make make, int side)
+        {
+            var what = $"car {make.id}";
+            if (shown != what) { Fresh(what); paint = Town.Make("Surface"); t = 0; }
+            float dt = Mathf.Min(0.1f, Time.unscaledDeltaTime);
+            t += dt;
+            spin += dt * 700;
+            Room(r.width, r.height);
+            // It comes a little closer while it is seen from its short side
+            float wide = r.width / r.height, look = 2.1f + t * 0.25f + turn, reach = Mathf.Max((make.along * 1.12f + (make.flies ? 1.4f : 0)) * (make.flies ? 1 : 0.74f + 0.26f * Mathf.Abs(Mathf.Sin(look))), make.tall), middle = make.tall * 0.5f, far = Mathf.Max(reach / wide, make.tall * 0.72f + reach * 0.16f) * 1.1f / Mathf.Tan(27 * Mathf.Deg2Rad / 2) + make.wide;
+            var eye = new Vector3(0, middle + far * 0.24f, far);
+            Begin(big, eye, Matrix4x4.Perspective(27, wide, 0.3f, 90) * Matrix4x4.Rotate(Quaternion.Euler(Mathf.Atan(0.24f) * Mathf.Rad2Deg, 0, 0)));
+            var way = Matrix4x4.Rotate(Quaternion.Euler(0, look * Mathf.Rad2Deg, 0));
+            var m = kit.cars[make.id];
+            void Part(string id, Vector3 at, Quaternion by) { if (m.parts.TryGetValue(id, out var q) || m.parts.TryGetValue(id + side, out q)) list.DrawMesh(q[0], way * Matrix4x4.TRS(at, by, Vector3.one), paint, 0, 0); }
+            Part("body", Vector3.zero, Quaternion.identity);
+            foreach (var w in m.wheels) Part("wheel", w, Quaternion.identity);
+            bool truck = make.id == "battery";
+            int seat = make.guns[0] != null || truck ? 0 : make.guns.Length > 1 && make.guns[1] != null ? 1 : -1;
+            if (seat >= 0)
+            {
+                var p = make.pivot[seat];
+                Part("turret", new Vector3(0, 0, -p.x), Quaternion.identity);
+                Part("gun", new Vector3(0, p.y, -p.x), Quaternion.Euler(truck ? 48 : 0, 0, 0));
+            }
+            if (m.parts.ContainsKey("roof")) Part("roof", new Vector3(0, make.pivot[1].y, -make.pivot[1].x), Quaternion.identity);
+            Part("rotor", new Vector3(0, 3.72f, -0.1f), Quaternion.Euler(0, spin, 0));
+            Part("fan", new Vector3(-0.3f, 3.2f, 6.8f), Quaternion.Euler(spin * 1.7f, 0, 0));
+            Part("legs", Vector3.zero, Quaternion.identity);
+            Graphics.ExecuteCommandBuffer(list);
+            on.Picture(big, r, new Rect(0, 0, 1, 1), Color.white);
+        }
+
         /// One weapon that turns around, in its own colours or in those of a skin.
         public void Weapon(Flat on, Rect r, int gun, int skin)
         {

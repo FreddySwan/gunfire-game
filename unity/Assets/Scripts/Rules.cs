@@ -13,8 +13,9 @@ namespace Gunfire
         public float dmg, rate, reload, spread, run, bloom, kick, sway, reach, speed, zoom;
         public float shell, blast, slow, mark, rush, heal, wreck = 1;
         public bool ramp, pierce, punch, burn;
-        /// A telescope to look through, or a small sight with a light in it.
-        public bool scoped, dot;
+        /// What one looks through: `dot` is a light in the glass, `ladder` has marks for rounds that fall, `post` is only the metal on the barrel, `ring` shows where all the pellets go, `scope` fills the picture.
+        public string aim;
+        public bool scoped;
         /// Follows vehicles, or gets through their armour.
         public bool hunts, pen;
     }
@@ -24,6 +25,8 @@ namespace Gunfire
     {
         public int num, second, kin, price, jumps;
         public string id, name, blurb, flaw;
+        /// The vehicle this class starts in, or nothing.
+        public string ride;
         public int[] arms;
         public float hp, soak, armor, speed, load, take;
         public bool heavy;
@@ -85,7 +88,7 @@ namespace Gunfire
                     mag = (int)F("mag"), pellets = (int)F("pellets", 1), spare = (int)F("spare"), dmg = F("dmg"), rate = F("rate"), reload = F("reload"), spread = F("spread"), run = F("run"),
                     bloom = F("bloom"), kick = F("kick"), sway = F("sway"), reach = F("range"), speed = F("speed"), zoom = F("zoom"), shell = F("shell"), blast = F("blast"), slow = F("slow"),
                     mark = F("mark"), rush = F("rush"), heal = F("heal"), wreck = F("wreck", 1), ramp = B("ramp"), pierce = B("pierce"), punch = B("punch"), burn = B("burn"), hunts = B("hunts"), pen = B("pen"),
-                    scoped = S("id") is "postcard" or "woofer" or "ghost", dot = S("id") is "chugger" or "washer" or "spearhead" });
+                    aim = S("aim"), scoped = S("aim") == "scope" });
             }
             foreach (var o in Pack.L(d["skills"]))
             {
@@ -100,7 +103,7 @@ namespace Gunfire
                 classes.Add(new Kind {
                     num = classes.Count, id = (string)c["id"], name = (string)c["name"], blurb = (string)c["blurb"], flaw = (string)c["flaw"], arms = Pack.L(c["arms"]).ConvertAll(Pack.I).ToArray(),
                     second = (int)F("p"), kin = (int)F("kin"), price = (int)F("price"), jumps = (int)F("jumps"), hp = F("hp"), soak = F("soak"), armor = F("armor"), speed = F("speed"), load = F("load"),
-                    take = F("take"), heavy = (bool)c["heavy"], skill = skills[(int)F("skill")], gone = c.TryGetValue("gone", out var q) && (bool)q });
+                    take = F("take"), heavy = (bool)c["heavy"], skill = skills[(int)F("skill")], gone = c.TryGetValue("gone", out var q) && (bool)q, ride = c.TryGetValue("ride", out q) ? (string)q : null });
                 if (c.TryGetValue("other", out q)) classes[^1].other = classes[^1].With(skills[Pack.I(q)]);
             }
             foreach (var o in Pack.L(d["nades"]))

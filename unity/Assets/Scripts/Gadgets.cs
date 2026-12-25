@@ -25,7 +25,7 @@ namespace Gunfire
         readonly Valley valley;
         readonly Effects effects;
         readonly Soldier.Kit kit;
-        readonly Dictionary<int, Thing> posts = new(), crates = new(), shells = new(), zones = new(), birds = new();
+        readonly Dictionary<int, Thing> posts = new(), crates = new(), shells = new(), zones = new(), birds = new(), canopies = new();
         readonly List<int> gone = new();
         readonly MeshRenderer[] shields = new MeshRenderer[Match.Squad * 2];
         readonly Material[] glow = new Material[Match.Squad * 2];
@@ -186,8 +186,11 @@ namespace Gunfire
                 {
                     // Shells are drawn along the third axis, with the tip towards its negative end
                     q.root.transform.rotation = Quaternion.LookRotation(-s.v);
-                    if (puff <= 0) effects.Puff(at, Vector3.zero, 0.16f, 0.5f, new Color(0.55f, 0.53f, 0.5f, 0.5f), 0.9f);
-                    effects.Flash(at, 0.3f);
+                    // Rockets of the artillery and missiles are larger and leave a trail that stays
+                    bool big = s.takes > 0 || s.seek > 0;
+                    q.root.transform.localScale = Vector3.one * (big ? 2.6f : 1);
+                    if (puff <= 0) effects.Puff(at, Vector3.zero, big ? 0.3f : 0.16f, big ? 1.5f : 0.5f, new Color(0.55f, 0.53f, 0.5f, 0.5f), 0.9f);
+                    effects.Flash(at, big ? 0.8f : 0.3f);
                 }
                 else if (!s.drops) q.root.transform.Rotate(new Vector3(9, 0, 5) * (dt * Mathf.Rad2Deg));
             }
@@ -208,6 +211,7 @@ namespace Gunfire
                 Shield(f, squad, f.id == hidden, dt, Vector3.Lerp(f.was, f.Place, k));
                 if (!f.alive || f.id == hidden) continue;
                 var at = Vector3.Lerp(f.was, f.Place, k);
+                if (f.chute) Canopy(f, at);
                 if (f.burn > 0)
                     for (int n = 0; n < 7; n++)
                     {
@@ -227,6 +231,7 @@ namespace Gunfire
                     if (puff <= 0) effects.Puff(from - new Vector3(0, tall * 1.6f, 0), new Vector3(0, -3.5f * big, 0), 0.09f, 0.5f, new Color(0.6f, 0.58f, 0.55f, 0.3f), 0.8f);
                 }
             }
+            Sweep(canopies);
             if (puff <= 0) puff = 0.05f;
             pulseT += dt / 0.95f;
             pulse.enabled = pulseT < 1;
@@ -234,6 +239,17 @@ namespace Gunfire
             float r = Mathf.Max(0.1f, 30 * (1 - (1 - pulseT) * (1 - pulseT)));
             pulse.transform.localScale = new Vector3(r, 1.6f * (1 - pulseT * 0.5f), r);
             pulsePaint.SetColor(ColorId, pulseColor.With(0.4f * (1 - pulseT)));
+        }
+
+        /// A parachute over somebody who has jumped out.
+        void Canopy(Fighter f, Vector3 at)
+        {
+            if (!Known(canopies, f.id, at, out var q))
+            {
+                Part(q, chute, cloth).localScale = new Vector3(2.4f, 1.5f, 2.4f);
+                q.parts[0].localPosition = new Vector3(0, 4.2f, 0);
+            }
+            q.root.transform.SetPositionAndRotation(at, Quaternion.Euler(Mathf.Sin(t * 1.3f) * 4, f.id * 40, Mathf.Cos(t * 1.1f) * 4));
         }
 
         static float Smooth(float a, float b, float v) => Mathf.SmoothStep(0, 1, (v - a) / (b - a));
@@ -394,7 +410,7 @@ namespace Gunfire
 
         public void Clean()
         {
-            foreach (var have in new[] { posts, crates, shells, zones, birds }) { foreach (var q in have.Values) q.here = false; Sweep(have); }
+            foreach (var have in new[] { posts, crates, shells, zones, birds, canopies }) { foreach (var q in have.Values) q.here = false; Sweep(have); }
             System.Array.Clear(strong, 0, strong.Length);
             pulseT = 9;
         }

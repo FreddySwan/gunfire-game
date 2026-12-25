@@ -33,6 +33,12 @@ class Plates {
     const mid = top.reduce((a, p) => [a[0] + p[0] / top.length, a[1] + p[1] / top.length], [0, 0]), low = top.map(([x, f]): P3 => [x, y0, f]), high = top.map(([x, f]): P3 => [mid[0] + (x - mid[0]) * (1 - less), y1, mid[1] + (f - mid[1]) * (1 - less)]);
     this.face([...high].reverse(), look); top.forEach((_, i) => { const j = (i + 1) % top.length; this.face([low[j], low[i], high[i], high[j]], look, true); });
   }
+  /** Rings with cut corners along the way ahead, each with its middle at x, half a width, and a lower and an upper end, joined by plates. */
+  loft(rings: [f: number, half: number, y0: number, y1: number][], look: Look, x = 0, ends: Look = look) {
+    const all = rings.map(([f, w, a, b]) => { const c = Math.min(w, (b - a) / 2) * 0.55; return ([[w, a + c], [w, b - c], [w - c, b], [c - w, b], [-w, b - c], [-w, a + c], [c - w, a], [w - c, a]] as [number, number][]).map(([u, y]): P3 => [x + u, y, f]); });
+    for (let k = 0; k + 1 < all.length; k++) for (let i = 0; i < 8; i++) { const j = (i + 1) % 8, a = all[k][i], b = all[k][j], c = all[k + 1][j], d = all[k + 1][i], out: P3 = [(a[0] + c[0]) / 2 - x, (a[1] + c[1]) / 2 - (rings[k][2] + rings[k][3]) / 2, 0]; this.pane([a, b, c], out, look); this.pane([a, c, d], out, look); }
+    this.pane(all[0], [0, 0, Math.sign(rings[0][0] - rings[1][0])], ends); this.pane(all[all.length - 1], [0, 0, Math.sign(rings[1][0] - rings[0][0])], ends);
+  }
   /** A block around its middle at x and f, from y up, turned by `turn`. */
   block(x: number, y: number, f: number, w: number, h: number, d: number, look: Look, turn = 0, open = '') { this.s.box([x, y, -f], w, h, d, turn, look, { dirt: y < 1 ? 0.25 : 0.06, open }); }
   bar(a: P3, b: P3, r: number, look: Look, seg = 10) { this.s.bar([a[0], a[1], -a[2]], [b[0], b[1], -b[2]], r, look, this.fine ? seg : Math.max(4, seg >> 1)); }
@@ -72,7 +78,12 @@ const machine = (p: Plates, long: number) => { p.block(0, -0.07, -0.05, 0.11, 0.
 const ring = (p: Plates, paint: Look) => {
   // The mount on the roof: ring, shield in front of the gunner, posts for the gun. y = 0 is the ground
   p.can([0, 1.84, 0], [0, 1.9, 0], 0.62, dark(paint, 0.75), 18); p.disc([0, 1.905, 0], [0, 1, 0], 0.5, BLACK, 16);
-  const y = 1.9, plate = (a: P3, b: P3, c: P3, d: P3) => { p.face([a, b, c, d], paint); p.face([d, c, b, a], dark(paint, 0.6)); }; for (const s of [-1, 1]) { const q: P3[] = [[s * 0.1, y + 0.05, 0.72], [s * 0.52, y + 0.02, 0.6], [s * 0.5, y + 0.52, 0.52], [s * 0.1, y + 0.58, 0.62]]; if (s > 0) plate(q[1], q[0], q[3], q[2]); else plate(q[0], q[1], q[2], q[3]); const w: P3[] = [[s * 0.52, y + 0.02, 0.6], [s * 0.68, y + 0.02, 0.05], [s * 0.64, y + 0.42, 0.05], [s * 0.5, y + 0.52, 0.52]]; if (s > 0) plate(w[1], w[0], w[3], w[2]); else plate(w[0], w[1], w[2], w[3]); }
+  const y = 1.9, soft = dark(paint, 0.8), at = (deg: number, r: number, h: number): P3 => [Math.sin((deg * Math.PI) / 180) * r, h, Math.cos((deg * Math.PI) / 180) * r];
+  // Armour plates in a ring around the gunner, those in front and at the sides with thick glass. The back stays open
+  for (const [a0, a1, glass] of [[9, 46, 1], [46, 86, 1], [86, 126, 0]] as [number, number, number][]) for (const s of [-1, 1]) {
+    const q = [at(s * a0, 0.86, y), at(s * a1, 0.86, y), at(s * a1, 0.8, y + 0.6), at(s * a0, 0.8, y + 0.6)], mid: P3 = [q[0][0] + q[1][0], 0.2, q[0][2] + q[1][2]], back: P3 = [-mid[0], -0.2, -mid[2]]; p.pane(q, mid, paint); p.pane(q.map(([u, h, f]): P3 => [u * 0.95, h, f * 0.95]), back, soft); for (const [i, j] of [[0, 3], [1, 2], [3, 2]]) p.bar(q[i], q[j], 0.028, soft, 6);
+    if (glass) { const w = (k: number, h: number, r: number): P3 => at(s * (a0 + (a1 - a0) * k), r, y + h), g = (r: number) => [w(0.16, 0.24, r), w(0.84, 0.24, r), w(0.84, 0.53, r * 0.965), w(0.16, 0.53, r * 0.965)]; p.pane(g(0.848), mid, GLASS); p.pane(g(0.77), back, GLASS); }
+  }
   p.bar([0, 1.9, 0.42], [0, 2.18, 0.2], 0.035, IRON, 6);
 };
 /** The belt of a track with its wheels, at x. */
@@ -103,11 +114,59 @@ const tank = (p: Plates, paint: Look) => {
   if (!p.fine) return; for (let k = 0; k < 9; k++) p.block(0, 1.42, -3.05 + k * 0.17, 1.8, 0.025, 0.07, IRON); for (const s of [-1, 1]) { p.bar([s * 0.75, 0.62, 2.95], [s * 0.75, 0.62, 3.2], 0.06, IRON, 6); p.can([s * 0.9, 1.0, -3.42], [s * 0.9, 1.0, -3.58], 0.1, IRON, 8); p.block(s * 1.45, 1.37, -1.1, 0.4, 0.16, 1.4, dark(paint, 0.7)); for (let k = 0; k < 6; k++) p.block(s * 0.45, 0.92 + k * 0.001, 3.2 - k * 0.25, 0.6, 0.1 + k * 0.066, 0.2, soft); } p.bar([-1.1, 1.42, 0.4], [-1.1, 1.42, 2.0], 0.03, IRON, 6);
 };
 const tankTurret = (p: Plates, paint: Look) => {
-  const soft = dark(paint, 0.82); p.can([0, 1.36, 0], [0, 1.46, 0], 1.12, soft, 20); p.tower([[0.42, 1.95], [1.28, 0.95], [1.42, -0.55], [1.2, -1.75], [-1.2, -1.75], [-1.42, -0.55], [-1.28, 0.95], [-0.42, 1.95]], 1.46, 2.18, 0.13, paint); p.block(0, 1.66, 1.72, 0.6, 0.46, 0.42, soft);
-  p.can([-0.35, 2.16, -0.35], [-0.35, 2.3, -0.35], 0.36, soft, 16); p.can([0.48, 2.16, -0.4], [0.48, 2.24, -0.4], 0.3, soft, 16); p.block(0.62, 2.14, 0.55, 0.34, 0.28, 0.36, soft); p.face([[0.49, 2.2, 0.735], [0.75, 2.2, 0.735], [0.75, 2.37, 0.735], [0.49, 2.37, 0.735]].reverse() as P3[], GLASS); p.block(0, 1.5, -2.02, 2.1, 0.5, 0.56, dark(paint, 0.66));
+  const soft = dark(paint, 0.82); p.can([0, 1.36, 0], [0, 1.46, 0], 1.12, soft, 20); p.tower([[0.46, 2.2], [1.42, 1.15], [1.55, -0.5], [1.38, -2.15], [-1.38, -2.15], [-1.55, -0.5], [-1.42, 1.15], [-0.46, 2.2]], 1.46, 2.18, 0.1, paint); p.block(0, 1.64, 1.95, 0.72, 0.48, 0.5, soft); for (const s of [-1, 1]) for (const y of p.fine ? [1.6, 1.8, 2.0] : [1.8]) { p.bar([s * 1.62, y, -0.6], [s * 1.5, y, -2.5], 0.022, soft, 5); p.bar([s * 1.5, y, -2.5], [0, y, -2.62], 0.022, soft, 5); }
+  p.can([-0.35, 2.16, -0.35], [-0.35, 2.3, -0.35], 0.36, soft, 16); p.can([0.48, 2.16, -0.4], [0.48, 2.24, -0.4], 0.3, soft, 16); p.block(0.62, 2.14, 0.55, 0.34, 0.28, 0.36, soft); p.face([[0.49, 2.2, 0.735], [0.75, 2.2, 0.735], [0.75, 2.37, 0.735], [0.49, 2.37, 0.735]].reverse() as P3[], GLASS); p.block(0, 1.52, -2.36, 2.3, 0.42, 0.42, dark(paint, 0.66));
   if (!p.fine) return; for (const s of [-1, 1]) { smoke(p, s * 1.24, 1.8, 0.35, s); for (let k = 0; k < 3; k++) p.block(s * (0.82 + k * 0.2), 1.6, 1.42 - k * 0.32, 0.3, 0.44, 0.24, soft, s * 0.86); } p.block(-0.5, 1.98, -2.0, 0.9, 0.18, 0.5, CANVAS, 0.05); p.block(0.55, 1.98, -2.02, 0.7, 0.15, 0.42, dark(CANVAS, 0.75), -0.04); for (const s of [-1, 1]) p.bar([s * 0.9, 2.15, -1.6], [s * 0.96, 3.9, -1.75], 0.012, BLACK, 5); p.can([-0.05, 2.14, -1.2], [-0.05, 2.38, -1.2], 0.05, IRON, 8);
 };
 const cannon = (p: Plates, paint: Look) => { p.can([0, 0, 1.7], [0, 0, 4.55], 0.085, dark(paint, 0.85), 14); p.can([0, 0, 1.6], [0, 0, 2.15], 0.14, dark(paint, 0.7), 14); p.can([0, 0, 2.95], [0, 0, 3.5], 0.125, dark(paint, 0.8), 14); p.can([0, 0, 4.42], [0, 0, 4.6], 0.1, IRON, 14); p.disc([0, 0, 4.605], [0, 0, 1], 0.062, BLACK, 12); p.can([0.24, 0.02, 1.8], [0.24, 0.02, 2.2], 0.025, BLACK, 6); };
+const heli = (p: Plates, paint: Look) => {
+  const soft = dark(paint, 0.72), dim = dark(paint, 0.5);
+  p.loft([[4.5, 0.17, 1.2, 1.5], [4.2, 0.36, 1.0, 1.66], [3.6, 0.48, 0.82, 1.8], [2.6, 0.55, 0.72, 1.95], [1, 0.6, 0.72, 2.08], [-1, 0.6, 0.78, 2.2], [-2.6, 0.42, 1.1, 2.1], [-3.5, 0.27, 1.42, 2.02], [-6.7, 0.14, 1.72, 2.02]], paint);
+  // Cheeks along the sides, the glass over two seats, one above the other, and the deck behind it
+  for (const s of [-1, 1]) p.loft([[3.2, 0.1, 0.86, 1.2], [2.4, 0.22, 0.78, 1.42], [0.2, 0.24, 0.78, 1.45], [-0.9, 0.12, 0.86, 1.3]], soft, s * 0.62);
+  p.loft([[3.62, 0.26, 1.7, 1.82], [3.1, 0.38, 1.75, 2.24], [2.35, 0.41, 1.85, 2.36], [2.2, 0.42, 1.85, 2.42], [1.62, 0.43, 1.9, 2.8], [0.85, 0.4, 1.95, 2.86]], GLASS); p.loft([[1.0, 0.44, 1.95, 2.7], [0.3, 0.52, 2.0, 2.95], [-1.1, 0.48, 2.0, 2.85], [-2.5, 0.2, 1.95, 2.2]], paint);
+  for (const [f, w, y] of [[3.1, 0.385, 2.24], [2.28, 0.415, 2.4], [1.62, 0.435, 2.8]]) { p.bar([-w * 0.5, y + 0.005, f], [w * 0.5, y + 0.005, f], 0.026, soft, 5); for (const s of [-1, 1]) { p.bar([s * w * 0.62, y - 0.01, f], [s * w, y - 0.16, f], 0.026, soft, 5); p.bar([s * w, y - 0.16, f], [s * (w + 0.02), 1.88, f], 0.026, soft, 5); } }
+  for (const s of [-1, 1]) p.bar([s * 0.2, 2.25, 3.08], [s * 0.21, 2.41, 2.25], 0.02, soft, 5);
+  for (const s of [-1, 1]) {
+    // Engines with their mouths in front, and pipes that point out behind
+    p.loft([[0.75, 0.27, 2.02, 2.56], [0.45, 0.36, 1.92, 2.66], [-0.9, 0.36, 1.92, 2.64], [-1.6, 0.24, 2.04, 2.48]], paint, s * 0.95, BLACK); p.disc([s * 0.95, 2.29, 0.765], [0, 0, 1], 0.15, IRON, 10); p.can([s * 1.0, 2.26, -1.5], [s * 1.14, 2.3, -1.95], 0.17, BLACK, 10);
+    // Wings with pods for rockets and rails for missiles
+    p.block(s * 1.55, 1.4, 0.15, 1.95, 0.13, 0.95, paint); p.can([s * 2.56, 1.46, -0.35], [s * 2.56, 1.46, 0.75], 0.11, soft, 8); p.block(s * 2.1, 1.2, 0.15, 0.1, 0.22, 0.6, soft); p.can([s * 2.1, 1.0, -0.6], [s * 2.1, 1.0, 1.05], 0.235, soft, 14); p.disc([s * 2.1, 1.0, 1.056], [0, 0, 1], 0.21, BLACK, 14);
+    p.block(s * 1.42, 1.16, 0.15, 0.1, 0.26, 0.5, soft); for (const e of [-1, 1]) for (const y of p.fine ? [0.92, 1.14] : [1.03]) { p.can([s * 1.42 + e * 0.16, y, -0.5], [s * 1.42 + e * 0.16, y, 0.78], 0.075, dim, 8); p.can([s * 1.42 + e * 0.16, y, 0.78], [s * 1.42 + e * 0.16, y, 0.9], 0.05, BLACK, 8); }
+    // Legs with wheels
+    p.bar([s * 0.55, 1.0, 1.75], [s * 0.98, 0.4, 1.95], 0.07, soft, 7); p.bar([s * 0.6, 1.1, 2.3], [s * 0.96, 0.62, 1.98], 0.045, IRON, 6); p.can([s * 0.92, 0.34, 1.95], [s * 1.14, 0.34, 1.95], 0.34, RUBBER, 14); p.can([s * 1.12, 0.34, 1.95], [s * 1.16, 0.34, 1.95], 0.15, soft, 8);
+    if (p.fine) { for (let k = 0; k < 7; k++) { const a = k * 1.047, r = k ? 0.135 : 0; p.disc([s * 2.1 + Math.cos(a) * r, 1.0 + Math.sin(a) * r, 1.062], [0, 0, 1], 0.045, IRON, 6); } p.bar([s * 0.62, 2.5, 0.2], [s * 1.05, 2.72, 0.35], 0.02, IRON, 5); p.disc([s * 0.605, 1.65, -0.35], [s, 0, 0], 0.13, dim, 10); p.block(s * 0.61, 1.35, 0.9, 0.02, 0.4, 0.55, dim); }
+  }
+  // Tail: fin, stabilizer and a small wheel
+  p.hull([[-7.1, 1.75], [-5.7, 1.8], [-6.55, 3.55], [-7.15, 3.55]], () => 0.075, paint); p.block(0, 1.82, -6.35, 2.7, 0.07, 0.62, soft); p.bar([0, 1.8, -6.0], [0, 0.95, -6.35], 0.045, IRON, 6); p.can([-0.07, 0.88, -6.38], [0.07, 0.88, -6.38], 0.19, RUBBER, 10); p.can([0, 3.2, -6.8], [-0.24, 3.2, -6.8], 0.08, IRON, 8);
+  // Eyes in the nose, and the mast
+  p.can([0, 1.05, 4.3], [0, 1.42, 4.3], 0.23, IRON, 12); p.disc([0, 1.26, 4.545], [0, 0, 1], 0.12, GLASS, 10); p.can([0, 2.8, 0.1], [0, 3.6, 0.1], 0.12, IRON, 10); p.can([0, 2.85, 0.1], [0, 3.1, 0.1], 0.3, soft, 10); p.can([0, 3.62, 0.1], [0, 3.95, 0.1], 0.09, IRON, 8); p.can([0, 3.9, 0.1], [0, 4.02, 0.1], 0.2, soft, 12);
+};
+const rotor = (p: Plates) => { p.can([0, -0.09, 0], [0, 0.09, 0], 0.28, IRON, 12); for (let k = 0; k < 4; k++) { const a = (k * Math.PI) / 2, s = Math.sin(a), c = Math.cos(a); p.bar([s * 0.2, 0, c * 0.2], [s * 1.0, 0.02, c * 1.0], 0.07, IRON, 6); p.block(s * 3.5, 0, c * 3.5, 0.34, 0.035, 5.2, BLACK, -a); p.block(s * 6.0, 0, c * 6.0, 0.36, 0.037, 0.28, dark(CANVAS, 0.8), -a); } };
+const fan = (p: Plates) => { p.can([-0.07, 0, 0], [0.05, 0, 0], 0.09, IRON, 8); for (let k = 0; k < 4; k++) { const a = (k * Math.PI) / 2 + 0.4; p.hull([[0.1, -0.09], [1.05, -0.09], [1.05, 0.09], [0.1, 0.09]].map(([f, y]): [number, number] => [f * Math.cos(a) - y * Math.sin(a), f * Math.sin(a) + y * Math.cos(a)]), () => 0.015, BLACK); } };
+const chinRing = (p: Plates, paint: Look) => { p.can([0, 0.5, 0], [0, 0.78, 0], 0.24, dark(paint, 0.7), 12); };
+const chin = (p: Plates) => { p.block(0, -0.12, 0, 0.26, 0.24, 0.55, IRON); p.can([0, 0, 0.2], [0, 0, 1.5], 0.035, BLACK, 8); p.can([0, 0, 0.25], [0, 0, 0.75], 0.06, IRON, 8); p.can([0, 0, 1.36], [0, 0, 1.52], 0.055, BLACK, 8); p.can([0.16, -0.02, -0.1], [0.16, 0.24, -0.2], 0.05, IRON, 6); };
+
+/** The truck of the artillery: four axles, a cabin in front, and room behind it for the launcher. */
+const lorry = (p: Plates, paint: Look) => {
+  const soft = dark(paint, 0.72), dim = dark(paint, 0.5), WHITE: Look = { s: 'plain', c: [1.3, 1.25, 1.15] };
+  p.hull([[2.8, 1.0], [4.28, 1.0], [4.42, 1.25], [4.36, 1.72], [4.02, 2.62], [2.86, 2.62], [2.8, 2.5]], (y) => (y < 1.75 ? 1.25 : 1.25 - (y - 1.75) * 0.12), paint); p.hull([[4.1, 0.62], [4.55, 0.66], [4.55, 1.02], [4.1, 1.02]], () => 1.24, soft);
+  for (const s of [-1, 1]) { p.pane([[s * 0.06, 1.8, 4.345], [s * 1.12, 1.8, 4.345], [s * 1.08, 2.48, 4.085], [s * 0.06, 2.48, 4.085]], [0, 0.3, 1], GLASS); p.pane([[s * 1.254, 1.8, 4.1], [s * 1.254, 1.8, 3.2], [s * 1.19, 2.42, 3.2], [s * 1.19, 2.42, 3.9]], [s, 0, 0], GLASS); p.can([s * 0.95, 0.86, 4.54], [s * 0.95, 0.86, 4.58], 0.1, LAMP, 10); p.block(s * 1.05, 0.95, -4.33, 0.22, 0.12, 0.04, RED); p.bar([s * 1.2, 2.3, 4.05], [s * 1.5, 2.25, 4.2], 0.02, IRON, 5); p.block(s * 1.52, 1.85, 4.22, 0.05, 0.42, 0.24, soft); }
+  p.block(0, 0.72, -0.1, 1.05, 0.36, 8.3, BLACK); p.block(0, 1.08, -0.85, 2.45, 0.14, 6.9, soft); p.block(0, 1.22, 2.1, 2.3, 1.0, 1.0, paint); p.block(-0.72, 1.22, 1.15, 0.8, 0.7, 0.7, dim); p.can([0.35, 1.72, 1.2], [0.72, 1.72, 1.2], 0.5, RUBBER, 16); p.can([0.72, 1.72, 1.2], [0.76, 1.72, 1.2], 0.24, soft, 10);
+  for (const s of [-1, 1]) { for (const f of [-3.25, -1.95, 1.8]) p.hull([[f - 0.68, 1.08], [f - 0.55, 1.22], [f + 0.55, 1.22], [f + 0.68, 1.08], [f + 0.66, 1.26], [f - 0.66, 1.26]].reverse() as [number, number][], () => 0.22, soft, s * 1.06); p.block(s * 1.02, 0.62, -0.05, 0.36, 0.44, 1.7, dim); }
+  p.can([0, 1.2, -2.9], [0, 1.42, -2.9], 0.72, dim, 16);
+  if (!p.fine) return;
+  for (const s of [-1, 1]) { for (let k = 0; k < 4; k++) p.pane([[s * (0.72 + k * 0.13), 0.68, 4.557], [s * (0.8 + k * 0.13), 0.68, 4.557], [s * (0.86 + k * 0.13), 0.76, 4.557], [s * (0.78 + k * 0.13), 0.76, 4.557]], [0, 0, 1], k % 2 ? WHITE : RED); for (const f of [0.75, -0.2, -1.2]) p.bar([s * 1.18, 1.22, f], [s * 1.18, 1.95, f], 0.022, IRON, 5); p.bar([s * 1.18, 1.95, 0.75], [s * 1.18, 1.95, -1.2], 0.022, IRON, 5); p.bar([s * 1.18, 1.6, 0.75], [s * 1.18, 1.6, -1.2], 0.018, IRON, 5); p.bar([s * 0.8, 2.62, 3.0], [s * 0.8, 2.78, 3.0], 0.02, IRON, 5); p.bar([s * 0.8, 2.78, 3.0], [s * 0.8, 2.78, 3.9], 0.02, IRON, 5); p.pane([[s * 1.258, 1.05, 3.92], [s * 1.258, 1.05, 3.88], [s * 1.258, 1.75, 3.88], [s * 1.258, 1.75, 3.92]], [s, 0, 0], BLACK); }
+  for (let k = 0; k < 6; k++) p.block(0, 1.16 + k * 0.075, 4.4 - Math.max(0, k - 2) * 0.012, 0.9, 0.03, 0.04, BLACK); p.bar([-1.05, 2.6, 2.9], [-1.1, 4.3, 2.75], 0.013, BLACK, 5);
+};
+/** Outriggers, let down while it stands. */
+const legs = (p: Plates, paint: Look) => { for (const s of [-1, 1]) for (const f of [0.75, -4.0]) { p.block(s * 1.4, 1.05, f, 0.95, 0.16, 0.2, dark(paint, 0.8)); p.can([s * 1.82, 0.08, f], [s * 1.82, 1.35, f], 0.09, dark(paint, 0.6), 8); p.block(s * 1.82, 0, f, 0.5, 0.08, 0.5, IRON); } };
+const mast = (p: Plates, paint: Look) => { const soft = dark(paint, 0.7); p.can([0, 1.42, 0], [0, 1.56, 0], 0.66, soft, 16); for (const s of [-1, 1]) p.hull([[-0.45, 1.5], [0.45, 1.5], [0.14, 2.0], [-0.14, 2.0]], () => 0.06, soft, s * 0.72); };
+/** Four boxes on a frame. They lie flat on the way and are raised before they fire. */
+const boxes = (p: Plates, paint: Look) => {
+  const soft = dark(paint, 0.6); for (const s of [-1, 1]) { p.block(s * 0.4, -0.12, 1.35, 0.12, 0.16, 4.9, soft); p.can([s * 0.4, 0, 0], [s * 0.74, 0, 0], 0.09, IRON, 8); } for (const f of [-0.8, 0.9, 2.6, 3.6]) p.block(0, -0.1, f, 1.6, 0.1, 0.12, soft);
+  for (const s of [-1, 1]) for (const y of [0.06, 0.76]) { const x = s * 0.44; p.block(x, y, 1.4, 0.78, 0.64, 4.7, paint); for (const [f, w] of [[-0.9, 0.12], [0.6, 0.08], [2.2, 0.08], [3.7, 0.12]]) p.block(x, y - 0.02, f, 0.83, 0.68, w, soft); p.pane([[x - 0.32, y + 0.07, 3.757], [x + 0.32, y + 0.07, 3.757], [x + 0.32, y + 0.57, 3.757], [x - 0.32, y + 0.57, 3.757]], [0, 0, 1], BLACK); if (p.fine) for (let k = 0; k < 6; k++) p.disc([x - 0.2 + (k % 3) * 0.2, y + 0.2 + (k > 2 ? 0.24 : 0), 3.764], [0, 0, 1], 0.082, { s: 'plain', c: [0.75, 0.32, 0.12] }, 10); }
+};
 const wheel = (p: Plates) => { p.can([-0.16, 0, 0], [0.16, 0, 0], 0.47, RUBBER, 18); for (const s of [-1, 1]) { p.can([0, 0, 0], [s * 0.17, 0, 0], 0.27, { s: 'steel', size: 1, c: [0.42, 0.4, 0.33] }, 12); p.can([0, 0, 0], [s * 0.2, 0, 0], 0.08, IRON, 8); if (p.fine) for (let k = 0; k < 5; k++) { const a = (k / 5) * 6.283; p.can([s * 0.165, Math.sin(a) * 0.17, Math.cos(a) * 0.17], [s * 0.19, Math.sin(a) * 0.17, Math.cos(a) * 0.17], 0.022, BLACK, 5); } } if (p.fine) for (let k = 0; k < 22; k++) { const a = (k / 22) * 6.283, c = Math.cos(a), s = Math.sin(a), e = k % 2 ? 0.02 : -0.02; p.bar([-0.15 + e, s * 0.472, c * 0.472], [0.15 + e, s * 0.472, c * 0.472], 0.02, RUBBER, 4); } };
 
 const rack = (p: Plates) => { const wood: Look = { s: 'weathered_planks', size: 1.4, c: [0.75, 0.8, 0.55] }, tube: Look = { s: 'green_metal_rust', size: 1.4, c: [1.9, 1.75, 1.4] }; p.block(0, 0, 0, 1.5, 0.12, 0.8, wood); for (const f of [-0.3, 0.3]) { for (const x of [-0.66, 0.66]) p.block(x, 0.12, f, 0.07, 0.9, 0.07, wood); p.block(0, 0.92, f, 1.42, 0.08, 0.07, wood); p.block(0, 0.45, f, 1.42, 0.07, 0.07, wood); } for (const [y, f] of [[0.62, -0.18], [0.62, 0.14], [1.1, -0.14], [1.1, 0.2]]) { p.can([-0.85, y, f], [0.85, y, f], 0.095, tube, 12); for (const s of [-1, 1]) p.can([s * 0.85, y, f], [s * 0.93, y, f], 0.115, BLACK, 12); p.can([-0.2, y, f], [-0.05, y, f], 0.105, { s: 'plain', c: [1.3, 0.85, 0.1] }, 12); } };
@@ -124,6 +183,8 @@ export function cars(all: Surfaces): Car[] {
     { id: 'gunner', wheels: W, parts: { ...painted(3, { body: (p, q) => jeep(p, q, true), turret: ring }), gun: both((p) => machine(p, 1.15)), wheel: both(wheel) } },
     { id: 'ifv', wheels: [], parts: painted(2, { body: carrier, turret: carrierTurret, gun: autocannon }) },
     { id: 'tank', wheels: [], parts: { ...painted(2, { body: tank, turret: tankTurret, gun: cannon }), roof: both((p) => machine(p, 1.05)) } },
+    { id: 'heli', wheels: [], parts: { ...painted(2, { body: heli, turret: chinRing }), gun: both(chin), rotor: both(rotor), fan: both(fan) } },
+    { id: 'battery', wheels: [3.35, 1.8, -1.95, -3.25].flatMap((f): P3[] => [[-1.05, 0.55, f], [1.05, 0.55, f]]), parts: { ...painted(2, { body: lorry, turret: mast, gun: boxes, legs }), wheel: both(wheel).map((g) => g.scale(1.25, 1.17, 1.17)) } },
     { id: 'rack', wheels: [], parts: { body: both(rack) } },
   ];
 }

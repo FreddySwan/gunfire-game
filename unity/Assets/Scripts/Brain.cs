@@ -42,12 +42,13 @@ namespace Gunfire
         /// Chooses a class for the next life. Usually takes the best one it can pay for, sometimes saves.
         public void Dress(Match m, Fighter f)
         {
+            if (m.cars.Count > 0 && Called(m, f) is Kind called && m.Rnd() < 0.55f) { m.Choose(f, called.num, 0); return; }
             int rich = 0, n = m.rules.free[m.Pick(m.rules.free.Count)].num;
-            foreach (var c in m.rules.classes) if (c.price > 0 && !c.gone && c.price <= f.points) rich++;
+            foreach (var c in m.rules.classes) if (c.price > 0 && !c.gone && c.ride == null && c.price <= f.points) rich++;
             if (rich > 0 && m.Rnd() < 0.4f)
             {
                 int k = m.Pick(rich);
-                foreach (var c in m.rules.classes) if (c.price > 0 && !c.gone && c.price <= f.points && k-- == 0) n = c.num;
+                foreach (var c in m.rules.classes) if (c.price > 0 && !c.gone && c.ride == null && c.price <= f.points && k-- == 0) n = c.num;
             }
             m.Choose(f, n, m.Pick(m.rules.classes[n].arms.Length), m.Rnd() < 0.5f);
         }

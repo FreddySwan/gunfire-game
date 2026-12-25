@@ -74,7 +74,7 @@ namespace Gunfire
             for (int c = 0; c < tiny.Length; c++)
             {
                 bool wall = v.heights[c] == Valley.Wall;
-                Color32 q = v.heights[c] != v.floors[c] ? Num.Hex(0x7b8068) : v.floors[c] > 0 ? (v.floors[c] > 1 ? Num.Hex(0xded6bb) : Num.Hex(0xa89a74)) : v.kinds[c] == 1 ? Num.Hex(0x9bdcf2) : v.kinds[c] == 2 ? Amber : Num.Hex(0xc3b892);
+                Color32 q = v.heights[c] != v.floors[c] ? Num.Hex(0x7b8068) : v.floors[c] > 0 ? (v.floors[c] > 1 ? Num.Hex(0xded6bb) : Num.Hex(0xa89a74)) : v.kinds[c] == 1 ? Num.Hex(0x9bdcf2) : v.kinds[c] == 2 ? Amber : v.kinds[c] == 3 ? Num.Hex(0x96938a) : v.kinds[c] == 4 ? Num.Hex(v.white ? 0xb9b6ac : 0xa8956a) : Num.Hex(v.white ? 0xdfe4e6 : 0xc3b892);
                 tiny[c] = wall ? Num.Hex(0x474d49) : q;
                 Fill(c % v.w * s, c / v.w * s, s, s, wall ? new Color32(32, 37, 27, 0) : q);
             }
@@ -277,7 +277,7 @@ namespace Gunfire
                 Life(on);
                 if (me.flies != null) Flight(on, me.flies); else if (me.car != null) Cabin(on, me.car); else Weapon(on);
                 if (c.touch) Buttons(on);
-                else if (me.car == null) Skill(on);
+                else if (me.car == null || me.car.own == me.id) Skill(on);
             }
             // The two buttons in the corner
             foreach (var key in new[] { Key.View, Key.Menu })
@@ -499,9 +499,12 @@ namespace Gunfire
             if (me.car is Car car)
             {
                 foreach (var k in new[] { Key.Reload, Key.Zoom, Key.Nade, Key.Skill, Key.Slide, Key.Swap }) c.hidden.Add(k);
-                if (car.arms[me.seat] == null) c.hidden.Add(Key.Fire); else c.hidden.Remove(Key.Zoom);
+                bool battery = car.make.id == "battery";
+                if (car.own == me.id) c.hidden.Remove(Key.Skill);
+                if (car.make.flies) { c.hidden.Remove(Key.Slide); c.hidden.Remove(Key.Swap); }
+                if (car.arms[me.seat] == null) { if (!battery) c.hidden.Add(Key.Fire); } else c.hidden.Remove(Key.Zoom);
                 if (me.seat > 0) c.hidden.Add(Key.Jump);
-                if (System.Array.IndexOf(car.riders, -1) >= 0) c.hidden.Remove(Key.Swap);
+                if (!car.make.solo && System.Array.IndexOf(car.riders, -1) >= 0) c.hidden.Remove(Key.Swap);
             }
             int next = game.NextSlot();
             foreach (var (key, (at, size, fade)) in c.buttons)
@@ -537,12 +540,14 @@ namespace Gunfire
                     on.Line(Rubik, tag, me.nades[nade].ToString(), 13, Ink.With(a), Side.Middle, false);
                     break;
                 case Key.Use: on.Sign(me == null ? "truck" : me.car != null ? "exit" : what == 3 ? "missile" : "enter", at, r * 1.15f, held ? Ink.With(a) : Amber.With(a)); break;
-                case Key.Jump when me?.car != null: on.Sign("brake", at, r * 1.1f, ink); break;
+                case Key.Fire when me?.car?.make.id == "battery": on.Sign("strike", at, r * 1.15f, ink); break;
+                case Key.Jump when me?.car != null && !me.car.make.flies: on.Sign("brake", at, r * 1.1f, ink); break;
+                case Key.Swap when me?.car?.more != null: on.Sign(me.car.more.w.shell > 0 ? "missile" : "fire", at, r * 1.1f, ink); break;
                 case Key.Swap when me?.car != null: on.Sign("seat", at, r * 1.1f, ink); break;
                 case Key.Swap: on.Gun(gun, new Rect(at.x - r * 0.81f, at.y - r * 0.52f, r * 1.62f, r * 1.05f), Color.white.With(a)); break;
                 case Key.Skill: on.Sign("dash", at, 29 * k, Amber.With(a)); break;
                 case Key.Fire when me?.flies != null: on.Sign("bomb", at, r * 1.1f, ink); break;
-                case Key.Jump or Key.Slide when me != null && (me.flies != null || (me.kind.skill.hover && !me.ground)):
+                case Key.Jump or Key.Slide when me != null && (me.flies != null || me.car != null || (me.kind.skill.hover && !me.ground)):
                     // Up and down
                     float s = key == Key.Jump ? -1 : 1;
                     foreach (float e in new[] { -0.2f, 0.16f }) for (int n = -1; n < 2; n += 2) on.Line(at + new Vector2(n * r * 0.42f, (e - 0.16f * s) * r), at + new Vector2(0, (e + 0.22f * s) * r), 3.5f * k, ink);
@@ -1201,9 +1206,30 @@ namespace Gunfire
             on.Circle(mid, 5, Num.Hex(0xff3a24, 0.3f), default);
             on.Circle(mid, 1.9f, Num.Hex(0xff4a30), default);
             var side = mid + new Vector2(-R * 0.62f, R * 0.52f);
-            on.Line(Russo, side, $"{game.me.hand.w.zoom:0.0}×".Replace(',', '.'), 14, Num.Hex(0xff5a40, 0.85f), Side.Left, false);
+            on.Line(Russo, side, $"{game.me.hand.w.zoom:0.#}×".Replace(',', '.'), 14, Num.Hex(0xff5a40, 0.85f), Side.Left, false);
             if (game.Far < 89) on.Line(Russo, side - new Vector2(0, 18), $"{Mathf.RoundToInt(game.Far)} {T("m")}", 14, Num.Hex(0xff5a40, 0.85f), Side.Left, false);
             if (k < 1) on.Box(0, 0, w, h, Color.black.With(1 - k));
+        }
+
+        /// The mark that belongs to the sight on the weapon.
+        void Sight(Flat on, Vector2 mid, Gun gun)
+        {
+            Color glow = Num.Hex(0xff3a24, 0.7f), soft = Num.Hex(0xff3a24, 0.25f);
+            if (gun.aim == "ring")
+            {
+                // All pellets land inside
+                float r = Mathf.Max(12, gap);
+                for (int k = 0; k < 4; k++) { float a = Quarter * (k + 0.5f); on.Arc(mid, r, a - 0.42f, a + 0.42f, 12, Color.black.With(0.4f), 4); on.Arc(mid, r, a - 0.4f, a + 0.4f, 12, Color.white.With(0.9f), 2); }
+            }
+            if (gun.aim == "ladder")
+                for (int k = 1; k < 4; k++) { float half = 11 - k * 2.5f, y = mid.y + k * 11; on.Line(new Vector2(mid.x - half, y), new Vector2(mid.x + half, y), 1.6f, glow); }
+            if (gun.aim == "dot" && gun.zoom > 1.4f)
+            {
+                on.Arc(mid, 13, 0, Tau, 32, glow.With(0.55f), 1.5f);
+                for (int k = 0; k < 4; k++) { var d = new Vector2(Mathf.Cos(k * Quarter), Mathf.Sin(k * Quarter)); on.Line(mid + d * 13, mid + d * 17, 1.7f, glow); }
+            }
+            on.Circle(mid, 5.5f, soft, default);
+            on.Circle(mid, 2.4f, Num.Hex(0xff5a40), default);
         }
 
         /// The gap in the crosshair is the real spread of the shots. While reloading a ring takes its place.
@@ -1225,13 +1251,9 @@ namespace Gunfire
                 on.Line(Russo, mid, me.reload.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture), 19, Color.white, Side.Middle);
                 return;
             }
-            if (game.eyes && game.Zoomed && gun.dot)
+            if (game.lean > 0 && game.eyes)
             {
-                // The light in the glass of a reflex sight
-                on.Arc(mid, 11, 0, Tau, 28, Num.Hex(0xff3a24, 0.55f), 1.4f);
-                for (int k = 0; k < 4; k++) { var d = new Vector2(Mathf.Cos(k * Quarter), Mathf.Sin(k * Quarter)); on.Line(mid + d * 11, mid + d * 15, 1.6f, Num.Hex(0xff3a24, 0.7f)); }
-                on.Circle(mid, 5, Num.Hex(0xff3a24, 0.25f), default);
-                on.Circle(mid, 2.2f, Num.Hex(0xff5a40), default);
+                if (game.Zoomed && game.lean >= 1) Sight(on, mid, gun);
                 return;
             }
             float g = Mathf.Round(gap) + 1;

@@ -27,6 +27,7 @@ namespace Gunfire
         public readonly Controls controls;
         public readonly Meter meter;
         public readonly Deploy deploy;
+        public readonly Strike strike;
         public readonly Bag bag;
         readonly Main app;
         readonly Sounds sounds;
@@ -103,7 +104,7 @@ namespace Gunfire
             gadgets = new Gadgets(town, valley, effects, kit);
             garage = new Garage(town, valley, effects, sounds, kit.cars);
             hands = new Hands(kit);
-            sounds.ground = map is "peak" or "glacier" ? "snow" : map == "fair" ? "sand" : "";
+            sounds.ground = map is "peak" or "glacier" or "frost" ? "snow" : map is "fair" or "dunes" ? "sand" : "";
             controls.menu = () => Pause(!paused);
             controls.watch = n => { if (n == 0) controls.view(); else Watch(n); };
             controls.many = k => me.car != null || me.flies != null ? 0 : k == Key.Swap ? me.packs.Count : me.kind.price > 0 ? 0 : me.nades.Length;
@@ -112,6 +113,7 @@ namespace Gunfire
             hud = new Hud(this, app.canvas);
             app.screen.Up();
             deploy = new Deploy(this, app.ui);
+            strike = new Strike(this, app.ui);
             menu = new Menu(this, app.ui);
             if (net != null) { net.started += Reseat; net.paid += Paid; }
             camera.cullingMask = ~0;
@@ -189,7 +191,7 @@ namespace Gunfire
         {
             if (fight.phase == Phase.Done && !on && !ended) return;
             paused = on;
-            controls.Give(!on && !deploy.open);
+            controls.Give(!on && !deploy.open && !strike.open);
             // Nothing is drawn anew while the match waits
             if (on) { hud.Hide(); sounds.Hush(); }
             if (on) menu.Open(T("Pause"), $"{T(valley.name)}. {(net?.room != null ? $"{T("Room code")}: {net.room["code"]}" : T("Play against bots"))}", false);
@@ -271,7 +273,7 @@ namespace Gunfire
             Watch(between, dt);
             Draw(between, dt);
             sounds.Update();
-            if (!posing) { hud.Update(dt); deploy.Update(); }
+            if (!posing) { hud.Update(dt); deploy.Update(); strike.Update(); }
             if (paused) menu.Draw();
             music.Turn(fight.phase == Phase.Done ? Mood.Menu : fight.phase == Phase.Ready ? Mood.Draw : fight.left < 60 || Mathf.Max(fight.score[0], fight.score[1]) > Match.Goal * 0.88f ? Mood.Hot : Mood.Live);
             if (fight.phase == Phase.Done)
@@ -297,6 +299,10 @@ namespace Gunfire
 
         /// From 0 to 1, how close the eye has come to the glass of a scope.
         public float scope;
+        /// From 0 to 1, how far the camera has come from behind the shoulder to the sights.
+        public float lean;
+        /// How much closer things look. While a round goes into a rifle with a scope, nobody looks through it.
+        public float Near => Zoomed && !(me.hand.w.scoped && me.reload > 0) ? me.hand.w.zoom : 1;
         /// How far away the thing under the crosshair is.
         public float Far => foeFar;
         public bool Zoomed => controls.zoom && me.alive && me.flies == null && me.hand.w.kind != Way.Melee && !Unarmed;
@@ -306,7 +312,7 @@ namespace Gunfire
         {
             bool help = controls.touch && Prefs.help && me.alive && fight.phase == Phase.Live;
             assist += ((help && near >= 0 ? 1 : 0) - assist) * Num.Ease(9, dt);
-            float speed = Prefs.sens * (Zoomed ? Prefs.scoped / me.hand.w.zoom : 1) * (1 - 0.4f * assist);
+            float speed = Prefs.sens * (Zoomed ? Prefs.scoped / Near : 1) * (1 - 0.4f * assist);
             var turn = controls.look * speed;
             controls.look = Vector2.zero;
             if (turn.sqrMagnitude > 1e-7f) calm = 0;
@@ -317,7 +323,7 @@ namespace Gunfire
                 yawTo += nearOff.x * Num.Ease(3, dt) * assist;
                 pitchTo += nearOff.y * Num.Ease(2, dt) * assist;
             }
-            pitchTo = Mathf.Clamp(pitchTo, me.car != null ? -0.8f : -1.4f, me.car != null ? 0.75f : 1.4f);
+            pitchTo = Mathf.Clamp(pitchTo, me.car != null ? me.car.make.flies ? -1.15f : -0.8f : -1.4f, me.car != null ? 0.75f : 1.4f);
             float far = Mathf.Min(1, Num.Long(yawTo - softYaw, pitchTo - softPitch) / 0.12f), k = Num.Ease(controls.touch ? 15 + 24 * far : 34 + 50 * far, dt);
             softYaw += (yawTo - softYaw) * k;
             softPitch += (pitchTo - softPitch) * k;
@@ -348,7 +354,7 @@ namespace Gunfire
                 // Whoever steers a drone stands still
                 if (me.flies == null) { me.yaw = yaw; me.pitch = pitch; }
                 else { me.aimYaw = yaw; me.aimPitch = pitch; }
-                controls.Flying = me.flies != null || (me.kind.skill.hover && !me.ground);
+                controls.Flying = me.flies != null || (me.car?.make.flies ?? false) || (me.kind.skill.hover && !me.ground);
                 me.mx = controls.move.x;
                 me.mz = controls.move.y;
                 // On a touch screen the weapon fires by itself once the crosshair has been on somebody for a moment
@@ -358,6 +364,8 @@ namespace Gunfire
                 Keys If(bool on, Keys k) => on ? k : Keys.None;
                 me.keys = If(fire, Keys.Fire) | If(controls[Key.Jump], Keys.Jump) | If(controls[Key.Reload], Keys.Reload) | If(controls.toss, Keys.Toss) | If(controls[Key.Slide], Keys.Slide)
                     | If(controls[Key.Crouch], Keys.Crouch) | If(controls[Key.Use], Keys.Use) | If(controls[Key.Skill], Keys.Skill) | If(Zoomed, Keys.Zoom) | (Keys)(controls.kind << Fighter.NadeBits) | (Keys)(slot << Fighter.SlotBits);
+                // While the player looks at the strike map the brakes are on
+                if (strike.open) me.keys = Keys.Jump;
                 controls.toss = false;
                 controls.slot = 0;
                 emptyT -= Match.Tick;
@@ -596,13 +604,13 @@ namespace Gunfire
             }
             if (blade) return;
             muzzle = who.car != null ? who.car.Muzzle(who.seat) : own ? hands.Muzzle : s.Muzzle;
-            if (who.car != null) garage.Fired(fight.cars.IndexOf(who.car), who.seat, w.shell > 0);
+            if (who.car != null) garage.Fired(who.car, who.seat, w.shell > 0);
             // Nobody sees shots that start and end out of sight
             close = town.InSight(muzzle.x, muzzle.z);
             if (close && (s.visible || own || who.car != null) && !e.late)
             {
                 effects.Flash(muzzle, (own ? 0.16f : who.car != null ? w.shell > 0 ? 1.1f : 0.36f : 0.22f) + w.dmg * w.pellets * 0.0009f);
-                if (w.shell > 0 && who.car != null) { shake = Mathf.Max(shake, who == focus ? 0.8f : 0); for (int k = 0; k < 7; k++) effects.Puff(muzzle, Match.Dir(who.aimYaw, 0) * Rnd(1, 7) + new Vector3(Rnd(-1, 1), Rnd(0, 1.5f), Rnd(-1, 1)), 0.3f, 1.1f, new Color(0.62f, 0.58f, 0.5f, 0.5f), 1.8f); }
+                if (w.shell > 0 && who.car != null) { shake = Mathf.Max(shake, who == focus ? who.car.make.id == "tank" ? 0.8f : 0.2f : 0); for (int k = 0; k < 7; k++) effects.Puff(muzzle, Match.Dir(who.aimYaw, 0) * Rnd(1, 7) + new Vector3(Rnd(-1, 1), Rnd(0, 1.5f), Rnd(-1, 1)), 0.3f, 1.1f, new Color(0.62f, 0.58f, 0.5f, 0.5f), 1.8f); }
                 var shell = own ? hands.Shell : s.Shell;
                 if (who == focus && who.car == null && !string.IsNullOrEmpty(shell))
                 {
@@ -785,7 +793,7 @@ namespace Gunfire
             bool zoomed = Zoomed && f == me;
             rig.Third(valley, at, f.Low, yaw, pitch, zoomed, dt);
             var bird = Flown;
-            if (bird != null || Drives != null) scope = 0;
+            if (bird != null || Drives != null) scope = lean = 0;
             if (bird != null)
             {
                 if (f != me || demo) { float e = Num.Ease(5, dt); yaw = yawTo = softYaw = Num.Between(softYaw, bird.yaw, e); pitch = pitchTo = softPitch = Mathf.Lerp(softPitch, bird.pitch, e); }
@@ -796,11 +804,14 @@ namespace Gunfire
             float hurry = f.dash > 0 ? 3 : f.slide > 0 ? 1.3f : f.Sprint;
             rush += (hurry - rush) * Num.Ease(f.dash > 0 ? 26 : 9, dt);
             shake = Mathf.Max(0, shake - dt * 2.4f);
-            camera.fieldOfView = Mathf.Lerp(camera.fieldOfView, 2 * Mathf.Rad2Deg * Mathf.Atan(Mathf.Tan((66 + 6 * rush) * Mathf.Deg2Rad / 2) / (zoomed ? me.hand.w.zoom : 1)), Num.Ease(16, dt));
+            camera.fieldOfView = Mathf.Lerp(camera.fieldOfView, 2 * Mathf.Rad2Deg * Mathf.Atan(Mathf.Tan((66 + 6 * rush) * Mathf.Deg2Rad / 2) / (zoomed ? Near : 1)), Num.Ease(16, dt));
             bool glass = zoomed && me.hand.w.scoped && me.reload <= 0;
             scope = Mathf.MoveTowards(scope, glass ? 1 : 0, dt / (glass ? 0.2f : 0.12f));
-            // Through a scope one looks with the own eyes, also when the camera is behind the shoulder
-            eyes = f.alive && (Prefs.first || rig.back < 0.7f || scope > 0.5f);
+            // Through sights one looks with the own eyes, also when the camera is behind the shoulder
+            lean = f.alive ? Mathf.MoveTowards(lean, zoomed && (Prefs.sights || Prefs.first) ? 1 : 0, dt / 0.16f) : 0;
+            float close = Mathf.SmoothStep(0, 1, lean);
+            bool own = Prefs.first || rig.back < 0.7f || scope > 0.5f;
+            eyes = f.alive && (own || close > 0.7f);
             var place = rig.place;
             if (eyes)
             {
@@ -809,15 +820,17 @@ namespace Gunfire
                 steps += dt * (6 + pace * 0.75f);
                 float c = stride * 0.016f, wave = Mathf.Sin(steps), side = Mathf.Cos(steps) * c * 0.6f;
                 place = new Vector3(at.x + Mathf.Cos(yaw) * side, rig.y + Fighter.Eye - rig.low + (wave * wave - 0.5f) * c, at.z - Mathf.Sin(yaw) * side);
+                if (!own) place = Vector3.Lerp(rig.place, place, close);
             }
+            else if (close > 0) place = Vector3.Lerp(rig.place, new Vector3(at.x, rig.y + Fighter.Eye - rig.low, at.z), close);
             if (posing) { Posed(); return; }
             var turn = See(place, pitch + Rnd(-1, 1) * shake * 0.012f, yaw + Rnd(-1, 1) * shake * 0.012f);
             forward = turn * Vector3.back;
             effects.Watch(place, turn * Vector3.right, turn * Vector3.up);
             sounds.Watch(place, turn * Vector3.right);
             town.Look(place);
-            hands.hidden = scope > 0.5f;
-            if (eyes) hands.Update(f, f == me ? gear : System.Array.Empty<int>(), zoomed, new Vector2(Num.Turn(wasLook.x, yaw), pitch - wasLook.y), camera.fieldOfView, Matrix4x4.TRS(place, turn, Vector3.one), dt);
+            hands.hidden = scope > 0.5f || !eyes;
+            if (eyes || close > 0) hands.Update(f, f == me ? gear : System.Array.Empty<int>(), zoomed, new Vector2(Num.Turn(wasLook.x, yaw), pitch - wasLook.y), camera.fieldOfView, Matrix4x4.TRS(place, turn, Vector3.one), dt);
             wasLook = new Vector2(yaw, pitch);
 
             onFoe = near = -1;
@@ -899,7 +912,7 @@ namespace Gunfire
                 effects.Flash(from, 0.12f);
             }
             var c = camera.transform.position;
-            float near = Zoomed ? me.hand.w.zoom : 1;
+            float near = Near;
             // In a crowd only the closest ones are drawn in every detail
             fars.Clear();
             foreach (var s in soldiers) if (s.visible) fars.Add((s.root.transform.position - c).magnitude);
