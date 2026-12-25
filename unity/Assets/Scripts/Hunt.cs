@@ -14,7 +14,7 @@ namespace Gunfire
         public bool hunt;
         /// The seeker still waits with closed eyes.
         public bool Hiding => hunt && phase == Phase.Live && left > SeekFor;
-        public bool Frozen(Fighter f) => phase != Phase.Live || (Hiding && f.squad == 0);
+        public bool Frozen(Fighter f) => phase != Phase.Live || (Bombs && (stage == Stage.Lull || worker == f.id)) || (Hiding && f.squad == 0);
         public bool Hides(Fighter f) => hunt && f.squad == 1;
         public Valley.Decoy Looks(Fighter f) => f.lure > 0 && f.lure <= valley.decoys.Length ? valley.decoys[f.lure - 1] : null;
 

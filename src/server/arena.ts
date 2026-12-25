@@ -82,14 +82,16 @@ export function openArena(rooms: Map<string, Room>): Arena | null {
 }
 
 /** The map with things that one can turn into, and how many steps the next round of hide and seek waits. */
-const HUNT_MAP = 'yule', REST = 30 * 10;
+const HUNT_MAP = 'yule', REST = 30 * 10, RAID = 3, MODES = 4;
 
 export class ArenaRoom extends Room {
   private readonly arena: Arena;
   /** How many bots play at most. With as many as there are places they fill every empty one. */
   private bots = SQUAD_SIZE * 2;
-  /** Hide and seek instead of a battle. Counts its rounds, whose turn it is to seek, and the steps since the last one ended. */
-  private hunt = false; private round = 0; private turn = 0; private rest = 0;
+  /** What is played: 0 a battle, 1 hide and seek, 2 rounds with a bomb, 3 everybody against waves and a boss. Counts the rounds of hide and seek, whose turn it is to seek, and the steps since the last one ended. */
+  private mode = 0; private round = 0; private turn = 0; private rest = 0;
+  private get hunt() { return this.mode === 1; }
+  private get raid() { return this.mode === RAID; }
   /** The program may still tell about the match before. */
   private fresh = false;
   /** Everybody gets the side that was chosen for the round. */
@@ -97,7 +99,7 @@ export class ArenaRoom extends Room {
   constructor(code: string, arena: Arena) { super(code); this.arena = arena; }
 
   protected override get maps() { return this.arena.maps || super.maps; }
-  protected override get more() { return { arena: 1, bots: this.bots, hunt: this.hunt, round: this.round }; }
+  protected override get more() { return { arena: 1, bots: this.bots, hunt: this.hunt, mode: this.mode, round: this.round }; }
   protected override kin(f: Fighter) { return (f as unknown as { kin: number }).kin; }
   protected override vacant(f: Fighter) { return (f as unknown as { gone: boolean }).gone; }
   /** Playing against nobody earns nothing. */
@@ -105,7 +107,7 @@ export class ArenaRoom extends Room {
   private say = (m: object) => this.arena.say({ r: this.code, ...m });
 
   protected override make(names: string[]) {
-    this.say({ t: 'start', map: this.arena.names[this.playing], level: this.level, hunt: this.hunt, names: names.slice(0, SQUAD_SIZE * 2) });
+    this.say({ t: 'start', map: this.arena.names[this.playing], level: this.level, mode: this.mode, names: names.slice(0, SQUAD_SIZE * 2) });
     return new Mirror(names, this.say) as unknown as World;
   }
 
@@ -142,6 +144,8 @@ export class ArenaRoom extends Room {
   }
 
   override join(...a: Parameters<Room['join']>) {
+    // Only one side has room for people there
+    if (this.raid && this.players.length >= SQUAD_SIZE && !this.players.some((o) => o.token === a[1])) return 'This game is full.';
     const p = super.join(...a);
     if (!this.hunt) this.balance();
     return p;
@@ -149,7 +153,7 @@ export class ArenaRoom extends Room {
   /** Bots go on for whoever leaves in the middle of a round of hide and seek. */
   override drop(p: Player, forGood = false) { super.drop(p, forGood); if (!this.hunt) this.balance(); }
   /** Whoever comes later hides, or watches until the next round. */
-  protected override side(p: Player) { return this.hunt && !this.dealing ? 1 : super.side(p); }
+  protected override side(p: Player) { return this.raid ? 0 : this.hunt && !this.dealing ? 1 : super.side(p); }
 
   /** The next round of hide and seek with everybody who is still here. */
   private next() {
@@ -175,7 +179,9 @@ export class ArenaRoom extends Room {
   private balance() {
     const w = this.world as unknown as Mirror | null;
     if (!w || w.phase === 'done') return;
-    this.share(w).forEach((want, squad) => {
+    const wants = this.raid ? [Math.min(this.bots, SQUAD_SIZE - w.fighters.filter((f) => f.squad === 0 && f.human).length)] : this.share(w);
+    // Against waves only the team is filled up. The others come and go as the match wants
+    wants.forEach((want, squad) => {
       const all = w.fighters.filter((f) => f.squad === squad && !f.human), bots = all.filter((f) => !f.gone);
       let more = want - bots.length;
       // Whoever has just left makes room first, then the last bots of the side
@@ -198,7 +204,14 @@ export class ArenaRoom extends Room {
       case 'deploy': if (i >= 0) this.say({ t: 'deploy', i, at: Math.round(num(m.at, -1, 9)) }); return;
       case 'strike': if (i >= 0) this.say({ t: 'strike', i, x: num(m.x, 0, 1e4), z: num(m.z, 0, 1e4), bird: Math.round(num(m.bird, 0, 1e9)) }); return;
       case 'bots': if (p.id === this.host && !this.world && m.n !== undefined) this.bots = Math.round(num(m.n, 0, SQUAD_SIZE * 2)); super.handle(p, m); return;
-      case 'mode': if (p.id === this.host && !this.world && this.arena.names.includes(HUNT_MAP)) { this.hunt = m.hunt === true; this.turn = 0; this.lobby(); } return;
+      case 'mode':
+        if (p.id !== this.host || this.world) return;
+        this.mode = Math.round(num(m.mode, 0, MODES - 1)); this.turn = 0;
+        if (this.hunt && !this.arena.names.includes(HUNT_MAP)) this.mode++;
+        // Nobody has to leave because of a choice
+        if (this.raid && this.players.length > SQUAD_SIZE) this.mode = 0;
+        this.lobby();
+        return;
       case 'again': { const had = this.world; super.handle(p, m); if (had && !this.world) this.close(); return; }
       default: super.handle(p, m);
     }

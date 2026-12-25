@@ -586,7 +586,7 @@ namespace Gunfire
                     on.Circle(tag, 10, Amber.With(a), default);
                     on.Line(Rubik, tag, me.nades[nade].ToString(), 13, Ink.With(a), Side.Middle, false);
                     break;
-                case Key.Use: on.Sign(me == null ? "truck" : me.car != null ? "exit" : what == 3 ? "missile" : "enter", at, r * 1.15f, held ? Ink.With(a) : Amber.With(a)); break;
+                case Key.Use: on.Sign(me == null ? "truck" : me.car != null ? "exit" : what == 3 ? "missile" : what == 4 ? "nade0" : "enter", at, r * 1.15f, held ? Ink.With(a) : Amber.With(a)); break;
                 case Key.Fire when me?.car?.make.id == "battery": on.Sign("strike", at, r * 1.15f, ink); break;
                 case Key.Jump when me?.car != null && !me.car.make.flies: on.Sign("brake", at, r * 1.1f, ink); break;
                 case Key.Swap when me?.car?.more != null: on.Sign(me.car.more.w.shell > 0 ? "missile" : "fire", at, r * 1.1f, ink); break;
@@ -707,6 +707,8 @@ namespace Gunfire
         {
             var m = game.fight;
             if (m.hunt) { Chase(on, m); return; }
+            if (m.Bombs) { Rounds(on, m); return; }
+            if (m.Raids) { Assault(on, m); return; }
             int own = game.me.squad, count = m.flags.Count;
             float ring = narrow ? 20 : 23, room = narrow ? 3 : 4, pad = narrow ? 6 : 9, side = Mathf.Clamp(w * 0.15f, 78, 190), rings = count * (ring + room) - room, time = narrow ? 18 : 21,
                 clock = Mathf.Max(narrow ? 74 : 92, rings + pad * 2), x = w / 2 - side - 4 - clock / 2, inner = narrow ? 7 : 10, head = narrow ? 4 : 5;
@@ -755,8 +757,9 @@ namespace Gunfire
             for (int n = 0; n < v.ammoSpots.Length; n++) if (m.boxes[n] <= 0) Square(On(v.ammoSpots[n].x, v.ammoSpots[n].y), 4, 3, Num.Hex(0x2f8a3a));
             foreach (var c in m.crates) Square(On(c.x, c.z), 4, 4, Num.Hex(0x59633f));
             // The points: how far each one reaches, in the colour of whoever holds it
-            for (int n = 0; n < m.flags.Count && !m.hunt; n++)
+            for (int n = 0; n < m.flags.Count; n++)
             {
+                if (!game.Marked(n)) continue;
                 var p = On(v.points[n].x, v.points[n].z);
                 var c = Mapped[m.flags[n].owner + 1];
                 float size = Valley.PointR * k * s;
@@ -766,6 +769,7 @@ namespace Gunfire
             }
             var me = game.me;
             if (m.cars.Count > 0) Garages(on, On, s);
+            if (BombSpot(out var spot)) { var p = On(spot.x, spot.z); on.Circle(p, 8 * s, Ink, default); on.Circle(p, 6 * s, now % 0.8f < 0.4f ? Num.Hex(0xff3b1f) : Amber, default); }
             foreach (var f in m.fighters)
             {
                 if (!f.alive || f.car != null || (f == game.focus && game.Flown == null) || (f.squad != me.squad && !game.spotted[f.id])) continue;
@@ -834,6 +838,7 @@ namespace Gunfire
                 if (me.alive && m.phase == Phase.Live && m.Hides(me) && !game.controls[Key.Board]) on.Line(Rubik, new(w / 2, h * 0.5f + 46), (game.controls.touch ? "" : "F: ") + Tricks, 15, game.under >= 0 ? Amber : Paper, Side.Middle);
                 return;
             }
+            if (m.mode >= Mode.Bomb) { Order(on, m); return; }
             if (m.phase != Phase.Live || !me.alive) return;
             int k = game.valley.PointAt(me.x, me.z), foes = 0;
             string text;
@@ -1251,6 +1256,7 @@ namespace Gunfire
                 // On a phone they would cover too much. The small map and the score show the points there
                 if (!touch && !m.hunt && game.scope < 0.5f) for (int k = 0; k < m.flags.Count; k++)
                 {
+                    if (!game.Marked(k)) continue;
                     var p = game.valley.points[k];
                     float far = Num.Long(p.x - game.Spot.x, p.z - game.Spot.z);
                     var q = Edged(new Vector3(p.x, game.valley.FloorAt(p.x, p.z) + 7.6f, p.z), touch);
@@ -1267,6 +1273,13 @@ namespace Gunfire
                     float a = (q - mid).magnitude < 60 ? 0.35f : 1;
                     Point(on, k, q - new Vector2(0, 7.5f), 32, 17, a, true);
                     on.Line(Rubik, q + new Vector2(0, 16), $"{Mathf.RoundToInt(far)} {T("m")}", 13, (m.flags[k].owner == me.squad ? Color.white : Paper).With(a), Side.Middle);
+                }
+                if (game.scope < 0.5f && BombSpot(out var lies))
+                {
+                    var q = Edged(lies + new Vector3(0, 2.4f, 0), touch);
+                    on.Circle(q, 14, Num.Hex(0x141811, 0.85f), now % 0.8f < 0.4f ? Num.Hex(0xff3b1f) : Amber, 2);
+                    on.Sign("nade0", q, 18, Paper);
+                    on.Line(Rubik, q + new Vector2(0, 24), $"{Mathf.RoundToInt(Num.Long(lies.x - game.Spot.x, lies.z - game.Spot.z))} {T("m")}", 13, Paper, Side.Middle);
                 }
                 if (me.alive)
                     foreach (var f in m.fighters)

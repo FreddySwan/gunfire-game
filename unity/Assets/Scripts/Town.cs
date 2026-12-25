@@ -12,7 +12,7 @@ namespace Gunfire
         static readonly int ColorId = Shader.PropertyToID("_Color");
 
         readonly Valley valley;
-        readonly GameObject root;
+        public readonly GameObject root;
         public readonly Material surface;
         public Transform surfaceRoot => root.transform;
         /// Triangles that the squares drawn right now hold, for tests.
@@ -91,6 +91,7 @@ namespace Gunfire
                     }
                 }
             }
+            Panes();
             foreach (var q in Pack.L(d["rubble"])) rubble.Add(Keep(p.Shape(q)));
             var ground = Keep(Make("Ground"));
             var floors = Pack.L(d["floors"]).ConvertAll(Pack.V3);
@@ -302,10 +303,10 @@ namespace Gunfire
         }
 
         /// Flags and rings are only there when somebody plays for them.
-        public void Points(bool on)
+        public void Points(System.Func<int, bool> on)
         {
-            foreach (var s in sheets) s.parent.gameObject.SetActive(on);
-            foreach (var (r, _, _) in small) if (rings.Contains(r.sharedMaterial)) r.gameObject.SetActive(on);
+            for (int k = 0; k < sheets.Count; k++) sheets[k].parent.gameObject.SetActive(on(k));
+            foreach (var (r, _, _) in small) if (rings.IndexOf(r.sharedMaterial) is >= 0 and var k) r.gameObject.SetActive(on(k));
         }
 
         /// Shows who holds the points.
@@ -326,6 +327,45 @@ namespace Gunfire
 
         void Box(int k) => boxes[k].enabled = (empty == null || empty[k] <= 0) && (boxes[k].transform.position - looked).sqrMagnitude < 3600;
 
+        /// The windows of houses that people can go into are one shape of their own, because one sees through them.
+        void Panes()
+        {
+            var at = new List<Vector3>();
+            var side = new List<Vector3>();
+            var uv = new List<Vector4>();
+            var ix = new List<int>();
+            var parts = new List<(int, int)>();
+            for (int n = valley.plain; n < valley.props.Count; n++)
+            {
+                var q = valley.props[n];
+                if (q.what != "glass") continue;
+                bool wide = q.hi.x - q.lo.x > q.hi.z - q.lo.z;
+                float w = wide ? q.hi.x - q.lo.x : q.hi.z - q.lo.z, h = q.top - q.foot;
+                parts.Add((n, ix.Count));
+                int a = at.Count;
+                for (int k = 0; k < 4; k++)
+                {
+                    float x = (k & 1) * w, y = (k >> 1) * h;
+                    at.Add(wide ? new Vector3(q.lo.x + x, q.foot + y, q.z) : new Vector3(q.x, q.foot + y, q.lo.z + x));
+                    side.Add(wide ? Vector3.forward : Vector3.right);
+                    uv.Add(new Vector4(x, y, w, h));
+                }
+                ix.AddRange(new[] { a, a + 1, a + 2, a + 2, a + 1, a + 3 });
+            }
+            if (ix.Count == 0) return;
+            var m = Keep(new Mesh());
+            m.SetVertices(at);
+            m.SetNormals(side);
+            m.SetUVs(0, uv);
+            m.SetTriangles(ix, 0);
+            m.RecalculateBounds();
+            foreach (var (n, from) in parts) cuts[n] = new() { (m, from, ix.GetRange(from, 6).ToArray()) };
+            Add(m, Keep(Make("Glass")));
+        }
+
+        /// Pieces of houses that are gone.
+        readonly HashSet<int> holes = new();
+
         /// Takes a prop out of the squares, and leaves broken pieces where it stood.
         public void Break(int n, bool gone)
         {
@@ -336,6 +376,7 @@ namespace Gunfire
                     if (mesh.indexFormat == IndexFormat.UInt32) mesh.SetIndexBufferData(gone ? new int[ix.Length] : ix, 0, from, ix.Length, quiet);
                     else mesh.SetIndexBufferData(System.Array.ConvertAll(ix, q => gone ? (ushort)0 : (ushort)q), 0, from, ix.Length, quiet);
                 }
+            if (valley.props[n].block) { if (gone) holes.Add(n); else holes.Remove(n); return; }
             if (gone && !heaps.ContainsKey(n))
             {
                 var p = valley.props[n];
@@ -345,7 +386,11 @@ namespace Gunfire
             else if (!gone && heaps.Remove(n, out var old)) Object.Destroy(old.gameObject);
         }
 
-        public void MendAll() { foreach (int n in new List<int>(heaps.Keys)) Break(n, false); }
+        public void MendAll()
+        {
+            foreach (int n in new List<int>(heaps.Keys)) Break(n, false);
+            foreach (int n in new List<int>(holes)) Break(n, false);
+        }
 
         /// Which square of the map a place belongs to.
         int Square(float x, float z) => Mathf.Clamp((int)(z / Valley.Cell) / step, 0, count / nx - 1) * nx + Mathf.Clamp((int)(x / Valley.Cell) / step, 0, nx - 1);

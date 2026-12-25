@@ -314,7 +314,7 @@ namespace Gunfire
         void Smoke(Match.Zone z, bool clear, float dt)
         {
             bool dark = z.r > 4.3f;
-            var at = new Vector3(z.at.x, valley.FloorAt(z.at.x, z.at.z), z.at.z);
+            var at = new Vector3(z.at.x, valley.FloorAt(z.at.x, z.at.z, z.at.y), z.at.z);
             if (!Known(zones, z.id, at, out var g))
                 for (int n = 0; n < 11; n++)
                 {

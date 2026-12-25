@@ -31,7 +31,7 @@ namespace Gunfire
         {
             var m = game.fight;
             var me = game.me;
-            bool ready = m.phase == Phase.Ready, on = me.human && !m.hunt && (ready || (m.phase == Phase.Live && !me.alive && me.down > LookBack));
+            bool ready = m.phase == Phase.Ready, on = me.human && !m.hunt && (ready || (m.phase == Phase.Live && !me.alive && me.down > LookBack && (!m.Bombs || m.stage == Match.Stage.Over) && (!m.Raids || m.lives > 0)));
             if (on != open)
             {
                 open = on;
@@ -53,7 +53,7 @@ namespace Gunfire
             var f = ui.on;
             float edge = 18 + Inset, wide = Size.x - edge * 2, y = 12;
             f.Box(0, 0, Size.x, Size.y, Night);
-            float wait = Mathf.Max(0, Match.Respawn - me.down), left = ready ? m.left : wait > 0 ? wait : Match.Auto - me.down;
+            float wait = Mathf.Max(0, Match.Respawn - me.down), left = ready || m.Bombs ? m.left : wait > 0 ? wait : Match.Auto - me.down;
             int now = Mathf.Max(0, Mathf.CeilToInt(left));
             if (now != second)
             {
@@ -62,7 +62,7 @@ namespace Gunfire
             }
             f.Text(Russo, new(edge + 28, y + 38), now.ToString(), 34, Amber, Side.Middle, false);
             f.Text(Russo, new(edge + 70, y + 26), T(ready ? "Choose your class" : "Back into the fight"), 26, Paper, Side.Left, false);
-            f.Tight(Rubik, new(edge + 70, y + 49), ready ? T("Take the points and hold them. The first side with {n} wins.", ("n", Match.Goal)) : by != "" ? T("Knocked out by {n}", ("n", by)) : T("Knocked out"), 16, wide - 260, Paper.With(0.8f));
+            f.Tight(Rubik, new(edge + 70, y + 49), ready ? game.Aim : by != "" ? T("Knocked out by {n}", ("n", by)) : T("Knocked out"), 16, wide - 260, Paper.With(0.8f));
             f.Text(Rubik, new(edge + wide, y + 34), T("{n} points", ("n", me.points)), 20, Amber, Side.Right, false);
             y += 62;
 

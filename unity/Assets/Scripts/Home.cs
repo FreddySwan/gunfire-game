@@ -81,6 +81,9 @@ namespace Gunfire
 
         Main.Place Map() => Prefs.mode == 1 && page == null && app.maps.Find(m => m.id == Feast) is Main.Place yule ? yule : app.maps.Find(m => m.id == Prefs.map) ?? app.maps[0];
 
+        static readonly string[] Modes = { "Battle for points", "Hide and seek", "Bomb", "Boss raid" };
+        static readonly string[] Tells = { "", "", "Rounds without a way back: one side plants a bomb at one of two points, the other one stops it. The sides change their tasks after three rounds.", "Everybody together: four waves of enemies, then a boss. The team shares its lives." };
+
         /// The map with things to turn into.
         const string Feast = "yule";
 
@@ -111,17 +114,19 @@ namespace Gunfire
             y += 78;
             if (net.there) { if (ui.Button(new Rect(edge, y, wide, 54), T("With friends"))) { why = ""; Go(Online); } y += 64; }
             bool Half(int k, string title, string value) => ui.Field(new Rect(edge + k * (wide + 10) / 2, y, (wide - 10) / 2, 62), T(title), value);
-            if (ui.Field(new Rect(edge, y, wide, 62), T("Mode"), T(Prefs.mode == 0 ? "Battle for points" : "Hide and seek"))) { Prefs.mode = 1 - Prefs.mode; Prefs.Save(); return; }
+            if (ui.Field(new Rect(edge, y, wide, 62), T("Mode"), T(Modes[Prefs.mode]))) { Prefs.mode = (Prefs.mode + 1) % Modes.Length; Prefs.Save(); return; }
             y += 72;
-            if (Prefs.mode == 0)
+            if (Prefs.mode != 1)
             {
+                if (Prefs.mode > 1) y += ui.Note(edge, y, wide, T(Tells[Prefs.mode]), 16) + 10;
                 if (Half(0, "Map", T(map.name))) Go(() => Maps(Prefs.map, n => { Prefs.map = app.maps[n].id; Prefs.Save(); Go(null); }, () => Go(null)));
                 if (Half(1, "Class", T(app.rules.classes[app.rules.Fit(Prefs.kind)].name))) Go(Classes);
                 y += 72;
             }
             else y += ui.Note(edge, y, wide, T("One player seeks. The others turn into things on the map and hide."), 16) + 10;
             if (Half(0, "Bots", T(Levels[Prefs.level]))) { Prefs.level = (Prefs.level + 1) % 3; Prefs.Save(); }
-            if (Half(1, Prefs.mode == 1 ? "Your role" : "Side", T(Prefs.mode == 1 ? Prefs.side == 0 ? "Seeker" : "Hider" : Prefs.side == 0 ? "Raiders" : "Wardens"))) { Prefs.side = 1 - Prefs.side; Prefs.Save(); }
+            if (Prefs.mode == 3) Prefs.side = 0;
+            else if (Half(1, Prefs.mode == 1 ? "Your role" : "Side", T(Prefs.mode == 1 ? Prefs.side == 0 ? "Seeker" : "Hider" : Prefs.side == 0 ? "Raiders" : "Wardens"))) { Prefs.side = 1 - Prefs.side; Prefs.Save(); }
             y += 72;
             if (ui.Button(new Rect(edge, y, wide, 52), T("Classes and vehicles"), icon: "guide")) { about = app.rules.Fit(Prefs.kind); held = 0; ui.ToTop("guide list"); ui.ToTop("guide text"); Go(Guide); }
             y += 62;
@@ -249,6 +254,11 @@ namespace Gunfire
             var ninja = app.rules.classes.Find(c => c.ninja && !c.gone);
             if (ninja != null) Line("class" + ninja.num, ninja.name, "jump again beside a wall to kick yourself off it, up to three times. Your steps make no noise");
             Line("night", "Night vision", app.controls.touch ? "the button with goggles. It sees far through any smoke, but only a few steps outside of it" : "N. It sees far through any smoke, but only a few steps outside of it");
+            Head("Modes");
+            Line("nade0", "Bomb", Tells[2]);
+            Line("class4", "Boss raid", Tells[3]);
+            Head("Houses");
+            Line("enter", "Houses on Dust Plain and White Airfield", "go in through the doors, up the stairs, and shoot from the windows. Bullets break glass and furniture, explosions also tear holes into walls, floors and stairs. Jump to climb through a window");
             Head("Vehicles on open maps");
             Line("enter", "Get in", app.controls.touch ? "the button with a door appears beside a vehicle, and the one with a seat changes places" : "E beside a vehicle, X changes places, Space brakes");
             foreach (var c in Make.All) Line(c.id, c.name, c.about);
@@ -300,9 +310,10 @@ namespace Gunfire
             {
                 float half = (wide - 12) / 2;
                 bool hunt = r.TryGetValue("hunt", out var seek) && seek is true;
+                int mode = r.TryGetValue("mode", out var play) ? Pack.I(play) : hunt ? 1 : 0;
                 if (seek != null)
                 {
-                    if (ui.Field(new Rect(x, y, wide, 62), T("Mode"), T(hunt ? "Hide and seek" : "Battle for points"), host)) net.Say("mode", ("hunt", !hunt));
+                    if (ui.Field(new Rect(x, y, wide, 62), T("Mode"), T(Modes[mode]), host)) net.Say("mode", ("mode", (mode + 1) % Modes.Length));
                     y += 74;
                 }
                 if (hunt) ui.Field(new Rect(x, y, half, 62), T("Map"), T(app.maps.Find(m => m.id == Feast)?.name ?? ""), false);
@@ -311,7 +322,7 @@ namespace Gunfire
                 y += 74;
                 var all = Pack.L(r["players"]).ConvertAll(Pack.D);
                 // Older servers do not know how many bots there should be, and fill all places
-                int places = Match.Squad * 2 - all.Count, bots = r.TryGetValue("bots", out var told) ? Mathf.Min(Pack.I(told), places) : -1;
+                int places = Mathf.Max(0, (mode == 3 ? 1 : 2) * Match.Squad - all.Count), bots = r.TryGetValue("bots", out var told) ? Mathf.Min(Pack.I(told), places) : -1;
                 if (bots >= 0)
                 {
                     // With all places taken by bots they also take those that people leave
@@ -323,7 +334,7 @@ namespace Gunfire
                     if (ui.Button(new Rect(x + wide - 65, y + 5, 60, 46), "+", enabled: host && bots < places, size: 28)) Many(bots + 1);
                     y += 68;
                 }
-                if (hunt)
+                if (hunt || mode == 3)
                 {
                     float room = 52 + (all.Count + 1) / 2 * 27;
                     ui.on.Plate(new Rect(x, y, wide, room), Ink, 8);
@@ -331,7 +342,7 @@ namespace Gunfire
                     for (int k = 0; k < all.Count; k++) ui.on.Tight(Rubik, new(x + 14 + k % 2 * half, y + 62 + k / 2 * 27), (string)all[k]["name"] + (Equals(all[k]["id"], r["host"]) ? $" ({T("host")})" : ""), 20, half - 28, Equals(all[k]["id"], r["you"]) ? Amber : all[k]["on"] is true ? Paper : Paper.With(0.4f));
                     y += room + 12;
                 }
-                for (int side = 0; side < 2 && !hunt; side++)
+                for (int side = 0; side < 2 && !hunt && mode != 3; side++)
                 {
                     var team = all.FindAll(p => Pack.I(p["squad"]) == side);
                     bool mine = team.Exists(p => Equals(p["id"], r["you"]));
@@ -346,10 +357,10 @@ namespace Gunfire
                         at += 25;
                     }
                 }
-                if (!hunt) y += 274;
+                if (!hunt && mode != 3) y += 274;
                 if (ui.Button(new Rect(x, y, wide, 66), T(host ? "Start game" : "Waiting for the host"), true, host)) net.Say("start");
                 y += 76;
-                return y + ui.Note(x, y, wide, T(hunt ? "One player seeks, another one every round. The others turn into things and hide. The next round starts by itself." : bots >= 0 ? "The bots are shared out so that the teams are even, with up to eight on each side." : "Bots fill the empty spots, eight on each side."), 16);
+                return y + ui.Note(x, y, wide, T(mode > 1 ? Tells[mode] : hunt ? "One player seeks, another one every round. The others turn into things and hide. The next round starts by itself." : bots >= 0 ? "The bots are shared out so that the teams are even, with up to eight on each side." : "Bots fill the empty spots, eight on each side."), 16);
             }, at => { if (ui.Button(at, T("Copy the code"), size: 18)) Typing.Copy(key); });
         }
     }

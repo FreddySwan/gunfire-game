@@ -81,6 +81,8 @@ namespace Gunfire
         public float dead, idle, hurt = 9;
         /// Who has it in the sight of a launcher, until when, and whether a missile is on its way.
         public float locked, hunted;
+        /// How many times as much it withstands as others of its kind.
+        public float thick = 1;
         public bool brakes;
         /// Whose class it belongs to, or -1, and the other gun of the driver.
         public int own = -1;
@@ -792,7 +794,7 @@ namespace Gunfire
         public void Wound(Car c, float dmg, Fighter by, Vector3 at, int w)
         {
             if (!c.Alive || Ours(c, by)) return;
-            float d = Mathf.Floor(dmg + 0.5f);
+            float d = Mathf.Max(1, Mathf.Floor(dmg / c.thick + 0.5f));
             c.hp -= d;
             c.hurt = 0;
             events.Add(new Happening { what = What.Clank, by = by.id, to = c.id, d = d, a = at });
@@ -802,7 +804,7 @@ namespace Gunfire
             c.dead = c.make.bought ? 14 : Again;
             c.v = c.turn = c.left = 0;
             events.Add(new Happening { what = What.Wreck, by = by.id, to = c.id, n = c.kind, w = w, a = c.at });
-            if (by.squad != c.side || c.side < 0) score[by.squad] += WreckGives;
+            if (mode == Mode.Battle && (by.squad != c.side || c.side < 0)) score[by.squad] += WreckGives;
             Earn(by, c.make.bought ? c.make.worth : c.make.hp >= 500 ? 200 : 100);
             // Whoever goes down with it keeps the class until the next start
             c.own = -1;

@@ -156,7 +156,9 @@ namespace Gunfire
             }
             else
             {
-                fight = new Match(valley, rules, names, 0, Prefs.level, false, Prefs.mode == 1 && valley.decoys.Length > 0);
+                // For trying things out: `spot=x,z,yaw` in the address
+                if (Main.Word("spot") is { } place) { var q = System.Array.ConvertAll(place.Split(','), v => float.Parse(v, System.Globalization.CultureInfo.InvariantCulture)); for (int k = 0; k < Match.Squad; k++) valley.spawns[Prefs.side][k] = new Vector3(q[0] + k % 3 * 0.7f, q[1] + k / 3 * 0.7f, q[2]); }
+                fight = new Match(valley, rules, names, 0, Prefs.level, false, Prefs.mode == 1 && valley.decoys.Length == 0 ? Mode.Battle : (Mode)Mathf.Clamp(Prefs.mode, 0, 3));
                 me = fight.fighters[Prefs.side * Match.Squad];
                 me.human = !demo;
                 me.name = Prefs.name != "" ? Prefs.name : T("You");
@@ -499,7 +501,7 @@ namespace Gunfire
             bool mine = by == me;
             var here = by != null ? new Vector3(by.x, by.y + 1, by.z) : e.a;
             void Heard(string name, float loud = 0.9f) { if (mine) sounds.Own(name, loud); else sounds.At(name, here, loud); }
-            if (Hunted(e, by, to, here)) return;
+            if (Hunted(e, by, to, here) || Staged(e, by)) return;
             switch (e.what)
             {
                 case What.Board: case What.Leave: case What.Launcher: case What.Fixed: case What.Bump: case What.Wreck: Rolled(e, by, mine); break;
@@ -713,7 +715,7 @@ namespace Gunfire
             if (clock < endT) return;
             endT = clock + 0.03f;
             var d = (e.b - e.a).normalized;
-            sounds.At(valley.PropHit(e.b - d * 0.3f, d, 0.3f) >= 0 ? "onwood" : e.normal.y > 0.5f ? "onsoil" : "onstone", e.b, 0.7f);
+            sounds.At(valley.PropHit(e.b - d * 0.3f, d, 0.3f) is >= 0 and var n && !valley.props[n].Firm ? "onwood" : e.normal.y > 0.5f ? "onsoil" : "onstone", e.b, 0.7f);
             if (Random.value < 0.14f && e.normal.y < 0.5f) sounds.At("ric", e.b, 0.7f);
         }
 
@@ -765,7 +767,7 @@ namespace Gunfire
             {
                 var blow = kind switch { "lucky" => Hud.Blow.Lucky, "head" => Hud.Blow.Head, "guard" => Hud.Blow.Guard, "armor" => Hud.Blow.Armor, _ => Hud.Blow.Plain };
                 if (e.w != Match.BySentry) { hud.Mark(blow, e.d); sounds.Own(kind); }
-                hud.Number(to.id, e.d, blow, new Vector3(to.x, to.y + 1.45f, to.z), to.hp / to.kind.hp, to.armor / Mathf.Max(100, to.kind.armor));
+                hud.Number(to.id, e.d, blow, new Vector3(to.x, to.y + 1.45f * to.size, to.z), to.id == fight.boss ? fight.BossLeft : to.hp / to.kind.hp, to.armor / Mathf.Max(100, to.kind.armor));
             }
             if (to != me) return;
             hud.Hurt(e.d - e.soak, e.soak, from);
@@ -823,10 +825,32 @@ namespace Gunfire
             town.Break(n, true);
             var q = valley.props[n];
             if (q.what == "barrel") return;
+            if (q.block) { Crumble(q); return; }
             var at = new Vector3(q.x, q.foot + 0.7f, q.z);
             effects.Pieces(at, q.what == "tall" ? 34 : 24, 3.4f, Wood);
             for (int k = 0; k < 6; k++) effects.Puff(at + new Vector3(Mathf.Cos(k) * 0.6f, -0.3f, Mathf.Sin(k) * 0.6f), new Vector3(Mathf.Cos(k), 0.9f, Mathf.Sin(k)), 0.45f, 1, new Color(0.6f, 0.52f, 0.38f, 0.6f));
             sounds.At("smash", at);
+        }
+
+        /// When a piece of a house was last heard to break. A blast takes out many at once.
+        readonly float[] fellT = new float[3];
+        static readonly Color[] Shards = { new(0.85f, 0.95f, 1), new(0.6f, 0.75f, 0.8f), new(1, 1, 1) }, Bricks = { Num.Hex(0xb8ac98), Num.Hex(0x8d8474), Num.Hex(0x6e675b), Num.Hex(0xd6cdbb) };
+
+        /// Glass, furniture or masonry that comes apart.
+        void Crumble(Valley.Prop q)
+        {
+            Vector3 at = (q.lo + q.hi) / 2, size = q.hi - q.lo;
+            int kind = q.what == "glass" ? 0 : q.what == "wood" ? 1 : 2;
+            bool close = (at - camera.transform.position).sqrMagnitude < 3600;
+            for (int k = 0; k < (close ? kind == 0 ? 4 : 5 : 2); k++)
+            {
+                var spot = q.lo + new Vector3(size.x * Random.value, size.y * Random.value, size.z * Random.value);
+                effects.Pieces(spot, kind == 0 ? 7 : 6, kind == 0 ? 2.2f : 3.4f, kind == 0 ? Shards : kind == 1 ? Wood : Bricks);
+                if (kind == 2) effects.Puff(spot, new Vector3(Rnd(-1, 1), Rnd(0, 0.8f), Rnd(-1, 1)), 0.5f, 1.3f, new Color(0.66f, 0.62f, 0.55f, 0.6f), 1.6f);
+            }
+            if (clock < fellT[kind]) return;
+            fellT[kind] = clock + 0.12f;
+            sounds.At(kind == 0 ? "glass" : kind == 1 ? "smash" : "crumble", at);
         }
 
         /// The next team-mate who is still standing.
@@ -1073,6 +1097,7 @@ namespace Gunfire
                 if (f.Exposed && Drives == f.car && f == focus && Sight(f.car)) at.y -= 50;
                 var to = at - c;
                 float far = to.magnitude;
+                s.Size(f.size);
                 bool seen = f.Inside || fight.Hides(f) ? false : f == focus ? !eyes : (Vector3.Dot(to, forward) > -2 && Shows(f.id, c, at)) || above.Sees(at.x, at.z), cloak = f.Uses("cloak");
                 float faint = !cloak ? 0 : f.squad == me.squad ? 0.55f : f.Unseen(focus.x, focus.z) ? 0.97f : 0.7f;
                 s.Update(at, own ? yaw : Num.Between(f.wasYaw, f.yaw, k), own ? pitch : Mathf.Lerp(f.wasPitch, f.pitch, k), dt, seen, far < fine || f == focus ? far / near : float.PositiveInfinity, faint);
@@ -1091,6 +1116,7 @@ namespace Gunfire
             if (eyes && hands.Glows) effects.Glow(hands.On(Soldier.Foot), hands.On(Soldier.Tip), hands.Cuts, 0.75f);
             garage.Update(fight, k, dt, c, Drives, Drives != null && Sight(Drives));
             Warn(dt);
+            Bomb(k, dt);
             gadgets.Update(fight, k, dt, me.squad, eyes ? focus.id : -1, Prefs.first ? Flown : null, Night);
             town.Night(Night, fight.Smoked(focus), dt);
             if (Flown is Drone { ground: false } bird && bird.bombs > 0)

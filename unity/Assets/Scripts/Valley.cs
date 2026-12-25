@@ -30,6 +30,11 @@ namespace Gunfire
             public int cell;
             /// Height of its foot and top, what it withstands now and when whole, and the share of a bullet's force that is left behind it.
             public float x, z, foot, top, tough, whole, left;
+            /// Corners of a piece of a house: a wall, a step, a window or furniture. The others fill their cell.
+            public bool block;
+            public Vector3 lo, hi;
+            /// Withstands bullets, and gives way to explosions only.
+            public bool Firm => block && what is not ("glass" or "wood");
         }
 
         /// A thing that somebody can turn into: how wide and high it is.
@@ -51,6 +56,10 @@ namespace Gunfire
         /// 1 is ice, 2 a bounce pad.
         public readonly byte[] kinds;
         public readonly List<Prop> props = new();
+        /// How many of them are no pieces of houses. Those come after the others.
+        public readonly int plain;
+        /// The pieces in every cell of a house that people can go into, and null elsewhere. For whoever drives, flies or looks for a way it is a wall like any other.
+        public readonly int[][] home;
         /// Number of the prop in a cell, or -1.
         public readonly int[] propIn;
         public readonly Vector2[] crateSpots;
@@ -97,6 +106,28 @@ namespace Gunfire
                 int c = Pack.I(q[2]) * w + Pack.I(q[1]);
                 propIn[c] = props.Count;
                 props.Add(new Prop { what = what, cell = c, x = (Pack.F(q[1]) + 0.5f) * Cell, z = (Pack.F(q[2]) + 0.5f) * Cell, foot = Pack.F(q[3]), top = heights[c], tough = Pack.F(q[4]), whole = Pack.F(q[4]), left = what == "crate" ? 0.55f : what == "tall" ? 0.45f : 0 });
+            }
+            plain = props.Count;
+            home = new int[size][];
+            if (d.TryGetValue("blocks", out var blocks))
+            {
+                var all = new Dictionary<int, List<int>>();
+                foreach (var o in Pack.L(d["dens"]))
+                {
+                    var q = Pack.L(o).ConvertAll(Pack.I);
+                    for (int j = q[1]; j < q[1] + q[3]; j++) for (int i = q[0]; i < q[0] + q[2]; i++) all[j * w + i] = new();
+                }
+                foreach (var o in Pack.L(blocks))
+                {
+                    var q = Pack.L(o);
+                    Vector3 lo = new(Pack.F(q[1]), Pack.F(q[2]), Pack.F(q[3])), hi = new(Pack.F(q[4]), Pack.F(q[5]), Pack.F(q[6]));
+                    var what = (string)q[0];
+                    for (int j = Floor((lo.z + 0.001f) / Cell); j <= Floor((hi.z - 0.001f) / Cell); j++)
+                        for (int i = Floor((lo.x + 0.001f) / Cell); i <= Floor((hi.x - 0.001f) / Cell); i++)
+                            if (all.TryGetValue(j * w + i, out var list)) list.Add(props.Count);
+                    props.Add(new Prop { block = true, what = what, cell = CellAt((lo.x + hi.x) / 2, (lo.z + hi.z) / 2), lo = lo, hi = hi, x = (lo.x + hi.x) / 2, z = (lo.z + hi.z) / 2, foot = lo.y, top = hi.y, tough = Pack.F(q[7]), whole = Pack.F(q[7]), left = what == "glass" ? 1 : what == "wood" ? 0.5f : 0 });
+                }
+                foreach (var q in all) home[q.Key] = q.Value.ToArray();
             }
             routes = p.Ints(d["routes"]);
             goals = Pack.L(d["goals"]).ConvertAll(Pack.I).ToArray();
@@ -162,17 +193,109 @@ namespace Gunfire
         public void Break(int n, bool gone)
         {
             var o = props[n];
-            heights[o.cell] = gone ? floors[o.cell] : o.top;
+            if (!o.block) heights[o.cell] = gone ? floors[o.cell] : o.top;
             o.tough = gone ? 0 : o.whole;
         }
 
         public void MendAll() { for (int n = 0; n < props.Count; n++) Break(n, false); }
+
+        /// Whether a piece of a house is there. Corners and the roof always are.
+        public bool Stands(int n) => props[n].whole <= 0 || props[n].tough > 0;
+
+        /// Pieces of houses that an explosion breaks, in `list`: windows and furniture further away than walls and floors, and whatever these held.
+        public void Shatter(Vector3 at, float r, List<int> list)
+        {
+            list.Clear();
+            float firm = r < 2.5f ? 0 : Mathf.Clamp(r * 0.34f, 1, 2.2f);
+            int i0 = Floor((at.x - r) / Cell), i1 = Floor((at.x + r) / Cell), j0 = Floor((at.z - r) / Cell), j1 = Floor((at.z + r) / Cell);
+            for (int j = Mathf.Max(0, j0); j <= Mathf.Min(h - 1, j1); j++)
+                for (int i = Mathf.Max(0, i0); i <= Mathf.Min(w - 1, i1); i++)
+                {
+                    if (home[j * w + i] is not { } all) continue;
+                    foreach (int n in all)
+                    {
+                        var q = props[n];
+                        if (q.tough <= 0 || list.Contains(n)) continue;
+                        var near = new Vector3(Mathf.Clamp(at.x, q.lo.x, q.hi.x), Mathf.Clamp(at.y, q.lo.y, q.hi.y), Mathf.Clamp(at.z, q.lo.z, q.hi.z));
+                        if ((near - at).magnitude < (q.what == "glass" ? r : q.what == "wood" ? r * 0.45f : firm)) list.Add(n);
+                    }
+                }
+            for (int k = 0; k < list.Count; k++) Loose(list[k], list);
+        }
+
+        /// Adds what cannot stay where it is without a piece: glass in a wall, and what stood on a floor or on other furniture.
+        public void Loose(int n, List<int> list)
+        {
+            var q = props[n];
+            if (home[q.cell] == null || q.what == "glass") return;
+            for (int c = 0; c < 9; c++)
+            {
+                int e = q.cell + (c % 3 - 1) + (c / 3 - 1) * w;
+                if (e < 0 || e >= size || home[e] is not { } all) continue;
+                foreach (int m in all)
+                {
+                    var o = props[m];
+                    if (o.tough <= 0 || o.Firm || list.Contains(m)) continue;
+                    bool falls = o.what == "glass"
+                        ? q.what == "wall" && o.lo.x < q.hi.x + 0.03f && o.hi.x > q.lo.x - 0.03f && o.lo.y < q.hi.y + 0.03f && o.hi.y > q.lo.y - 0.03f && o.lo.z < q.hi.z + 0.03f && o.hi.z > q.lo.z - 0.03f
+                        : Mathf.Abs(o.lo.y - q.hi.y) < 0.02f && o.x > q.lo.x && o.x < q.hi.x && o.z > q.lo.z && o.z < q.hi.z;
+                    if (falls) list.Add(m);
+                }
+            }
+        }
+
+        /// Where a ray enters a box, or a negative number. From inside nothing is in the way.
+        static float Enter(Vector3 lo, Vector3 hi, Vector3 o, Vector3 d, out int side)
+        {
+            float a = 0, b = float.PositiveInfinity;
+            side = -1;
+            for (int k = 0; k < 3; k++)
+            {
+                if (Mathf.Abs(d[k]) < 1e-9f) { if (o[k] <= lo[k] || o[k] >= hi[k]) return -1; continue; }
+                float t0 = (lo[k] - o[k]) / d[k], t1 = (hi[k] - o[k]) / d[k];
+                if (t0 > t1) (t0, t1) = (t1, t0);
+                if (t0 > a) { a = t0; side = k; }
+                b = Mathf.Min(b, t1);
+                if (a >= b) return -1;
+            }
+            return side < 0 ? -1 : a;
+        }
+
+        /// The first piece of a house in one cell that a ray meets before `far`.
+        bool Room(int[] all, Vector3 o, Vector3 d, float far, bool panes)
+        {
+            float best = far;
+            int way = -1;
+            foreach (int n in all)
+            {
+                var q = props[n];
+                if ((q.whole > 0 && q.tough <= 0) || (!panes && q.what == "glass")) continue;
+                float t = Enter(q.lo, q.hi, o, d, out int side);
+                if (t < 0 || t >= best) continue;
+                best = t;
+                way = side;
+            }
+            if (way < 0) return false;
+            hitT = best;
+            hitN = Vector3.zero;
+            hitN[way] = d[way] > 0 ? -1 : 1;
+            return true;
+        }
 
         /// The breakable prop a ray runs into at distance t, or -1.
         public int PropHit(Vector3 a, Vector3 d, float t)
         {
             var q = a + d * (t + 0.01f);
             int c = CellAt(q.x, q.z), n = c >= 0 ? propIn[c] : -1;
+            if (c >= 0 && home[c] is { } all)
+            {
+                foreach (int k in all)
+                {
+                    var o = props[k];
+                    if (o.tough > 0 && q.x > o.lo.x - 0.005f && q.x < o.hi.x + 0.005f && q.y > o.lo.y - 0.005f && q.y < o.hi.y + 0.005f && q.z > o.lo.z - 0.005f && q.z < o.hi.z + 0.005f) return k;
+                }
+                return -1;
+            }
             return n >= 0 && props[n].tough > 0 && q.y > props[n].foot ? n : -1;
         }
 
@@ -180,7 +303,7 @@ namespace Gunfire
         public float Through(int n, Vector3 a, Vector3 d, float t)
         {
             var o = props[n];
-            Vector3 low = new(o.x - 1, o.foot, o.z - 1), high = new(o.x + 1, o.top, o.z + 1);
+            Vector3 low = o.block ? o.lo : new(o.x - 1, o.foot, o.z - 1), high = o.block ? o.hi : new(o.x + 1, o.top, o.z + 1);
             float end = float.PositiveInfinity;
             for (int k = 0; k < 3; k++) if (Mathf.Abs(d[k]) > 1e-9f) end = Mathf.Min(end, ((d[k] > 0 ? high[k] : low[k]) - a[k]) / d[k]);
             return Mathf.Max(t, end);
@@ -214,6 +337,24 @@ namespace Gunfire
 
         public float FloorAt(float x, float z) { int c = CellAt(x, z); return c < 0 ? 0 : floors[c]; }
 
+        /// The same for whoever may be upstairs: the highest floor, step or roof that is not above them.
+        public float FloorAt(float x, float z, float y)
+        {
+            int c = CellAt(x, z);
+            return c < 0 ? 0 : home[c] == null ? floors[c] : Shelf(c, x, z, y, false);
+        }
+
+        float Shelf(int c, float x, float z, float y, bool things)
+        {
+            float top = floors[c];
+            foreach (int n in home[c])
+            {
+                var q = props[n];
+                if (Stands(n) && (things || q.what is "floor" or "stair" or "roof") && q.hi.y <= y + 0.35f && q.hi.y > top && x > q.lo.x && x < q.hi.x && z > q.lo.z && z < q.hi.z) top = q.hi.y;
+            }
+            return top;
+        }
+
         /// Whether somebody could stand there.
         public bool Free(float x, float z, float r)
         {
@@ -229,7 +370,7 @@ namespace Gunfire
         public float GroundBelow(float x, float y, float z)
         {
             int c = CellAt(x, z);
-            return c < 0 ? 0 : heights[c] <= y + 0.3f ? heights[c] : floors[c];
+            return c < 0 ? 0 : home[c] != null ? Shelf(c, x, z, y, true) : heights[c] <= y + 0.3f ? heights[c] : floors[c];
         }
 
         /// The capture point whose circle covers a place, or -1.
@@ -271,8 +412,8 @@ namespace Gunfire
             return found;
         }
 
-        /// Marches a ray through the grid. True when something solid is within `far`; hitT and hitN say where.
-        public bool Raycast(Vector3 o, Vector3 d, float far)
+        /// Marches a ray through the grid. True when something solid is within `far`; hitT and hitN say where. Without `panes` it goes through windows.
+        public bool Raycast(Vector3 o, Vector3 d, float far, bool panes = true)
         {
             int i = Floor(o.x / Cell), j = Floor(o.z / Cell), si = d.x > 0 ? 1 : -1, sj = d.z > 0 ? 1 : -1, nx = 0, nz = 0;
             const float inf = float.PositiveInfinity;
@@ -285,7 +426,9 @@ namespace Gunfire
                 int c = j * w + i;
                 if (here)
                 {
-                    float top = heights[c];
+                    var room = home[c];
+                    if (room != null && Room(room, o, d, t1 + 1e-4f, panes)) return hitT < far;
+                    float top = room != null ? floors[c] : heights[c];
                     if (o.y + d.y * t0 < top - 1e-6f)
                     {
                         hitT = t0;
@@ -322,7 +465,7 @@ namespace Gunfire
         {
             var d = b - a;
             float far = Mathf.Max(d.magnitude, 0.001f);
-            return !Raycast(a, d / far, far - 0.05f);
+            return !Raycast(a, d / far, far - 0.05f, false);
         }
 
         /// True when a body can walk straight between two points on the floor.

@@ -151,7 +151,7 @@ export class Room {
   }
 
   /** What else the lobby tells. */
-  protected get more(): { arena?: number; bots?: number; hunt?: boolean; round?: number } { return {}; }
+  protected get more(): { arena?: number; bots?: number; hunt?: boolean; mode?: number; round?: number } { return {}; }
   protected lobby() {
     for (const p of this.players) p.send?.({
       ...this.more, t: 'lobby', code: this.code, you: p.id, host: this.host, level: this.level, map: this.map, playing: !!this.world,

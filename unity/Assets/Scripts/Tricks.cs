@@ -51,7 +51,7 @@ namespace Gunfire
             bool Open(float x, float z) => by.Under(v0, x, z, foot) >= 0 && (!v0.FenceNear(x, z, 0.36f) || foot >= v0.fenceTop || v0.easy[Mathf.Max(0, v0.CellAt(x, z))] != 0);
             if (Open(at.x + v.x * dt, at.z)) at.x += v.x * dt; else v.x = 0;
             if (Open(at.x, at.z + v.z * dt)) at.z += v.z * dt; else v.z = 0;
-            float floor = Mathf.Max(0, by.Under(v0, at.x, at.z, foot));
+            float floor = by.Stand(v0, at.x, at.z, foot);
             v.y = foot > floor + 0.02f ? v.y - 18 * dt : 0;
             foot = foot < floor ? Mathf.Min(floor, foot + 5 * dt) : Mathf.Max(floor, foot + v.y * dt);
             at.y = foot + Rise;

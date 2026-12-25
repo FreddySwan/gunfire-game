@@ -21,7 +21,7 @@ namespace Gunfire
     {
         /// Which weapon to take out, 1 to 3, and which grenade, travel in the bits above, as in the messages to the server.
         public const int NadeBits = 7, SlotBits = 9;
-        public const float Radius = 0.45f, Eye = 1.5f, Walk = 5.4f, Gravity = 18;
+        public const float Radius = 0.45f, Body = 0.36f, Eye = 1.5f, Walk = 5.4f, Gravity = 18;
         /// How far away a jump turns into a vault, where it ends behind the fence, and how long it takes.
         const float Reach = 1.35f, Past = 0.8f;
         public const float Vault = 0.6f;
@@ -98,7 +98,9 @@ namespace Gunfire
 
         public Vector3 Place => new Vector3(x, y, z);
         public float Low => Mathf.Max(slide > 0 ? 0.55f : 0, crouch * 0.55f);
-        public Vector3 EyeAt => new Vector3(x, y + Eye - Low, z);
+        /// How much bigger than others somebody is.
+        public float size = 1;
+        public Vector3 EyeAt => new Vector3(x, y + (Eye - Low) * size, z);
         public float Sprint => Mathf.Clamp01((run - 0.5f) / 0.35f);
         public bool Has(Keys k) => (keys & k) != 0;
         /// Whether a skill works right now.
@@ -124,12 +126,57 @@ namespace Gunfire
             lockT = rolled = 0;
         }
 
-        /// Height of the floor under a body, or -1 when something is in the way.
-        public float Under(Valley v, float px, float pz, float feet)
+        /// Room that somebody needs above their feet, upright and with drawn-in legs or on their knees.
+        const float Tall = 1.7f, Small = 1.15f;
+        /// What there is to stand on at the last place that `Under` looked at, whether or not something is in the way.
+        float stand;
+        /// Kneels because there is no room to stand.
+        bool cramped;
+
+        /// Pieces of a house around a body: what it stands on, and whether something is in the way.
+        bool Indoors(Valley v, int[] all, float px, float pz, float feet, float tall, ref float top)
         {
-            ledge = 0;
+            bool blocked = false;
+            foreach (int n in all)
+            {
+                var q = v.props[n];
+                if (q.whole > 0 && q.tough <= 0) continue;
+                float dx = Mathf.Clamp(px, q.lo.x, q.hi.x) - px, dz = Mathf.Clamp(pz, q.lo.z, q.hi.z) - pz;
+                if (dx * dx + dz * dz >= Body * Body) continue;
+                if (q.hi.y <= feet + Valley.Step) top = Mathf.Max(top, q.hi.y);
+                else if (q.lo.y < feet + tall) { blocked = true; ledge = Mathf.Max(ledge, q.hi.y); }
+            }
+            return blocked;
+        }
+
+        /// How far down the ceiling is above somebody who jumps.
+        float Ceiling(Valley v, float feet)
+        {
+            float low = float.PositiveInfinity;
+            for (int j = Mathf.FloorToInt((z - Body) / 2); j <= Mathf.FloorToInt((z + Body) / 2); j++)
+                for (int i = Mathf.FloorToInt((x - Body) / 2); i <= Mathf.FloorToInt((x + Body) / 2); i++)
+                {
+                    if (i < 0 || j < 0 || i >= v.w || j >= v.h || v.home[j * v.w + i] is not { } all) continue;
+                    foreach (int n in all)
+                    {
+                        var q = v.props[n];
+                        if ((q.whole > 0 && q.tough <= 0) || q.lo.y < feet + Small) continue;
+                        float dx = Mathf.Clamp(x, q.lo.x, q.hi.x) - x, dz = Mathf.Clamp(z, q.lo.z, q.hi.z) - z;
+                        if (dx * dx + dz * dz < Body * Body) low = Mathf.Min(low, q.lo.y);
+                    }
+                }
+            return low;
+        }
+
+        /// Height of what a body stands on, even where it does not fit.
+        public float Stand(Valley v, float px, float pz, float feet) { Under(v, px, pz, feet); return Mathf.Max(0, stand); }
+
+        /// Height of the floor under a body, or -1 when something is in the way.
+        public float Under(Valley v, float px, float pz, float feet, float tall = Small)
+        {
+            ledge = stand = 0;
             int c = v.CellAt(px, pz);
-            if (c >= 0 && v.easy[c] != 0) return v.floors[c];
+            if (c >= 0 && v.easy[c] != 0) return stand = v.floors[c];
             float top = 0;
             bool blocked = false;
             for (int j = Mathf.FloorToInt((pz - Radius) / 2); j <= Mathf.FloorToInt((pz + Radius) / 2); j++)
@@ -137,11 +184,13 @@ namespace Gunfire
                 {
                     float high = i < 0 || j < 0 || i >= v.w || j >= v.h ? Valley.Wall : v.heights[j * v.w + i];
                     if (high == 0) continue;
+                    if (high == Valley.Wall && i >= 0 && j >= 0 && i < v.w && j < v.h && v.home[j * v.w + i] is { } all) { blocked |= Indoors(v, all, px, pz, feet, tall, ref top); continue; }
                     float dx = Mathf.Clamp(px, i * 2f, i * 2f + 2) - px, dz = Mathf.Clamp(pz, j * 2f, j * 2f + 2) - pz;
                     if (dx * dx + dz * dz >= Radius * Radius) continue;
                     if (high == Valley.Wall || high > feet + Valley.Step) { blocked = true; ledge = Mathf.Max(ledge, high); }
                     else top = Mathf.Max(top, high);
                 }
+            stand = top;
             return blocked ? -1 : top;
         }
 
@@ -229,7 +278,7 @@ namespace Gunfire
             // Running straight ahead without shooting turns into a sprint
             bool straight = m > 0.9f && iz > 0.6f && !Has(Keys.Fire | Keys.Zoom | Keys.Crouch | Keys.Hold) && !frozen && !kind.heavy;
             run = straight ? Mathf.Min(0.85f, run + dt) : 0;
-            crouch = Mathf.Clamp01(crouch + (Has(Keys.Crouch) && ground ? dt : -dt) / 0.16f);
+            crouch = Mathf.Clamp01(crouch + ((Has(Keys.Crouch) || cramped) && ground ? dt : -dt) / 0.16f);
             // The tank of a jetpack is `cool`: 0 is full. It only fills up on the ground.
             var skill = kind.skill;
             bool up = skill.jet && !frozen && cool < skill.cool && (Has(Keys.Skill) || (Has(Keys.Jump) && !ground));
@@ -272,7 +321,12 @@ namespace Gunfire
                 slide = Mathf.Min(0, slide);
             }
 
-            float floorHere = v.FloorAt(x, z);
+            float floorHere = v.FloorAt(x, z, y);
+            int at = v.CellAt(x, z);
+            bool inside = at >= 0 && v.home[at] != null;
+            // In the air one draws in the legs, and climbs through windows that way
+            cramped = ground && Under(v, x, z, y, Small) >= 0 && Under(v, x, z, y, Tall) < 0;
+            float tall = !ground || cramped || slide > 0 || crouch > 0.5f ? Small : Tall;
             // 1 is ice, 2 a bounce pad
             int under = ground && y < floorHere + 0.1f ? v.kinds[Mathf.Max(0, v.CellAt(x, z))] : 0;
             float a = dash > 0 ? 0 : Mathf.Min(1, dt * (slide > 0 ? 1.5f : under == 1 ? 2.6f : ground ? 14 : lift ? 6 : 3.5f));
@@ -300,14 +354,14 @@ namespace Gunfire
             if (under == 2 && !frozen) { vy = 10.5f; jumps = 1; ground = false; }
 
             float wall = 0, nx = x + vx * dt;
-            if (Under(v, nx, z, y) >= 0 && !Fenced(v, nx, z)) x = nx;
+            if (Under(v, nx, z, y, tall) >= 0 && !Fenced(v, nx, z)) x = nx;
             else
             {
                 if (Mathf.Abs(tx) > 1) wall = Mathf.Max(wall, ledge);
                 vx = 0;
             }
             float nz = z + vz * dt;
-            if (Under(v, x, nz, y) >= 0 && !Fenced(v, x, nz)) z = nz;
+            if (Under(v, x, nz, y, tall) >= 0 && !Fenced(v, x, nz)) z = nz;
             else
             {
                 if (Mathf.Abs(tz) > 1) wall = Mathf.Max(wall, ledge);
@@ -315,13 +369,19 @@ namespace Gunfire
             }
             // Pull up onto a ledge when jumping against it
             float rise = wall - y;
-            if (!ground && vy < 3.2f && wall > 0 && wall - floorHere <= 2.21f && wall < 3.7f && rise > Valley.Step && rise <= 1.35f)
+            if (!ground && vy < 3.2f && wall > 0 && wall - floorHere <= 2.21f && (wall < 3.7f || inside) && rise > Valley.Step && rise <= 1.35f)
                 vy = Mathf.Sqrt(2 * Gravity * (rise + 0.12f));
 
             if (dash > 0 && vy <= 0) vy = 0;
             else vy -= Gravity * dt;
+            float feet = y;
             y += vy * dt;
-            float f = Mathf.Max(0, Under(v, x, z, y - vy * dt));
+            if (vy > 0)
+            {
+                float top = Ceiling(v, feet) - Tall;
+                if (y > top) { y = Mathf.Max(feet, top); vy = 0; }
+            }
+            float f = Stand(v, x, z, feet);
             if (vy <= 0 && (y <= f || (stood && ground && y - f <= Valley.Step))) { y = f; vy = 0; ground = true; jumps = 0; }
             else ground = false;
         }

@@ -31,6 +31,7 @@ import { FLING, GONE, TOSS, WOUND, apart, natural } from './hands.ts';
 import { ninja, STANCES } from './ninja.ts';
 import { ARMS, KINDS, PLAIN, TRICKS } from './next.ts';
 import { FIELDS as OPEN } from './fields.ts';
+import { DEN, den, type Block } from './dens.ts';
 import { DECOYS, yule } from './yule.ts';
 import { cars } from './cars.ts';
 import { CASES, CASE_PRICE, ITEMS, PATTERNS, RANKS, shopOf } from '../../src/sim/items.ts';
@@ -40,7 +41,7 @@ import { COUNT, J } from '../../src/client/motion.ts';
 import { strideOf } from '../../src/client/gait.ts';
 
 /** Maps that only this game has. What one of them has to offer beyond the others is left out where it is missing. */
-interface Only { posts?: number[]; items?: number[][]; dim?: number; bright?: number; firm?: boolean }
+interface Only { rooms?(h: House): boolean; posts?: number[]; items?: number[][]; dim?: number; bright?: number; firm?: boolean }
 const FIELDS = [...OPEN, yule] as ((typeof OPEN)[0] & Only)[];
 void container; void FENCE; await MeshoptSimplifier.ready;
 /** A model as fine as it was made. */
@@ -103,8 +104,9 @@ aimSun(map.id); bright = open?.bright ?? 1;
 /** Squares are this many cells wide. */
 const STEP = W > 128 ? 10 : 8, NX = Math.ceil(W / STEP), NZ = Math.ceil(H / STEP), square = (x: number, z: number) => Math.max(0, Math.min(NZ - 1, Math.floor(z / CELL / STEP))) * NX + Math.max(0, Math.min(NX - 1, Math.floor(x / CELL / STEP)));
 
-const big = new Grid(S, STEP * CELL), small = new Grid(S, STEP * CELL), afar = new Grid(S, 1e6), things: Thing[] = [], houses = plots(map, style).filter((h) => !open?.wild(h));
-town(map, style, houses, big, small, things); fences(map, theme.kind, small, things); theme.extra?.(map, afar, small, things); open?.grow(map, big, things);
+const big = new Grid(S, STEP * CELL), small = new Grid(S, STEP * CELL), afar = new Grid(S, 1e6), things: Thing[] = [], houses = plots(map, style).filter((h) => !open?.wild(h)), dens = houses.filter((h) => open?.rooms?.(h));
+for (const h of dens) h.top = DEN;
+town(map, style, houses.filter((h) => !dens.includes(h)), big, small, things); fences(map, theme.kind, small, things); theme.extra?.(map, afar, small, things); open?.grow(map, big, things);
 // Sides of raised floors
 const solid = (i: number, j: number) => i < 0 || j < 0 || i >= W || j >= H || map.heights[j * W + i] === WALL, lip = { ...style.trim, c: [0.85, 0.85, 0.85] as P3 };
 for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
@@ -132,6 +134,9 @@ map.props.forEach((p, n) => {
 });
 const rides = map.props.filter((p) => p.prop === 'ride'), middle = (a: number[]) => (Math.min(...a) + Math.max(...a) + 1) * CELL / 2;
 if (rides.length) placed.push({ model: 'bunker', x: middle(rides.map((p) => p.x)), y: 0, z: middle(rides.map((p) => p.y)), turn: 0, big: true });
+/** What houses with rooms are made of. They count on after the props. */
+const blocks: Block[] = dens.flatMap((h, n) => den(S, h, n % (dens.length / 2 || 1)));
+blocks.forEach((b, n) => { if (!b.g) return; const q = squares[square((b.lo[0] + b.hi[0]) / 2, (b.lo[2] + b.hi[2]) / 2)], m = new Mesh(); m.add(b.g); const a = q.near.ix.length, c = q.far.ix.length; q.near.join(m); q.far.join(m); q.cuts.push([map.props.length + n, a, m.ix.length, c, m.ix.length]); });
 const cover = new Mesh(), up = new THREE.Vector3(0, 1, 0);
 for (const t of placed) {
   const k = t.size ?? 1, m = new THREE.Matrix4().compose(new THREE.Vector3(t.x, t.y, t.z), new THREE.Quaternion().setFromAxisAngle(up, t.turn), typeof k === 'number' ? new THREE.Vector3(k, k, k) : new THREE.Vector3(...k)), q = squares[square(t.x, t.z)], [fine, rough] = model(t.model), a = q.near.ix.length, b = q.far.ix.length;
@@ -175,7 +180,9 @@ for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
 const boxes = squares.map((q) => { const b = new THREE.Box3(); for (const m of [q.walls, q.near]) if (m.pos.length) b.union(new THREE.Box3().setFromArray(m.pos)); return b; });
 /** Heights that the camera hangs at behind the shoulder: on flat ground, looking down, and looking down from a raised floor. */
 const EYES = [2.3, 3, 3.9], row = Math.ceil((NX * NZ) / 8), seen = new Uint8Array(W * H * row * EYES.length), roofs = map.heights.map((v) => (v === WALL ? WALL : 0)), tall = Math.max(...boxes.map((b) => (b.isEmpty() ? 0 : b.max.y)));
-for (const h of houses) for (let j = h.y; j < h.y + h.h; j++) for (let i = h.x; i < h.x + h.w; i++) roofs[j * W + i] = Math.max(roofs[j * W + i], h.top);
+// One looks through houses with windows and holes
+for (const h of dens) for (let j = h.y; j < h.y + h.h; j++) for (let i = h.x; i < h.x + h.w; i++) roofs[j * W + i] = 0;
+for (const h of houses.filter((q) => !dens.includes(q))) for (let j = h.y; j < h.y + h.h; j++) for (let i = h.x; i < h.x + h.w; i++) roofs[j * W + i] = Math.max(roofs[j * W + i], h.top);
 const RAYS = 240, near = squares.map((_, k) => { const b = boxes[k], i0 = (k % NX) * STEP, j0 = Math.floor(k / NX) * STEP; return { b, i0, j0 }; }), squareOf = new Uint8Array(W * H).map((_, c) => Math.floor(Math.floor(c / W) / STEP) * NX + Math.floor((c % W) / STEP));
 /** Marks every square that a line of sight reaches below its highest point. Lines pass over roofs. */
 function look(x: number, y: number, z: number, at: number) {
@@ -226,6 +233,7 @@ for (const q of squares) { q.near.join(q.walls); q.far.join(q.walls); }
 if (open?.items) Object.assign(world.head, { items: open.items, decoys: DECOYS.map(([name, r, h]) => [name, r, h]), lures: DECOYS.map(([, , , id]) => { const m = new Mesh(); m.add(model(id)[0]); return m.save(world); }), posts: open.posts!.length });
 if (open?.dim) world.head.dim = open.dim;
 Object.assign(world.head, {
+  blocks: blocks.map((b) => [b.what, ...[...b.lo, ...b.hi].map((v) => +v.toFixed(3)), b.hp]), dens: dens.map((h) => [h.x, h.y, h.w, h.h]),
   cars: open?.cars ?? [], racks: open?.racks ?? [],
   w: W, h: H, step: STEP, eyes: EYES, nx: NX, nz: NZ, row, heights: world.put(map.heights), floor: world.put(map.floor), edges: world.put(edges), inside: world.put(inside), easy: world.put(easy), seen: world.put(seen), routes: world.put(routes), goals,
   points: map.points.map((p, k) => ({ name: p.name, x: p.x, z: p.z, cell: p.cell, cells: p.cells, rim: rims[k] })), spawns: map.spawns.map((s) => s.map(([x, z]) => [x, z, +map.spawnYaw(x, z).toFixed(3)])), ammoSpots: map.ammoSpots, crateSpots: map.crateSpots,
@@ -444,7 +452,7 @@ Object.assign(men.head, {
   // What the server plays by
   server: CLASSES,
   // Houses with their tops, which the routes on the ground know nothing about. Drones do
-  roofs: Object.fromEntries(PLACES.map((m) => [m.id, plots(m, THEMES[m.id].style).flatMap((h) => [h.x, h.y, h.w, h.h, FIELDS.find((f) => f.map === m)?.wild(h) ? 8 : +h.top.toFixed(2)])])),
+  roofs: Object.fromEntries(PLACES.map((m) => [m.id, plots(m, THEMES[m.id].style).flatMap((h) => [h.x, h.y, h.w, h.h, FIELDS.find((f) => f.map === m)?.wild(h) ? 8 : FIELDS.find((f) => f.map === m)?.rooms?.(h) ? DEN : +h.top.toFixed(2)])])),
 });
 // The Ukrainian text of the browser game, and what the menus need to know about the maps before one is loaded
 writeFileSync(resolve(OUT, 'uk.json'), JSON.stringify(UK));

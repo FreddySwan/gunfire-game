@@ -11,7 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 BAKED, MAPS = ROOT / 'Assets/Resources/Baked', ROOT / 'Assets/StreamingAssets/maps'
 RULES = 'weapons skills classes nades roofs'.split()
-PLAIN = 'id name w h snow props goals spawns ammoSpots crateSpots racks cars points items decoys posts'.split()
+PLAIN = 'id name w h snow props goals spawns ammoSpots crateSpots racks cars points items decoys posts blocks dens'.split()
 BYTES = 'heights floor edges inside easy kinds routes'.split()
 
 
