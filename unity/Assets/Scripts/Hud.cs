@@ -109,7 +109,32 @@ namespace Gunfire
         /// Points for something the player did.
         public void Gain(int n) { gained = gainT > 0 ? gained + n : n; gainT = 1.6f; gainAt = now; }
         public void Feed(Fighter by, Fighter to, int w, bool head, bool lucky) { feed.Add((by, to, w, head, lucky, now)); if (feed.Count > 4) feed.RemoveAt(0); }
-        public void Hurt(float d) => hurt = Mathf.Min(1, hurt + 0.25f + d / 60);
+        /// The player was hit: red comes in from the edges, spots land on the side it came from, and the numbers fly off the health.
+        public void Hurt(float d, float soaked, Vector3 from)
+        {
+            hurt = Mathf.Min(1, hurt + 0.4f + d / 45);
+            struck = 1;
+            void Lose(float n, bool armor)
+            {
+                if (n < 0.5f) return;
+                var q = losses.Find(o => o.armor == armor && o.t < 0.35f);
+                if (q == null) losses.Add(q = new Loss { armor = armor });
+                q.sum += n;
+                q.pop = 0.16f;
+            }
+            Lose(d, false);
+            Lose(soaked, true);
+            if (d < 1) return;
+            float way = -Quarter - Num.Turn(game.yaw, Mathf.Atan2(-(from.x - game.me.x), -(from.z - game.me.z)));
+            for (int k = Mathf.Min(5, 2 + (int)(d / 16)); k > 0 && spots.Count < 16; k--)
+                spots.Add(new Spot { way = way + Random.Range(-0.6f, 0.6f), far = Random.Range(0.86f, 1.05f), size = Random.Range(14f, 30f) + d * 0.35f, turn = Random.Range(0, Tau), t = Random.Range(1.6f, 2.4f) });
+        }
+        class Loss { public float sum, t, pop; public bool armor; }
+        class Spot { public float way, far, size, turn, t; }
+        readonly List<Loss> losses = new();
+        readonly List<Spot> spots = new();
+        /// Falls from 1 to 0 right after a hit.
+        float struck;
         /// Who knocked the player out, with what, and how much health they had left. Nobody hides it.
         public void OutBy(Fighter by, int w = 0) { killer = by; killedW = w; killedHp = by == null ? 0 : Mathf.Max(0, Mathf.CeilToInt(by.hp)); killedT = by == null ? 0 : 4.5f; }
         /// A mission came closer: how far it is, and what it asks for.
@@ -120,7 +145,7 @@ namespace Gunfire
         {
             var q = hits.Find(o => Num.Long(o.from.x - at.x, o.from.z - at.z) < 2);
             if (q == null) hits.Add(q = new Hit());
-            (q.from, q.armor, q.wide, q.t) = (at, soaked, Mathf.Min(38, 12 + d * 0.45f) * Mathf.Deg2Rad, 0.9f + Mathf.Min(0.9f, d / 50));
+            (q.from, q.armor, q.wide, q.t) = (at, soaked, Mathf.Min(40, 16 + d * 0.5f) * Mathf.Deg2Rad, 1.1f + Mathf.Min(0.9f, d / 50));
         }
 
         /// Four ticks around the crosshair. They open wider the more a hit did.
@@ -154,6 +179,8 @@ namespace Gunfire
             feed.Clear();
             cards.Clear();
             hits.Clear();
+            losses.Clear();
+            spots.Clear();
             killer = null;
             bannerT = toastT = gainT = hurt = markT = killedT = noteT = 0;
             Cast();
@@ -172,7 +199,12 @@ namespace Gunfire
             killedT -= dt;
             noteT -= dt;
             fullT -= dt;
-            hurt = Mathf.Max(0, hurt - dt * 2.2f);
+            hurt = Mathf.Max(0, hurt - dt * 1.7f);
+            struck = Mathf.Max(0, struck - dt * 5);
+            foreach (var q in losses) { q.t += dt; q.pop -= dt; }
+            losses.RemoveAll(q => q.t > 1.2f);
+            foreach (var q in spots) q.t -= dt;
+            spots.RemoveAll(q => q.t <= 0);
             float real = game.me.hp;
             lag = real >= lag ? real : Mathf.Max(real, lag - dt * 55);
             if (game.net != null && game.net.ping > 0) delay = delay > 0 ? delay + (game.net.ping - delay) * Num.Ease(0.8f, dt) : game.net.ping;
@@ -313,7 +345,7 @@ namespace Gunfire
             bool low = hp < max * 0.35f;
             float size = touch ? 28 : 34, pad = touch ? 4 : 6, x = l + (touch ? 8 : 10), high = size + pad * 2, y = b - high, mid = y + high / 2;
             float num = Mathf.Max(touch ? 50 : 62, Wide(Russo, hp.ToString(), size)), bar = touch ? 84 : 118;
-            on.Plate(new Rect(l, y, x - l + 24 + 8 + num + 8 + bar + (touch ? 11 : 13), high), G1, 4);
+            on.Plate(new Rect(l, y, x - l + 24 + 8 + num + 8 + bar + (touch ? 11 : 13), high), Color.Lerp(G1, Num.Hex(0xb3261a, 0.92f), hurt), 4);
             on.Sign("heart", new(x + 12, mid), 24 * (low ? 1.12f + 0.12f * Mathf.Sin(now * 5.7f) : 1), low ? Bad : Num.Hex(0x7ed957));
             on.Line(Russo, new(x + 32, mid), hp.ToString(), size, low ? Low : Paper);
             var at = new Rect(x + 40 + num, mid - 7.5f, bar, 15);
@@ -677,6 +709,8 @@ namespace Gunfire
                 run[k] += (Mathf.Min(1, m.score[k] / (float)Match.Goal) - run[k]) * 0.3f;
                 on.Plate(new Rect(sx + inner, y + size + 4, bar, 7), Color.white.With(0.18f), 2);
                 on.Box(k == 0 ? sx + side - inner - bar * run[k] : sx + inner, y + size + 4, bar * run[k], 7, Runs[k]);
+                // Only the side that holds more points earns with them, and this is how fast
+                if (m.phase == Phase.Live && m.Leader == k) on.Line(Russo, new(k == 0 ? sx + inner : sx + side - inner, y + size / 2), "+" + m.Held(k), narrow ? 14 : 16, Num.Hex(0x9be36f), k == 0 ? Side.Left : Side.Right);
             }
             int left = Mathf.Max(0, Mathf.CeilToInt(m.left));
             bool live = m.phase == Phase.Live, over = live && left <= 0;
@@ -1060,7 +1094,13 @@ namespace Gunfire
             foreach (var q in hits)
             {
                 float a = -Quarter - Num.Turn(game.yaw, Mathf.Atan2(-(q.from.x - me.x), -(q.from.z - me.z)));
-                on.Arc(mid, 82, a - q.wide, a + q.wide, 18, (q.armor ? Num.Hex(0x5cc8ff) : Num.Hex(0xff4a2e)).With(Mathf.Clamp01(q.t * 1.6f)), 9);
+                float round = Mathf.Clamp(h * 0.2f, 78, 128), fade = Mathf.Clamp01(q.t * 1.6f);
+                var c0 = (q.armor ? Num.Hex(0x5cc8ff) : Num.Hex(0xff3a22)).With(fade);
+                on.Arc(mid, round, a - q.wide - 0.02f, a + q.wide + 0.02f, 18, Color.black.With(0.35f * fade), 17);
+                on.Arc(mid, round, a - q.wide, a + q.wide, 18, c0, 13);
+                // The tip shows the way even from the corner of the eye
+                Vector2 way = new(Mathf.Cos(a), Mathf.Sin(a)), side = new(-way.y, way.x), tip = mid + way * (round + 24), foot = mid + way * (round + 8);
+                on.Quad(foot - side * 13, tip, tip, foot + side * 13, c0);
             }
             var c = game.controls;
             if (!c.touch || !me.alive) return;
@@ -1072,6 +1112,7 @@ namespace Gunfire
         void Auras(Flat on, float dt)
         {
             var me = game.me;
+            Pain(on);
             if (!me.alive) { if (hurt > 0) on.Rim(112, new Color(0.784f, 0.204f, 0.118f, 0.75f * hurt)); return; }
             if (me.Guarded) { on.Rim(78, Num.Hex(0x7fd0ff, 0.6f)); Edge(on, 3, Num.Hex(0x7fd0ff, 0.6f)); }
             if (me.dash > 0) on.Rim(Mathf.Min(w, h) * 0.45f, Color.white.With(0.42f));
@@ -1082,9 +1123,30 @@ namespace Gunfire
                     if (z.kind == Match.Stuff.Care && game.fight.fighters[z.by].squad == me.squad && Num.Long(z.at.x - me.x, z.at.z - me.z) < z.r) { on.Rim(74, Num.Hex(0x6fe08a, 0.5f)); break; }
             bool low = game.fight.phase == Phase.Live && me.hp < me.kind.hp * 0.35f;
             if (low) beat += dt * 6;
+            if (low && beat > Tau) { beat -= Tau; game.Beat(); }
             float red = Mathf.Max(hurt, low ? 0.32f + 0.14f * Mathf.Sin(beat) : 0);
-            if (red > 0.01f) on.Rim(112, new Color(0.784f, 0.204f, 0.118f, 0.75f * red));
+            if (red > 0.01f) on.Rim(112 + 70 * hurt, new Color(0.8f, 0.13f, 0.07f, 0.9f * red));
             if (me.blind > 0) on.Box(0, 0, w, h, Num.Hex(0xfdfbf4, Mathf.Min(1, me.blind / 0.8f)));
+        }
+
+        /// What a hit leaves on the picture: a short flash, spots at the edge, and how much health it took.
+        void Pain(Flat on)
+        {
+            if (struck > 0) on.Box(0, 0, w, h, new Color(0.75f, 0.06f, 0.03f, 0.2f * struck));
+            foreach (var q in spots)
+            {
+                // Runs along the edge of the screen on the side of the shot
+                Vector2 d = new(Mathf.Cos(q.way), Mathf.Sin(q.way)), at = new Vector2(w / 2, h / 2) + d * Mathf.Min(w / 2 / Mathf.Max(0.01f, Mathf.Abs(d.x)), h / 2 / Mathf.Max(0.01f, Mathf.Abs(d.y))) * q.far;
+                var c = new Color(0.45f, 0.02f, 0.02f, 0.62f * Mathf.Clamp01(q.t));
+                on.Circle(at, q.size, c, default);
+                for (int k = 0; k < 5; k++) { float a = q.turn + k * 1.9f, r = q.size * (1.1f + k % 3 * 0.35f); on.Circle(at + new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * r, q.size * (0.34f - k % 3 * 0.08f), c, default); }
+            }
+            bool touch = game.controls.touch;
+            foreach (var q in losses)
+            {
+                float up = 1 - (1 - q.t / 1.2f) * (1 - q.t / 1.2f), a = Mathf.Clamp01((1.2f - q.t) * 2.5f);
+                on.Line(Russo, new(l + (q.armor ? 150 : 40), b - (touch ? 86 : 100) - 34 * up), "−" + Mathf.CeilToInt(q.sum), q.armor ? 24 : 32, (q.armor ? Ice : Num.Hex(0xff4a30)).With(a), Side.Left, true, 1 + Mathf.Max(0, q.pop / 0.16f) * 0.5f);
+            }
         }
 
         void Edge(Flat on, float t, Color c)

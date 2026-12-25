@@ -14,7 +14,7 @@ namespace Gunfire
         static readonly Color[] Sides = { Num.Hex(0x957048), Num.Hex(0x485a6b) };
         static readonly Color[] Gold = { Num.Hex(0xf7cd78), Num.Hex(0x4a4136), Num.Hex(0xf7cd78) };
 
-        public enum Do { None, Idle, Sit, Air, Slide, Vault, Sprint, Fall0, Fall1, Fall2, Load, Swing, Swing2, Own, Run, Creep = Run + 8 }
+        public enum Do { None, Idle, Sit, Air, Slide, Vault, Sprint, Fall0, Fall1, Fall2, Load, Swing, Swing2, Own, LoadOwn, Toss, TossOwn, Run, Creep = Run + 8 }
         public struct Clip { public int at, n; public float hip; }
 
         /// A weapon, or the shape that a skin gives to the melee weapon.
@@ -47,6 +47,14 @@ namespace Gunfire
             /// How much room the weapon takes as it was made, along its own axes.
             public Bounds room;
             public bool Has(Do what) => clips[(int)what].n > 0;
+            /// Where the left hand holds a grenade in every row of both throws.
+            public Vector3[] palms;
+            public Vector3 Palm(float row)
+            {
+                int own = clips[(int)Do.TossOwn].at, n = clips[(int)Do.Toss].n, k = (int)row >= own && (int)row < own + n ? (int)row - own + n : (int)row - clips[(int)Do.Toss].at;
+                k = Mathf.Clamp(k, 0, palms.Length - 2);
+                return Vector3.Lerp(palms[k], palms[k + 1], row - (int)row);
+            }
         }
 
         /// What all soldiers share.
@@ -69,6 +77,10 @@ namespace Gunfire
             readonly Texture2DArray people = Resources.Load<Texture2DArray>("Baked/people");
             readonly List<string> patterns;
             public readonly Material mat;
+            /// For things without joints.
+            public Material paint;
+            /// The part of a throw at which the arm waits, and the one at which the grenade is gone.
+            public static float wound = 0.36f, away = 0.56f;
 
             static string Name(int k) => k >= (int)Do.Creep ? "creep" + (k - (int)Do.Creep) : k >= (int)Do.Run ? "run" + (k - (int)Do.Run) : ((Do)k).ToString().ToLowerInvariant();
 
@@ -91,6 +103,9 @@ namespace Gunfire
                 cast = Pack.L(d["cast"]).ConvertAll(Pack.I);
                 items = Item.Read(d["items"]);
                 patterns = Pack.L(d["patterns"]).ConvertAll(q => (string)q);
+                (wound, away) = (Pack.F(d["wound"]), Pack.F(d["away"]));
+                int left = Pack.I(d["left"]);
+                var palm = Pack.V3(d["palm"]);
                 var raw = p.Bytes(d["poses"]);
                 int wide = Pack.I(d["bones"]) * 3, columns = Pack.I(d["columns"]), rows = Pack.I(d["rows"]);
                 var poses = new Texture2D(wide * columns, rows, TextureFormat.RGBAHalf, false, true) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear };
@@ -122,9 +137,9 @@ namespace Gunfire
                     if (g.TryGetValue("shell", out var q) && q != null) s.shell = (string)q;
                     if (g.TryGetValue("port", out q) && q != null) s.port = Pack.V3(q) * 1.06f;
                     // The joint of the weapon in the first row of a movement
-                    Matrix4x4 Held(int row)
+                    Matrix4x4 Held(int row, int joint = 22)
                     {
-                        int at = (row % rows * columns + row / rows) * wide * 8 + 22 * 3 * 8;
+                        int at = (row % rows * columns + row / rows) * wide * 8 + joint * 3 * 8;
                         var m = Matrix4x4.identity;
                         for (int a = 0; a < 3; a++) for (int b = 0; b < 4; b++) m[a, b] = Mathf.HalfToFloat(BitConverter.ToUInt16(raw, at + a * 8 + b * 2));
                         return m;
@@ -132,6 +147,8 @@ namespace Gunfire
                     s.hold = s.own = Held(s.row = s.clips[(int)Do.Idle].at);
                     // Some weapons are held in another way for the eyes of their owner
                     if (s.Has(Do.Own)) s.own = Held(s.row = s.clips[(int)Do.Own].at);
+                    s.palms = new Vector3[s.clips[(int)Do.Toss].n * 2];
+                    for (int n = 0; n < s.palms.Length; n++) s.palms[n] = Held(n * 2 < s.palms.Length ? s.clips[(int)Do.Toss].at + n : s.clips[(int)Do.TossOwn].at + n - s.palms.Length / 2, left).MultiplyPoint3x4(palm);
                     if (s.Has(Do.Swing2))
                     {
                         int end = 0;
@@ -184,6 +201,34 @@ namespace Gunfire
                 m.SetVector("_SuitC", paint.colors[2].linear);
             }
         }
+
+        /// The movement of a throw, from 0 to 1: the arm goes back, waits there while somebody aims, and then comes forward.
+        public class Toss
+        {
+            float k;
+            bool gone;
+            public void Go() { gone = true; k = Mathf.Max(k, Kit.wound + 0.06f); }
+            public void Update(Fighter f, float dt)
+            {
+                if (!f.alive || f.vault > 0) { k = 0; gone = false; }
+                else if (gone) { k += dt / 0.95f; if (k >= 1) { k = 0; gone = false; } }
+                else k = Mathf.MoveTowards(k, f.arming ? Kit.wound : 0, dt * (f.arming ? 1.5f : 2));
+            }
+            /// The grenade has not left the hand yet.
+            public bool Holds => k > 0.1f && k < Kit.away;
+            /// How far the weapon is out of the way.
+            public float Out => Mathf.SmoothStep(0, 1, k / 0.25f) * Mathf.SmoothStep(0, 1, (1 - k) / 0.25f);
+            public bool Row(Shape s, bool own, out float row)
+            {
+                var c = s.clips[(int)(own ? Do.TossOwn : Do.Toss)];
+                row = c.at + k * (c.n - 1);
+                return k > 0;
+            }
+        }
+
+        public readonly Toss toss = new();
+        GameObject nade;
+        int nadeKind = -1;
 
         readonly Kit kit;
         public readonly Fighter f;
@@ -313,6 +358,7 @@ namespace Gunfire
             flash = Mathf.Max(0, flash - dt * 3);
             mix = Mathf.Max(0, mix - dt / Fade);
             swing += dt;
+            toss.Update(f, dt);
             float was = veil;
             veil += (faint - veil) * Num.Ease(8, dt);
             if (veil < 0.004f) veil = 0;
@@ -338,7 +384,7 @@ namespace Gunfire
             bool bare = f.car != null;
             if (show && gun.enabled == bare && gone <= 0) gun.enabled = !bare;
             if (f.hand != null) Take(f.hand);
-            if (!visible) { mix = 0; return; }
+            if (!visible) { mix = 0; Carry(false, 0); return; }
             // An Infiltrator turns over in the air with every jump that starts there
             float rise = dt > 0 ? (at.y - high) / dt : 0;
             if (f.kind.ninja && f.alive && !f.ground && air > 0.12f && rise > 3.5f && climb < rise - 2.5f && flip > 0.5f) flip = 0;
@@ -392,11 +438,14 @@ namespace Gunfire
 
             // Loading and blows move the upper body alone
             float over = -1, hips = 0;
-            if (f.alive && go != Do.Vault && Over(shape, f, swing, second, out over)) hips = c.hip - shape.clips[(int)(f.reload > 0 && shape.Has(Do.Load) ? Do.Load : Blow(shape, second))].hip;
+            bool throws = f.alive && go != Do.Vault && toss.Row(shape, false, out over);
+            if (throws) hips = c.hip - shape.clips[(int)Do.Toss].hip;
+            else if (f.alive && go != Do.Vault && Over(shape, f, swing, second, out over)) hips = c.hip - shape.clips[(int)(f.reload > 0 && shape.Has(Do.Load) ? Do.Load : Blow(shape, second))].hip;
             else if (f.alive && (go is Do.Sit or Do.Slide || go >= Do.Creep)) hips = Mathf.Min(0, c.hip - 0.95f);
             float part = mix * mix * (3 - 2 * mix);
             mat.SetVector(PoseId, pose = new Vector4(row, old, part, over));
             mat.SetVector(LeanId, new Vector4(f.alive ? pitch : 0, kick, hips, flash));
+            Carry(throws && toss.Holds && far < 40 && veil < 0.5f, over);
             if (veil > 0 != was > 0) { if (veil > 0) mat.EnableKeyword("FAINT"); else mat.DisableKeyword("FAINT"); }
             if (veil > 0) mat.SetFloat(FaintId, f.alive ? veil : 0);
             int rough = far > Rough ? 1 : 0;
@@ -412,15 +461,34 @@ namespace Gunfire
             gunShape.sharedMesh = shape.lods[1 + lod];
         }
 
+        /// Shows the grenade in the left hand.
+        void Carry(bool on, float row)
+        {
+            if (nade == null)
+            {
+                if (!on) return;
+                (nade = new GameObject("Grenade")).transform.SetParent(root.transform, false);
+                nade.transform.localScale = Vector3.one * 0.62f;
+                nade.AddComponent<MeshFilter>();
+                Town.Bare(nade.AddComponent<MeshRenderer>(), kit.paint);
+            }
+            if (nade.activeSelf != on) nade.SetActive(on);
+            if (!on) return;
+            if (nadeKind != f.nade) nade.GetComponent<MeshFilter>().sharedMesh = kit.things["nade" + (nadeKind = f.nade)];
+            var p = shape.Palm(row);
+            float s = Mathf.Sin(f.pitch), c = Mathf.Cos(f.pitch), y = p.y - 1.3f;
+            nade.transform.localPosition = new Vector3(p.x, 1.3f + y * c - p.z * s - f.Low * 0.9f, y * s + p.z * c);
+        }
+
         static Do Blow(Shape s, bool second) => second && s.Has(Do.Swing2) ? Do.Swing2 : Do.Swing;
 
         /// The row of loading or of a blow, when one of them goes on. Some weapons have two blows by turns.
-        public static bool Over(Shape s, Fighter f, float swing, bool second, out float row)
+        public static bool Over(Shape s, Fighter f, float swing, bool second, out float row, bool own = false)
         {
             row = -1;
             Clip c;
             float part;
-            if (f.reload > 0 && s.Has(Do.Load)) { c = s.clips[(int)Do.Load]; part = 1 - f.reload / (f.hand.w.reload * f.kind.load); }
+            if (f.reload > 0 && s.Has(Do.Load)) { c = s.clips[(int)(own && s.Has(Do.LoadOwn) ? Do.LoadOwn : Do.Load)]; part = 1 - f.reload / (f.hand.w.reload * f.kind.load); }
             else if (swing < 0.5f && s.Has(Do.Swing)) { c = s.clips[(int)Blow(s, second)]; part = swing / 0.5f; }
             else return false;
             row = c.at + Mathf.Clamp01(part) * (c.n - 1);

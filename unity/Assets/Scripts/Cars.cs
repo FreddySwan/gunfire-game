@@ -251,12 +251,15 @@ namespace Gunfire
     {
         /// What a knockout was made with, when somebody was run over: this and the number of the vehicle.
         public const int ByCar = 80;
-        const float Again = 35, RackT = 25, LockT = 1.1f, Aside = 0.4f;
+        const float Again = 35, RackT = 30, LockT = 1.1f, Aside = 0.4f;
         public const float LockFar = 120;
 
         public readonly List<Car> cars = new();
         /// Seconds until a rack has another launcher.
         public float[] racks = new float[0];
+        /// How many launchers fit on a rack. `racks` holds the seconds until all of them are back, one after the other.
+        public const int Tubes = 4;
+        public int OnRack(int k) => Tubes - Mathf.CeilToInt(racks[k] / RackT - 0.01f);
         public Flow[] roads = new Flow[0], paths = new Flow[0];
         /// How well a vehicle gets over each cell: 0 not at all, 1 freely, more when something breaks.
         public byte[] lanes = new byte[0];
@@ -342,7 +345,7 @@ namespace Gunfire
         public int RackNear(Fighter f)
         {
             for (int k = 0; k < racks.Length; k++)
-                if (racks[k] <= 0 && Num.Long(valley.racks[k].x - f.x, valley.racks[k].y - f.z) < 2 && !f.packs.Exists(p => p.w.hunts)) return k;
+                if (OnRack(k) > 0 && Num.Long(valley.racks[k].x - f.x, valley.racks[k].y - f.z) < 2 && !f.packs.Exists(p => p.w.hunts)) return k;
             return -1;
         }
 
@@ -412,7 +415,7 @@ namespace Gunfire
             if (c != null) { Sit(f, c, Free(c)); return; }
             int k = RackNear(f);
             if (k < 0) return;
-            racks[k] = RackT;
+            racks[k] += RackT;
             Lend(f);
             Say(What.Launcher, f.id, 0, k);
         }
@@ -799,6 +802,7 @@ namespace Gunfire
             c.dead = c.make.bought ? 14 : Again;
             c.v = c.turn = c.left = 0;
             events.Add(new Happening { what = What.Wreck, by = by.id, to = c.id, n = c.kind, w = w, a = c.at });
+            if (by.squad != c.side || c.side < 0) score[by.squad] += WreckGives;
             Earn(by, c.make.bought ? c.make.worth : c.make.hp >= 500 ? 200 : 100);
             // Whoever goes down with it keeps the class until the next start
             c.own = -1;
@@ -833,6 +837,8 @@ namespace Gunfire
             float far = d.magnitude;
             if (far < 1e-4f) return false;
             var c = CarHit(by, q.was, d / far, far + 0.05f);
+            // A missile that brushes past the vehicle it follows goes off there as well
+            if (c == null && q.seek > 0 && CarOf(q.seek) is { Alive: true } near && !Ours(near, by) && (near.Up ? (near.Mid - q.at).magnitude < 3 : near.Gap(q.at.x, q.at.z) < 1.1f && q.at.y < near.at.y + near.make.tall + 1.2f)) { hitT = far; c = near; }
             if (c == null) return false;
             q.at = q.was + d / far * hitT;
             if (q.hard > 0) Wound(c, q.hard, by, q.at, q.w);
@@ -877,12 +883,18 @@ namespace Gunfire
             else if (c is { Alive: true })
             {
                 c.hunted = 0.3f;
-                var goal = c.Mid + c.Speed * Mathf.Min(0.5f, (c.at - q.at).magnitude / 60);
-                float left = Num.Long(goal.x - q.at.x, goal.z - q.at.z);
-                var over = goal + new Vector3(0, Mathf.Clamp((left - 7) * 0.5f, 0, 15), 0);
+                // It aims at where the vehicle will be when it gets there
+                var goal = c.Mid + c.Speed * Mathf.Min(1.2f, (c.Mid - q.at).magnitude / 55);
+                float left = Num.Long(goal.x - q.at.x, goal.z - q.at.z), turn = 4.2f;
+                bool open = valley.CanSee(q.at, goal + new Vector3(0, 0.6f, 0));
+                var over = goal + new Vector3(0, Mathf.Clamp((left - 9) * 0.5f, 0, 15), 0);
                 if (!c.Up && over.y > goal.y && !valley.Raycast(q.at, (over - q.at).normalized, Mathf.Min(12, (over - q.at).magnitude))) goal = over;
+                // Something is in the way: up first, until there is a way down
+                else if (!open && left > 6) goal = q.at + new Vector3((goal.x - q.at.x) / left * 4, 9, (goal.z - q.at.z) / left * 4);
+                // The closer it is, the sharper it turns, so that it never flies around its target in a circle
+                if (left < 26) turn = Mathf.Lerp(16, 4.2f, left / 26);
                 var want = (goal - q.at).normalized;
-                float off = Mathf.Acos(Mathf.Clamp(Vector3.Dot(d, want), -1, 1)), k = Mathf.Min(1, 4.2f * Tick / Mathf.Max(1e-4f, off));
+                float off = Mathf.Acos(Mathf.Clamp(Vector3.Dot(d, want), -1, 1)), k = Mathf.Min(1, turn * Tick / Mathf.Max(1e-4f, off));
                 d = off < 0.002f || off > 3.1f ? want : (d * Mathf.Sin((1 - k) * off) + want * Mathf.Sin(k * off)).normalized;
             }
             q.v = d * Mathf.Min(58, q.v.magnitude + 40 * Tick);
@@ -975,7 +987,7 @@ namespace Gunfire
             }
             if (rack >= 0)
             {
-                if (m.racks[rack] > 0 || f.packs.Exists(p => p.w.hunts)) rack = -1;
+                if (m.OnRack(rack) <= 0 || f.packs.Exists(p => p.w.hunts)) rack = -1;
                 else
                 {
                     var p = m.valley.racks[rack];
@@ -1025,7 +1037,7 @@ namespace Gunfire
             for (int k = 0; k < m.racks.Length; k++)
             {
                 float d = m.paths[k].From(f.x, f.z);
-                if (m.racks[k] <= 0 && d < low) { low = d; rack = k; }
+                if (m.OnRack(k) > 0 && d < low) { low = d; rack = k; }
             }
             return rack >= 0;
         }

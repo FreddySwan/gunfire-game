@@ -27,8 +27,9 @@ import { suitOf } from '../../src/client/paint.ts';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { laid, THINGS } from './outfits.ts';
 import { FLYING, OWN, type Piece } from './arms.ts';
+import { FLING, GONE, TOSS, WOUND, apart, natural } from './hands.ts';
 import { ninja, STANCES } from './ninja.ts';
-import { ARMS, KINDS, TRICKS } from './next.ts';
+import { ARMS, KINDS, PLAIN, TRICKS } from './next.ts';
 import { FIELDS as OPEN } from './fields.ts';
 import { DECOYS, yule } from './yule.ts';
 import { cars } from './cars.ts';
@@ -359,7 +360,7 @@ function record(weapon: number, n: number, dt: number, o: { v?: [number, number]
 const SETS = [...GUNS, 'whisper'];
 SETS.forEach((id) => {
   const w = WEAPONS.findIndex((q) => q.id === same2(id)), t: Record<string, Clip> = {}, aim = clips.get('Rifle aim idle').sec, sit = clips.get('Crouch aim idle').sec;
-  const st = (what: string) => { const f = STANCES[id]?.[what]; return f ? { bend: (v: FighterView, k: number) => ninja(v, WARDEN, k, f) } : {}; };
+  const st = (what: string, as = what) => { const f = STANCES[id]?.[what]; return { bend: (v: FighterView, k: number) => { natural(v, WARDEN, id, as); if (f) ninja(v, WARDEN, k, f); } }; }, toss = (f: typeof TOSS, as: string) => ({ bend: (v: FighterView, k: number) => { st('idle', as).bend(v, 0); ninja(v, WARDEN, k, f); } });
   // Loops have one row more, the same as the first, so that a place between two rows always has both
   t.idle = record(w, 25, aim / 24, { ...st('idle') }); t.sit = record(w, 21, sit / 20, { pose: { crouch: true }, ...st('sit') });
   for (let d = 0; d < DIRS; d++) {
@@ -368,9 +369,10 @@ SETS.forEach((id) => {
   }
   const s = strideOf(6.75) / 6.75; t.sprint = record(w, 25, s / 24, { v: [0, -6.75], pose: { sprint: true }, warm: Math.ceil(2 / s) * s, ...st('sprint') });
   t.air = record(w, 2, 0.02, { v: [0, -4], pose: { ground: false }, warm: 1, ...st('air') }); t.slide = record(w, 2, 0.01, { v: [0, -8], pose: { slide: true }, warm: 0.45, ...st('slide') });
-  t.vault = record(w, 16, 0.6 / 15, { v: [0, -3.4], warm: 0.02, pose: {}, each: () => ({ vault: true, ground: false, rail: [0, 1.05, -1.2] }) });
-  if (WEAPONS[w].kind === 'melee') { t.swing = record(w, 21, 0.5 / 20, { ...(STANCES[id] ? st('swing') : { before: (v) => v.recoil() }) }); if (STANCES[id]) t.swing2 = record(w, 21, 0.5 / 20, st('swing2')); } else t.load = record(w, 41, WEAPONS[w].reload / 40, { pose: { reloading: true, ammo: 0 }, warm: 0.02 });
-  if (STANCES[id]?.own) t.own = record(w, 2, 0.02, st('own'));
+  t.vault = record(w, 16, 0.6 / 15, { v: [0, -3.4], warm: 0.02, pose: {}, each: () => ({ vault: true, ground: false, rail: [0, 1.05, -1.2] }), ...st('vault') });
+  if (WEAPONS[w].kind === 'melee') { t.swing = record(w, 21, 0.5 / 20, { ...(STANCES[id] ? st('swing') : { before: (v) => v.recoil() }) }); if (STANCES[id]) t.swing2 = record(w, 21, 0.5 / 20, st('swing2')); } else for (const n of apart(id) ? ['load', 'loadown'] : ['load']) t[n] = record(w, 41, WEAPONS[w].reload / 40, { pose: { reloading: true, ammo: 0 }, warm: 0.02, ...st(n) });
+  t.toss = record(w, 29, 0.02, toss(TOSS, 'idle')); t.tossown = record(w, 29, 0.02, toss(FLING, 'own'));
+  if (STANCES[id]?.own || apart(id)) t.own = record(w, 2, 0.02, st('own'));
   for (const [k, [head, way]] of [[false, Math.PI], [false, 0], [true, Math.PI]].entries()) t[`fall${k}`] = record(w, 31, 1.5 / 30, { before: (v) => v.flinch(head as boolean, way as number), each: () => ({ alive: false }) });
   table.push(t);
 });
@@ -430,7 +432,7 @@ if (process.env.LOOK) {
   writeFileSync(process.env.LOOK, JSON.stringify({ people: all, names: S.names, drone: (() => { const m = new Mesh(); for (const q of THINGS.drone()) plain(m, q); return { pos: m.pos, nor: m.nor, uv: m.uv, a: m.a, b: m.b, ix: m.ix }; })() })); process.exit(0);
 }
 Object.assign(men.head, {
-  bones: BONES, spine: J.Spine2, columns: COLS, rows: TALL, poses: men.put(half), clips: [...table, ...ARMS.slice(WEAPONS.length).map((q) => table[SETS.includes(q.id) ? SETS.indexOf(q.id) : SETS.indexOf(same(q.id))])], dirs: DIRS, reach: { run: strideOf(5.4), back: strideOf(5.4, true), sprint: strideOf(6.75), creep: 1.45 },
+  bones: BONES, spine: J.Spine2, left: J.LeftHand, palm: bonesOf(WARDEN)[J.LeftHand].map((q, i) => +(q + clips.grip.Left.palm[i]).toFixed(4)), wound: WOUND, away: GONE, columns: COLS, rows: TALL, poses: men.put(half), clips: [...table, ...ARMS.slice(WEAPONS.length).map((q) => table[SETS.includes(q.id) ? SETS.indexOf(q.id) : SETS.indexOf(same(q.id))])], dirs: DIRS, reach: { run: strideOf(5.4), back: strideOf(5.4, true), sprint: strideOf(6.75), creep: 1.45 },
   men: PEOPLE.map(([r, k]): [Role, number] => [r, figure(k)]).map(([r, c]) => once(`man ${r} ${c}`, () => ({ role: r, lods: [false, true].map((rough) => { const m = complete(CAST[c], r, rough, dress(c, r, rough, BULK(c)), BULK(c)); console.log('soldier', r, KINDS[c].id, rough, m.tris, m.pos.length / 3); return m.save(men); }) }))), cast: CAST,
   cars: cars(S).map(({ parts, ...q }) => ({ ...q, parts: Object.fromEntries(Object.entries(parts).map(([n, g]) => [n, g.map((s) => { const m = new Mesh(); m.add(s); console.log('car', n, m.tris); return m.save(men); })])) })),
   things: Object.fromEntries([...['nade0', 'nade1', 'nade2', 'nade3', 'supply', 'sentrylegs', 'sentryhead', 'sentryguns', 'medkit', 'sentrybox', 'tablet', 'case'].map((n) => [n, thing(n)]), ...Object.keys({ ...THINGS, ...FLYING }).map((n) => [n, built(n)])]), items: ITEMS, patterns: PATTERNS,
@@ -438,7 +440,7 @@ Object.assign(men.head, {
   ...heads(),
   arms: PEOPLE.map(([r, k]) => { const c = figure(k); return once(`arms ${r} ${c}`, () => { const m = arms(CAST[c], r, dress(c, r, false)); console.log('arms', m.tris); return m.save(men); }); }),
   suits: [RAIDER, WARDEN].map((r) => { const s = suitOf(undefined, r, ''); return [s.a, s.b, s.c, s.d]; }),
-  weapons: ARMS.map((q) => ({ ...q, aim: aimOf(q.id, same(q.id)).mark })), classes: KINDS, skills: TRICKS, nades: NADES,
+  weapons: ARMS.map((q) => ({ ...q, aim: aimOf(q.id, same(q.id)).mark })), old: PLAIN.map((q) => ({ ...q, aim: aimOf(q.id, same(q.id)).mark })), classes: KINDS, skills: TRICKS, nades: NADES,
   // What the server plays by
   server: CLASSES,
   // Houses with their tops, which the routes on the ground know nothing about. Drones do

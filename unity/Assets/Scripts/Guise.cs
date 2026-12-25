@@ -85,7 +85,7 @@ namespace Gunfire
                 case What.Hit:
                     // Every miss costs the seeker a little
                     if (by != to) return false;
-                    if (to == me) hud.Hurt(1);
+                    if (to == me) hud.Hurt(1, 0, me.Place);
                     return true;
                 case What.Ko:
                     var at = to.Place + new Vector3(0, 0.7f, 0);

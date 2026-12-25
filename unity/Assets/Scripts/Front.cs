@@ -11,7 +11,7 @@ namespace Gunfire
     public class Front : Link
     {
         /// Has to be the same as in Host.cs.
-        public const int Version = 3;
+        public const int Version = 4;
 
         int salvo, flak;
         /// Where the own vehicle was drawn last. Repeating steps moves it on its own.
@@ -268,6 +268,8 @@ namespace Gunfire
             f.chute = (bits & 1) != 0;
             f.hover = (bits & 2) != 0;
             f.burn = (bits & 4) != 0 ? 1 : 0;
+            f.arming = (bits & 64) != 0;
+            f.nade = bits >> 7 & 3;
             f.act = (bits & 8) != 0 ? 1 : 0;
             f.points = I(q[18]);
             // The way a thing is turned comes instead of where somebody looks
@@ -342,6 +344,7 @@ namespace Gunfire
             return false;
         }
 
+        protected override bool Arms => true;
         protected override bool Go(Fighter f, Wish c) => Advance(f, c);
     }
 }

@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 using static Gunfire.Flat;
 using static Gunfire.Ui;
@@ -101,9 +102,18 @@ namespace Gunfire
             Arm(app.rules.guns[c.arms[Mathf.Min(held, c.arms.Length - 1)]]);
         }
 
+        /// What a sort of weapon is good for.
+        public static readonly Dictionary<string, (string name, string text)> Families = new()
+        {
+            ["pistol"] = ("Pistol", "Light and ready at once, but weak from afar"), ["smg"] = ("Submachine gun", "Light and fast, stays accurate on the run, weak beyond 15 metres"), ["rifle"] = ("Rifle", "Good at every distance, best from behind the sights"),
+            ["marksman"] = ("Marksman rifle", "Precise through the scope, wild from the hip"), ["sniper"] = ("Sniper rifle", "One shot decides. Useless without the scope, slow to raise"), ["shotgun"] = ("Shotgun", "Final up close, harmless across the street"),
+            ["lmg"] = ("Machine gun", "Heavy and wild while you stand. Crouch and it becomes steady"), ["launcher"] = ("Launcher", "Heavy, slow to raise, and strong against vehicles and groups"), ["special"] = ("Special weapon", "Works like nothing else, but only up close"), ["melee"] = ("Melee", "You run fastest with it"),
+        };
+
         void Arm(Gun g)
         {
             Say($"{T(g.name)}: {T(g.blurb)}", Paper.With(0.8f));
+            if (!string.IsNullOrEmpty(g.family) && Families.TryGetValue(g.family, out var about)) Say($"{T(about.name)}. {T(about.text)}", Amber.With(0.9f));
             bool twelve = g.id is "salvo" or "flak";
             Bar("Damage", (g.pellets > 1 ? $"{g.pellets}×" : "") + One(g.dmg), g.dmg * g.pellets / 140);
             if (g.blast > 0) Bar("Blast", $"{One(g.blast)} {T("m")}", g.blast / 6);
@@ -111,6 +121,7 @@ namespace Gunfire
             if (g.mag > 0 && g.kind != Way.Melee) Bar(twelve ? "Rockets at once" : "Magazine", g.mag.ToString(), g.mag / 100f);
             if (g.reload > 0 && g.kind != Way.Melee) Bar("Reload", $"{One(g.reload)} {T("s")}", g.reload / (twelve ? 30 : 6), Num.Hex(0xd98a5a));
             Bar("Range", $"{One(Mathf.Min(g.reach, 300))} {T("m")}", g.reach / 130);
+            if (g.family is not (null or "" or "melee")) { Bar("Steady when crouched", $"−{g.crouch * 100:0}%", g.crouch, Green); Bar("Ready after", $"{One(g.draw)} {T("s")}", g.draw, Num.Hex(0xd98a5a)); Bar("Pace while shooting", $"{g.walk * 100:0}%", g.walk); }
             if (g.zoom > 1.05f) Bar("Zoom", $"{One(g.zoom)}×", g.zoom / 5);
         }
 

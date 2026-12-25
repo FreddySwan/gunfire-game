@@ -300,7 +300,7 @@ namespace Gunfire
         void Garages(Flat on, System.Func<float, float, Vector2> at, float s)
         {
             var m = game.fight;
-            for (int n = 0; n < m.racks.Length; n++) if (m.racks[n] <= 0) on.Sign("missile", at(game.valley.racks[n].x, game.valley.racks[n].y), 14 * s, Num.Hex(0x33402a));
+            for (int n = 0; n < m.racks.Length; n++) if (m.OnRack(n) > 0) on.Sign("missile", at(game.valley.racks[n].x, game.valley.racks[n].y), 14 * s, Num.Hex(0x33402a));
             foreach (var c in m.cars)
             {
                 if (!c.Alive || c == game.Drives) continue;

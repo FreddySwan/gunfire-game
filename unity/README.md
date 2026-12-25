@@ -16,6 +16,10 @@ through the game server, accounts, shop, inventory, cases, daily tasks, sounds a
   `tools/fields.ts` lays out the open maps and `tools/cars.ts` models the vehicles, with small parts from `tools/trim.ts`. `Cars.cs` has their rules and how bots use them, `Garage.cs` draws them, `Cabin.cs` has the view from them. `Rides.cs` has the classes that are a vehicle, `Strike.cs` the map the artillery fires from, `Above.cs` the small camera over the place that it hits, `Guide.cs` the guide in the menu.
   Matches online have it too when the server runs the arena, see below. In rooms of the browser game people play by its own classes and skills.
 - `tools/arms.ts` models the weapons that only this version has, and everything that flies out of a barrel. `tools/ninja.ts` bends the recorded movements for the Infiltrator.
+- `tools/hands.ts` says how every weapon is held, and makes the movements of throwing a grenade. `FAMILY` and `HABITS` in `tools/next.ts` say what kind of weapon each one is and how that kind behaves:
+  what crouching and sights give, how it fades with distance, how fast it is drawn, and how fast one walks with it.
+- `tools/sounds.py` cuts the sounds that only this version has, one shot for each weapon among them, from the same free libraries as `tools/audio/effects.py`. Run it after `tools/pack.py`, which writes the list of sounds anew:
+  `python3 unity/tools/sounds.py <folder with the libraries>`.
 - `Net.cs` and `Link.cs` talk to the game server of the browser game, so that people on both versions can play together. `Front.cs` plays the matches that have everything, see below. `Bag.cs` asks it for accounts and purchases.
 - `Home.cs`, `Vault.cs`, `Menu.cs`, `Deploy.cs` and `Hud.cs` draw all menus with `Ui.cs`. The texts are those of the browser game, in Ukrainian and English.
 - `Hud.cs` follows the look of the browser game. `Layout.cs` keeps the places of the buttons for thumbs, which the player can move in the settings.

@@ -5,7 +5,7 @@ using UnityEngine;
 namespace Gunfire
 {
     [Flags]
-    public enum Keys { None = 0, Fire = 1, Jump = 2, Reload = 4, Toss = 16, Zoom = 32, Slide = 64, Skill = 2048, Crouch = 4096, Use = 8192 }
+    public enum Keys { None = 0, Fire = 1, Jump = 2, Reload = 4, Hold = 8, Toss = 16, Zoom = 32, Slide = 64, Skill = 2048, Crouch = 4096, Use = 8192 }
 
     /// A weapon somebody carries.
     public class Arm
@@ -90,6 +90,11 @@ namespace Gunfire
         public int lure;
         public float veer;
         float ledge;
+        /// A grenade is in the hand and ready to be thrown, and which kind.
+        public bool arming;
+        public int nade;
+        /// Nobody shoots with a grenade in the hand, nor in the moment after a throw.
+        public bool Busy => arming || toss > 0.42f;
 
         public Vector3 Place => new Vector3(x, y, z);
         public float Low => Mathf.Max(slide > 0 ? 0.55f : 0, crouch * 0.55f);
@@ -220,7 +225,7 @@ namespace Gunfire
             }
 
             // Running straight ahead without shooting turns into a sprint
-            bool straight = m > 0.9f && iz > 0.6f && !Has(Keys.Fire | Keys.Zoom | Keys.Crouch) && !frozen && !kind.heavy;
+            bool straight = m > 0.9f && iz > 0.6f && !Has(Keys.Fire | Keys.Zoom | Keys.Crouch | Keys.Hold) && !frozen && !kind.heavy;
             run = straight ? Mathf.Min(0.85f, run + dt) : 0;
             crouch = Mathf.Clamp01(crouch + (Has(Keys.Crouch) && ground ? dt : -dt) / 0.16f);
             // The tank of a jetpack is `cool`: 0 is full. It only fills up on the ground.
@@ -230,6 +235,8 @@ namespace Gunfire
             floats = skill.hover && (up || (floats && !ground && !frozen && cool < skill.cool && !Has(Keys.Slide | Keys.Crouch)));
             hover = floats && !up;
             lift = up || hover;
+            // Heavy weapons slow down whoever shoots or takes aim
+            if (hand != null && Has(Keys.Fire | Keys.Zoom)) speed *= hand.w.walk;
             float pace = Walk * speed * (up ? JetSpeed : hover ? 1.2f : 1) * (1 + Sprint * 0.25f) * (1 - 0.52f * crouch);
             float tx = (ix * k - iz * s) * pace, tz = (-ix * s - iz * k) * pace, want = Num.Long(tx, tz);
 

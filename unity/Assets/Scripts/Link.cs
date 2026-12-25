@@ -233,7 +233,7 @@ namespace Gunfire
                 else f.packs.Add(a);
             }
             int slot = I(m["slot"]);
-            if (f.slot != slot) { f.fire = 0.25f; f.heat = 0; }
+            if (f.slot != slot) { f.fire = Mathf.Max(0.1f, f.packs[slot].w.draw - 0.1f); f.heat = 0; }
             f.slot = slot;
             f.hand = f.packs[slot];
 
@@ -421,9 +421,16 @@ namespace Gunfire
         /// One step at once. False when the hands have nothing to fire with.
         protected virtual bool Go(Fighter f, Wish c) { Repeat(f, c); return true; }
 
+        /// Whether the server knows about grenades that are held back.
+        protected virtual bool Arms => false;
+
         void Own(double seen)
         {
             var f = fighters[you];
+            f.nade = (int)f.keys >> Fighter.NadeBits & 3;
+            f.arming = f.alive && phase == Phase.Live && f.Has(Keys.Hold) && f.car == null && f.flies == null && f.vault <= 0 && !f.chute && f.nades[f.nade] > 0 && f.toss <= 0;
+            // The classic server does not know this wish
+            if (!Arms) f.keys &= ~Keys.Hold;
             var c = new Wish { seq = ++seq, mx = Cut(f.mx, 0.01f), mz = Cut(f.mz, 0.01f), yaw = Cut(f.yaw, 0.0001f), pitch = Cut(f.pitch, 0.0001f), ay = Cut(f.aimYaw, 0.0001f), ap = Cut(f.aimPitch, 0.0001f), keys = f.keys };
             net.Say("cmd", ("c", new[] { new Note { ["seq"] = c.seq, ["mx"] = c.mx, ["mz"] = c.mz, ["yaw"] = c.yaw, ["pitch"] = c.pitch, ["ay"] = c.ay, ["ap"] = c.ap, ["b"] = (int)c.keys, ["rt"] = seen } }));
             if (!f.alive) return;
@@ -441,7 +448,7 @@ namespace Gunfire
             if (phase != Phase.Live || busy || !hands || Hides(f) || Hiding) return;
             var p = f.hand;
             var g = p.w;
-            bool fire = f.Has(Keys.Fire);
+            bool fire = f.Has(Keys.Fire) && !f.Busy;
             if (fire && f.fire <= 0 && f.reload <= 0 && p.ammo > 0)
             {
                 // Own shots are seen and heard at once. The server decides what they hit
