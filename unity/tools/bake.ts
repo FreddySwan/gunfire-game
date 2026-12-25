@@ -24,7 +24,10 @@ import { DEFS, PAINT } from '../../src/client/arsenal.ts';
 import { aimOf, cleared, sightParts } from './sights.ts';
 import { model as modelPieces } from '../../src/client/guns.ts';
 import { suitOf } from '../../src/client/paint.ts';
-import { laid, THINGS, TORCH_PARTS } from './outfits.ts';
+import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { laid, THINGS } from './outfits.ts';
+import { FLYING, OWN, type Piece } from './arms.ts';
+import { ninja, STANCES } from './ninja.ts';
 import { ARMS, KINDS, TRICKS } from './next.ts';
 import { FIELDS } from './fields.ts';
 import { cars } from './cars.ts';
@@ -290,13 +293,21 @@ function arms(who: number, role: Role, extra: Mesh) {
 const CLOSE = [0, 1, 2];
 function gun(id: string, level: number) {
   const m = new Mesh();
+  if (OWN[id]) { for (const q of OWN[id]()) plain(m, lean(q, level), [0, 0, 0], -1, false); if (aimOf(id, same(id)).new) for (const s of sightParts(aimOf(id, same(id)), sightOf(id))) plain(m, s, [0, 0, 0], -1, false); m.pos = m.pos.map((v) => v * 1.06); return held(m); }
   for (const g of gunParts(id)) m.add(simple(cleared(g, aimOf(id, same(id)).clear), [0.0002, 0.0015, 0.003][level]), new THREE.Matrix4().makeScale(1.06, 1.06, 1.06));
   const aim = aimOf(id, same(id));
   if (aim.new) for (const s of sightParts(aim, sightOf(id))) plain(m, { ...s, g: s.g.clone().scale(1.06, 1.06, 1.06) }, [0, 0, 0], -1, false);
-  if (id === 'torch') for (const s of TORCH_PARTS()) plain(m, { ...s, g: s.g.clone().scale(1.06, 1.06, 1.06) }, [0, 0, 0], -1, false);
-  // Painted corners stay marked, because skins dye them
-  for (let i = 0; i < m.pos.length / 3; i++) { const o = i * 4; m.b[o + 1] = lift(m.b[o], m.b[o + 2] > 0); m.bones.push(COUNT, COUNT, 255, 0); }
-  return m;
+  // What a scan says about light is of no use here
+  for (let i = 3; i < m.b.length; i += 4) m.b[i] = 0;
+  return held(m);
+}
+/** Hangs a weapon on its joint. Painted corners stay marked, because skins dye them. */
+function held(m: Mesh) { for (let i = 0; i < m.pos.length / 3; i++) { const o = i * 4; m.b[o + 1] = lift(m.b[o], m.b[o + 2] > 0); m.bones.push(COUNT, COUNT, 255, 0); } return m; }
+/** A piece with as few triangles as one can see from where it is looked at. The smallest ones are left out far away. */
+function lean(q: Piece, level: number): Piece {
+  const g = q.g.clone(); g.deleteAttribute('uv'); const r = mergeVertices(g, 1e-5), p = r.getAttribute('position'), n = r.getAttribute('normal').array as Float32Array;
+  const ix = MeshoptSimplifier.simplifyWithAttributes(new Uint32Array(r.index!.array), new Float32Array(p.array), 3, n, 3, [0.002, 0.002, 0.002], null, 0, [0.0003, 0.0012, 0.0035][level], ['ErrorAbsolute', ...(level ? ['Permissive' as const, 'Prune' as const] : [])])[0];
+  r.setIndex(new THREE.BufferAttribute(ix, 1)); return { ...q, g: r };
 }
 /** All pieces of a weapon with its magazine in place, as fine as they were made. */
 function gunParts(id: string) {
@@ -317,42 +328,47 @@ function simple(g: THREE.BufferGeometry, off: number) {
 }
 
 /** Whose model a weapon is made from. */
-const MADE: Record<string, string> = { blade: 'machete', torch: 'hose', javelin: 'rocket', mounted: 'organ', autocannon: 'organ', cannon: 'rocket', chin: 'organ', pods: 'rocket', salvo: 'rocket', flak: 'rocket' };
+const MADE: Record<string, string> = { blade: 'machete', torch: 'hose', javelin: 'rocket', mounted: 'organ', autocannon: 'organ', cannon: 'rocket', whisper: 'corker', chin: 'organ', pods: 'rocket', salvo: 'rocket', flak: 'rocket' };
 function same(id: string) { return MADE[id] ?? id; }
-const def = (id: string) => (id === 'torch' ? { ...DEFS.hose, muzzle: -0.58 } : DEFS[same(id)]), sightOf = (id: string) => aimOf(id, same(id)).sight ?? def(id).sight, dyes = (id: string) => (id === 'torch' ? ['#3d4038', '#2a2c2e'] : id === 'javelin' ? ['#55603a', '#23261f'] : id === 'woofer' ? ['#2a2c2f', '#1b1d1f'] : PAINT[same(id)] ?? null);
+function same2(id: string) { return id === 'blade' ? id : same(id); }
+const def = (id: string) => (id === 'torch' ? { ...DEFS.hose, muzzle: -0.7, bore: 0.062 } : id === 'javelin' ? { ...DEFS.rocket, muzzle: -0.58, bore: 0.115 } : id === 'whisper' ? { ...DEFS.corker, muzzle: -0.29, bore: 0.06, sight: 0.0865, port: [0.012, 0.075, -0.03] as P3 } : DEFS[same(id)]), sightOf = (id: string) => aimOf(id, same(id)).sight ?? def(id).sight, dyes = (id: string) => (OWN[id] ? null : id === 'woofer' ? ['#2a2c2f', '#1b1d1f'] : PAINT[same(id)] ?? null);
 const DIRS = 8, inv = (role: Role) => bonesOf(role).map((p) => new THREE.Matrix4().makeTranslation(-p[0], -p[1], -p[2]));
 /** Plays one movement on a figure and writes down where all its joints are. */
-function record(weapon: number, n: number, dt: number, o: { v?: [number, number]; warm?: number; pose?: Record<string, unknown>; before?: (v: FighterView) => void; each?: (k: number) => Record<string, unknown> }) {
+function record(weapon: number, n: number, dt: number, o: { v?: [number, number]; warm?: number; pose?: Record<string, unknown>; before?: (v: FighterView) => void; each?: (k: number) => Record<string, unknown>; /** Changes the posture afterwards. `k` runs from 0 to 1. */ bend?: (v: FighterView, k: number) => void }) {
   const v = new FighterView(WARDEN, [0, 0, 0, 0], new THREE.MeshBasicMaterial(), []), I = inv(WARDEN), p = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, alive: true, ground: true, gold: false, weapon, even: true, floor: 0 }, [vx, vz] = o.v ?? [0, 0], at = rows.length, m = new THREE.Matrix4(), home = new THREE.Matrix4();
   const go = (h: number, more: Record<string, unknown>) => { p.x += vx * h; p.z += vz * h; (v as unknown as { ready: number }).ready = 1; v.update({ ...p, ...o.pose, ...more }, h); };
   const warm = o.warm ?? 2; for (let t = 0; t < warm - 1e-6; t += 1 / 60) go(1 / 60, o.each && warm < 0.1 ? o.each(0) : {}); o.before?.(v);
   for (let k = 0; k < n; k++) {
     // Small steps, because springs and turns inside depend on them
     for (let q = 0; q < 4; q++) go(dt / 4, o.each?.(k) ?? {});
-    v.group.updateMatrixWorld(true); home.copy(v.group.matrixWorld).invert(); const r = new Float32Array(BONES * 12);
+    v.group.updateMatrixWorld(true); if (o.bend) { o.bend(v, k / Math.max(1, n - 1)); v.group.updateMatrixWorld(true); } home.copy(v.group.matrixWorld).invert(); const r = new Float32Array(BONES * 12);
     for (let j = 0; j < BONES; j++) { if (j < COUNT) m.multiplyMatrices(home, v.parts.joints[j].matrixWorld).multiply(I[j]); else m.multiplyMatrices(home, v.parts.gun.matrixWorld); const e = m.elements; for (let a = 0; a < 3; a++) for (let b = 0; b < 4; b++) r[j * 12 + a * 4 + b] = e[b * 4 + a]; }
     rows.push(r);
   }
   const r = rows[at], q = bonesOf(WARDEN)[0]; return { at, n, hip: [0, 1, 2].map((a) => +(r[a * 4] * q[0] + r[a * 4 + 1] * q[1] + r[a * 4 + 2] * q[2] + r[a * 4 + 3]).toFixed(4)) };
 }
-GUNS.forEach((id) => {
-  const w = WEAPONS.findIndex((q) => q.id === id), t: Record<string, Clip> = {}, aim = clips.get('Rifle aim idle').sec, sit = clips.get('Crouch aim idle').sec;
+/** Every weapon of the browser game, then those that move like nothing else there. */
+const SETS = [...GUNS, 'whisper'];
+SETS.forEach((id) => {
+  const w = WEAPONS.findIndex((q) => q.id === same2(id)), t: Record<string, Clip> = {}, aim = clips.get('Rifle aim idle').sec, sit = clips.get('Crouch aim idle').sec;
+  const st = (what: string) => { const f = STANCES[id]?.[what]; return f ? { bend: (v: FighterView, k: number) => ninja(v, WARDEN, k, f) } : {}; };
   // Loops have one row more, the same as the first, so that a place between two rows always has both
-  t.idle = record(w, 25, aim / 24, {}); t.sit = record(w, 21, sit / 20, { pose: { crouch: true } });
+  t.idle = record(w, 25, aim / 24, { ...st('idle') }); t.sit = record(w, 21, sit / 20, { pose: { crouch: true }, ...st('sit') });
   for (let d = 0; d < DIRS; d++) {
-    const a = (d / DIRS) * Math.PI * 2, back = Math.cos(a) < -0.35, cyc = strideOf(5.4, back) / 5.4; t[`run${d}`] = record(w, 25, cyc / 24, { v: [Math.sin(a) * 5.4, -Math.cos(a) * 5.4], warm: Math.ceil(2 / cyc) * cyc });
-    const slow = 1.45 / 2.6; t[`creep${d}`] = record(w, 17, slow / 16, { v: [Math.sin(a) * 2.6, -Math.cos(a) * 2.6], pose: { crouch: true }, warm: Math.ceil(2 / slow) * slow });
+    const a = (d / DIRS) * Math.PI * 2, back = Math.cos(a) < -0.35, cyc = strideOf(5.4, back) / 5.4; t[`run${d}`] = record(w, 25, cyc / 24, { v: [Math.sin(a) * 5.4, -Math.cos(a) * 5.4], warm: Math.ceil(2 / cyc) * cyc, ...st(back ? 'back' : 'run') });
+    const slow = 1.45 / 2.6; t[`creep${d}`] = record(w, 17, slow / 16, { v: [Math.sin(a) * 2.6, -Math.cos(a) * 2.6], pose: { crouch: true }, warm: Math.ceil(2 / slow) * slow, ...st('sit') });
   }
-  const s = strideOf(6.75) / 6.75; t.sprint = record(w, 25, s / 24, { v: [0, -6.75], pose: { sprint: true }, warm: Math.ceil(2 / s) * s });
-  t.air = record(w, 2, 0.02, { v: [0, -4], pose: { ground: false }, warm: 1 }); t.slide = record(w, 2, 0.01, { v: [0, -8], pose: { slide: true }, warm: 0.45 });
+  const s = strideOf(6.75) / 6.75; t.sprint = record(w, 25, s / 24, { v: [0, -6.75], pose: { sprint: true }, warm: Math.ceil(2 / s) * s, ...st('sprint') });
+  t.air = record(w, 2, 0.02, { v: [0, -4], pose: { ground: false }, warm: 1, ...st('air') }); t.slide = record(w, 2, 0.01, { v: [0, -8], pose: { slide: true }, warm: 0.45, ...st('slide') });
   t.vault = record(w, 16, 0.6 / 15, { v: [0, -3.4], warm: 0.02, pose: {}, each: () => ({ vault: true, ground: false, rail: [0, 1.05, -1.2] }) });
-  if (WEAPONS[w].kind === 'melee') t.swing = record(w, 21, 0.5 / 20, { before: (v) => v.recoil() }); else t.load = record(w, 41, WEAPONS[w].reload / 40, { pose: { reloading: true, ammo: 0 }, warm: 0.02 });
+  if (WEAPONS[w].kind === 'melee') { t.swing = record(w, 21, 0.5 / 20, { ...(STANCES[id] ? st('swing') : { before: (v) => v.recoil() }) }); if (STANCES[id]) t.swing2 = record(w, 21, 0.5 / 20, st('swing2')); } else t.load = record(w, 41, WEAPONS[w].reload / 40, { pose: { reloading: true, ammo: 0 }, warm: 0.02 });
+  if (STANCES[id]?.own) t.own = record(w, 2, 0.02, st('own'));
   for (const [k, [head, way]] of [[false, Math.PI], [false, 0], [true, Math.PI]].entries()) t[`fall${k}`] = record(w, 31, 1.5 / 30, { before: (v) => v.flinch(head as boolean, way as number), each: () => ({ alive: false }) });
   table.push(t);
 });
 // Rows lie side by side in columns, because no picture may be higher than this. One weapon never spans two columns.
-const HOLD = 3, EACH = rows.length / GUNS.length, TALL = Math.ceil(EACH + 21) * HOLD, starts = table.map((t) => t.idle.at), COLS = Math.ceil(GUNS.length / HOLD);
-table.forEach((t, k) => { const to = Math.floor(k / HOLD) * TALL + (k % HOLD) * Math.ceil(EACH + 21); for (const c of Object.values(t)) c.at += to - starts[k]; });
+const HOLD = 3, starts = table.map((t) => t.idle.at), EACH = Math.max(...starts.map((from, k) => (starts[k + 1] ?? rows.length) - from)), TALL = EACH * HOLD, COLS = Math.ceil(SETS.length / HOLD);
+table.forEach((t, k) => { const to = Math.floor(k / HOLD) * TALL + (k % HOLD) * EACH; for (const c of Object.values(t)) c.at += to - starts[k]; });
 const LINE = BONES * 12, half = new Uint16Array(COLS * TALL * LINE);
 starts.forEach((from, k) => { for (let n = from; n < (starts[k + 1] ?? rows.length); n++) { const y = table[k].idle.at - Math.floor(k / HOLD) * TALL + n - from; if (y >= TALL) throw new Error('column'); for (let i = 0; i < LINE; i++) half[(y * COLS + Math.floor(k / HOLD)) * LINE + i] = THREE.DataUtils.toHalfFloat(rows[n][i]); } });
 console.log('rows of joints', rows.length, 'in', COLS, 'columns of', TALL);
@@ -361,11 +377,11 @@ const thing = (id: string) => { const m = new Mesh(); m.add(simple(fine(id), 0.0
 /** The picture of a surface laid on from the side that a corner faces, four times in a metre. */
 const flat = ([x, y, z]: number[], n: number[]) => { const [a, b, c] = n.map(Math.abs); return (b > a && b > c ? [x, z] : a > c ? [z, y] : [x, y]).map((v) => v * 4); };
 /** Adds a plain shape. With a joint `lift` goes where the shader looks for it, without one the colour is brighter by as much. */
-function plain(m: Mesh, { g, color, on }: { g: THREE.BufferGeometry; color: THREE.Color; on: string }, o: ArrayLike<number> = [0, 0, 0], joint = -1, bright = joint < 0) {
+function plain(m: Mesh, { g, color, on, glow = 0 }: { g: THREE.BufferGeometry; color: THREE.Color; on: string; glow?: number }, o: ArrayLike<number> = [0, 0, 0], joint = -1, bright = joint < 0) {
   const at = m.pos.length / 3, p = g.getAttribute('position'), n = g.getAttribute('normal'), c = g.getAttribute('color'), ix = g.index, layer = S.layer(on), up = lift(layer, false), k = bright ? up * 10 : 100, corner = (i: number) => at + (ix ? ix.getX(i) : i);
   for (let i = 0; i < p.count; i++) {
     m.pos.push(p.getX(i) + o[0], p.getY(i) + o[1], p.getZ(i) + o[2]); m.nor.push(n.getX(i), n.getY(i), n.getZ(i)); m.uv.push(...flat([p.getX(i), p.getY(i), p.getZ(i)], [n.getX(i), n.getY(i), n.getZ(i)]));
-    m.a.push(...[color.r * (c ? c.getX(i) : 1), color.g * (c ? c.getY(i) : 1), color.b * (c ? c.getZ(i) : 1)].map((v) => Math.min(255, Math.round(v * k))), 255); m.b.push(layer, joint < 0 ? 0 : up, 0, 0); if (joint >= 0) m.bones.push(joint, joint, 255, 0);
+    m.a.push(...[color.r * (c ? c.getX(i) : 1), color.g * (c ? c.getY(i) : 1), color.b * (c ? c.getZ(i) : 1)].map((v) => Math.min(255, Math.round(v * k))), 255); m.b.push(layer, joint < 0 ? 0 : up, 0, glow * 85); if (joint >= 0) m.bones.push(joint, joint, 255, 0);
   }
   for (let i = 0; i < (ix ?? p).count; i += 3) m.ix.push(corner(i), corner(i + 2), corner(i + 1));
 }
@@ -377,11 +393,11 @@ function dress(k: number, role: Role, rough: boolean, bulk = 0) {
   return m;
 }
 /** Something that is made of plain shapes only. */
-const built = (id: string) => { const m = new Mesh(); for (const q of THINGS[id]()) plain(m, q); console.log(id, m.tris); return m.save(men); };
-/** Who plays which class, from the list in people.mjs. */
-const CAST = [0, 1, 2, 3, 4, 8, 6, 7, 5, 9, 10, 4, 10, 2], PEOPLE = ([RAIDER, WARDEN] as Role[]).flatMap((role) => KINDS.map((_, k): [Role, number] => [role, k]));
+const built = (id: string) => { const m = new Mesh(); for (const q of FLYING[id] ? FLYING[id]().map((p) => lean(p, 1)) : THINGS[id]()) plain(m, q); console.log(id, m.tris); return m.save(men); };
+/** Who plays which class, from the list in people.mjs. The Infiltrator has taken over the figure of the Hunter. */
+const CAST = [0, 1, 2, 3, 4, 6, 6, 7, 5, 9, 10, 4, 10, 2], PEOPLE = ([RAIDER, WARDEN] as Role[]).flatMap((role) => KINDS.map((_, k): [Role, number] => [role, k]));
 /** Whoever sits in a vehicle of their own is never seen in it, so they share the figure of another class. */
-const LIKE: Record<string, number> = { tanker: 4, flyer: 10, battery: 2 }, kept = new Map<string, unknown>(), once = <T>(key: string, make: () => T): T => { if (!kept.has(key)) kept.set(key, make()); return kept.get(key) as T; }, figure = (c: number) => LIKE[KINDS[c].id] ?? c;
+const LIKE: Record<string, number> = { tanker: 4, flyer: 10, battery: 2, commando: 6 }, kept = new Map<string, unknown>(), once = <T>(key: string, make: () => T): T => { if (!kept.has(key)) kept.set(key, make()); return kept.get(key) as T; }, figure = (c: number) => LIKE[KINDS[c].id] ?? c;
 const LOOKS: [Role, [number, number, number, number]][] = [[RAIDER, [1, 0, 0, 0]], [WARDEN, [0, 0, 0, 0]]];
 /** Heads with every face that can be won, and all hats, for whoever wears something of that. The figures below have it all in one piece. */
 function heads() {
@@ -395,16 +411,21 @@ function heads() {
   }
   return { faces, hats };
 }
+if (process.env.POSES) {
+  // The Infiltrator in every posture of theirs, for a quick look without the engine
+  const c = KINDS.findIndex((q) => q.id === 'commando'), flat = (m: Mesh) => ({ pos: m.pos, a: m.a, b: m.b, bones: m.bones, ix: m.ix, uv: m.uv }), sets = Object.fromEntries(['blade', 'whisper'].map((id) => { const k = SETS.indexOf(id); return [id, { gun: flat(gun(id, 0)), clips: Object.fromEntries(Object.entries(table[k]).map(([n, t]) => [n, { ...t, at: t.at - table[k].idle.at + starts[k] }])) }]; }));
+  writeFileSync(process.env.POSES, JSON.stringify({ man: flat(complete(CAST[c], WARDEN, false, dress(figure(c), WARDEN, false))), sets, rows: rows.slice(starts[SETS.indexOf('blade')], starts[SETS.indexOf('blade')] + EACH).map((r) => [...r]), first: starts[SETS.indexOf('blade')], late: rows.slice(starts[SETS.length - 1]).map((r) => [...r]), lateAt: starts[SETS.length - 1] })); process.exit(0);
+}
 if (process.env.LOOK) {
   // Everybody at rest, for a quick look without the engine, in rest
   const all = PEOPLE.map(([r, c]) => { const m = complete(CAST[c], r, false, dress(c, r, false, BULK(c)), BULK(c)); console.log(r, KINDS[c].id, m.tris); return { id: KINDS[c].id, who: CAST[c], pos: m.pos.map((v) => +v.toFixed(4)), nor: m.nor.map((v) => +v.toFixed(2)), uv: m.uv.map((v) => +v.toFixed(4)), a: m.a, b: m.b, ix: m.ix }; });
   writeFileSync(process.env.LOOK, JSON.stringify({ people: all, names: S.names, drone: (() => { const m = new Mesh(); for (const q of THINGS.drone()) plain(m, q); return { pos: m.pos, nor: m.nor, uv: m.uv, a: m.a, b: m.b, ix: m.ix }; })() })); process.exit(0);
 }
 Object.assign(men.head, {
-  bones: BONES, spine: J.Spine2, columns: COLS, rows: TALL, poses: men.put(half), clips: [...table, ...ARMS.slice(WEAPONS.length).map((q) => table[GUNS.indexOf(same(q.id))])], dirs: DIRS, reach: { run: strideOf(5.4), back: strideOf(5.4, true), sprint: strideOf(6.75), creep: 1.45 },
+  bones: BONES, spine: J.Spine2, columns: COLS, rows: TALL, poses: men.put(half), clips: [...table, ...ARMS.slice(WEAPONS.length).map((q) => table[SETS.includes(q.id) ? SETS.indexOf(q.id) : SETS.indexOf(same(q.id))])], dirs: DIRS, reach: { run: strideOf(5.4), back: strideOf(5.4, true), sprint: strideOf(6.75), creep: 1.45 },
   men: PEOPLE.map(([r, k]): [Role, number] => [r, figure(k)]).map(([r, c]) => once(`man ${r} ${c}`, () => ({ role: r, lods: [false, true].map((rough) => { const m = complete(CAST[c], r, rough, dress(c, r, rough, BULK(c)), BULK(c)); console.log('soldier', r, KINDS[c].id, rough, m.tris, m.pos.length / 3); return m.save(men); }) }))), cast: CAST,
   cars: cars(S).map(({ parts, ...q }) => ({ ...q, parts: Object.fromEntries(Object.entries(parts).map(([n, g]) => [n, g.map((s) => { const m = new Mesh(); m.add(s); console.log('car', n, m.tris); return m.save(men); })])) })),
-  things: Object.fromEntries([...['nade0', 'nade1', 'nade2', 'nade3', 'supply', 'sentrylegs', 'sentryhead', 'sentryguns', 'medkit', 'sentrybox', 'tablet', 'case'].map((n) => [n, thing(n)]), ...Object.keys(THINGS).map((n) => [n, built(n)])]), items: ITEMS, patterns: PATTERNS,
+  things: Object.fromEntries([...['nade0', 'nade1', 'nade2', 'nade3', 'supply', 'sentrylegs', 'sentryhead', 'sentryguns', 'medkit', 'sentrybox', 'tablet', 'case'].map((n) => [n, thing(n)]), ...Object.keys({ ...THINGS, ...FLYING }).map((n) => [n, built(n)])]), items: ITEMS, patterns: PATTERNS,
   guns: [...ARMS.map((q) => q.id), ...SHAPES].map((id) => ({ id, dye: dyes(id), melee: !!def(id).melee, muzzle: def(id).muzzle, bore: def(id).bore, sight: sightOf(id), aim: aimOf(id, same(id)), shell: def(id).shell, port: def(id).port, lods: CLOSE.map((k) => once(`gun ${['mounted', 'autocannon', 'chin', 'pods', 'salvo', 'flak', 'cannon'].includes(id) ? same(id) : id} ${k}`, () => { const m = gun(id, k); console.log(id, k, m.tris); return m.save(men); })) })),
   ...heads(),
   arms: PEOPLE.map(([r, k]) => { const c = figure(k); return once(`arms ${r} ${c}`, () => { const m = arms(CAST[c], r, dress(c, r, false)); console.log('arms', m.tris); return m.save(men); }); }),

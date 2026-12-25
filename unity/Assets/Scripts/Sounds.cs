@@ -22,8 +22,8 @@ namespace Gunfire
         readonly Dictionary<string, AudioClip[]> clips = new();
         readonly AudioSource[] voices = new AudioSource[Voices], flat = new AudioSource[Mine];
         /// Goes on for as long as somebody asks for it: the hum of the closest drone, and the roar of fire.
-        readonly AudioSource[] loops = new AudioSource[4];
-        readonly float[] loopTo = new float[4], loopPitch = { 1, 1, 1, 1 };
+        readonly AudioSource[] loops = new AudioSource[5];
+        readonly float[] loopTo = new float[5], loopPitch = { 1, 1, 1, 1, 1 };
         readonly AudioClip[] engines = new AudioClip[2];
         readonly List<(float loud, AudioClip clip, Vector3 at)> wish = new();
         int next, flatNext;
@@ -49,11 +49,11 @@ namespace Gunfire
             for (int k = 0; k < Voices; k++) voices[k] = New();
             for (int k = 0; k < Mine; k++) flat[k] = New();
             for (int k = 0; k < 2; k++) engines[k] = Motor(k == 1);
-            for (int k = 0; k < 4; k++)
+            for (int k = 0; k < loops.Length; k++)
             {
                 (loops[k] = New()).loop = true;
                 loops[k].volume = 0;
-                loops[k].clip = k == 0 ? Hum() : k == 1 ? Roar() : engines[0];
+                loops[k].clip = k == 0 ? Hum() : k == 1 ? Roar() : k == 4 ? Static() : engines[0];
             }
         }
 
@@ -133,6 +133,29 @@ namespace Gunfire
             if (v > loopTo[k]) (loopTo[k], loopPitch[k]) = (v, pitch);
         }
 
+        /// A radio that loses its signal. `weak` is 0 when it is just fine and 1 when nothing is left.
+        public void Crackle(float weak)
+        {
+            loopTo[4] = 0.55f * weak * (0.55f + 0.45f * Mathf.PerlinNoise(Time.time * 7, 0)) * (Random.value < 0.12f ? 0.2f : 1);
+            loopPitch[4] = 0.8f + 0.5f * Mathf.PerlinNoise(0, Time.time * 3);
+        }
+
+        /// Hiss with clicks in it.
+        static AudioClip Static()
+        {
+            var v = new float[Rate];
+            float low = 0, click = 0;
+            for (int k = 0; k < Rate; k++)
+            {
+                float x = Random.Range(-1f, 1f);
+                low += (x - low) * 0.5f;
+                if (Random.value < 0.0025f) click = Random.Range(0.4f, 1);
+                click *= 0.985f;
+                v[k] = Mathf.Clamp(low * 0.32f + x * click * 0.8f, -1, 1);
+            }
+            return Clip("static", v);
+        }
+
         public void Hush() { foreach (var s in loops) { s.Stop(); s.volume = 0; } }
 
         public void Watch(Vector3 at, Vector3 r) { ear = at; right = r; }
@@ -200,7 +223,7 @@ namespace Gunfire
         }
 
         /// Weapons that only this game has borrow the sound of another one.
-        static int Like(Gun w) => w.id switch { "javelin" or "cannon" or "pods" or "salvo" or "flak" => 13, "mounted" => 12, "autocannon" or "chin" => 8, _ => w.num };
+        static int Like(Gun w) => w.id switch { "javelin" or "cannon" or "pods" or "salvo" or "flak" => 13, "mounted" => 12, "autocannon" or "chin" => 8, "whisper" => 21, _ => w.num };
         static string Name(Gun w) => "s" + (w.kind == Way.Melee ? Blade : Like(w));
 
         /// A shot sounds sharp close by and dull from afar.

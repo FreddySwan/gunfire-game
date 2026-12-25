@@ -230,12 +230,15 @@ namespace Gunfire
             Head("Weapons and grenades");
             Line("fire", "Change weapon", app.controls.touch ? "tap the weapon button for the next one, or hold it and slide to the one you want" : "1 to 3, X or the wheel");
             Line("nade0", "Change grenade", app.controls.touch ? "hold the grenade button and slide to the one you want. A tap throws, holding and moving at once aims" : "4 to 7, then G throws");
-            Line("zoom", "Aim", "you look through the sight of every weapon. The scopes of Ghost, Longbow and Lance bring things 3, 4 and 5 times closer");
+            Line("zoom", "Aim", "you look through the sight of every weapon. The scopes of Ghost and Longbow bring things 3 and 4 times closer");
+            var ninja = app.rules.classes.Find(c => c.ninja && !c.gone);
+            if (ninja != null) Line("class" + ninja.num, ninja.name, "jump again beside a wall to kick yourself off it, up to three times. Your steps make no noise, and only you see through smoke");
             Head("Vehicles on open maps");
             Line("enter", "Get in", app.controls.touch ? "the button with a door appears beside a vehicle, and the one with a seat changes places" : "E beside a vehicle, X changes places, Space brakes");
             foreach (var c in Make.All) Line(c.id, c.name, c.about);
             Line("flares", "Helicopter", app.controls.touch ? "the stick flies, the buttons with arrows go up and down, and the one with a weapon changes between the gun and rockets" : "W A S D fly, Space goes up, C down, X changes between the gun and rockets");
             Line("strike", "Artillery", "stop, open the strike map with the fire button and tap an enemy that your team has found. Helicopters can be hit too, but flares lead the missiles away");
+            Line("drone", "Drone", "the picture fades towards the edge of the signal. Beyond it you have 6 seconds to turn back, or the drone is lost");
             Line("missile", "Harpoon", "take it from a rack on the map, keep a vehicle in the sight until it locks on, then fire");
             return y;
         });

@@ -8,7 +8,7 @@ namespace Gunfire
     public class Gadgets
     {
         static readonly Color Own = Num.Hex(0x6fe08a), Foe = Num.Hex(0xff4a2e), Blue = Num.Hex(0x7fd0ff);
-        static readonly int ColorId = Shader.PropertyToID("_Color"), StrongId = Shader.PropertyToID("_Strong");
+        static readonly int ColorId = Shader.PropertyToID("_Color"), StrongId = Shader.PropertyToID("_Strong"), ShadeId = Shader.PropertyToID("_Shade");
 
         /// Something in the world with its parts. `age` counts seconds since it came.
         class Thing
@@ -31,7 +31,7 @@ namespace Gunfire
         readonly Material[] glow = new Material[Match.Squad * 2];
         readonly float[] strong = new float[Match.Squad * 2];
         readonly MeshRenderer pulse;
-        readonly Material pulsePaint, cloud, cloth;
+        readonly Material pulsePaint, cloud, black, cloth;
         readonly Mesh ball, chute, tube, disc, rim;
         Color pulseColor;
         float pulseT = 9, t, puff;
@@ -43,6 +43,8 @@ namespace Gunfire
             effects = e;
             kit = k;
             cloud = Town.Make("Cloud");
+            black = Town.Make("Cloud");
+            black.SetFloat(ShadeId, 0.2f);
             cloth = Town.Make("Flag");
             cloth.SetColor(ColorId, Num.Hex(0x5d6246));
             ball = Town.Ball(14, 8, 1);
@@ -95,7 +97,7 @@ namespace Gunfire
         {
             Clean();
             foreach (var m in glow) Object.Destroy(m);
-            foreach (var o in new Object[] { pulsePaint, cloud, cloth, ball, chute, tube, disc, rim }) Object.Destroy(o);
+            foreach (var o in new Object[] { pulsePaint, cloud, black, cloth, ball, chute, tube, disc, rim }) Object.Destroy(o);
         }
 
         public void Pulse(Vector3 at, bool own)
@@ -159,8 +161,8 @@ namespace Gunfire
             foreach (int id in gone) have.Remove(id);
         }
 
-        /// `k` is how far the picture is between two steps of the match, `hidden` whoever's eyes the player looks through, `inside` the drone whose camera it is.
-        public void Update(Match m, float k, float dt, int squad, int hidden, Drone inside)
+        /// `k` is how far the picture is between two steps of the match, `hidden` whoever's eyes the player looks through, `inside` the drone whose camera it is. Whoever sees through smoke has `clear` eyes.
+        public void Update(Match m, float k, float dt, int squad, int hidden, Drone inside, bool clear)
         {
             t += dt;
             puff -= dt;
@@ -179,23 +181,35 @@ namespace Gunfire
             }
             foreach (var s in m.shells)
             {
-                if (!Known(shells, s.id, s.at, out var q)) Part(q, kit.things[s.drops ? "bomb" : "nade" + s.kind], town.surface);
+                if (!Known(shells, s.id, s.at, out var q)) Part(q, kit.things[Look(m, s)], town.surface);
                 var at = Vector3.Lerp(s.was, s.at, k);
                 q.root.transform.position = at;
                 if (s.contact && s.v.sqrMagnitude > 625)
                 {
                     // Shells are drawn along the third axis, with the tip towards its negative end
                     q.root.transform.rotation = Quaternion.LookRotation(-s.v);
-                    // Rockets of the artillery and missiles are larger and leave a trail that stays
-                    bool big = s.takes > 0 || s.seek > 0;
-                    q.root.transform.localScale = Vector3.one * (big ? 2.6f : 1);
-                    if (puff <= 0) effects.Puff(at, Vector3.zero, big ? 0.3f : 0.16f, big ? 1.5f : 0.5f, new Color(0.55f, 0.53f, 0.5f, 0.5f), 0.9f);
-                    effects.Flash(at, big ? 0.8f : 0.3f);
+                    var gun = s.w >= 0 && s.w < m.rules.guns.Count ? m.rules.guns[s.w].id : "";
+                    // Rockets of the artillery and missiles are larger and leave a trail that stays. A motor burns at the end of all but the shells of cannons
+                    bool big = s.takes > 0 || s.seek > 0 || gun is "javelin" or "flak", motor = gun != "cannon";
+                    q.root.transform.localScale = Vector3.one * (gun == "javelin" ? 1.35f : big ? 1.2f : 1.1f);
+                    var way = s.v.normalized;
+                    var tail = at - way * (s.takes > 0 ? 1.2f : 0.55f);
+                    if (puff <= 0)
+                        for (int n = 0; n < (big && s.takes <= 0 ? 3 : 1); n++)
+                            effects.Puff(tail - s.v * (n * 0.017f), way * -1.5f + new Vector3(0, 0.25f, 0), big ? 0.2f : motor ? 0.13f : 0.07f, big ? 1.4f : motor ? 0.6f : 0.25f, new Color(0.8f, 0.79f, 0.77f, 0.42f), 1);
+                    if (motor)
+                    {
+                        for (int n = 1; n < 5; n++) effects.Dot(tail - way * (n * (big ? 0.17f : 0.11f)), (big ? 0.24f : 0.15f) * (1 - n * 0.17f), new Color(1, 0.5f - n * 0.05f, 0.14f, 0.75f - n * 0.13f));
+                        effects.Dot(tail, big ? 0.3f : 0.2f, new Color(1, 0.66f, 0.25f, 1));
+                        effects.Dot(tail, big ? 0.17f : 0.11f, new Color(1, 0.96f, 0.8f, 1));
+                    }
+                    else effects.Dot(tail, 0.2f, new Color(1, 0.5f, 0.2f, 0.7f));
                 }
+                else if (s.contact && !s.drops && s.v.sqrMagnitude > 1) q.root.transform.rotation = Quaternion.LookRotation(-s.v);
                 else if (!s.drops) q.root.transform.Rotate(new Vector3(9, 0, 5) * (dt * Mathf.Rad2Deg));
             }
             foreach (var z in m.zones)
-                if (z.kind == Match.Stuff.Flour) Smoke(z);
+                if (z.kind == Match.Stuff.Flour) Smoke(z, clear, dt);
                 else if (z.kind == Match.Stuff.Sauce) Fire(z);
                 else if (z.kind == Match.Stuff.Ammo) Pack(z, "ammobox", Num.Hex(0xffc24a), 12);
                 else if (z.kind == Match.Stuff.Plates) Pack(z, "platebox", Blue, 10);
@@ -284,23 +298,36 @@ namespace Gunfire
             effects.Puff(s.at + new Vector3(0, 0.95f, 0), new Vector3(0.1f, 0.9f, 0.1f), 0.12f, 0.8f, new Color(0.25f, 0.23f, 0.21f, 0.6f));
         }
 
-        /// A few solid balls that grow and shrink, with soft edges around them.
-        void Smoke(Match.Zone z)
+        /// What a shell looks like, by the weapon that fired it.
+        static string Look(Match m, Match.Shell s)
         {
+            if (s.drops) return "bomb";
+            if (!s.contact) return "nade" + s.kind;
+            // The classic server does not say which weapon it was
+            var g = s.w >= 0 && s.w < m.rules.guns.Count ? m.rules.guns[s.w] : s.by < m.fighters.Count && m.fighters[s.by].hand?.w.kind == Way.Lob ? m.fighters[s.by].hand.w : null;
+            return g?.id switch { "javelin" => "missile", "salvo" => "heavyrocket", "flak" => "interceptor", "cannon" => "slug", "rocket" or "pods" => "rocket", "flare" => "ember", null => "nade" + s.kind, _ => "pellet" };
+        }
+
+        /// A few solid balls that grow and shrink, with soft edges around them. Clear eyes only see a thin haze and its edge.
+        void Smoke(Match.Zone z, bool clear, float dt)
+        {
+            bool dark = z.r > 4.3f;
             var at = new Vector3(z.at.x, valley.FloorAt(z.at.x, z.at.z), z.at.z);
             if (!Known(zones, z.id, at, out var g))
                 for (int n = 0; n < 11; n++)
                 {
                     float a = n * 2.4f, far = Mathf.Sqrt(n / 11f) * z.r * 0.66f;
-                    Part(g, ball, cloud).localPosition = new Vector3(Mathf.Cos(a) * far, 0.6f + n % 3 * 0.8f, Mathf.Sin(a) * far);
+                    Part(g, ball, dark ? black : cloud).localPosition = new Vector3(Mathf.Cos(a) * far, 0.6f + n % 3 * 0.8f, Mathf.Sin(a) * far);
                 }
-            float open = Mathf.Min(1, (10 - z.t) / 0.7f) * Mathf.Min(1, z.t / 0.8f);
+            g.age += dt;
+            if (g.root.activeSelf == clear) g.root.SetActive(!clear);
+            float open = Mathf.Min(1, g.age / 0.5f + 0.1f) * Mathf.Min(1, z.t / 0.8f);
             open *= 2 - open;
             for (int n = 0; n < g.parts.Count; n++) g.parts[n].localScale = Vector3.one * Mathf.Max(0.01f, z.r * (0.44f + n % 4 * 0.045f) * open * (1 + Mathf.Sin(t * 1.1f + n * 1.7f) * 0.05f));
             for (int n = 0; n < 9; n++)
             {
                 float a = n * 0.698f + t * 0.12f;
-                effects.Dot(at + new Vector3(Mathf.Cos(a) * z.r * open, 0.7f + n % 3 * 0.9f, Mathf.Sin(a) * z.r * open), z.r * 0.42f * open, new Color(0.72f, 0.73f, 0.72f, 0.5f * open));
+                effects.Dot(at + new Vector3(Mathf.Cos(a) * z.r * open, 0.7f + n % 3 * 0.9f, Mathf.Sin(a) * z.r * open), z.r * 0.42f * open, (dark ? new Color(0.13f, 0.13f, 0.15f, 1) : new Color(0.72f, 0.73f, 0.72f, 1)).With((clear ? 0.2f : 0.5f) * open));
             }
         }
 

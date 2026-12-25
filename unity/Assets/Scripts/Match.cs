@@ -47,6 +47,8 @@ namespace Gunfire
             /// Damage on top for a vehicle that it hits, the vehicle it follows, and how much it falls.
             public float hard, fall = 1;
             public int seek;
+            /// Looks for a vehicle by itself while it follows none.
+            public bool looks;
             /// A rocket of the artillery only flies along its arc: from where, how long, and how far it is already. `heavy` is what it does to vehicles close to where it lands.
             public Vector3 from, to;
             public float takes, k, heavy;
@@ -173,7 +175,7 @@ namespace Gunfire
             f.arm = f.nextArm;
             f.armor = c.armor;
             f.hp = c.hp;
-            for (int k = 0; k < 4; k++) f.nades[k] = c.price > 0 ? 0 : 1;
+            for (int k = 0; k < 4; k++) f.nades[k] = c.nades[k];
             f.cool = f.act = 0;
             ArmWith(f, c.arms[f.arm], false);
             // The next life is free again unless they ask for more
@@ -587,7 +589,7 @@ namespace Gunfire
         {
             float speed = g.shell > 0 ? g.shell : 21;
             bool fast = speed > 30;
-            var q = new Shell { id = ++next, by = f.id, fuse = 2.2f, dmg = g.dmg * Force(f), contact = true, blast = g.blast > 0 ? g.blast : 4.2f, burn = g.burn, w = g.num, hard = g.id == "cannon" ? 160 : g.hunts ? 300 : g.shell > 38 ? 90 : 40, fall = g.id == "cannon" ? 0.25f : 1 };
+            var q = new Shell { id = ++next, by = f.id, fuse = 2.2f, dmg = g.dmg * Force(f), contact = true, blast = g.blast > 0 ? g.blast : 4.2f, burn = g.burn, w = g.num, hard = g.id == "cannon" ? 160 : g.hunts ? 300 : g.shell > 38 ? 90 : 40, fall = !fast ? 1 : f.car != null ? 0.25f : 0.1f };
             float y = f.aimYaw, p = f.aimPitch;
             f.aimYaw = yaw;
             f.aimPitch = pitch;
@@ -604,7 +606,7 @@ namespace Gunfire
                 if (CarHit(f, from, q.v / speed, far) != null) far = hitT;
                 q.at = q.was = from + q.v / speed * Mathf.Max(0, far - 0.1f);
             }
-            if (g.hunts) { q.fuse = 6; q.fall = 0; if (f.lockT >= 1) q.seek = f.locks; }
+            if (g.hunts) { q.fuse = 6; q.fall = 0; q.looks = true; if (f.lockT > 0.35f) q.seek = f.locks; }
             shells.Add(q);
         }
 
@@ -616,7 +618,7 @@ namespace Gunfire
                 q.was = q.at;
                 if (q.takes > 0) { if (Arc(q)) { shells.RemoveAt(k); Land(q); } continue; }
                 q.fuse -= Tick;
-                if (q.seek > 0) Steer(q);
+                if (q.seek > 0 || q.looks) Steer(q);
                 bool hit = Drift(q, Tick), pop = (q.drops && valley.TopAt(q.at.x, q.at.z) > q.at.y) || q.fuse <= 0 || (hit && q.contact) || (hit && valley.hitN.y != 0 && rules.nades[q.kind].splat);
                 var by = fighters[q.by];
                 if (cars.Count > 0 && q.contact && Rams(q, by)) pop = true;
@@ -665,7 +667,7 @@ namespace Gunfire
                 var eye = f.EyeAt;
                 var to = q.at - eye;
                 float d = Mathf.Max(0.1f, to.magnitude);
-                if (d > 24 || !valley.CanSee(eye, q.at + new Vector3(0, 0.1f, 0)) || Veiled(eye, q.at)) continue;
+                if (d > 24 || !valley.CanSee(eye, q.at + new Vector3(0, 0.1f, 0)) || Veiled(f, eye, q.at)) continue;
                 float facing = Vector3.Dot(Dir(f.yaw, f.pitch), to) / d, t = 2.4f * (facing > 0.45f ? 1 : facing > -0.1f ? 0.5f : 0.15f) * (1 - d / 24 * 0.5f);
                 f.blind = Mathf.Max(f.blind, t);
                 if (f == by || t <= 0.8f) continue;
@@ -686,6 +688,15 @@ namespace Gunfire
             }
             return false;
         }
+
+        /// Whether somebody stands in smoke.
+        public bool Smoked(Fighter f) => clouds.Exists(c => (f.EyeAt - new Vector3(c.x, c.y, c.z)).magnitude < c.w);
+
+        /// The same for somebody's own eyes. Infiltrators see through it.
+        public bool Veiled(Fighter f, Vector3 a, Vector3 b) => !f.kind.ninja && Veiled(a, b);
+
+        /// The black smoke of an Infiltrator.
+        public const float Shroud = 4.6f;
 
         void Burn()
         {
@@ -1015,6 +1026,11 @@ namespace Gunfire
             else if (s.id == "ammo") AddZone(Stuff.Ammo, f.id, new Vector3(f.x, valley.FloorAt(f.x, f.z), f.z), 4, s.time);
             else if (s.id == "plates") AddZone(Stuff.Plates, f.id, new Vector3(f.x, valley.FloorAt(f.x, f.z), f.z), 4, s.time);
             else if (s.id == "wall") FireWall(f, s.time);
+            else if (s.id == "shroud")
+            {
+                zones.RemoveAll(z => z.kind == Stuff.Sauce && Num.Long(z.at.x - f.x, z.at.z - f.z) <= Shroud + z.r * 0.6f);
+                AddZone(Stuff.Flour, f.id, new Vector3(f.x, valley.FloorAt(f.x, f.z) + 1.3f, f.z), Shroud, 9);
+            }
             else if (s.id == "drone") Launch(f, s);
             else if (s.id == "sentry")
             {
@@ -1157,7 +1173,7 @@ namespace Gunfire
                 case Loot.Armor: f.armor = Mathf.Min(Mathf.Max(100, f.kind.armor), f.armor + 50); break;
                 case Loot.Reveal: reveal[f.squad] = 7; break;
                 case Loot.Rush: f.rush = 9; break;
-                case Loot.Jars: if (f.kind.price == 0) for (int n = 0; n < 4; n++) f.nades[n]++; break;
+                case Loot.Jars: if (f.kind.Throws) for (int n = 0; n < 4; n++) if (f.kind.nades[n] > 0) f.nades[n]++; break;
                 case Loot.Spring: f.vy = 13; f.ground = false; f.jumps = 9; break;
             }
             events.Add(new Happening { what = What.Crate, by = f.id, n = (int)loot, a = new Vector3(c.x, valley.FloorAt(c.x, c.z), c.z) });

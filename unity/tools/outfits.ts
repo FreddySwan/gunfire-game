@@ -194,8 +194,8 @@ const WORN: Record<string, (f: Fit, paint: (c: string) => THREE.Color) => void> 
     });
     for (let k = 0; k < 6; k++) f.plate(t, { v: [Y(1.06 + k * 0.06), Y(1.114 + k * 0.06)], arc: [170 - k, 190 + k], color: k % 2 ? '#4d545b' : HIDE, on: 'polymer', gap: 0.012, thick: 0.014, keel: 0.008, nu: 4, nv: 3 });
     belt(f, BLACK);
-    // Heavy rounds in loops across the chest
-    for (let k = 0; k < 7; k++) f.stick(t, Y(1.19 + k * 0.029), 30 - k * 9, [cy(0.0085, 0.0085, 0.066, 0, 0, -0.012, AMBER, 'steel', 0, 0.5, 8), cy(0.0015, 0.0075, 0.026, -0.022, 0.04, -0.012, '#8a4b25', 'steel', 0, 0.5, 8), rb(0.022, 0.028, 0.026, 0, 0, -0.009, BLACK, 'cloth', 0.2, 0, 0.5)], 0.022);
+    // Small bombs in loops across the chest
+    for (let k = 0; k < 4; k++) f.stick(t, Y(1.2 + k * 0.05), 30 - k * 15, [ball(0.021, 0, 0, -0.018, '#15171a', 'steel'), cy(0.0215, 0.0215, 0.008, 0, 0, -0.018, '@mark', 'plain', 0, 0, 14), cy(0.007, 0.007, 0.012, 0, 0.023, -0.018, STEEL, 'steel', 0, 0, 8), rb(0.034, 0.016, 0.03, 0, -0.012, -0.009, BLACK, 'cloth', 0.2)], 0.022);
   },
   // Tanks in a steel frame with a turbine on each side, a harness, a panel on the arm, goggles, and guards for the legs
   rocketeer: (f) => {
@@ -255,9 +255,4 @@ export const THINGS: Record<string, () => Shape[]> = {
   // One propeller with three blades, drawn four times
   rotor: () => [...[0, 1, 2].map((k) => of(new THREE.BoxGeometry(0.125, 0.004, 0.022).rotateX(0.28).translate(0.066, 0, 0).rotateY(k * 2.094), '#1d1f23', 'plain')), tube(0.011, 0.011, 0.014, 0, 0, 0, STEEL)],
   bomb: () => [tube(0.05, 0.05, 0.14, 0, 0, 0, OLIVE), of(new THREE.SphereGeometry(0.05, 12, 6).translate(0, -0.07, 0), AMBER, 'steel'), box(0.13, 0.05, 0.008, 0, 0.1, 0, DARK, 'plain'), box(0.008, 0.05, 0.13, 0, 0.1, 0, DARK, 'plain')],
-};
-/** What turns the cold jet into a flamethrower: a shroud with holes, a pilot light, and a bottle below. In the axes of the weapon. */
-export const TORCH_PARTS: () => Shape[] = () => {
-  const along = (r0: number, r1: number, long: number, x: number, y: number, z: number, c: string, on: Shape['on'] = 'steel') => of(new THREE.CylinderGeometry(r0, r1, long, 14).rotateX(Math.PI / 2).translate(x, y, z), c, on);
-  return [along(0.034, 0.034, 0.2, 0, 0.058, -0.44, DARK), along(0.036, 0.036, 0.018, 0, 0.058, -0.38, RED, 'plain'), along(0.036, 0.036, 0.018, 0, 0.058, -0.48, RED, 'plain'), along(0.034, 0.046, 0.05, 0, 0.058, -0.555, STEEL), along(0.009, 0.009, 0.22, 0, 0.012, -0.45, AMBER), along(0.014, 0.01, 0.03, 0, 0.02, -0.565, '#ffb14a', 'plain'), along(0.04, 0.04, 0.2, 0, -0.02, -0.22, RED), along(0.041, 0.041, 0.02, 0, -0.02, -0.17, DARK)];
 };

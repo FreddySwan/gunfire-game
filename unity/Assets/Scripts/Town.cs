@@ -329,6 +329,17 @@ namespace Gunfire
 
         public bool InSight(float x, float z) => on[Square(x, z) * 2] || on[Square(x, z) * 2 + 1];
 
+        Vector3 also;
+        float alsoR;
+
+        /// Another place that somebody looks at as well, with everything around it. None with a room of 0.
+        public void Also(Vector3 at, float room)
+        {
+            if (room == alsoR && (room == 0 || (at - also).sqrMagnitude < 4)) return;
+            (also, alsoR) = (at, room);
+            cell = -2;
+        }
+
         /// Works out what can be seen from here. Only does something when the camera has moved a little.
         public void Look(Vector3 eye)
         {
@@ -344,13 +355,13 @@ namespace Gunfire
             shown = 0;
             for (int k = 0; k < count; k++)
             {
-                bool see = !known || (seen[at + (k >> 3)] >> (k & 7) & 1) == 1, close = see && box[k].SqrDistance(eye) < Near * Near;
+                bool see = !known || (alsoR > 0 && box[k].SqrDistance(also) < alsoR * alsoR) || (seen[at + (k >> 3)] >> (k & 7) & 1) == 1, close = see && box[k].SqrDistance(eye) < Near * Near;
                 Show(k * 2, close);
                 Show(k * 2 + 1, see && !close);
             }
-            foreach (var q in small) q.what.enabled = (q.at - eye).sqrMagnitude < q.far * q.far;
+            foreach (var q in small) q.what.enabled = (q.at - eye).sqrMagnitude < q.far * q.far || (alsoR > 0 && (q.at - also).sqrMagnitude < alsoR * alsoR);
             for (int k = 0; k < boxes.Count; k++) Box(k);
-            foreach (var q in heaps.Values) q.enabled = (q.transform.position - eye).sqrMagnitude < 2025;
+            foreach (var q in heaps.Values) q.enabled = (q.transform.position - eye).sqrMagnitude < 2025 || (alsoR > 0 && (q.transform.position - also).sqrMagnitude < alsoR * alsoR);
         }
 
         void Show(int n, bool yes)

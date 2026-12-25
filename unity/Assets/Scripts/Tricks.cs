@@ -8,6 +8,8 @@ namespace Gunfire
     {
         /// How far it gets from its pilot, how far it sees enemies, and what it withstands.
         public const float Reach = 60, Sight = 28, Full = 40, Size = 0.42f, Reload = 6;
+        /// The picture gets worse from this part of the way on. Beyond the end the connection holds on for a few seconds.
+        public const float Fades = 0.68f, Grace = 6;
         public const int Bombs = 3;
         const float Fast = 11, Climb = 5.5f, High = 15;
 
@@ -15,20 +17,28 @@ namespace Gunfire
         public Vector3 at, was, v;
         /// `t` is what is left of the battery, `next` the seconds until the next bomb can fall, `load` until another one is on board.
         public float yaw, pitch, wasYaw, hp = Full, t, next = 0.5f, load = Reload;
+        /// Seconds until the connection is lost. Runs only outside of the reach.
+        public float away = Grace;
         public int bombs = Bombs;
 
+        public float Far(Vector3 home) => Num.Long(at.x - home.x, at.z - home.z);
+
+        /// From 0 to 1, how much of the picture is gone.
+        public float Weak(Vector3 home)
+        {
+            float k = Mathf.Clamp01((Far(home) / Reach - Fades) / (1 - Fades));
+            return 0.6f * k * k + 0.4f * (1 - Mathf.Clamp01(away / Grace));
+        }
+
         /// One step of flight. Wishes are those of a walker: right, ahead and up, from -1 to 1.
-        public void Fly(Valley v0, Vector3 home, float mx, float mz, float up, float dt)
+        public void Fly(Valley v0, float mx, float mz, float up, float dt)
         {
             float s = Mathf.Sin(yaw), c = Mathf.Cos(yaw), m = Mathf.Max(1, Num.Long(mx, mz));
             var want = new Vector3((mx * c - mz * s) / m * Fast, up * Climb, (-mx * s - mz * c) / m * Fast);
-            // The signal ends somewhere: nothing leads further away from there
-            var out_ = new Vector3(at.x - home.x, 0, at.z - home.z);
-            float far = out_.magnitude;
-            if (far > Reach) { out_ /= far; want -= out_ * Mathf.Max(0, Vector3.Dot(want, out_)); want -= out_ * Mathf.Min(6, far - Reach); }
             v += (want - v) * Mathf.Min(1, dt * 3.2f);
             float low = at.y - 0.3f;
-            float nx = at.x + v.x * dt, nz = at.z + v.z * dt;
+            // The land ends somewhere
+            float nx = Mathf.Clamp(at.x + v.x * dt, 1, v0.w * Valley.Cell - 1), nz = Mathf.Clamp(at.z + v.z * dt, 1, v0.h * Valley.Cell - 1);
             if (v0.TopAt(nx + Mathf.Sign(v.x) * 0.35f, at.z) < low) at.x = nx; else v.x *= -0.2f;
             if (v0.TopAt(at.x, nz + Mathf.Sign(v.z) * 0.35f) < low) at.z = nz; else v.z *= -0.2f;
             float floor = v0.TopAt(at.x, at.z) + 0.45f;
@@ -43,6 +53,8 @@ namespace Gunfire
     {
         /// What a knockout was made with, when it was the bomb of a drone.
         public const int ByDrone = 98;
+        /// Stands for whoever brought a drone down when it was only out of reach for too long.
+        public const int Lost = -2;
 
         public readonly List<Drone> drones = new();
 
@@ -63,7 +75,7 @@ namespace Gunfire
                 bool first = !z.fed.TryGetValue(f.id, out float at);
                 if (!first && time < at) continue;
                 bool any = Refill(f);
-                if (first && f.kind.price == 0) for (int k = 0; k < 4 && !any; k++) if (f.nades[k] == 0) { f.nades[k] = 1; any = true; }
+                if (first && f.kind.Throws) for (int k = 0; k < 4 && !any; k++) if (f.nades[k] < f.kind.nades[k]) { f.nades[k]++; any = true; }
                 if (!any) continue;
                 z.fed[f.id] = time + 3;
                 Say(What.Ammo, f.id);
@@ -157,7 +169,7 @@ namespace Gunfire
             if (tap || phase != Phase.Live || q.t <= 0) { Recall(f); return true; }
             q.yaw = f.aimYaw;
             q.pitch = f.aimPitch;
-            q.Fly(valley, f.Place, mx, mz, (f.Has(Keys.Jump) ? 1 : 0) - (f.Has(Keys.Slide | Keys.Crouch) ? 1 : 0), Tick);
+            q.Fly(valley, mx, mz, (f.Has(Keys.Jump) ? 1 : 0) - (f.Has(Keys.Slide | Keys.Crouch) ? 1 : 0), Tick);
             if (f.Has(Keys.Fire) && q.bombs > 0 && q.next <= 0)
             {
                 q.bombs--;
@@ -188,6 +200,8 @@ namespace Gunfire
                 if (!by.alive || by.flies != q) { Crash(q, -1); continue; }
                 q.t -= Tick;
                 q.next -= Tick;
+                q.away = q.Far(by.Place) > Drone.Reach ? q.away - Tick : Drone.Grace;
+                if (q.away <= 0) { Crash(q, Lost); continue; }
                 if (q.bombs < Drone.Bombs && (q.load -= Tick) <= 0) { q.bombs++; q.load = Drone.Reload; }
                 if ((tick + q.id) % 6 != 0) continue;
                 for (int n = (1 - by.squad) * Squad; n < (2 - by.squad) * Squad; n++)

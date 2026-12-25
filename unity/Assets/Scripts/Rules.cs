@@ -30,6 +30,11 @@ namespace Gunfire
         public int[] arms;
         public float hp, soak, armor, speed, load, take;
         public bool heavy;
+        /// Sees through smoke, kicks off walls and makes no noise.
+        public bool ninja;
+        /// Grenades of each kind at the start of a life.
+        public int[] nades;
+        public bool Throws => nades[0] + nades[1] + nades[2] + nades[3] > 0;
         public Skill skill;
         /// The same class with its other skill, if it has one.
         public Kind other;
@@ -104,6 +109,9 @@ namespace Gunfire
                     num = classes.Count, id = (string)c["id"], name = (string)c["name"], blurb = (string)c["blurb"], flaw = (string)c["flaw"], arms = Pack.L(c["arms"]).ConvertAll(Pack.I).ToArray(),
                     second = (int)F("p"), kin = (int)F("kin"), price = (int)F("price"), jumps = (int)F("jumps"), hp = F("hp"), soak = F("soak"), armor = F("armor"), speed = F("speed"), load = F("load"),
                     take = F("take"), heavy = (bool)c["heavy"], skill = skills[(int)F("skill")], gone = c.TryGetValue("gone", out var q) && (bool)q, ride = c.TryGetValue("ride", out q) ? (string)q : null });
+                classes[^1].ninja = c.TryGetValue("ninja", out q) && (bool)q;
+                int each = classes[^1].price > 0 ? 0 : 1;
+                classes[^1].nades = c.TryGetValue("bombs", out q) ? Pack.L(q).ConvertAll(Pack.I).ToArray() : new[] { each, each, each, each };
                 if (c.TryGetValue("other", out q)) classes[^1].other = classes[^1].With(skills[Pack.I(q)]);
             }
             foreach (var o in Pack.L(d["nades"]))

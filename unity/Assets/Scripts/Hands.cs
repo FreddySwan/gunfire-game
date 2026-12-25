@@ -32,10 +32,14 @@ namespace Gunfire
         public void Close() => Object.Destroy(mat);
 
         public void Shot(float push) { kick = Mathf.Min(1.4f, kick + 0.45f + push * 14); twist = Random.Range(-1f, 1f); }
-        public void Blow() => swing = 0;
+        bool second;
+        public void Blow() { swing = 0; second = !second; }
         public void Toss() => toss = 0;
 
         public Vector3 Muzzle => shape != null ? place.MultiplyPoint3x4(new Vector3(0, shape.bore, shape.tip)) : Vector3.zero;
+        public Vector3 On(Vector3 at) => place.MultiplyPoint3x4(at);
+        public bool Glows => shape != null && shape.way != null && !hidden;
+        public bool Cuts => swing is > 0.06f and < 0.32f;
         public Vector3 Port => shape != null ? place.MultiplyPoint3x4(shape.port) : Vector3.zero;
         public string Shell => shape != null ? shape.shell : "";
 
@@ -79,19 +83,31 @@ namespace Gunfire
                 0.05f * (1 - a) + rush * 0.42f - turned.x * 0.05f * calm + twist * kick * 0.02f,
                 turned.x * -0.06f * calm + rush * 0.12f - twist * kick * 0.03f * calm) * Mathf.Rad2Deg);
 
-            float row = shape.clips[(int)Soldier.Do.Idle].at;
-            if (Soldier.Over(shape, f, swing, out float over) && f.reload > 0)
+            float row = shape.row;
+            if (Soldier.Over(shape, f, swing, second, out float over) && f.reload > 0)
             {
                 // The hands come to the middle, where one can see what they do
                 float part = f.reload / (gun.reload * f.kind.load);
                 at += new Vector3(-0.07f, -0.02f, -0.06f) * (Mathf.SmoothStep(0, 1, (1 - part) / 0.15f) * Mathf.SmoothStep(0, 1, part / 0.12f));
             }
+            else if (shape.way != null)
+            {
+                over = -1;
+                if (swing < 0.42f)
+                {
+                    // Out to one side first, then through to the other, and back
+                    float cut = Mathf.SmoothStep(0, 1, (swing - 0.05f) / 0.15f), ready = Mathf.SmoothStep(0, 1, swing / 0.06f), rest = 1 - Mathf.SmoothStep(0, 1, (swing - 0.24f) / 0.18f), side = second ? 1 : -1;
+                    float across = Mathf.Lerp(-0.6f, 1.15f, cut) * (second ? -0.85f : 1);
+                    at += new Vector3(-0.1f + side * 0.2f * Mathf.Lerp(-0.6f, 1, cut), 0.03f - 0.09f * cut, -0.08f * Mathf.Sin(cut * Mathf.PI)) * (ready * rest);
+                    way = Quaternion.Euler(new Vector3(-0.32f * Mathf.Sin(cut * Mathf.PI * 0.8f), 0, across) * (Mathf.Rad2Deg * ready * rest)) * way;
+                }
+            }
             mat.SetVector(PoseId, new Vector4(row, row, 0, over));
             mat.SetVector(LeanId, Vector4.zero);
             // The world zooms in while aiming. The weapon only comes a little closer, always by the same
             float k = (1 + 0.6f * a) * Mathf.Tan(fov * Mathf.Deg2Rad / 2) / Mathf.Tan(Fov * Mathf.Deg2Rad / 2);
-            var body = eye * Matrix4x4.Scale(new Vector3(k, k, 1)) * Matrix4x4.TRS(at, way, Vector3.one) * shape.hold.inverse;
-            place = body * shape.hold;
+            var body = eye * Matrix4x4.Scale(new Vector3(k, k, 1)) * Matrix4x4.TRS(at, way, Vector3.one) * shape.own.inverse;
+            place = body * shape.own;
             if (hidden) return;
             var how = new RenderParams(mat) { worldBounds = new Bounds(eye.GetColumn(3), Vector3.one * 8) };
             Graphics.RenderMesh(how, kit.arms[f.squad * kit.arms.Count / 2 + f.kind.num], 0, body);

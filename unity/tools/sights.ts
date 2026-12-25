@@ -17,6 +17,7 @@ const AIMS: Record<string, Aim> = {
   // The tank lies on top of these two, so the sight stands on the tank
   hose: { ...reflex(0.03, 0.27), sight: 0.212, new: 'window', foot: 0.165 }, torch: { ...reflex(0.03, 0.27), sight: 0.212, new: 'window', foot: 0.165 },
   knocker: { mark: 'ring', at: 0.02, far: 0.24 }, sapper: { mark: 'ring', at: 0.06, far: 0.24 }, stub: { mark: 'ring', at: 0.06, far: 0.34 },
+  whisper: { mark: 'post', at: 0.05, far: 0.3 }, javelin: { mark: 'ladder', at: -0.21, far: 0.28, sight: 0.235, new: 'window', foot: 0.19 },
   corker: { mark: 'post', at: 0.02, far: 0.32 }, judge: { mark: 'post', at: 0.06, far: 0.34 }, flare: { mark: 'post', at: 0.05, far: 0.34 },
   postcard: { mark: 'scope', at: 0.07, far: 0.2 }, woofer: { mark: 'scope', at: 0.1, far: 0.2 }, ghost: { mark: 'scope', at: 0.13, far: 0.2 },
 };

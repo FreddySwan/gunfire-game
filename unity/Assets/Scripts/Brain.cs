@@ -79,6 +79,13 @@ namespace Gunfire
             int turn = m.tick + f.id;
             if (turn % Look == 0) { LookAround(m, f, dt * Look); SpotCar(m, f); }
             if (seen != null && !seen.alive) seen = null;
+            // The pistol of an Infiltrator is for whoever watches them come
+            if (f.kind.ninja && turn % Look == 0 && f.packs.Count > 1 && f.reload <= 0 && !f.hand.w.hunts && f.packs[1].w.kind == Way.Ray)
+            {
+                float d = seen != null ? Num.Long(seen.x - f.x, seen.z - f.z) : 99;
+                int best = d > 4.5f && d < f.packs[1].w.reach && f.packs[1].ammo + f.packs[1].spare > 0 && Mathf.Abs(Num.Turn(seen.yaw, YawTo(f.x - seen.x, f.z - seen.z))) < 0.8f ? 1 : 0;
+                if (f.slot != best && f.slot < 2) f.keys |= (Keys)((best + 1) << Fighter.SlotBits);
+            }
             // A blade is no use against somebody far away or behind something
             if (seen != null && f.hand.w.kind == Way.Melee && turn % Look == 0)
             {
@@ -119,7 +126,7 @@ namespace Gunfire
                     ey = (m.Rnd() - 0.5f) * e;
                 }
                 wantYaw = YawTo(dx, dz) + ex;
-                float drop = g.shell > 0 ? d * 0.004f - 0.05f : g.kind == Way.Lob ? d * 0.012f : 0;
+                float drop = g.shell > 30 ? d * 0.0006f - 0.02f : g.shell > 0 ? d * 0.004f - 0.05f : g.kind == Way.Lob ? d * 0.012f : 0;
                 // Rockets go for the ground at somebody's feet
                 wantPitch = Mathf.Atan2(there.y + (g.shell > 0 && g.dmg > 100 && f.y > there.y + 0.5f ? 0.2f : 1) - low * 0.6f - f.y - Fighter.Eye + f.Low, d) + ey + drop;
                 if (g.hunts) { wantPitch -= ey + drop; wantYaw -= ex; }
@@ -132,7 +139,7 @@ namespace Gunfire
                     strafeT = 0.5f + m.Rnd() * 0.9f;
                     strafe = Side(m);
                     float r = m.Rnd();
-                    if (r < 0.08f) f.keys |= Keys.Jump;
+                    if (r < (f.kind.ninja ? 0.35f : 0.08f)) f.keys |= Keys.Jump;
                     else if (r < 0.2f && d > 5) f.keys |= Keys.Slide;
                     duck = r > 0.7f && d > 9 && !close && v.CanSee(new Vector3(f.x, f.y + 0.95f, f.z), there + new Vector3(0, 1.1f, 0));
                 }
@@ -146,7 +153,8 @@ namespace Gunfire
                 else
                 {
                     f.mx = strafe * 0.75f;
-                    f.mz = d > like + 3 ? 0.7f : d < like - 4 ? -0.6f : 0;
+                    // An Infiltrator only shoots on the way to the blade
+                    f.mz = f.kind.ninja ? 1 : d > like + 3 ? 0.7f : d < like - 4 ? -0.6f : 0;
                 }
             }
             else
@@ -264,6 +272,7 @@ namespace Gunfire
                     foreach (var o in m.fighters)
                         if (o.alive && o.squad == f.squad && (o.Place - f.Place).sqrMagnitude < 25 && (id == "ammo" ? o.hand.w.kind != Way.Melee && o.hand.spare < o.hand.Mag * 1.6f : o.armor < 30 && (any || f.hurt < 4 || o.hurt < 4))) return true;
                     return false;
+                case "shroud": return any ? Num.Long(foe.x - f.x, foe.z - f.z) is > 2 and < 10 : f.hurt < 1 || (m.valley.PointAt(f.x, f.z) is var p && p >= 0 && m.flags[p].owner != f.squad && m.Rnd() < 0.3f);
                 case "wall": return any && Num.Long(foe.x - f.x, foe.z - f.z) is > 3 and < 13;
                 case "drone": return !any && f.hurt > 5 && (!moving || m.Rnd() < 0.12f);
                 case "sentry": return any ? seenT > 0.3f && m.Rnd() < 0.5f : !moving && m.Rnd() < 0.4f;
@@ -292,6 +301,9 @@ namespace Gunfire
             var p = m.valley.points[aim >= 0 ? aim : m.Pick(m.flags.Count)];
             // A bomb needs about a second to get down
             var to = prey != null ? new Vector2(prey.x + prey.vx * 0.7f, prey.z + prey.vz * 0.7f) : new Vector2(p.x + Mathf.Cos(m.time * 0.5f) * 12, p.z + Mathf.Sin(m.time * 0.5f) * 12);
+            // Never out of reach of the signal
+            var way = to - new Vector2(f.x, f.z);
+            if (way.magnitude > Drone.Reach * 0.86f) to = new Vector2(f.x, f.z) + way.normalized * (Drone.Reach * 0.86f);
             float dx = to.x - q.at.x, dz = to.y - q.at.z, far = Num.Long(dx, dz), want = YawTo(dx, dz), most = 3.5f * dt;
             if (far > 2) q.yaw += Mathf.Clamp(Num.Turn(q.yaw, want), -most, most);
             f.aimYaw = q.yaw;
@@ -322,7 +334,7 @@ namespace Gunfire
                 if (d >= close || o.Unseen(f.x, f.z)) continue;
                 if (d > 3 && Mathf.Abs(Num.Turn(yaw, YawTo(dx, dz))) > (o.id == foeId ? 2 : 1.05f)) continue;
                 var to = new Vector3(o.x, o.y + 1.2f - o.Low, o.z);
-                if (!m.valley.CanSee(from, to) || m.Veiled(from, to)) continue;
+                if (!m.valley.CanSee(from, to) || m.Veiled(f, from, to)) continue;
                 best = o;
                 close = d;
             }
@@ -341,7 +353,7 @@ namespace Gunfire
         /// Throws whatever fits the moment: something that hurts at a known enemy, cover or a flash before entering a point.
         void Grenade(Match m, Fighter f, Fighter foe)
         {
-            if (fragT > 0 || f.kind.price > 0) return;
+            if (fragT > 0 || !f.kind.Throws) return;
             fragT = 0.5f;
             var at = Vector3.zero;
             int[] kinds;

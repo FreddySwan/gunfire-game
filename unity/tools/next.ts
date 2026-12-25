@@ -16,11 +16,14 @@ export const HEAVY: Weapon[] = [
   as('rocket', { id: 'pods', name: 'Rocket pods', blurb: 'Rockets that fly straight ahead', dmg: 55, rate: 5, mag: 12, spare: 60, reload: 7, range: 130, zoom: 1.6, shell: 70, blast: 3.6, spread: 0.022, run: 1, kick: 0.012, sway: 0.006 }),
   as('rocket', { id: 'salvo', name: 'Rocket salvo', blurb: 'Twelve rockets that come down on a place on the map', dmg: 42, rate: 4, mag: 12, spare: 1, reload: 26, range: 400, zoom: 1, shell: 60, blast: 5, kick: 0, sway: 0 }),
   as('rocket', { id: 'flak', name: 'Interceptor', blurb: 'Missiles against helicopters', dmg: 30, rate: 2, mag: 3, spare: 1, reload: 18, range: 170, zoom: 1, shell: 40, blast: 3, kick: 0, sway: 0 }),
+  as('popper', { id: 'whisper', name: 'Whisper', blurb: 'Silenced pistol, only good across a room', dmg: 14, rate: 4.5, mag: 12, spare: 4, reload: 1.3, range: 15, speed: 1.14, zoom: 1.3, spread: 0.014, run: 1.5, bloom: 0.5, kick: 0.01, sway: 0.003, about: 'Silenced pistol of the infiltrator. It is weak and reaches only 15 metres, but hardly anybody hears it.' }),
 ];
+/** What the infiltrator has instead of a machete. */
+const BLADE = { name: 'Energy Blade', blurb: 'Two cuts, or one from behind', about: 'A long blade with a glowing edge. Useless across a street, final across a table.' };
 /** How much closer the scopes bring things. The server does not need to know. */
 const GLASS: Record<string, number> = { ghost: 3, postcard: 4, woofer: 5 };
 /** The weapon list of the server with ours at the end. */
-export const ARMS: Weapon[] = [...WEAPONS.map((q) => ({ ...q, zoom: GLASS[q.id] ?? q.zoom })), TORCH, ...HEAVY];
+export const ARMS: Weapon[] = [...WEAPONS.map((q) => ({ ...q, zoom: GLASS[q.id] ?? q.zoom, ...(q.id === 'blade' ? BLADE : {}) })), TORCH, ...HEAVY];
 
 /** `hover` lets a jetpack hang in the air. */
 interface More { id: string; name: string; blurb: string; cool: number; time: number; hover?: boolean }
@@ -34,15 +37,19 @@ export const TRICKS: More[] = [
   { id: 'screen', name: 'Smoke launchers', blurb: 'A wall of smoke around the tank that hides it and shakes off missiles', cool: 24, time: 0 },
   { id: 'flares', name: 'Flares', blurb: 'Lead missiles away from the helicopter', cool: 14, time: 2.5 },
   { id: 'strike', name: 'Strike map', blurb: 'Choose an enemy that your team has spotted. Twelve rockets come down there, or missiles go for a helicopter', cool: 26, time: 0 },
+  { id: 'shroud', name: 'Black smoke', blurb: 'Thick smoke around you. Only infiltrators see through smoke', cool: 15, time: 0 },
 ];
 const trick = (id: string) => TRICKS.map((q) => q.id).lastIndexOf(id), was = (id: string) => CLASSES.find((q) => q.id === id)!, at = (id: string) => WEAPONS.findIndex((q) => q.id === id);
 
-/** `other` is a second skill to choose from. `gone` classes cannot be chosen, and those with a `ride` start in that vehicle, on open maps only. */
-export type Kind = Omit<Class, 'id'> & { id: string; other?: number; gone?: boolean; ride?: string };
+/** `other` is a second skill to choose from. `gone` classes cannot be chosen, and those with a `ride` start in that vehicle, on open maps only.
+ *  A `ninja` sees through smoke, kicks off walls and makes no noise. `bombs` are the grenades of a class that costs something. */
+export type Kind = Omit<Class, 'id'> & { id: string; other?: number; gone?: boolean; ride?: string; ninja?: boolean; bombs?: number[] };
 const change: Record<string, Partial<Kind>> = {
   assault: { skill: trick('ammo'), blurb: 'Reloads 25% faster and supplies the team with ammo' },
   engineer: { other: trick('plates') },
-  heavy: { price: 500, p: -1, hp: 120, armor: 100, speed: 0.9, blurb: '120 health, 100 armor and a machine gun that pins people down', flaw: 'Slower than the others, without grenades or a second gun' },
+  commando: { skill: trick('shroud'), other: trick('cloak'), p: ARMS.length - 1, ninja: true, bombs: [2, 1, 0, 1], blurb: 'A ninja with an energy blade, bombs and smoke that only they see through', flaw: 'No armor and only a weak pistol. Keep your distance or stand together' },
+  hunter: { gone: true },
+  heavy: { price: 500, p: -1, arms: [at('bastion')], w: at('bastion'), hp: 120, armor: 100, speed: 0.9, blurb: '120 health, 100 armor and a machine gun that pins people down', flaw: 'Slower than the others, without grenades or a second gun' },
   rocketeer: { skill: trick('jet'), blurb: 'Rises above the cover, hangs in the air and fires rockets from there' },
   juggernaut: { gone: true },
 };

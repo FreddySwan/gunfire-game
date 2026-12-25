@@ -258,6 +258,8 @@ namespace Gunfire
         /// Seconds until a rack has another launcher.
         public float[] racks = new float[0];
         public Flow[] roads = new Flow[0], paths = new Flow[0];
+        /// How well a vehicle gets over each cell: 0 not at all, 1 freely, more when something breaks.
+        public byte[] lanes = new byte[0];
 
         void Park()
         {
@@ -269,6 +271,7 @@ namespace Gunfire
                 cars.Add(Build(q));
             }
             byte[] wide = Flow.Costs(valley, true), foot = Flow.Costs(valley, false);
+            lanes = wide;
             roads = valley.points.ConvertAll(p => new Flow(valley, wide, p.cell)).ToArray();
             paths = System.Array.ConvertAll(valley.racks, p => new Flow(valley, foot, valley.CellAt(p.x, p.y)));
         }
@@ -599,6 +602,53 @@ namespace Gunfire
             return true;
         }
 
+        /// What a vehicle would run into somewhere in `t` seconds, when everybody goes on as now: 0 nothing, 1 something that breaks, 2 a wall, 3 another vehicle.
+        public int Ahead(Car c, float x, float z, float yaw, float t)
+        {
+            int worst = 0;
+            float s = Mathf.Sin(yaw), k = Mathf.Cos(yaw), wide = c.make.wide + 0.25f, along = c.make.along + 0.3f;
+            for (int i = -1; i < 2; i++)
+                for (int j = -2; j < 3; j++)
+                {
+                    if (i == 0 && j is > -2 and < 2) continue;
+                    float px = i * wide, pz = j * 0.5f * along;
+                    int e = valley.CellAt(x + px * k - pz * s, z - px * s - pz * k);
+                    if (e < 0) return 2;
+                    if (valley.heights[e] - valley.floors[e] < 0.4f) continue;
+                    int n = valley.propIn[e];
+                    if (n < 0 || valley.props[n].tough <= 0) return 2;
+                    worst = 1;
+                }
+            foreach (var o in cars)
+            {
+                if (o == c || !o.Alive || o.make.flies) continue;
+                float reach = c.make.along + o.make.along + 1;
+                var at = o.at + o.Speed * Mathf.Min(t, 1.3f);
+                if (Mathf.Abs(at.x - x) > reach || Mathf.Abs(at.z - z) > reach) continue;
+                float room = c.make.wide + o.make.wide + 0.7f, near = Between(c, x, z, yaw, o, at);
+                // Whoever stands close already may get away from there
+                if (near < room && near < Between(c, c.at.x, c.at.z, c.yaw, o, o.at) + 0.02f) return 3;
+            }
+            return worst;
+        }
+
+        /// How close the middle lines of two vehicles get.
+        static float Between(Car a, float x, float z, float yaw, Car b, Vector3 at)
+        {
+            float best = 99, sa = Mathf.Sin(yaw), ca = Mathf.Cos(yaw), sb = Mathf.Sin(b.yaw), cb = Mathf.Cos(b.yaw), la = a.make.along - a.make.wide * 0.6f, lb = b.make.along - b.make.wide * 0.6f;
+            for (int i = -2; i < 3; i++)
+            {
+                // The closest place on the other line to a place on this one, and the other way round
+                float px = x - sa * i * 0.5f * la, pz = z - ca * i * 0.5f * la, m = Mathf.Clamp(-(px - at.x) * sb - (pz - at.z) * cb, -lb, lb);
+                best = Mathf.Min(best, Num.Long(px - at.x + sb * m, pz - at.z + cb * m));
+                px = at.x - sb * i * 0.5f * lb;
+                pz = at.z - cb * i * 0.5f * lb;
+                m = Mathf.Clamp(-(px - x) * sa - (pz - z) * ca, -la, la);
+                best = Mathf.Min(best, Num.Long(px - x + sa * m, pz - z + ca * m));
+            }
+            return best;
+        }
+
         /// Goes there if there is room, over whatever breaks.
         bool Shift(Car c, float x, float z, float yaw)
         {
@@ -816,21 +866,43 @@ namespace Gunfire
 
         public Car CarOf(int id) => id > 0 ? cars.Find(c => c.id == id) : null;
 
-        /// Turns a missile towards its vehicle.
+        /// Turns a missile towards its vehicle. It climbs over whatever stands in between and comes down on the roof.
         void Steer(Shell q)
         {
-            var c = CarOf(q.seek);
-            float speed = Mathf.Min(58, q.v.magnitude + 40 * Tick);
             var d = q.v.normalized;
-            if (c is { Alive: true, decoy: > 0 } && Num.Long(c.at.x - q.at.x, c.at.z - q.at.z) < 60) { q.seek = 0; q.fuse = Mathf.Min(q.fuse, 1.2f); q.v += new Vector3(Rnd() - 0.5f, -0.4f, Rnd() - 0.5f) * 20; return; }
-            if (c is { Alive: true })
+            if (q.seek == 0) { q.seek = Ahead(q, d); if (q.seek > 0) q.looks = false; }
+            var c = CarOf(q.seek);
+            // Whoever is led away flies on and misses, but does not fall out of the sky
+            if (c is { decoy: > 0 } && Num.Long(c.at.x - q.at.x, c.at.z - q.at.z) < 60) { q.seek = 0; q.looks = false; q.fuse = Mathf.Min(q.fuse, 1.4f); d = (d + new Vector3(Rnd() - 0.5f, 0.2f + Rnd() * 0.3f, Rnd() - 0.5f)).normalized; }
+            else if (c is { Alive: true })
             {
                 c.hunted = 0.3f;
-                var want = (c.Mid + c.Speed * Mathf.Min(0.5f, (c.at - q.at).magnitude / 60) - q.at).normalized;
-                float off = Mathf.Acos(Mathf.Clamp(Vector3.Dot(d, want), -1, 1)), k = Mathf.Min(1, 2.6f * Tick / Mathf.Max(1e-4f, off));
+                var goal = c.Mid + c.Speed * Mathf.Min(0.5f, (c.at - q.at).magnitude / 60);
+                float left = Num.Long(goal.x - q.at.x, goal.z - q.at.z);
+                var over = goal + new Vector3(0, Mathf.Clamp((left - 7) * 0.5f, 0, 15), 0);
+                if (!c.Up && over.y > goal.y && !valley.Raycast(q.at, (over - q.at).normalized, Mathf.Min(12, (over - q.at).magnitude))) goal = over;
+                var want = (goal - q.at).normalized;
+                float off = Mathf.Acos(Mathf.Clamp(Vector3.Dot(d, want), -1, 1)), k = Mathf.Min(1, 4.2f * Tick / Mathf.Max(1e-4f, off));
                 d = off < 0.002f || off > 3.1f ? want : (d * Mathf.Sin((1 - k) * off) + want * Mathf.Sin(k * off)).normalized;
             }
-            q.v = d * speed;
+            q.v = d * Mathf.Min(58, q.v.magnitude + 40 * Tick);
+        }
+
+        /// The enemy vehicle closest to the way that a missile flies, or 0.
+        int Ahead(Shell q, Vector3 d)
+        {
+            int best = 0;
+            float gap = 0.35f;
+            foreach (var c in cars)
+            {
+                if (!c.Alive || c.decoy > 0 || Crew(c) != 1 - fighters[q.by].squad) continue;
+                var to = c.Mid - q.at;
+                float off = Vector3.Angle(to, d) * Mathf.Deg2Rad;
+                if (off > gap || to.magnitude > 90 || !valley.CanSee(q.at, c.Mid + new Vector3(0, 0.5f, 0))) continue;
+                gap = off;
+                best = c.id;
+            }
+            return best;
         }
     }
 
@@ -840,11 +912,16 @@ namespace Gunfire
     {
         /// The vehicle to get into, the one to shoot at, and the rack to fetch a launcher from.
         Car board, prey2;
+        public bool Prey => prey2 != null;
         int rack = -1, seat;
-        float boardT, backT, waitT, carT, crewT, slipT, huntT, jamT;
+        float boardT, waitT, carT, crewT, slipT, huntT, jamT, thinkT, wheel, pedal, spotT;
+        /// The place at a point where a bot wants to stop with its vehicle, and which point that belongs to.
+        int spot = -1, spotFor = -1;
+        /// Straight on something is in the way.
+        bool dodge;
         Vector2 carWas;
 
-        void Unboard() { board = prey2 = null; rack = -1; boardT = backT = waitT = carT = crewT = slipT = huntT = jamT = 0; }
+        void Unboard() { board = prey2 = null; rack = spot = spotFor = -1; dodge = false; thinkT = wheel = pedal = spotT = boardT = waitT = carT = crewT = slipT = huntT = jamT = 0; }
 
         /// Whether a weapon does anything to a vehicle.
         static bool Hurts(Gun g, Car c) => g.hunts || g.pen || g.kind == Way.Lob && g.dmg > 50 || g.kind != Way.Lob && g.kind != Way.Melee && g.kind != Way.Honk && c.make.thin > 0.2f;
@@ -862,7 +939,7 @@ namespace Gunfire
                 // Helicopters go for the artillery first
                 float like = f.car != null && f.car.make.flies && c.make.id == "battery" ? d * 0.4f : d;
                 if (!c.Alive || d >= near || like >= best || m.Crew(c) != 1 - f.squad) continue;
-                if (!m.valley.CanSee(eye, c.Mid + new Vector3(0, 0.6f, 0)) || m.Veiled(eye, c.Mid)) continue;
+                if (!m.valley.CanSee(eye, c.Mid + new Vector3(0, 0.6f, 0)) || m.Veiled(f, eye, c.Mid)) continue;
                 best = like;
                 prey2 = c;
             }
@@ -967,7 +1044,7 @@ namespace Gunfire
             if (aim < 0 || aimT <= 0)
             {
                 aimT = 7 + m.Rnd() * 6;
-                for (int k = 0; k < m.flags.Count; k++) near[k] = (int)m.roads[k].From(f.x, f.z) + Parked(m, f, k) * 30 + (k == aim && jamT > 0 ? 80 : 0);
+                for (int k = 0; k < m.flags.Count; k++) near[k] = (int)m.roads[k].From(f.x, f.z) + Parked(m, f, k) * 14 + (k == aim && jamT > 0 ? 80 : 0);
                 aim = Plan(m, f);
             }
             int at = v.PointAt(c.at.x, c.at.z);
@@ -1008,37 +1085,105 @@ namespace Gunfire
                 }
                 if (more && carT < 9) { f.keys |= Keys.Jump; return; }
             }
-            if (left < 3 && (task || foe)) { f.keys |= Keys.Jump; return; }
-            if (left < 3) { aimT = Mathf.Min(aimT, 0.5f); f.keys |= Keys.Jump; return; }
-
-            var to = m.roads[aim].Next(c.at.x, c.at.z);
-            float a = Num.Turn(c.yaw, YawTo(to.x - c.at.x, to.y - c.at.z)), off = Mathf.Abs(a);
-            slipT += dt;
-            jamT -= dt;
-            if (backT > 0)
+            // Everybody stops at a place of their own around the point
+            if (spotFor != aim || spotT <= 0) { spot = Berth(m, c); spotFor = aim; spotT = 2 + m.Rnd(); }
+            spotT -= dt;
+            var end = v.Center(spot);
+            float last = Num.Long(end.x - c.at.x, end.y - c.at.z);
+            if (last < 6 && !armed && task && Mathf.Abs(c.v) < 5) { f.keys |= Keys.Use; return; }
+            if (last < (at == aim ? 3 : 1.6f) || (last < 7 && foe && task && at == aim))
             {
-                backT -= dt;
-                f.mz = -1;
-                f.mx = Mathf.Sign(a) * (c.make.tracks ? 1 : 0.9f);
+                f.keys |= Keys.Jump;
+                spotT = 2;
+                if (!task && !foe) aimT = Mathf.Min(aimT, 0.5f);
                 return;
             }
-            if (slipT > 1.6f)
+
+            var to = last < 26 && Straight(m, c, end, last < 12) ? end : left < 4 ? end : m.roads[aim].Next(c.at.x, c.at.z);
+            jamT -= dt;
+            slipT += dt;
+            if (slipT > 3)
             {
                 slipT = 0;
                 var here = new Vector2(c.at.x, c.at.z);
-                if ((here - carWas).magnitude < 0.9f)
-                {
-                    backT = 1.1f + m.Rnd() * 0.7f;
-                    // Somebody else stands in the way for good
-                    if (left < 12) { jamT = 10; aimT = 0; }
-                }
+                // Somebody else stands in the way for good
+                if ((here - carWas).magnitude < 1.5f) { spotT = 0; if (left < 14) { jamT = 10; aimT = 0; } }
                 carWas = here;
             }
-            f.mx = Mathf.Clamp(-a * 2.4f, -1, 1);
-            f.mz = off > 1.2f ? c.make.tracks ? 0 : 0.35f : Mathf.Max(0.35f, 1 - off * 1.1f);
-            // Slower where the way bends, near its end, and while there is something to shoot at
-            if (left < 9) f.mz = Mathf.Min(f.mz, 0.5f);
-            if (foe && gun != null) f.mz *= prey2 != null ? 0.3f : 0.55f;
+            // Slower near the end, and while there is something to shoot at
+            float most = last < 7 ? 0.5f : last < 14 ? 0.75f : 1;
+            if (foe && gun != null) most *= prey2 != null ? 0.6f : 0.75f;
+            Steer(m, f, c, to, most, dt);
+        }
+
+        /// Where a vehicle stops at its point: close to it, on free ground, and away from where others stand or want to.
+        int Berth(Match m, Car c)
+        {
+            var v = m.valley;
+            var p = v.points[aim];
+            int best = p.cell, mid = v.CellAt(p.x, p.z);
+            float low = float.PositiveInfinity;
+            for (int j = -11; j < 12; j++)
+                for (int i = -11; i < 12; i++)
+                {
+                    int x = mid % v.w + i, y = mid / v.w + j, e = y * v.w + x;
+                    if (x < 1 || y < 1 || x >= v.w - 1 || y >= v.h - 1 || m.lanes[e] == 0) continue;
+                    var at = v.Center(e);
+                    float cost = Num.Long(at.x - p.x, at.y - p.z) * 0.3f + Num.Long(at.x - c.at.x, at.y - c.at.z) * 0.45f + (v.PointAt(at.x, at.y) == aim ? 0 : 25) + (m.lanes[e] - 1);
+                    if (cost >= low) continue;
+                    foreach (var o in m.cars)
+                    {
+                        if (o == c || !o.Alive || o.make.flies) continue;
+                        float room = c.make.along + o.make.along + 1.2f;
+                        if (Num.Long(o.at.x - at.x, o.at.z - at.y) < room && Mathf.Abs(o.v) < 2) cost += 60;
+                        var by = m.Rider(o, 0);
+                        if (by is not { human: false } || by.brain.spot < 0 || by.brain.spotFor != aim || by.squad != m.Rider(c, 0)?.squad) continue;
+                        var q = v.Center(by.brain.spot);
+                        if (Num.Long(q.x - at.x, q.y - at.y) < room) cost += 60;
+                    }
+                    if (cost < low) { low = cost; best = e; }
+                }
+            return best;
+        }
+
+        /// Whether nothing solid lies between a vehicle and a place.
+        static bool Straight(Match m, Car c, Vector2 to, bool rough)
+        {
+            float dx = to.x - c.at.x, dz = to.y - c.at.z;
+            int n = Mathf.CeilToInt(Num.Long(dx, dz));
+            for (int k = 1; k < n; k++) { int e = m.valley.CellAt(c.at.x + dx * k / n, c.at.z + dz * k / n); if (e < 0 || m.lanes[e] == 0 || (m.lanes[e] > 1 && !rough)) return false; }
+            return true;
+        }
+
+        static readonly float[] Wheels = { 0, 0.3f, -0.3f, 0.65f, -0.65f, 1, -1 }, Pedals = { 1, 0.4f, -1 };
+
+        /// Tries a few ways to turn the wheel in thought, and takes the one that leads on without running into anything.
+        void Steer(Match m, Fighter f, Car c, Vector2 to, float most, float dt)
+        {
+            thinkT -= dt;
+            if (thinkT <= 0)
+            {
+                thinkT = 0.12f;
+                float best = float.NegativeInfinity, was = wheel, gas = pedal, far = Num.Long(to.x - c.at.x, to.y - c.at.z);
+                foreach (float g in Pedals)
+                    foreach (float w in Wheels)
+                    {
+                        if (g < 0 && Mathf.Abs(w) is > 0 and < 1) continue;
+                        float score = Try(m, f, c, to, far, w, g) - Mathf.Abs(w - was) * 0.25f - (g < 0 != gas < 0 ? 0.8f : 0);
+                        if (score > best) { best = score; wheel = w; pedal = g; }
+                    }
+                // Tracks turn on the spot
+                if (c.make.tracks && Mathf.Abs(Num.Turn(c.yaw, YawTo(to.x - c.at.x, to.y - c.at.z))) > 1)
+                    foreach (int w in Turns)
+                    {
+                        float score = Try(m, f, c, to, far, w, 0) - (w != was ? 0.25f : 0);
+                        if (score > best) { best = score; wheel = w; pedal = 0; }
+                    }
+            }
+            f.mx = wheel;
+            f.mz = pedal > 0 ? Mathf.Min(pedal, most) : pedal;
+            // Small corrections while nothing is in the way
+            if (pedal > 0 && Mathf.Abs(wheel) < 0.5f && !dodge) f.mx = Mathf.Clamp(-Num.Turn(c.yaw, YawTo(to.x - c.at.x, to.y - c.at.z)) * 2.4f, -1, 1);
             foreach (var o in m.fighters)
             {
                 // Brakes for people of its own side
@@ -1048,11 +1193,42 @@ namespace Gunfire
             }
         }
 
-        /// How many other vehicles of its side stand at a point already.
+        static readonly int[] Turns = { 1, -1 };
+
+        /// How good it would be to drive like this for the next two seconds.
+        float Try(Match m, Fighter f, Car c, Vector2 to, float far, float w, float g)
+        {
+            var k = c.make;
+            const float dt = 0.3f;
+            float x = c.at.x, z = c.at.z, yaw = c.yaw, v = c.v, turn = c.turn, near = far, cost = 0;
+            for (int n = 1; n < 7; n++)
+            {
+                v = Mathf.MoveTowards(v, g * k.fast * (g < 0 ? 0.45f : 1), k.pull * dt);
+                float grip = k.tracks ? v < -0.5f ? -1 : 1 : Mathf.Clamp(v / 4.5f, -1, 1);
+                turn += (-w * k.turn * grip * (1 - 0.4f * Mathf.Abs(v) / k.fast) - turn) * 0.85f;
+                yaw += turn * dt;
+                x -= Mathf.Sin(yaw) * v * dt;
+                z -= Mathf.Cos(yaw) * v * dt;
+                near = Mathf.Min(near, Num.Long(to.x - x, to.y - z));
+                int hit = m.Ahead(c, x, z, yaw, n * dt);
+                if (n == 3 && w == 0 && g == 1) dodge = false;
+                if (hit == 1) cost += k.tracks ? 0.1f : 0.5f;
+                if (hit < 2) continue;
+                // The sooner it hits, the worse
+                cost += (7 - n) * (hit == 3 ? 2.8f : 2f) + Mathf.Abs(v) * 0.25f;
+                if (w == 0 && g == 1) dodge = true;
+                break;
+            }
+            float off = Mathf.Abs(Num.Turn(yaw, YawTo(to.x - x, to.y - z)));
+            // Whoever meets somebody passes on the right
+            return far - near - (far > 5 ? off * 1.6f : 0) - cost - (g < 0 ? 4 : 0) + (w > 0 ? 0.15f : 0);
+        }
+
+        /// How many other vehicles of its side stand at a point already or are on the way to it.
         static int Parked(Match m, Fighter f, int k)
         {
             int n = 0;
-            foreach (var c in m.cars) if (c != f.car && c.Alive && c.riders[0] >= 0 && m.Crew(c) == f.squad && m.roads[k].From(c.at.x, c.at.z) < 7) n++;
+            foreach (var c in m.cars) if (c != f.car && c.Alive && !c.make.flies && m.Rider(c, 0) is Fighter by && by.squad == f.squad && (by.human ? m.roads[k].From(c.at.x, c.at.z) < 7 : by.brain.aim == k)) n++;
             return n;
         }
 
