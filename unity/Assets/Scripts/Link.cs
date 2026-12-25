@@ -68,7 +68,7 @@ namespace Gunfire
 
         public int[] Wears(int i) => net.go != null && net.go.TryGetValue("gear", out var g) && g != null ? L(L(g)[i]).ConvertAll(q => q == null ? 0 : I(q)).ToArray() : new int[0];
 
-        public override void Choose(Fighter f, int n, int a)
+        public override void Choose(Fighter f, int n, int a, bool other = false)
         {
             var c = rules.classes[n];
             if (c.price > f.points) return;

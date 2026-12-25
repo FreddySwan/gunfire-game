@@ -19,14 +19,14 @@ namespace Gunfire
         static readonly Material[] letters = new Material[2];
         /// The engine moved the letters around in its picture, so everything has to be drawn again.
         public static int Moved;
-        const float W = 1024, H = 2048;
-        const int Cell = 96, IconsAt = 128, GunsAt = 640;
+        const float W = 1024, H = 3072;
+        const int Cell = 96, IconsAt = 128, GunsAt = 832;
         /// Pictures of weapons on the sheet.
         public const int GunWide = 256, GunHigh = 128;
         /// Pictures of grenades, the sentry gun and faces, square and eight in a row, below the weapons.
         public const int Thumb = 128;
         /// Shapes that need more than a corner: a wide ring, and the shade along the edges of the screen.
-        const int MoreAt = 1920;
+        const int MoreAt = 2816;
         static readonly Dictionary<string, Rect> icons = new();
         static int guns, thumbsAt;
 

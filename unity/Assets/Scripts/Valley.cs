@@ -50,6 +50,9 @@ namespace Gunfire
         public readonly int[] goals;
         readonly int size;
 
+        /// Height of the house in every cell, 0 where there is none. Only drones get up there.
+        readonly float[] roofs;
+
         public float hitT;
         public Vector3 hitN;
         public Vector2 fenceAt;
@@ -63,6 +66,7 @@ namespace Gunfire
             h = Pack.I(d["h"]);
             size = w * h;
             heights = p.Floats(d["heights"]);
+            roofs = new float[size];
             floors = p.Floats(d["floor"]);
             edges = p.Bytes(d["edges"]);
             inside = p.Bytes(d["inside"]);
@@ -145,6 +149,20 @@ namespace Gunfire
 
         /// The fence on the west (0) or north (1) edge of a cell.
         public int Fenced(int c, int n) => edges[c * 2 + n];
+        /// Where the houses are, as the rules list them.
+        public void Cover(Dictionary<string, object> all)
+        {
+            if (!all.TryGetValue(id, out var list)) return;
+            var q = Pack.L(list).ConvertAll(Pack.F);
+            for (int k = 0; k + 4 < q.Count; k += 5)
+                for (int j = (int)q[k + 1]; j < q[k + 1] + q[k + 3]; j++)
+                    for (int i = (int)q[k]; i < q[k] + q[k + 2]; i++)
+                        if (i >= 0 && j >= 0 && i < w && j < h) roofs[j * w + i] = Mathf.Max(roofs[j * w + i], q[k + 4]);
+        }
+
+        /// Top of whatever stands somewhere, with the roofs. Nothing gets past the edge of the map.
+        public float TopAt(float x, float z) { int c = CellAt(x, z); return c < 0 ? 99 : Mathf.Max(heights[c], roofs[c]); }
+
         public float FloorAt(float x, float z) { int c = CellAt(x, z); return c < 0 ? 0 : floors[c]; }
 
         /// Top of whatever is under somebody: a prop they stand on, or the floor.

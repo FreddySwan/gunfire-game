@@ -63,7 +63,7 @@ namespace Gunfire
 
             PlayerSettings.companyName = "Gunfire";
             PlayerSettings.productName = "Gunfire";
-            PlayerSettings.bundleVersion = "0.7.1";
+            PlayerSettings.bundleVersion = "0.8.0";
             PlayerSettings.colorSpace = ColorSpace.Gamma;
             PlayerSettings.enableFrameTimingStats = true;
             PlayerSettings.stripEngineCode = true;
@@ -84,7 +84,7 @@ namespace Gunfire
             PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Android, "game.gunfire.unity");
             PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
             PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel25;
-            PlayerSettings.Android.bundleVersionCode = 8;
+            PlayerSettings.Android.bundleVersionCode = 9;
             PlayerSettings.Android.renderOutsideSafeArea = true;
             // The same graphics interface as in the Godot trial, so that only the engines differ
             PlayerSettings.SetUseDefaultGraphicsAPIs(BuildTarget.Android, false);
@@ -157,7 +157,7 @@ namespace Gunfire
             var a = (TextureImporter)AssetImporter.GetAtPath("Assets/Resources/Baked/" + name);
             var s = new TextureImporterSettings();
             a.ReadTextureSettings(s);
-            if (s.textureShape == TextureImporterShape.Texture2DArray && s.flipbookRows == rows && a.maxTextureSize == 4096) return;
+            if (s.textureShape == TextureImporterShape.Texture2DArray && s.flipbookRows == rows && a.maxTextureSize == 8192) return;
             s.textureShape = TextureImporterShape.Texture2DArray;
             s.flipbookColumns = columns;
             s.flipbookRows = rows;
@@ -168,11 +168,11 @@ namespace Gunfire
             s.aniso = aniso;
             s.alphaSource = TextureImporterAlphaSource.None;
             a.SetTextureSettings(s);
-            a.maxTextureSize = 4096;
+            a.maxTextureSize = 8192;
             a.textureCompression = TextureImporterCompression.Compressed;
             var q = a.GetPlatformTextureSettings("Android");
             q.overridden = true;
-            q.maxTextureSize = 4096;
+            q.maxTextureSize = 8192;
             q.format = TextureImporterFormat.ASTC_6x6;
             a.SetPlatformTextureSettings(q);
             a.SaveAndReimport();
@@ -181,7 +181,7 @@ namespace Gunfire
         static void Pictures()
         {
             Stack("surfaces.png", 8, 7, 1);
-            Stack("people.jpg", 4, 2, 2);
+            Stack("people.jpg", 4, 3, 2);
             TextureImporter a;
             // The game copies these into one picture with everything flat
             a = (TextureImporter)AssetImporter.GetAtPath("Assets/Resources/Baked/icons.png");
@@ -229,7 +229,7 @@ namespace Gunfire
                 var a = (TextureImporter)AssetImporter.GetAtPath("Assets/Resources/Baked/" + n);
                 var q = a.GetPlatformTextureSettings("WebGL");
                 q.overridden = true;
-                q.maxTextureSize = 4096;
+                q.maxTextureSize = 8192;
                 q.format = format;
                 a.SetPlatformTextureSettings(q);
                 a.SaveAndReimport();

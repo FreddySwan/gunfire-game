@@ -25,6 +25,9 @@ namespace Gunfire
         /// `slot` and `toss` are asked for once and taken by the next step. `kind` is the grenade that is thrown next.
         public int slot, kind;
         public bool zoom, toss, touch, active, stickOn;
+        bool flying;
+        /// Up and down are held then, instead of getting down once.
+        public bool Flying { get => flying; set { if (value && !flying) down[(int)Key.Crouch] = down[(int)Key.Slide] = false; flying = value; } }
         /// Where the stick was put down and where the thumb is now.
         public Vector2 stick, knob;
         /// Middle, radius and strength of every button, in points.
@@ -130,7 +133,7 @@ namespace Gunfire
                 case Key.Swap: slot = Next; return;
                 case Key.Slide:
                     // One button for both: a slide while running, otherwise down and up again
-                    if (!this[Key.Crouch] && move.magnitude > 0.7f) { down[(int)Key.Slide] = true; f.held = Key.Slide; }
+                    if (flying || (!this[Key.Crouch] && move.magnitude > 0.7f)) { down[(int)Key.Slide] = true; f.held = Key.Slide; }
                     else down[(int)Key.Crouch] = !this[Key.Crouch];
                     return;
                 case Key.Jump: down[(int)Key.Crouch] = false; break;

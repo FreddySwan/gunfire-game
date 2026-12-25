@@ -1,6 +1,6 @@
 # The game on Unity
 
-The whole game, made again on Unity for Android and for browsers, also on iPhones: seven maps, nine classes with a character of their own, bots, matches online
+The whole game, made again on Unity for Android and for browsers, also on iPhones: seven maps, ten classes with a character of their own, bots, matches online
 through the game server, accounts, shop, inventory, cases, daily tasks, sounds and music. The browser game in `src/` does not depend on this folder.
 
 ## How it works
@@ -11,6 +11,8 @@ through the game server, accounts, shop, inventory, cases, daily tasks, sounds a
 - `tools/people.mjs` and `people.py` prepare the people of [Microsoft Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox) for the skeleton of the game. The result is in `tools/people/`.
 - `tools/outfits.ts` has what each class wears. Clothes, hat, face and outfit are one mesh, so that a soldier is drawn at once.
 - `Match.cs`, `Fighter.cs` and `Brain.cs` follow `src/sim/` with the same rules and numbers. They draw nothing. `Trial.cs` plays whole matches with them.
+- `tools/next.ts` has what only this version has so far: the flamethrower, the drone pilot, ammo and armor packs, a jetpack that hovers. `Tricks.cs` plays it.
+  The game server does not know any of it yet, so matches online go by its own classes and skills.
 - `Net.cs` and `Link.cs` talk to the game server of the browser game, so that people on both versions can play together. `Bag.cs` asks it for accounts and purchases.
 - `Home.cs`, `Vault.cs`, `Menu.cs`, `Deploy.cs` and `Hud.cs` draw all menus with `Ui.cs`. The texts are those of the browser game, in Ukrainian and English.
 - `Hud.cs` follows the look of the browser game. `Layout.cs` keeps the places of the buttons for thumbs, which the player can move in the settings.
@@ -28,5 +30,5 @@ To open the project in the editor, run the three tools and `Gunfire.Build.Prepar
 
 The browser version looks for the game server at the address it comes from. Without one there are only matches against bots.
 
-Words after the question mark of the browser version's address, or on the command line: `map=harbour` starts a match there, `at=20` at that second of it, `class=3` and
-`side=1` choose who to be, `demo` lets a bot play for you, `touch` shows the buttons, and `server=` names another game server.
+Words after the question mark of the browser version's address, or on the command line: `map=harbour` starts a match there, `at=20` at that second of it, `class=3`, `skill=1` and
+`side=1` choose who to be, `rich` gives enough points for every class, `demo` lets a bot play for you, `touch` shows the buttons, and `server=` names another game server.

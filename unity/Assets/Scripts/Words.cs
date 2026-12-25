@@ -26,6 +26,20 @@ namespace Gunfire
             ["Drag a button to move it"] = "Перетягни кнопку, щоб перемістити", ["Layout {n}"] = "Схема {n}", ["Size"] = "Розмір", ["Opacity"] = "Видимість", ["Reset the layout"] = "Скинути схему",
             ["Buttons on the screen"] = "Кнопки на екрані", ["Move and resize"] = "Налаштувати", ["Look speed when aiming"] = "Швидкість у прицілі",
             ["Help with aiming on touch"] = "Допомога в прицілюванні",
+            ["Flamethrower"] = "Вогнеметник", ["Clears rooms and trenches with fire"] = "Випалює кімнати й окопи вогнем", ["Reaches only 11 metres. Keep your distance"] = "Дістає лише на 11 метрів. Тримай дистанцію",
+            ["Drone pilot"] = "Оператор дронів", ["Finds enemies from the air and drops bombs on them"] = "Знаходить ворогів з повітря й скидає на них бомби",
+            ["Dragon"] = "Дракон", ["A stream of fire that keeps burning"] = "Струмінь вогню, що горить далі",
+            ["Ammo pack"] = "Набої для всіх", ["A box that keeps filling the magazines of everybody around it"] = "Ящик, що поповнює набої всім навколо",
+            ["Armor pack"] = "Броня для всіх", ["A box that gives armor to everybody around it"] = "Ящик, що дає броню всім навколо",
+            ["Drone"] = "Дрон", ["Fly a quadcopter that spots enemies and drops bombs. You stand still meanwhile"] = "Керуй квадрокоптером, що помічає ворогів і скидає бомби. Сам ти тим часом стоїш",
+            ["Fire wall"] = "Стіна вогню", ["Sets a strip of ground in front of you on fire"] = "Підпалює смугу землі перед тобою",
+            ["Hold to rise, let go to hover. Slide brings you down"] = "Тримай, щоб злетіти, відпусти, щоб зависнути. Підкат опускає вниз",
+            ["Reloads 25% faster and supplies the team with ammo"] = "Перезаряджає на 25% швидше й постачає команді набої",
+            ["120 health, 100 armor and a machine gun that pins people down"] = "120 здоровʼя, 100 броні й кулемет, що не дає підвести голову",
+            ["Slower than the others, without grenades or a second gun"] = "Повільніший за інших, без гранат і другої зброї",
+            ["Rises above the cover, hangs in the air and fires rockets from there"] = "Злітає над укриттями, зависає й стріляє звідти ракетами",
+            ["Battery"] = "Батарея", ["Bombs"] = "Бомби", ["Signal"] = "Сигнал", ["The signal is getting weak"] = "Сигнал слабшає", ["On fire!"] = "Горить!",
+            ["Drone shot down"] = "Дрон збито", ["Your drone was shot down"] = "Твій дрон збито", ["The drone is back"] = "Дрон повернувся", ["Skill"] = "Навичка",
             ["Knocked out {a}, was out {b} times"] = "Нокаутів: {a}, програно сутичок: {b}",
         };
 
@@ -50,6 +64,8 @@ namespace Gunfire
         public static string name = "", map = "valley", lang = "uk", token = "", key = "";
         /// 0 easy, 1 normal, 2 hard; and 0 for the Raiders, 1 for the Wardens.
         public static int level = 1, side, kind, arm;
+        /// The second skill of a class that has two of them.
+        public static bool pick;
         /// Step of the sharpness, or -1 for a picture that adapts by itself.
         public static int sharp = -1;
         public static float sens = 1, scoped = 1, music = 0.7f, effects = 0.8f;
@@ -72,6 +88,7 @@ namespace Gunfire
             side = I("side", side);
             kind = I("kind", kind);
             arm = I("arm", arm);
+            pick = I("pick", 0) != 0;
             sharp = I("sharp", sharp);
             sens = PlayerPrefs.GetFloat("sens", sens);
             music = PlayerPrefs.GetFloat("music", music);
@@ -87,7 +104,7 @@ namespace Gunfire
         public static void Save()
         {
             foreach (var (k, v) in new[] { ("name", name), ("map", map), ("lang", lang), ("token", token), ("key", key) }) PlayerPrefs.SetString(k, v);
-            foreach (var (k, v) in new[] { ("level", level), ("side", side), ("kind", kind), ("arm", arm), ("sharp", sharp), ("auto", auto ? 1 : 0), ("help", help ? 1 : 0), ("layout", layout), ("first", first ? 1 : 0), ("rate", rate ? 1 : 0) }) PlayerPrefs.SetInt(k, v);
+            foreach (var (k, v) in new[] { ("level", level), ("side", side), ("kind", kind), ("arm", arm), ("pick", pick ? 1 : 0), ("sharp", sharp), ("auto", auto ? 1 : 0), ("help", help ? 1 : 0), ("layout", layout), ("first", first ? 1 : 0), ("rate", rate ? 1 : 0) }) PlayerPrefs.SetInt(k, v);
             foreach (var (k, v) in new[] { ("sens", sens), ("scoped", scoped), ("music", music), ("effects", effects) }) PlayerPrefs.SetFloat(k, v);
             PlayerPrefs.Save();
         }

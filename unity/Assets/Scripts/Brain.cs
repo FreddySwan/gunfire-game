@@ -12,6 +12,8 @@ namespace Gunfire
 
         public int aim = -1;
         public Fighter seen;
+        /// Whoever the drone goes for.
+        Fighter prey;
         public bool moving;
         public Vector2 way;
         float yaw, pitch, seenT, lostT = 9, lookT, stayCell, aimT, stayT, strafe = 1, strafeT, ex, ey, errT, stuckT, px, pz, sideT, wait, alarmT, fragT, skillT;
@@ -39,14 +41,14 @@ namespace Gunfire
         /// Chooses a class for the next life. Usually takes the best one it can pay for, sometimes saves.
         public void Dress(Match m, Fighter f)
         {
-            int rich = 0, n = m.Pick(m.rules.basic);
-            foreach (var c in m.rules.classes) if (c.price > 0 && c.price <= f.points) rich++;
+            int rich = 0, n = m.rules.free[m.Pick(m.rules.free.Count)].num;
+            foreach (var c in m.rules.classes) if (c.price > 0 && !c.gone && c.price <= f.points) rich++;
             if (rich > 0 && m.Rnd() < 0.4f)
             {
                 int k = m.Pick(rich);
-                foreach (var c in m.rules.classes) if (c.price > 0 && c.price <= f.points && k-- == 0) n = c.num;
+                foreach (var c in m.rules.classes) if (c.price > 0 && !c.gone && c.price <= f.points && k-- == 0) n = c.num;
             }
-            m.Choose(f, n, m.Pick(m.rules.classes[n].arms.Length));
+            m.Choose(f, n, m.Pick(m.rules.classes[n].arms.Length), m.Rnd() < 0.5f);
         }
 
         public void Replan() => aimT = Mathf.Min(aimT, 0.5f);
@@ -70,6 +72,7 @@ namespace Gunfire
             }
             wait -= dt;
             if (wait > 0) return;
+            if (f.flies != null) { Steer(m, f, f.flies, dt); return; }
             int turn = m.tick + f.id;
             if (turn % Look == 0) LookAround(m, f, dt * Look);
             if (seen != null && !seen.alive) seen = null;
@@ -81,7 +84,7 @@ namespace Gunfire
                 if (Num.Long(ox, oz) > (turned ? 18 : 12) || !v.ClearWalk(f.x, f.z, seen.x, seen.z)) seen = null;
             }
             var foe = seen;
-            var post = foe != null || m.sentries.Count == 0 ? null : Post(m, f);
+            Vector3? post = foe == null ? Post(m, f) : null;
             bool any = foe != null || post != null;
             if (any) seenT += dt;
             fragT -= dt;
@@ -96,7 +99,7 @@ namespace Gunfire
             if (any)
             {
                 moving = false;
-                var there = foe != null ? foe.Place : post.at - new Vector3(0, 0.45f, 0);
+                var there = foe != null ? foe.Place : post.Value;
                 float speed = foe != null ? Num.Long(foe.vx, foe.vz) : 0, low = foe != null ? foe.Low : 0;
                 float dx = there.x - f.x, dz = there.z - f.z, d = Num.Long(dx, dz);
                 errT -= dt;
@@ -113,7 +116,7 @@ namespace Gunfire
                 // Rockets go for the ground at somebody's feet
                 wantPitch = Mathf.Atan2(there.y + (g.shell > 0 && g.dmg > 100 && f.y > there.y + 0.5f ? 0.2f : 1) - low * 0.6f - f.y - Fighter.Eye + f.Low, d) + ey + drop;
                 float reach = g.reach * (close ? 0.88f : g.kind == Way.Honk ? 0.8f : 1);
-                if (seenT > sk[0] && Mathf.Abs(Num.Turn(yaw, wantYaw)) < (close ? 0.45f : 0.12f) && d < reach && (close || m.Rnd() < sk[3])) f.keys |= Keys.Fire;
+                if (seenT > sk[0] && Mathf.Abs(Num.Turn(yaw, wantYaw)) < (close ? 0.45f : 0.12f) && d < reach && (close || g.kind == Way.Flame || m.Rnd() < sk[3])) f.keys |= Keys.Fire;
                 float like = g.kind == Way.Honk ? 4 : g.reach < 20 ? 6 : g.pellets > 1 ? 5 : g.zoom > 2 ? 24 : 12;
                 strafeT -= dt;
                 if (strafeT <= 0)
@@ -163,7 +166,9 @@ namespace Gunfire
             if (skill.jet)
             {
                 flying = any && f.cool < skill.cool * (flying ? 0.97f : 0.25f);
-                if (flying) f.keys = (f.keys | Keys.Skill) & ~(Keys.Crouch | Keys.Slide);
+                // Up first. Whoever can hangs there then instead of burning everything at once
+                if (flying) f.keys = (f.keys | (skill.hover && f.y - v.FloorAt(f.x, f.z) > 3 ? Keys.None : Keys.Skill)) & ~(Keys.Crouch | Keys.Slide);
+                else if (skill.hover && !f.ground) f.keys |= Keys.Crouch;
             }
 
             float most = sk[2] * dt;
@@ -216,11 +221,14 @@ namespace Gunfire
             return false;
         }
 
-        /// A sentry gun of the other side that can be shot at.
-        static Match.Sentry Post(Match m, Fighter f)
+        /// Where to aim for a sentry gun or a drone of the other side, as if somebody stood there.
+        static Vector3? Post(Match m, Fighter f)
         {
+            float reach = Mathf.Min(38, f.hand.w.reach);
+            foreach (var q in m.drones)
+                if (m.fighters[q.by].squad != f.squad && f.hand.w.kind is Way.Ray or Way.Flame && (q.at - f.Place).magnitude < reach && (q.id + f.id) % 3 != 0 && m.valley.CanSee(f.EyeAt, q.at)) return q.at - new Vector3(0, 1, 0);
             foreach (var s in m.sentries)
-                if (m.fighters[s.by].squad != f.squad && Num.Long(s.at.x - f.x, s.at.z - f.z) < Match.SentryReach + 4 && m.valley.CanSee(f.EyeAt, s.at + new Vector3(0, Match.SentryEye, 0))) return s;
+                if (m.fighters[s.by].squad != f.squad && Num.Long(s.at.x - f.x, s.at.z - f.z) < Match.SentryReach + 4 && m.valley.CanSee(f.EyeAt, s.at + new Vector3(0, Match.SentryEye, 0))) return s.at - new Vector3(0, 0.45f, 0);
             return null;
         }
 
@@ -243,9 +251,50 @@ namespace Gunfire
                         if (o.alive && (id == "heal" ? o.squad == f.squad && o.hp < 60 && d < 3.5f : !any && o.squad != f.squad && d < 26)) return true;
                     }
                     return false;
+                case "ammo":
+                case "plates":
+                    foreach (var o in m.fighters)
+                        if (o.alive && o.squad == f.squad && (o.Place - f.Place).sqrMagnitude < 25 && (id == "ammo" ? o.hand.w.kind != Way.Melee && o.hand.spare < o.hand.Mag * 1.6f : o.armor < 30 && (any || f.hurt < 4 || o.hurt < 4))) return true;
+                    return false;
+                case "wall": return any && Num.Long(foe.x - f.x, foe.z - f.z) is > 3 and < 13;
+                case "drone": return !any && f.hurt > 5 && (!moving || m.Rnd() < 0.12f);
                 case "sentry": return any ? seenT > 0.3f && m.Rnd() < 0.5f : !moving && m.Rnd() < 0.4f;
             }
             return any && f.hurt < 1;
+        }
+
+        /// Flies to the closest enemy, or to the next point, and lets go of a bomb above somebody.
+        void Steer(Match m, Fighter f, Drone q, float dt)
+        {
+            // Somebody has found the pilot
+            if (f.hurt < 0.6f || (q.bombs == 0 && q.t < 12)) { if (!f.pressed) f.keys |= Keys.Skill; return; }
+            if ((m.tick + f.id) % 9 == 0 || (prey != null && !prey.alive))
+            {
+                prey = null;
+                float near = 45;
+                for (int n = (1 - f.squad) * Match.Squad; n < (2 - f.squad) * Match.Squad; n++)
+                {
+                    var o = m.fighters[n];
+                    float d = Num.Long(o.x - q.at.x, o.z - q.at.z);
+                    if (!o.alive || d >= near || Num.Long(o.x - f.x, o.z - f.z) > Drone.Reach || !(o.marked > 0 || m.Over(q, o))) continue;
+                    near = d;
+                    prey = o;
+                }
+            }
+            var p = m.valley.points[aim >= 0 ? aim : m.Pick(m.flags.Count)];
+            // A bomb needs about a second to get down
+            var to = prey != null ? new Vector2(prey.x + prey.vx * 0.7f, prey.z + prey.vz * 0.7f) : new Vector2(p.x + Mathf.Cos(m.time * 0.5f) * 12, p.z + Mathf.Sin(m.time * 0.5f) * 12);
+            float dx = to.x - q.at.x, dz = to.y - q.at.z, far = Num.Long(dx, dz), want = YawTo(dx, dz), most = 3.5f * dt;
+            if (far > 2) q.yaw += Mathf.Clamp(Num.Turn(q.yaw, want), -most, most);
+            f.aimYaw = q.yaw;
+            f.aimPitch = -0.7f;
+            float a = Num.Turn(q.yaw, want), go = Mathf.Min(1, far / 5);
+            f.mz = Mathf.Cos(a) * go;
+            f.mx = -Mathf.Sin(a) * go;
+            float high = q.at.y - m.valley.FloorAt(q.at.x, q.at.z);
+            if (high < 8 || q.v.sqrMagnitude < 0.4f && far > 4) f.keys |= Keys.Jump;
+            else if (high > 11) f.keys |= Keys.Slide;
+            if (prey != null && far < 1.6f && m.Rnd() < 0.15f && m.Over(q, prey)) f.keys |= Keys.Fire;
         }
 
         static float Side(Match m) => m.Rnd() < 0.5f ? -1 : 1;

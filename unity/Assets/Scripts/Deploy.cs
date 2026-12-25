@@ -80,13 +80,13 @@ namespace Gunfire
         void Classes(Fighter me, Rect r)
         {
             var f = ui.on;
-            const float gap = 8, tall = 52;
+            const float gap = 6, tall = 44;
             float wide = (r.width - gap * 2) / 3, y = r.y;
-            var list = game.rules.classes;
+            var list = game.rules.classes.FindAll(c => !c.gone);
             for (int n = 0; n < list.Count; n++)
             {
                 var c = list[n];
-                bool on = c == me.nextKind;
+                bool on = c.Is(me.nextKind);
                 var box = new Rect(r.x + n % 3 * (wide + gap), y + n / 3 * (tall + gap), wide, tall);
                 if (ui.Button(box, T(c.name) + (c.price > 0 ? "  " + c.price : ""), on, c.price <= me.points, 17, on || c.price == 0 ? null : new Color(0.27f, 0.22f, 0.1f, 0.95f), default, Side.Left, "class" + c.num)) Pick(c.num, 0);
             }
@@ -94,6 +94,16 @@ namespace Gunfire
             var k = me.nextKind;
             var more = k.flaw != "" ? $" {T("Weakness")}: {T(k.flaw)}." : "";
             y += ui.Flow(r.x, y, r.width, 16, Side.Left, (T(k.blurb) + ".", Amber), ($"{T(k.skill.name)}: {T(k.skill.blurb)}.", Paper), (more, Num.Hex(0xff9a80))) + 8;
+            // Some classes have two skills to choose from
+            if (k.other != null)
+            {
+                for (int n = 0; n < 2; n++)
+                {
+                    var q = n == 0 ? list.Find(c => c.Is(k)) : list.Find(c => c.Is(k)).other;
+                    if (ui.Button(new Rect(r.x + n * (r.width + gap) / 2, y, (r.width - gap) / 2, tall), T(q.skill.name), q.skill == k.skill, true, 17, null, default, Side.Left, q.skill.id)) { Prefs.pick = n == 1; Pick(k.num, me.nextArm); }
+                }
+                y += tall + gap + 2;
+            }
             float each = (r.width - gap * (k.arms.Length - 1)) / k.arms.Length, high = Mathf.Min(110, r.yMax - y);
             for (int n = 0; n < k.arms.Length; n++) if (Arm(ui, new Rect(r.x + n * (each + gap), y, each, high), game.rules.guns[k.arms[n]], n == me.nextArm)) Pick(k.num, n);
         }
@@ -111,7 +121,7 @@ namespace Gunfire
 
         void Pick(int n, int arm)
         {
-            game.fight.Choose(game.me, n, arm);
+            game.fight.Choose(game.me, n, arm, Prefs.pick);
             if (game.rules.classes[n].price > 0) return;
             Prefs.kind = n;
             Prefs.arm = arm;

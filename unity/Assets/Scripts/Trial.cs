@@ -9,7 +9,7 @@ namespace Gunfire
     public static class Trial
     {
         /// How many things went wrong.
-        public static int Play(string id, Match m, Action<string> say)
+        public static int Play(string id, Match m, Action<string> say, Action<Happening> each = null)
         {
             var v = m.valley;
             var n = new Dictionary<What, int>();
@@ -22,6 +22,7 @@ namespace Gunfire
                 m.Step();
                 foreach (var e in m.events)
                 {
+                    each?.Invoke(e);
                     n[e.what] = n.GetValueOrDefault(e.what) + 1;
                     if (e.what == What.Ko) kinds[e.w] = kinds.GetValueOrDefault(e.w) + 1;
                 }
@@ -34,7 +35,7 @@ namespace Gunfire
                     // Nobody who is on the way somewhere may stand still for long
                     if (m.tick % 300 != 0) continue;
                     var at = new Vector2(f.x, f.z);
-                    if (spots.TryGetValue(f.id, out var was) && f.alive && f.brain.moving && !f.Uses("siege") && v.PointAt(f.x, f.z) < 0 && (at - was).magnitude < 0.8f) stuck++;
+                    if (spots.TryGetValue(f.id, out var was) && f.alive && f.brain.moving && f.flies == null && !f.Uses("siege") && v.PointAt(f.x, f.z) < 0 && (at - was).magnitude < 0.8f) stuck++;
                     spots[f.id] = at;
                 }
             }

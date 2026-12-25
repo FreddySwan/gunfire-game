@@ -4,7 +4,7 @@ using UnityEngine;
 namespace Gunfire
 {
     public enum Phase { Ready, Live, Done }
-    public enum What { Live, Spawn, Done, Free, Take, Ammo, Swap, Skill, Slide, Jump, Reload, Toss, Pop, Boom, Dazzled, Shot, Line, Bonk, Honk, Sentry, Clank, Scrap, Break, Gone, Mend, Hit, Ko, Chain, Assist, Points, Crate }
+    public enum What { Live, Spawn, Done, Free, Take, Ammo, Swap, Skill, Slide, Jump, Reload, Toss, Pop, Boom, Dazzled, Shot, Line, Bonk, Honk, Sentry, Clank, Scrap, Break, Gone, Mend, Hit, Ko, Chain, Assist, Points, Crate, Landed, Crash }
     public enum Loot { Heal, Armor, Golden, Reveal, Rush, Jars, Spring, Dud }
 
     /// Something that happened during a step: who did it, whom it met, with which weapon, and where.
@@ -22,7 +22,7 @@ namespace Gunfire
 
     /// The match itself: lives, shots, grenades, skills, capture points and the score. Follows src/sim/world.ts of the browser game.
     /// It draws nothing. What happened during a step is left in `events`.
-    public class Match
+    public partial class Match
     {
         public const float Tick = 1f / 30, Ready = 12, Long = 600, Hold = 10, Respawn = 5, Auto = 20;
         public const int Squad = 8, Goal = 250;
@@ -42,14 +42,16 @@ namespace Gunfire
             public Vector3 at, was, v;
             public float fuse = 1.6f, dmg = 60, blast = 4.2f;
             public bool contact, burn;
+            /// Falls from a drone, so roofs are in its way too.
+            public bool drops;
             /// What it is called when it knocks somebody out.
             public int w = ByNade;
         }
 
-        public enum Stuff { Flour, Sauce, Care }
+        public enum Stuff { Flour, Sauce, Care, Ammo, Plates }
 
-        /// What a smoke grenade, a fire or a medic leaves behind.
-        public class Zone { public int id, by; public Stuff kind; public Vector3 at; public float r = 1, t; }
+        /// What a smoke grenade, a fire, a medic or a box with supplies leaves behind. `fed` says when somebody gets the next share.
+        public class Zone { public int id, by; public Stuff kind; public Vector3 at; public float r = 1, t; public readonly Dictionary<int, float> fed = new(); }
         public class Sentry { public int id, by; public Vector3 at; public float yaw, hp = 110, t, fire = 0.7f; }
         /// `y` is the height above the floor while it falls.
         public class Crate { public int id; public float x, z, y = 14; }
@@ -97,6 +99,7 @@ namespace Gunfire
             valley = v;
             rules = r;
             v.MendAll();
+            v.Cover(r.roofs);
             foreach (var _ in v.points) flags.Add(new Flag());
             boxes = new float[v.ammoSpots.Length];
         }
@@ -133,10 +136,11 @@ namespace Gunfire
         // --- Lives ---
 
         /// Before the match it counts at once. Later it waits for the next life, where a class with a price is paid for.
-        public virtual void Choose(Fighter f, int n, int arm)
+        public virtual void Choose(Fighter f, int n, int arm, bool other = false)
         {
             var c = rules.classes[n];
-            if (c.price > f.points) return;
+            if (c.price > f.points || c.gone) return;
+            if (other && c.other != null) c = c.other;
             f.nextKind = c;
             f.nextArm = Mathf.Clamp(arm, 0, c.arms.Length - 1);
             if (c.price == 0) { f.baseKind = c; f.baseArm = f.nextArm; }
@@ -288,6 +292,7 @@ namespace Gunfire
                 f.was = f.Place;
                 f.wasYaw = f.yaw;
                 f.wasPitch = f.pitch;
+                if (f.flies != null) { f.flies.was = f.flies.at; f.flies.wasYaw = f.flies.yaw; }
                 if (!f.human) f.brain.Think(this, f, Tick);
                 if (f.alive)
                 {
@@ -316,6 +321,7 @@ namespace Gunfire
             HoldPoints();
             Stock();
             Drop();
+            Buzz();
             Burn();
             Guard();
             Mend();
@@ -467,6 +473,7 @@ namespace Gunfire
             if (f.vault > 0) f.keys &= ~hands;
             f.toss = Mathf.Max(0, f.toss - Tick);
             f.fire = Mathf.Max(0, f.fire - Tick);
+            if (Pilot(f)) return;
             float dash = f.dash, slide = f.slide;
             bool up = f.ground;
             f.Move(valley, SpeedOf(f), phase != Phase.Live, Tick);
@@ -475,7 +482,9 @@ namespace Gunfire
             if (up && !f.ground && (f.vy > 2 || f.vault > 0) && !f.lift) Say(What.Jump, f.id);
             if (phase != Phase.Live) return;
             if (f.Has(hands)) f.safe = 0;
-            if (f.Has(Keys.Skill) && f.cool <= 0) UseSkill(f);
+            if (f.Has(Keys.Skill) && f.cool <= 0 && !(f.kind.skill.id == "drone" && f.pressed)) UseSkill(f);
+            f.pressed = f.Has(Keys.Skill);
+            if (f.flies != null) return;
             int slot = ((int)f.keys >> Fighter.SlotBits) & 3;
             if (slot > 0) Swap(f, Mathf.Min(slot, f.packs.Count) - 1);
             // With nothing left the next best weapon comes out by itself
@@ -563,7 +572,7 @@ namespace Gunfire
                 var q = shells[k];
                 q.was = q.at;
                 q.fuse -= Tick;
-                bool hit = Drift(q, Tick), pop = q.fuse <= 0 || (hit && q.contact) || (hit && valley.hitN.y != 0 && rules.nades[q.kind].splat);
+                bool hit = Drift(q, Tick), pop = (q.drops && valley.TopAt(q.at.x, q.at.z) > q.at.y) || q.fuse <= 0 || (hit && q.contact) || (hit && valley.hitN.y != 0 && rules.nades[q.kind].splat);
                 var by = fighters[q.by];
                 if (q.contact && !pop)
                     for (int n = (1 - by.squad) * Squad; n < (2 - by.squad) * Squad; n++)
@@ -645,12 +654,14 @@ namespace Gunfire
             zoneT -= Tick;
             if (zoneT > 0) return;
             zoneT = 0.25f;
+            Smoulder();
             // Whoever falls in a fire may leave nothing new behind, so the list stays as it is
             for (int k = 0; k < zones.Count; k++)
             {
                 var z = zones[k];
                 if (z.kind == Stuff.Flour) continue;
                 var by = fighters[z.by];
+                if (z.kind is Stuff.Ammo or Stuff.Plates) { Supply(z, by); continue; }
                 foreach (var f in fighters)
                 {
                     if (!f.alive || Num.Long(f.x - z.at.x, f.z - z.at.z) > z.r) continue;
@@ -687,6 +698,11 @@ namespace Gunfire
                 var s = sentries[k];
                 float d = (s.at + new Vector3(0, 0.5f, 0) - at).magnitude;
                 if (d < r && fighters[s.by].squad != by.squad) Wear(s, dmg * (1 - d / r * 0.5f), by);
+            }
+            for (int k = drones.Count - 1; k >= 0; k--)
+            {
+                float d = (drones[k].at - at).magnitude;
+                if (d < r && fighters[drones[k].by].squad != by.squad) Wear(drones[k], dmg * (1 - d / r * 0.5f), by);
             }
             // Cover in the open takes twice as much, but a wall in between protects it
             var from = at + new Vector3(0, 0.1f, 0);
@@ -746,7 +762,9 @@ namespace Gunfire
             bool solid = valley.Raycast(o, d, g.reach);
             float far = solid ? valley.hitT : g.reach;
             var gun = SentryHit(f, o, d, far);
-            if (gun != null) Wear(gun, g.dmg * 1.5f, f);
+            var bird = DroneHit(f, o, d, far);
+            if (bird != null) Wear(bird, g.dmg, f);
+            else if (gun != null) Wear(gun, g.dmg * 1.5f, f);
             else if (solid) Chip(valley.PropHit(o, d, far), g.dmg, f);
         }
 
@@ -761,6 +779,7 @@ namespace Gunfire
             float wide = SpreadOf(g, Num.Long(f.vx, f.vz), f.ground, f.Has(Keys.Zoom), f.heat, f.crouch);
             if (g.kind == Way.Honk) { Blow(f, g); return; }
             Say(What.Shot, f.id, 0, 0, g.num);
+            if (g.kind == Way.Flame) { Torch(f, g); return; }
             if (g.kind == Way.Lob) { Launch(f, g, f.aimYaw + (Rnd() * 2 - 1) * wide, f.aimPitch + (Rnd() * 2 - 1) * wide); return; }
             float power = g.dmg * Force(f);
             dealt.Clear();
@@ -777,6 +796,8 @@ namespace Gunfire
                     var side = solid ? valley.hitN : Vector3.zero;
                     var post = SentryHit(f, o, d, far);
                     if (post != null) { far = hitT; side = Vector3.zero; }
+                    var bird = DroneHit(f, o, d, far);
+                    if (bird != null) { far = hitT; side = Vector3.zero; }
                     Fighter hit = null;
                     seen.Clear();
                     if (g.pierce)
@@ -788,6 +809,7 @@ namespace Gunfire
                     float t = hit != null ? hitT : far;
                     events.Add(new Happening { what = What.Line, by = f.id, w = g.num, a = o, b = o + d * t, normal = hit != null ? Vector3.zero : side });
                     if (hit != null) { Deal(hit, power * force * Mathf.Max(0.55f, 1 - Mathf.Max(0, g.reach - rest + t - g.reach * 0.35f) / g.reach), o + d * t); break; }
+                    if (bird != null) { Wear(bird, power * force, f); break; }
                     if (post != null) { Wear(post, power * force * g.wreck, f); break; }
                     int prop = solid ? valley.PropHit(o, d, t) : -1;
                     if (prop < 0) break;
@@ -936,6 +958,10 @@ namespace Gunfire
             f.act = s.time;
             var e = new Happening { what = What.Skill, by = f.id, n = s.num };
             if (s.id == "heal") AddZone(Stuff.Care, f.id, new Vector3(f.x, valley.FloorAt(f.x, f.z), f.z), 3.4f, s.time);
+            else if (s.id == "ammo") AddZone(Stuff.Ammo, f.id, new Vector3(f.x, valley.FloorAt(f.x, f.z), f.z), 4, s.time);
+            else if (s.id == "plates") AddZone(Stuff.Plates, f.id, new Vector3(f.x, valley.FloorAt(f.x, f.z), f.z), 4, s.time);
+            else if (s.id == "wall") FireWall(f, s.time);
+            else if (s.id == "drone") Launch(f, s);
             else if (s.id == "sentry")
             {
                 // In front of the feet, or right there when something is in the way

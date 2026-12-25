@@ -14,10 +14,10 @@ from PIL import Image, ImageDraw, ImageFilter
 
 FROM, RAW = Path(sys.argv[1]), Path(sys.argv[2])
 OUT = Path(__file__).resolve().parent / 'people'
-NAMES = ['Military_Male_01', 'Police_Male_04', 'Military_Male_04', 'Military_Male_05', 'Military_Male_03', 'Police_Male_02', 'Police_Male_06', 'Military_Female_01']
+NAMES = ['Military_Male_01', 'Police_Male_04', 'Military_Male_04', 'Military_Male_05', 'Military_Male_03', 'Police_Male_02', 'Police_Male_06', 'Military_Female_01', 'Business_Male_01', 'Fire_Male_07', 'Military_Male_06']
 WIDE, HIGH = 1024, 2048
 # Where the pictures of one person lie: left, top, width, height
-CELLS = {'body': (0, 0, 1024, 1024), 'head': (0, 1024, 640, 640), 'helmet': (640, 1024, 384, 640), 'equipment': (0, 1664, 1024, 384)}
+CELLS = {'body': (0, 0, 1024, 1024), 'head': (0, 1024, 640, 640), 'helmet': (640, 1024, 384, 640), 'equipment': (0, 1664, 1024, 384), 'mask': (0, 1664, 1024, 384)}
 HAND, HANDS = [9, 17], 0.5
 SKIN, CLOTH, WEB, RAWS = 0, 1, 2, 3
 
@@ -26,6 +26,8 @@ SLEEVES = [(.115, .50, .215, .64, 0, .135), (.785, .50, .89, .64, 0, .135), (.46
 HIDE = {
     'Military_Male_03': [(.12, .485, .222, .605, -.095, 0), (.78, .485, .88, .605, .085, 0), *SLEEVES[2:]],
     'Military': SLEEVES,
+    'Business_Male_01': [],
+    'Fire_Male_07': [(.12, .57, .19, .65), (.82, .57, .88, .65), (.41, .08, .53, .27)],
     'Police_Male_02': [(.425, .25, .565, .315), (.39, .42, .485, .47)],
     'Police_Male_04': [(.12, .455, .175, .485), (.835, .455, .885, .485), (.38, .5, .46, .535), (.33, .52, .38, .57), (.615, .52, .665, .57), (.555, .56, .605, .615)],
     'Police_Male_06': [(.145, 0, .2, .065), (.435, .32, .565, .355), (.43, .58, .565, .625)],
@@ -94,6 +96,10 @@ def person(name):
                 else:
                     q = a[y0:y1, x0:x1]
                     a[y0:y1, x0:x1] = np.median(q.reshape(-1, 3), 0) * (1 + np.random.default_rng(1).normal(0, 0.05, q.shape[:2])[..., None])
+        if name == 'Fire_Male_07':
+            # Nothing on this suit is there to be seen: yellow and orange turn into worn steel
+            loud = np.clip((a.max(2) - a.min(2) - 0.22) / 0.12, 0, 1)[..., None] * (p != 'head')
+            a = a * (1 - loud) + (a.mean(2, keepdims=True) * [0.62, 0.62, 0.58] + 0.03) * loud
         # Folds and seams from the picture of bumps
         b = read(FROM / name, p, 'normal')
         if b is not None:
@@ -110,12 +116,22 @@ def person(name):
         skin = (r - bl > 0.13) & (r - g > 0.045) & (r > 0.22)
         dark = col.max(1) < 0.24
         u, v = c[:, 0] / W, c[:, 1] / H
-        if p == 'head':
+        if p == 'head' and name == 'Military_Male_06':
+            k = np.where((v > .47) & (u > .12) & (bl > r - .1), CLOTH, RAWS)
+        elif p == 'head':
             k = np.where((v > .47) & (u > .12) & ~(skin & (v < .62)) & ((u > .33) | (v < .8)), CLOTH, RAWS) if name == 'Military_Male_05' else np.full(len(mine), RAWS)
+        elif name == 'Business_Male_01':
+            # A dark suit. Collar, cuffs, tie and shoes stay as they are
+            k = np.where((col.max(1) < 0.2) & ~((low < 0.16) & (v > .68)), WEB, RAWS)
+        elif p != 'body' and name == 'Fire_Male_07':
+            k = np.full(len(mine), RAWS)
         elif p != 'body':
             k = np.where((bl > r - (0.03 if name.startswith('Police') else 0.12)) & ~dark, CLOTH, RAWS)
         elif name.startswith('Military'):
             k = np.where(skin, SKIN, np.where((low < 0.24) & ((v > .42) | (abs(u - .5) < .2)), RAWS, np.where((bl > r - 0.045) | (abs(u - .5) > .23) | (name == 'Military_Male_05'), CLOTH, WEB)))
+        elif name == 'Fire_Male_07':
+            # The bottle on the back and the straps stay as they are
+            k = np.where(((v < .47) & (abs(u - .5) < .235)) | ((low < 0.2) & (v > .68)), RAWS, CLOTH)
         elif name == 'Police_Male_02':
             k = np.where(skin, SKIN, np.where((abs(u - .5) < .21), WEB, CLOTH))
             k[(v > (np.where(abs(u - .5) > .21, .835, .74))) | ((low < 0.2) & (v > .42))] = RAWS
@@ -175,7 +191,7 @@ def spread_any(a, on):
 
 
 OUT.mkdir(exist_ok=True)
-sheet, head, data = Image.new('RGB', (WIDE * 4, HIGH * 2)), [], b''
+sheet, head, data = Image.new('RGB', (WIDE * 4, HIGH * 3)), [], b''
 for i, name in enumerate(NAMES):
     img, rows, index, bare = person(name)
     sheet.paste(img, (i % 4 * WIDE, i // 4 * HIGH))

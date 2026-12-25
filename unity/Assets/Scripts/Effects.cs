@@ -9,8 +9,8 @@ namespace Gunfire
     /// Bullets in flight, flashes, smoke, dust and marks. Everything lies in one list that is drawn with one call.
     public class Effects
     {
-        const int Most = 220, Marks = 70, Room = Marks + Most + 200;
-        const int Soft = 0, Star = 1, Streak = 2, Shaded = 3, Mark = 4, Flames = 5, Plus = 6;
+        const int Most = 220, Marks = 70, Room = Marks + Most + 420;
+        const int Soft = 0, Star = 1, Streak = 2, Shaded = 3, Mark = 4, Flames = 5, Plus = 6, Blazes = 7;
 
         /// Colour, how many metres a second, length and width of the bullets of a weapon. The rest look like the rifle's.
         static readonly Dictionary<string, (Color color, float fast, float tail, float wide)> Shots = new() {
@@ -154,6 +154,16 @@ namespace Gunfire
             for (int k = 0; k < 16; k++) Spark(at, Any(0.7f) * 22, new Color(1, 0.95f, 0.8f), 0.4f);
         }
 
+        /// A tongue of fire that flies along and grows until it goes out after `far` metres.
+        public void Blaze(Vector3 at, Vector3 d, float far, float size)
+        {
+            float fast = 19 * Rnd(0.9f, 1.1f);
+            var b = New(Blazes, at, size * 0.18f, new Color(1, Rnd(0.36f, 0.5f), 0.08f, 0.85f), far / fast);
+            b.v = d * fast;
+            b.pull = -1.5f;
+            b.grow = size / b.life;
+        }
+
         // Fire, smoke and light that are there for as long as somebody asks for them. Before Update().
         public void Flame(Vector3 at, float tall, float turn, Color color) => Spot(Flames, at, tall, turn, color);
         public void Cross(Vector3 at, float size, Color color) => Spot(Plus, at, size, 0, color);
@@ -232,6 +242,14 @@ namespace Gunfire
                     float fast = Mathf.Max(b.v.magnitude, 0.001f), tail = b.tail > 0 ? Mathf.Min(b.tail, fast * (b.all - b.life) + 0.2f) : b.tail == 0 ? 0.03f * fast : -b.tail;
                     Vector3 d = b.v / fast * tail, to = b.at - eye;
                     Four(n++, b.at - d / 2, Vector3.Cross(d, to).normalized * Mathf.Max(b.size, to.magnitude * 0.0012f), d / 2, Streak, b.color);
+                }
+                else if (b.kind == Blazes)
+                {
+                    // White hot at first, red at the end
+                    b.size += b.grow * dt;
+                    float hot = b.life / b.all;
+                    Spot(Soft, b.at, b.size * 1.25f, b.turn, new Color(0.5f + 0.5f * hot, b.color.g * (0.2f + 1.1f * hot), 0.03f + 0.3f * hot * hot, Mathf.Min(1, hot * 2.2f) * 0.68f));
+                    if (hot > 0.4f) Spot(Flames, b.at + up * (b.size * 0.3f), b.size * (0.8f + 0.5f * hot), Mathf.Sin(b.turn) * 0.7f, new Color(1, b.color.g * 0.7f, 0.05f, 0.5f * hot));
                 }
                 else if (b.kind == Star) Spot(Star, b.at, b.size, b.turn, b.color);
                 else

@@ -9,9 +9,9 @@ namespace Gunfire
         /// Sounds that are heard from further away than nine metres.
         static readonly Dictionary<string, float> Carry = new() { ["boom"] = 26, ["finale"] = 60, ["glitter"] = 20, ["scrap"] = 16, ["smash"] = 13, ["sentry"] = 13 };
         /// How each weapon sounds from far away: 0 pistols and submachine guns, 1 rifles, 2 heavy rifles, 3 shotguns, -1 for quiet ones.
-        static readonly int[] Far = { 0, 0, 1, 3, 2, 3, -1, 0, 2, 1, -1, -1, 2, 3, 0, -1, 1, 0, 3, -1, 1, -1, 3, 2, 3, -1 };
+        static readonly int[] Far = { 0, 0, 1, 3, 2, 3, -1, 0, 2, 1, -1, -1, 2, 3, 0, -1, 1, 0, 3, -1, 1, -1, 3, 2, 3, -1, -1 };
         /// Which set of loading sounds a weapon has. None for the shovel.
-        static readonly int[] Loads = { 0, 1, 1, 3, 2, 3, 4, 4, 2, 1, 4, 1, 4, 4, 0, -1, 1, 1, 1, 2, 4, 0, 3, 3, 3, -1 };
+        static readonly int[] Loads = { 0, 1, 1, 3, 2, 3, 4, 4, 2, 1, 4, 1, 4, 4, 0, -1, 1, 1, 1, 2, 4, 0, 3, 3, 3, -1, 4 };
         /// All melee weapons sound like this one. So many sounds of others start with one picture.
         const int Blade = 15, Most = 4, Voices = 22, Mine = 10;
         /// The engine plays the clips a little louder than a browser does.
@@ -21,6 +21,9 @@ namespace Gunfire
         public string ground = "";
         readonly Dictionary<string, AudioClip[]> clips = new();
         readonly AudioSource[] voices = new AudioSource[Voices], flat = new AudioSource[Mine];
+        /// Goes on for as long as somebody asks for it: the hum of the closest drone, and the roar of fire.
+        readonly AudioSource[] loops = new AudioSource[2];
+        readonly float[] loopTo = new float[2], loopPitch = { 1, 1 };
         readonly List<(float loud, AudioClip clip, Vector3 at)> wish = new();
         int next, flatNext;
         float hitAt;
@@ -44,7 +47,60 @@ namespace Gunfire
             }
             for (int k = 0; k < Voices; k++) voices[k] = New();
             for (int k = 0; k < Mine; k++) flat[k] = New();
+            for (int k = 0; k < 2; k++)
+            {
+                (loops[k] = New()).loop = true;
+                loops[k].volume = 0;
+                loops[k].clip = k == 0 ? Hum() : Roar();
+            }
         }
+
+        const int Rate = 22050;
+
+        static AudioClip Clip(string name, float[] v)
+        {
+            var c = AudioClip.Create(name, v.Length, 1, Rate, false);
+            c.SetData(v, 0);
+            return c;
+        }
+
+        /// Four propellers that never turn equally fast.
+        static AudioClip Hum()
+        {
+            var v = new float[Rate];
+            // Whole numbers of turns, so that the end meets the beginning
+            foreach (int f in new[] { 182, 187, 193, 199 })
+                for (int k = 0; k < Rate; k++) { float a = Num.Mod(k * f / (float)Rate, 1); v[k] += (a * 2 - 1) * 0.07f + Mathf.Sin(a * Num.Tau * 2) * 0.05f; }
+            float low = 0;
+            for (int turn = 0; turn < 2; turn++) for (int k = 0; k < Rate; k++) { low += (v[k] - low) * 0.42f; if (turn == 1) v[k] = low; }
+            return Clip("hum", v);
+        }
+
+        /// Noise with its high part taken away, that flutters like a flame.
+        static AudioClip Roar()
+        {
+            const int more = 4000;
+            var raw = new float[Rate + more];
+            float a = 0, b = 0;
+            for (int k = 0; k < raw.Length; k++)
+            {
+                a += (Random.Range(-1f, 1f) - a) * 0.16f;
+                b += (a - b) * 0.02f;
+                raw[k] = (a - b) * 1.5f * (0.75f + 0.25f * Mathf.Sin(k * Num.Tau * 9 / Rate) * Mathf.Sin(k * Num.Tau * 5 / Rate));
+            }
+            var v = new float[Rate];
+            for (int k = 0; k < Rate; k++) v[k] = k < more ? Mathf.Lerp(raw[Rate + k], raw[k], k / (float)more) : raw[k];
+            return Clip("roar", v);
+        }
+
+        /// Asks for the hum (0) or the roar (1) in this picture. The loudest wish wins.
+        public void Loop(int k, Vector3 place, float loud, float pitch = 1, bool own = false)
+        {
+            float v = loud / (own ? 1 : 1 + Mathf.Pow((place - ear).magnitude / 9, 1.6f));
+            if (v > loopTo[k]) (loopTo[k], loopPitch[k]) = (v, pitch);
+        }
+
+        public void Hush() { foreach (var s in loops) { s.Stop(); s.volume = 0; } }
 
         public void Watch(Vector3 at, Vector3 r) { ear = at; right = r; }
 
@@ -92,6 +148,15 @@ namespace Gunfire
         /// Starts the loudest sounds of the last moment. In a large fight nobody hears the others anyway.
         public void Update()
         {
+            for (int k = 0; k < 2; k++)
+            {
+                var s = loops[k];
+                float ease = Num.Ease(14, Time.unscaledDeltaTime);
+                s.volume += (loopTo[k] * Prefs.effects * All - s.volume) * ease;
+                s.pitch += (loopPitch[k] - s.pitch) * ease;
+                if (s.volume > 0.004f != s.isPlaying) { if (s.isPlaying) s.Stop(); else s.Play(); }
+                loopTo[k] = 0;
+            }
             if (wish.Count > Most) wish.Sort((a, b) => b.loud.CompareTo(a.loud));
             for (int k = 0; k < Most && k < wish.Count; k++)
             {
@@ -106,13 +171,14 @@ namespace Gunfire
         /// A shot sounds sharp close by and dull from afar.
         public void Shot(Gun w, Vector3 place)
         {
+            if (w.kind == Way.Flame) return;
             int kind = Far[w.num];
             float far = kind >= 0 ? Mathf.Clamp01(((place - ear).magnitude - 16) / 34) : 0, carry = kind >= 0 ? 15 : 8;
             At(Name(w), place, 0.8f * Mathf.Sqrt(1 - far), carry);
             if (far > 0.05f) At("f" + kind, place, 0.95f * Mathf.Sqrt(far), carry);
         }
 
-        public void ShotOwn(Gun w) => Own(Name(w), 0.75f);
+        public void ShotOwn(Gun w) { if (w.kind != Way.Flame) Own(Name(w), 0.75f); }
 
         /// The magazine leaves, the new one goes in, the action closes: `step` is out, in or act.
         public void Reload(string step, Gun w) { if (Loads[w.num] >= 0) Own(step + Loads[w.num], 0.8f); }

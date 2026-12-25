@@ -25,7 +25,7 @@ namespace Gunfire
         readonly Valley valley;
         readonly Effects effects;
         readonly Soldier.Kit kit;
-        readonly Dictionary<int, Thing> posts = new(), crates = new(), shells = new(), zones = new();
+        readonly Dictionary<int, Thing> posts = new(), crates = new(), shells = new(), zones = new(), birds = new();
         readonly List<int> gone = new();
         readonly MeshRenderer[] shields = new MeshRenderer[Match.Squad * 2];
         readonly Material[] glow = new Material[Match.Squad * 2];
@@ -159,8 +159,8 @@ namespace Gunfire
             foreach (int id in gone) have.Remove(id);
         }
 
-        /// `k` is how far the picture is between two steps of the match, `hidden` whoever's eyes the player looks through.
-        public void Update(Match m, float k, float dt, int squad, int hidden)
+        /// `k` is how far the picture is between two steps of the match, `hidden` whoever's eyes the player looks through, `inside` the drone whose camera it is.
+        public void Update(Match m, float k, float dt, int squad, int hidden, Drone inside)
         {
             t += dt;
             puff -= dt;
@@ -179,7 +179,7 @@ namespace Gunfire
             }
             foreach (var s in m.shells)
             {
-                if (!Known(shells, s.id, s.at, out var q)) Part(q, kit.things["nade" + s.kind], town.surface);
+                if (!Known(shells, s.id, s.at, out var q)) Part(q, kit.things[s.drops ? "bomb" : "nade" + s.kind], town.surface);
                 var at = Vector3.Lerp(s.was, s.at, k);
                 q.root.transform.position = at;
                 if (s.contact && s.v.sqrMagnitude > 625)
@@ -189,23 +189,43 @@ namespace Gunfire
                     if (puff <= 0) effects.Puff(at, Vector3.zero, 0.16f, 0.5f, new Color(0.55f, 0.53f, 0.5f, 0.5f), 0.9f);
                     effects.Flash(at, 0.3f);
                 }
-                else q.root.transform.Rotate(new Vector3(9, 0, 5) * (dt * Mathf.Rad2Deg));
+                else if (!s.drops) q.root.transform.Rotate(new Vector3(9, 0, 5) * (dt * Mathf.Rad2Deg));
             }
             foreach (var z in m.zones)
                 if (z.kind == Match.Stuff.Flour) Smoke(z);
                 else if (z.kind == Match.Stuff.Sauce) Fire(z);
+                else if (z.kind == Match.Stuff.Ammo) Pack(z, "ammobox", Num.Hex(0xffc24a), 12);
+                else if (z.kind == Match.Stuff.Plates) Pack(z, "platebox", Blue, 10);
                 else Care(z, m.fighters[z.by].squad == squad);
             Sweep(posts);
             Sweep(crates);
             Sweep(shells);
             Sweep(zones);
+            foreach (var q in m.drones) Bird(q, m.fighters[q.by].squad == squad, q == inside, k, dt);
+            Sweep(birds);
             foreach (var f in m.fighters)
             {
                 Shield(f, squad, f.id == hidden, dt, Vector3.Lerp(f.was, f.Place, k));
-                if (!f.lift || !f.alive || puff > 0 || f.id == hidden) continue;
-                float s = Mathf.Sin(f.yaw), c = Mathf.Cos(f.yaw);
-                for (float side = -0.15f; side < 0.2f; side += 0.3f)
-                    effects.Puff(new Vector3(f.x + s * 0.3f + c * side, f.y + 0.95f, f.z + c * 0.3f - s * side), new Vector3(0, -3.5f, 0), 0.1f, 0.28f, new Color(1, 0.6f, 0.2f, 0.7f), 0.3f);
+                if (!f.alive || f.id == hidden) continue;
+                var at = Vector3.Lerp(f.was, f.Place, k);
+                if (f.burn > 0)
+                    for (int n = 0; n < 7; n++)
+                    {
+                        float a = n * 2.4f + f.id, tall = 0.38f + 0.12f * Mathf.Sin(t * 13 + n * 2.1f);
+                        effects.Flame(at + new Vector3(Mathf.Cos(a) * 0.24f, 0.35f + n * 0.2f - f.Low * 0.5f, Mathf.Sin(a) * 0.24f), tall, Mathf.Sin(t * 9 + n) * 0.2f, new Color(1, 0.4f, 0.07f, 0.75f));
+                    }
+                if (!f.lift) continue;
+                float s = Mathf.Sin(f.yaw), c = Mathf.Cos(f.yaw), wide = f.kind.skill.hover ? 0.285f : 0.15f, high = f.kind.skill.hover ? 1.08f : 0.95f, big = f.hover ? 0.6f : 1;
+                for (int n = -1; n < 2; n += 2)
+                {
+                    var from = at + new Vector3(s * 0.28f + c * wide * n, high, c * 0.28f - s * wide * n);
+                    // Two thin tongues that point down, a blue one inside
+                    float tall = (0.34f + 0.07f * Mathf.Sin(t * 47 + n + f.id)) * big;
+                    effects.Flame(from - new Vector3(0, tall * 0.8f, 0), tall, Mathf.PI, new Color(1, 0.45f, 0.1f, 0.95f));
+                    effects.Flame(from - new Vector3(0, tall * 0.4f, 0), tall * 0.5f, Mathf.PI, new Color(0.35f, 0.6f, 1, 0.9f));
+                    effects.Dot(from, 0.13f * big, new Color(1, 0.75f, 0.4f, 0.6f));
+                    if (puff <= 0) effects.Puff(from - new Vector3(0, tall * 1.6f, 0), new Vector3(0, -3.5f * big, 0), 0.09f, 0.5f, new Color(0.6f, 0.58f, 0.55f, 0.3f), 0.8f);
+                }
             }
             if (puff <= 0) puff = 0.05f;
             pulseT += dt / 0.95f;
@@ -307,6 +327,58 @@ namespace Gunfire
             }
         }
 
+        /// A box in a circle, with signs that rise from it.
+        void Pack(Match.Zone z, string box, Color color, float all)
+        {
+            var at = z.at + new Vector3(0, 0.03f, 0);
+            if (!Known(zones, z.id, at, out var g))
+            {
+                Painted(g, disc, color.With(0.1f)).localPosition = new Vector3(0, 0.004f, 0);
+                Painted(g, rim, color.With(0.75f)).localPosition = new Vector3(0, 0.008f, 0);
+                Painted(g, rim, color.With(0.45f)).localPosition = new Vector3(0, 0.012f, 0);
+                Part(g, kit.things[box], town.surface).localRotation = Quaternion.Euler(0, z.id * 77, 0);
+            }
+            float k = Smooth(0, 0.35f, all - z.t) * Smooth(0, 0.4f, z.t), beat = Num.Mod(t * 0.55f, 1);
+            for (int n = 0; n < 3; n++)
+            {
+                float r = Mathf.Max(0.01f, z.r * k * (n == 2 ? beat : 1));
+                g.parts[n].localScale = new Vector3(r, 1, r);
+            }
+            g.parts[3].localScale = Vector3.one * Mathf.Max(0.01f, k * 1.15f);
+            for (int n = 0; n < 5; n++)
+            {
+                float q = Num.Mod(t * 0.5f + n * 0.37f, 1), a = n * 2.4f;
+                effects.Dot(at + new Vector3(Mathf.Cos(a) * 0.45f, 0.5f + q * 1.3f, Mathf.Sin(a) * 0.45f), 0.06f * k * Mathf.Sin(q * Mathf.PI), color.With(0.9f));
+            }
+        }
+
+        /// A quadcopter. It leans into the way it flies, and a lamp shows whose it is.
+        void Bird(Drone q, bool own, bool inside, float k, float dt)
+        {
+            var at = Vector3.Lerp(q.was, q.at, k);
+            if (!Known(birds, q.id, at, out var g))
+            {
+                Part(g, kit.things["drone"], town.surface);
+                for (int n = 0; n < 4; n++) Part(g, kit.things["rotor"], town.surface).localPosition = new Vector3(n % 2 * 0.48f - 0.24f, 0.066f, n / 2 * 0.48f - 0.24f);
+                for (int n = 0; n < 4; n++) { var o = Painted(g, disc, new Color(0.75f, 0.78f, 0.8f, 0.16f)); o.localPosition = new Vector3(n % 2 * 0.48f - 0.24f, 0.07f, n / 2 * 0.48f - 0.24f); o.localScale = new Vector3(0.14f, 1, 0.14f); }
+                var bulb = Painted(g, ball, own ? Own : Foe);
+                bulb.localScale = Vector3.one * 0.022f;
+                bulb.localPosition = new Vector3(0, 0.02f, 0.13f);
+            }
+            if (g.root.activeSelf == inside) g.root.SetActive(!inside);
+            float s = Mathf.Sin(q.yaw), c = Mathf.Cos(q.yaw), ahead = -q.v.x * s - q.v.z * c, right = q.v.x * c - q.v.z * s;
+            var lean = Quaternion.Euler(-ahead * 2.2f + Mathf.Sin(t * 7 + q.id) * 1.2f, Num.Between(q.wasYaw, q.yaw, k) * Mathf.Rad2Deg, -right * 2.2f + Mathf.Cos(t * 6 + q.id) * 1.2f);
+            g.root.transform.SetPositionAndRotation(at, Quaternion.Slerp(g.root.transform.rotation, lean, g.age > 0 ? Num.Ease(12, dt) : 1));
+            g.age += dt;
+            g.root.transform.localScale = Vector3.one * (1.15f * Mathf.Min(1, 0.3f + g.age * 3));
+            for (int n = 0; n < 4; n++) g.parts[1 + n].localRotation = Quaternion.Euler(0, (n % 3 == 0 ? 1 : -1) * t * 2900 + n * 40, 0);
+            effects.Dot(at - new Vector3(0, 0.02f, 0), 0.1f, (own ? Own : Foe).With(0.35f + 0.35f * Mathf.Max(0, Mathf.Sin(t * 8))));
+            g.smoke -= dt;
+            if (q.hp >= Drone.Full * 0.5f || g.smoke > 0) return;
+            g.smoke = 0.09f;
+            effects.Puff(at, new Vector3(0.1f, 0.8f, 0.1f), 0.1f, 0.7f, new Color(0.25f, 0.23f, 0.21f, 0.6f));
+        }
+
         void Shield(Fighter f, int squad, bool hidden, float dt, Vector3 at)
         {
             bool veil = f.Uses("cloak"), on = f.Guarded || veil, ours = f.squad == squad;
@@ -322,7 +394,7 @@ namespace Gunfire
 
         public void Clean()
         {
-            foreach (var have in new[] { posts, crates, shells, zones }) { foreach (var q in have.Values) q.here = false; Sweep(have); }
+            foreach (var have in new[] { posts, crates, shells, zones, birds }) { foreach (var q in have.Values) q.here = false; Sweep(have); }
             System.Array.Clear(strong, 0, strong.Length);
             pulseT = 9;
         }

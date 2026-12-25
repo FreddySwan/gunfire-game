@@ -30,7 +30,8 @@ namespace Gunfire
         public Ui ui;
         public Controls controls;
         public Soldier.Kit kit;
-        public Rules rules;
+        /// What is played by here, and what the server plays by. It does not know the newest classes yet.
+        public Rules rules, server;
         public Stage stage;
         public Meter meter;
         public Sounds sounds;
@@ -42,7 +43,7 @@ namespace Gunfire
         IScreen now;
         bool loads, resized;
 
-        /// Words after the question mark of the address, or after the name of the program: demo, touch, map=valley, at=20, class=3, side=1.
+        /// Words after the question mark of the address, or after the name of the program: demo, touch, map=valley, at=20, class=3, skill=1, side=1, rich.
         public static string Word(string name)
         {
             var words = Application.platform == RuntimePlatform.WebGLPlayer ? Application.absoluteURL.Split('?', '&') : Environment.GetCommandLineArgs();
@@ -78,6 +79,7 @@ namespace Gunfire
             var p = Pack.Load("Baked/men");
             kit = new Soldier.Kit(p);
             rules = new Rules(p.head);
+            server = new Rules(p.head, true);
             p.Close();
             yield return null;
             stage = new Stage(kit, rules);
@@ -90,7 +92,9 @@ namespace Gunfire
             ui = new Ui(screen, controls) { click = () => sounds.Own("click") };
             meter = new Meter(Application.isMobilePlatform);
             meter.Choose(Prefs.sharp);
-            if (int.TryParse(Word("class"), out int kind)) Prefs.kind = kind;
+            if (int.TryParse(Word("class"), out int kind)) Prefs.kind = Mathf.Clamp(kind, 0, rules.classes.Count - 1);
+            else Prefs.kind = rules.Fit(Prefs.kind);
+            if (int.TryParse(Word("skill"), out int pick)) Prefs.pick = pick != 0;
             if (int.TryParse(Word("side"), out int side)) Prefs.side = side;
             net = new Net { lobby = Lobby, started = Announced, failed = why => Show(new Home(this, why)) };
             bag = new Bag(kit.items);

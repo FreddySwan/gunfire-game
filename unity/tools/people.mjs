@@ -7,7 +7,7 @@ import { resolve } from 'node:path';
 
 Object.assign(globalThis, { window: globalThis, self: globalThis, document: { createElementNS: () => ({ addEventListener() {}, removeEventListener() {} }) } });
 const THREE = await import('three'), { FBXLoader } = await import('three/examples/jsm/loaders/FBXLoader.js');
-const [, , FROM, TO] = process.argv, NAMES = ['Military_Male_01', 'Police_Male_04', 'Military_Male_04', 'Military_Male_05', 'Military_Male_03', 'Police_Male_02', 'Police_Male_06', 'Military_Female_01'];
+const [, , FROM, TO] = process.argv, NAMES = ['Military_Male_01', 'Police_Male_04', 'Military_Male_04', 'Military_Male_05', 'Military_Male_03', 'Police_Male_02', 'Police_Male_06', 'Military_Female_01', 'Business_Male_01', 'Fire_Male_07', 'Military_Male_06'];
 const pack = gunzipSync(readFileSync('src/client/assets/soldiers.gz')), men = JSON.parse(pack.subarray(4, 4 + pack.readUInt32LE(0))), J = Object.fromEntries(men.joints.map((n, i) => [n, i])), rest = men.bones.warden.map((p) => new THREE.Vector3(...p));
 
 /** Their joints and ours. Their back is divided at other heights. */

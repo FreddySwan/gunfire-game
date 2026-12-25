@@ -26,7 +26,7 @@ namespace Gunfire
         const float Reach = 1.35f, Past = 0.8f;
         public const float Vault = 0.6f;
         /// Jetpack: how high it lifts the feet, how fast it climbs, and how much faster it is than walking.
-        const float JetHigh = 3.3f, JetClimb = 4.6f, JetSpeed = 1.5f;
+        const float JetHigh = 3.9f, JetClimb = 4.6f, JetSpeed = 1.5f;
 
         // What somebody wants to do in one step
         public float mx, mz, aimYaw, aimPitch;
@@ -42,8 +42,14 @@ namespace Gunfire
         public Vector3 was;
         public float wasYaw, wasPitch;
         public bool ground = true;
-        /// A jetpack is lifting right now.
-        public bool lift;
+        /// A jetpack is at work right now, and whether it only keeps its height.
+        public bool lift, hover;
+        bool floats;
+        /// The drone that is being steered, whether the skill was wanted a step ago, how long the clothes burn on, and who lit them.
+        public Drone flies;
+        public bool pressed;
+        public float burn;
+        public int burnBy;
         public int jumps;
         public bool held;
         public float slide, run, crouch, vault, cool, dash;
@@ -81,8 +87,10 @@ namespace Gunfire
         {
             vx = vy = vz = slide = run = crouch = vault = dash = 0;
             jumps = 0;
-            lift = false;
+            lift = hover = floats = false;
             ground = true;
+            burn = 0;
+            flies = null;
         }
 
         /// Height of the floor under a body, or -1 when something is in the way.
@@ -169,8 +177,12 @@ namespace Gunfire
             crouch = Mathf.Clamp01(crouch + (Has(Keys.Crouch) && ground ? dt : -dt) / 0.16f);
             // The tank of a jetpack is `cool`: 0 is full. It only fills up on the ground.
             var skill = kind.skill;
-            lift = skill.jet && !frozen && cool < skill.cool && (Has(Keys.Skill) || (Has(Keys.Jump) && !ground));
-            float pace = Walk * speed * (lift ? JetSpeed : 1) * (1 + Sprint * 0.25f) * (1 - 0.52f * crouch);
+            bool up = skill.jet && !frozen && cool < skill.cool && (Has(Keys.Skill) || (Has(Keys.Jump) && !ground));
+            // Some of them hang in the air afterwards, until the fuel is gone or somebody wants to come down
+            floats = skill.hover && (up || (floats && !ground && !frozen && cool < skill.cool && !Has(Keys.Slide | Keys.Crouch)));
+            hover = floats && !up;
+            lift = up || hover;
+            float pace = Walk * speed * (up ? JetSpeed : hover ? 1.2f : 1) * (1 + Sprint * 0.25f) * (1 - 0.52f * crouch);
             float tx = (ix * k - iz * s) * pace, tz = (-ix * s - iz * k) * pace, want = Num.Long(tx, tz);
 
             if (slide > 0)
@@ -221,8 +233,8 @@ namespace Gunfire
             held = jump;
             if (lift)
             {
-                cool = Mathf.Min(skill.cool, cool + dt * skill.cool / skill.time);
-                vy = Mathf.Min(JetClimb, vy + (Gravity + 16) * dt);
+                cool = Mathf.Min(skill.cool, cool + dt * skill.cool / skill.time * (hover ? 0.42f : 1));
+                vy = hover ? vy + (Mathf.Sin(cool * 5) * 0.25f - vy) * Mathf.Min(1, dt * 7) + Gravity * dt : Mathf.Min(JetClimb, vy + (Gravity + 16) * dt);
                 ground = false;
                 float top = Mathf.Max(JetHigh, floorHere + 2);
                 if (y > top - 1) vy = Mathf.Min(vy, (top - y) * 4 + Gravity * dt);

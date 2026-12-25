@@ -103,7 +103,7 @@ namespace Gunfire
             if (net.there) { if (ui.Button(new Rect(edge, y, wide, 54), T("With friends"))) { why = ""; Go(Online); } y += 64; }
             bool Half(int k, string title, string value) => ui.Field(new Rect(edge + k * (wide + 10) / 2, y, (wide - 10) / 2, 62), T(title), value);
             if (Half(0, "Map", T(map.name))) Go(() => Maps(Prefs.map, n => { Prefs.map = app.maps[n].id; Prefs.Save(); Go(null); }, () => Go(null)));
-            if (Half(1, "Class", T(app.rules.classes[Prefs.kind].name))) Go(Classes);
+            if (Half(1, "Class", T(app.rules.classes[app.rules.Fit(Prefs.kind)].name))) Go(Classes);
             y += 72;
             if (Half(0, "Bots", T(Levels[Prefs.level]))) { Prefs.level = (Prefs.level + 1) % 3; Prefs.Save(); }
             if (Half(1, "Side", T(Prefs.side == 0 ? "Raiders" : "Wardens"))) { Prefs.side = 1 - Prefs.side; Prefs.Save(); }
@@ -184,6 +184,7 @@ namespace Gunfire
             var on = ui.on;
             foreach (var c in app.rules.classes)
             {
+                if (c.gone) continue;
                 float arms = c.arms.Length * 132, text = wide - arms - 100;
                 float high = 104, top = y;
                 // The plate lies below the words, so its height is known one picture later at most
@@ -191,7 +192,7 @@ namespace Gunfire
                 on.Plate(new Rect(x, y, wide, need), c.price > 0 ? new Color(0.2f, 0.17f, 0.09f, 0.92f) : Pane, 8, c.num == Prefs.kind ? Amber : default);
                 on.Sign("class" + c.num, new(x + 42, y + 48), 54, Paper);
                 on.Tight(Russo, new(x + 82, y + 30), T(c.name) + (c.price > 0 ? "   " + T("cost {n}", ("n", c.price)) : ""), 22, text, c.price > 0 ? Amber : Paper);
-                float end = y + 38 + ui.Note(x + 82, y + 38, text, $"{T(c.blurb)}. {T(c.skill.name)}: {T(c.skill.blurb)}.{(string.IsNullOrEmpty(c.flaw) ? "" : $" {T("Weakness")}: {T(c.flaw)}.")}", 15);
+                float end = y + 38 + ui.Note(x + 82, y + 38, text, $"{T(c.blurb)}. {T(c.skill.name)}: {T(c.skill.blurb)}.{(c.other != null ? $" {T(c.other.skill.name)}: {T(c.other.skill.blurb)}." : "")}{(string.IsNullOrEmpty(c.flaw) ? "" : $" {T("Weakness")}: {T(c.flaw)}.")}", 15);
                 tall[c.num] = Mathf.Max(high, end - top + 12);
                 for (int n = 0; n < c.arms.Length; n++)
                 {
@@ -222,7 +223,10 @@ namespace Gunfire
                 y += Mathf.Max(40, ui.Note(x + 50, y + 5, wide - 50, $"{T(name)}: {T(text)}.", 18) + 8);
             }
             Head("Skills");
-            foreach (var s in app.rules.skills) Line(s.id, s.name, s.blurb);
+            var told = new HashSet<Skill>();
+            foreach (var c in app.rules.classes)
+                foreach (var k in new[] { c, c.other })
+                    if (k != null && !c.gone && told.Add(k.skill)) Line(k.skill.id, k.skill.name, k.skill.blurb);
             Head("Grenades");
             for (int n = 0; n < app.rules.nades.Count; n++) Line("nade" + n, app.rules.nades[n].name, app.rules.nades[n].blurb);
             return y;

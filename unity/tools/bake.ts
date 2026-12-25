@@ -8,7 +8,7 @@ import { gunzipSync, gzipSync } from 'node:zlib';
 import * as THREE from 'three';
 import { MeshoptSimplifier } from 'meshoptimizer';
 import { CELL, WALL, MAPS, type GameMap } from '../../src/sim/map.ts';
-import { BASIC, CLASSES, FENCE, NADES, POINT, RAIDER, SKILLS, TOUGH, WARDEN, WEAPONS, type Role } from '../../src/sim/config.ts';
+import { CLASSES, FENCE, NADES, POINT, RAIDER, TOUGH, WARDEN, WEAPONS, type Role } from '../../src/sim/config.ts';
 import { UK } from '../../src/client/i18n.ts';
 import { BOT_NAMES } from '../../src/sim/people.ts';
 import { THEMES, TURNS, aimSun, kit, land, loadScenery, plan, fences } from '../../src/client/level.ts';
@@ -23,7 +23,8 @@ import { DEFS, PAINT } from '../../src/client/arsenal.ts';
 // @ts-expect-error bake.mjs makes this one public
 import { model as modelPieces } from '../../src/client/guns.ts';
 import { suitOf } from '../../src/client/paint.ts';
-import { pieces } from './outfits.ts';
+import { pieces, THINGS, TORCH_PARTS } from './outfits.ts';
+import { ARMS, KINDS, TRICKS } from './next.ts';
 import { CASES, CASE_PRICE, ITEMS, PATTERNS, RANKS, shopOf } from '../../src/sim/items.ts';
 import { COLORS, ICONS, TITLES } from '../../src/sim/people.ts';
 import { MASTERY_MAX, POOL, missionsOf } from '../../src/sim/progress.ts';
@@ -277,13 +278,14 @@ const CLOSE = [0, 1, 2];
 function gun(id: string, level: number) {
   const m = new Mesh();
   for (const g of gunParts(id)) m.add(simple(g, [0.0002, 0.0015, 0.003][level]), new THREE.Matrix4().makeScale(1.06, 1.06, 1.06));
+  if (id === 'torch') for (const s of TORCH_PARTS()) plain(m, { ...s, g: s.g.clone().scale(1.06, 1.06, 1.06) }, [0, 0, 0], -1, false);
   // Painted corners stay marked, because skins dye them
   for (let i = 0; i < m.pos.length / 3; i++) { const o = i * 4; m.b[o + 1] = lift(m.b[o], m.b[o + 2] > 0); m.bones.push(COUNT, COUNT, 255, 0); }
   return m;
 }
 /** All pieces of a weapon with its magazine in place, as fine as they were made. */
 function gunParts(id: string) {
-  const m = piecesOf(id === 'blade' ? 'machete' : id);
+  const m = piecesOf(same(id));
   // What only the hand holds while loading is not on the weapon
   return [m.body[0], def(id).loose ? null : m.clip[0], m.bolt, m.rounds, m.glass].filter((g): g is THREE.BufferGeometry => !!g);
 }
@@ -299,7 +301,9 @@ function simple(g: THREE.BufferGeometry, off: number) {
   r.setIndex(new THREE.BufferAttribute(index, 1)); return r;
 }
 
-const def = (id: string) => DEFS[id === 'blade' ? 'machete' : id], dyes = (id: string) => PAINT[id === 'blade' ? 'machete' : id] ?? null;
+/** Whose model a weapon is made from. */
+function same(id: string) { return id === 'blade' ? 'machete' : id === 'torch' ? 'hose' : id; }
+const def = (id: string) => (id === 'torch' ? { ...DEFS.hose, muzzle: -0.58 } : DEFS[same(id)]), dyes = (id: string) => (id === 'torch' ? ['#3d4038', '#2a2c2e'] : PAINT[same(id)] ?? null);
 const DIRS = 8, inv = (role: Role) => bonesOf(role).map((p) => new THREE.Matrix4().makeTranslation(-p[0], -p[1], -p[2]));
 /** Plays one movement on a figure and writes down where all its joints are. */
 function record(weapon: number, n: number, dt: number, o: { v?: [number, number]; warm?: number; pose?: Record<string, unknown>; before?: (v: FighterView) => void; each?: (k: number) => Record<string, unknown> }) {
@@ -340,21 +344,21 @@ console.log('rows of joints', rows.length, 'in', COLS, 'columns of', TALL);
 const thing = (id: string) => { const m = new Mesh(); m.add(simple(fine(id), 0.002)); for (let i = 0; i < m.b.length; i += 4) { const k = lift(m.b[i], false) / 10; for (let q = 0; q < 3; q++) m.a[i + q] = Math.min(255, Math.round(m.a[i + q] * k)); } return m.save(men); };
 /** The picture of a surface laid on from the side that a corner faces, four times in a metre. */
 const flat = ([x, y, z]: number[], n: number[]) => { const [a, b, c] = n.map(Math.abs); return (b > a && b > c ? [x, z] : a > c ? [z, y] : [x, y]).map((v) => v * 4); };
-/** What a class wears on top, each piece on its own joint. */
-function dress(k: number, role: Role) {
-  const m = new Mesh();
-  for (const { g, joint, color, on } of pieces(k, CLASSES[k].id)) {
-    const at = m.pos.length / 3, p = g.getAttribute('position'), n = g.getAttribute('normal'), c = g.getAttribute('color'), o = bonesOf(role)[joint], ix = g.index, layer = S.layer(on), corner = (i: number) => at + (ix ? ix.getX(i) : i);
-    for (let i = 0; i < p.count; i++) {
-      m.pos.push(p.getX(i) + o[0], p.getY(i) + o[1], p.getZ(i) + o[2]); m.nor.push(n.getX(i), n.getY(i), n.getZ(i)); m.uv.push(...flat([p.getX(i), p.getY(i), p.getZ(i)], [n.getX(i), n.getY(i), n.getZ(i)]));
-      m.a.push(...[color.r * (c ? c.getX(i) : 1), color.g * (c ? c.getY(i) : 1), color.b * (c ? c.getZ(i) : 1)].map((v) => Math.min(255, Math.round(v * 100))), 255); m.b.push(layer, lift(layer, false), 0, 0); m.bones.push(joint, joint, 255, 0);
-    }
-    for (let i = 0; i < (ix ?? p).count; i += 3) m.ix.push(corner(i), corner(i + 2), corner(i + 1));
+/** Adds a plain shape. With a joint `lift` goes where the shader looks for it, without one the colour is brighter by as much. */
+function plain(m: Mesh, { g, color, on }: { g: THREE.BufferGeometry; color: THREE.Color; on: string }, o: ArrayLike<number> = [0, 0, 0], joint = -1, bright = joint < 0) {
+  const at = m.pos.length / 3, p = g.getAttribute('position'), n = g.getAttribute('normal'), c = g.getAttribute('color'), ix = g.index, layer = S.layer(on), up = lift(layer, false), k = bright ? up * 10 : 100, corner = (i: number) => at + (ix ? ix.getX(i) : i);
+  for (let i = 0; i < p.count; i++) {
+    m.pos.push(p.getX(i) + o[0], p.getY(i) + o[1], p.getZ(i) + o[2]); m.nor.push(n.getX(i), n.getY(i), n.getZ(i)); m.uv.push(...flat([p.getX(i), p.getY(i), p.getZ(i)], [n.getX(i), n.getY(i), n.getZ(i)]));
+    m.a.push(...[color.r * (c ? c.getX(i) : 1), color.g * (c ? c.getY(i) : 1), color.b * (c ? c.getZ(i) : 1)].map((v) => Math.min(255, Math.round(v * k))), 255); m.b.push(layer, joint < 0 ? 0 : up, 0, 0); if (joint >= 0) m.bones.push(joint, joint, 255, 0);
   }
-  return m;
+  for (let i = 0; i < (ix ?? p).count; i += 3) m.ix.push(corner(i), corner(i + 2), corner(i + 1));
 }
+/** What a class wears on top, each piece on its own joint. */
+function dress(k: number, role: Role) { const m = new Mesh(); for (const q of pieces(k, KINDS[k].id)) plain(m, q, bonesOf(role)[q.joint], q.joint); return m; }
+/** Something that is made of plain shapes only. */
+const built = (id: string) => { const m = new Mesh(); for (const q of THINGS[id]()) plain(m, q); console.log(id, m.tris); return m.save(men); };
 /** Who plays which class, from the list in people.mjs. */
-const CAST = [0, 1, 2, 3, 4, 5, 6, 7, 5], PEOPLE = ([RAIDER, WARDEN] as Role[]).flatMap((role) => CLASSES.map((_, k): [Role, number] => [role, k]));
+const CAST = [0, 1, 2, 3, 4, 8, 6, 7, 5, 9, 10], PEOPLE = ([RAIDER, WARDEN] as Role[]).flatMap((role) => KINDS.map((_, k): [Role, number] => [role, k]));
 const LOOKS: [Role, [number, number, number, number]][] = [[RAIDER, [1, 0, 0, 0]], [WARDEN, [0, 0, 0, 0]]];
 /** Heads with every face that can be won, and all hats, for whoever wears something of that. The figures below have it all in one piece. */
 function heads() {
@@ -369,14 +373,18 @@ function heads() {
   return { faces, hats };
 }
 Object.assign(men.head, {
-  bones: BONES, spine: J.Spine2, columns: COLS, rows: TALL, poses: men.put(half), clips: table, dirs: DIRS, reach: { run: strideOf(5.4), back: strideOf(5.4, true), sprint: strideOf(6.75), creep: 1.45 },
-  men: PEOPLE.map(([r, c]) => ({ role: r, lods: [false, true].map((rough) => { const m = complete(CAST[c], r, rough, dress(c, r), CLASSES[c].id === 'juggernaut' ? 0.022 : 0); console.log('soldier', r, CLASSES[c].id, rough, m.tris, m.pos.length / 3); return m.save(men); }) })), cast: CAST,
-  things: Object.fromEntries(['nade0', 'nade1', 'nade2', 'nade3', 'supply', 'sentrylegs', 'sentryhead', 'sentryguns', 'medkit', 'sentrybox', 'tablet', 'case'].map((n) => [n, thing(n)])), items: ITEMS, patterns: PATTERNS,
-  guns: [...GUNS, ...SHAPES].map((id) => ({ id, dye: dyes(id), melee: !!def(id).melee, muzzle: def(id).muzzle, bore: def(id).bore, sight: def(id).sight, shell: def(id).shell, port: def(id).port, lods: CLOSE.map((k) => { const m = gun(id, k); console.log(id, k, m.tris); return m.save(men); }) })),
+  bones: BONES, spine: J.Spine2, columns: COLS, rows: TALL, poses: men.put(half), clips: [...table, table[GUNS.indexOf('hose')]], dirs: DIRS, reach: { run: strideOf(5.4), back: strideOf(5.4, true), sprint: strideOf(6.75), creep: 1.45 },
+  men: PEOPLE.map(([r, c]) => ({ role: r, lods: [false, true].map((rough) => { const m = complete(CAST[c], r, rough, dress(c, r), KINDS[c].id === 'juggernaut' ? 0.022 : 0); console.log('soldier', r, KINDS[c].id, rough, m.tris, m.pos.length / 3); return m.save(men); }) })), cast: CAST,
+  things: Object.fromEntries([...['nade0', 'nade1', 'nade2', 'nade3', 'supply', 'sentrylegs', 'sentryhead', 'sentryguns', 'medkit', 'sentrybox', 'tablet', 'case'].map((n) => [n, thing(n)]), ...Object.keys(THINGS).map((n) => [n, built(n)])]), items: ITEMS, patterns: PATTERNS,
+  guns: [...ARMS.map((q) => q.id), ...SHAPES].map((id) => ({ id, dye: dyes(id), melee: !!def(id).melee, muzzle: def(id).muzzle, bore: def(id).bore, sight: def(id).sight, shell: def(id).shell, port: def(id).port, lods: CLOSE.map((k) => { const m = gun(id, k); console.log(id, k, m.tris); return m.save(men); }) })),
   ...heads(),
   arms: PEOPLE.map(([r, c]) => { const m = arms(CAST[c], r); console.log('arms', m.tris); return m.save(men); }),
   suits: [RAIDER, WARDEN].map((r) => { const s = suitOf(undefined, r, ''); return [s.a, s.b, s.c, s.d]; }),
-  weapons: WEAPONS, classes: CLASSES, skills: SKILLS, nades: NADES, basic: BASIC,
+  weapons: ARMS, classes: KINDS, skills: TRICKS, nades: NADES,
+  // What the server plays by
+  server: CLASSES,
+  // Houses with their tops, which the routes on the ground know nothing about. Drones do
+  roofs: Object.fromEntries(MAPS.map((m) => [m.id, plots(m, THEMES[m.id].style).flatMap((h) => [h.x, h.y, h.w, h.h, +h.top.toFixed(2)])])),
 });
 // The Ukrainian text of the browser game, and what the menus need to know about the maps before one is loaded
 writeFileSync(resolve(OUT, 'uk.json'), JSON.stringify(UK));

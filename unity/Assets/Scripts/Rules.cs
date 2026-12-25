@@ -3,7 +3,7 @@ using System.Collections.Generic;
 
 namespace Gunfire
 {
-    public enum Way { Ray, Lob, Honk, Melee }
+    public enum Way { Ray, Lob, Honk, Melee, Flame }
 
     public class Gun
     {
@@ -24,6 +24,13 @@ namespace Gunfire
         public float hp, soak, armor, speed, load, take;
         public bool heavy;
         public Skill skill;
+        /// The same class with its other skill, if it has one.
+        public Kind other;
+        /// Nobody can choose it any more.
+        public bool gone;
+        /// The same class, whichever skill was chosen.
+        public bool Is(Kind k) => k != null && k.num == num;
+        public Kind With(Skill s) { var k = (Kind)MemberwiseClone(); k.skill = s; k.other = this; return k; }
     }
 
     public class Skill
@@ -31,7 +38,7 @@ namespace Gunfire
         public int num;
         public string id, name, blurb;
         public float cool, time;
-        public bool dash, jet;
+        public bool dash, jet, hover;
     }
 
     public class Nade
@@ -41,17 +48,24 @@ namespace Gunfire
         public bool splat;
     }
 
-    /// Weapons, classes, skills and grenades with their numbers. They come from src/sim/config.ts of the browser game, and keep their
-    /// positions in the lists, because the server and saved skins count by them.
+    /// Weapons, classes, skills and grenades with their numbers. They come from src/sim/config.ts of the browser game and keep their
+    /// positions in the lists, because the server and saved skins count by them. What only this game has comes after them, see tools/next.ts.
     public class Rules
     {
         public readonly List<Gun> guns = new();
         public readonly List<Kind> classes = new();
         public readonly List<Skill> skills = new();
         public readonly List<Nade> nades = new();
-        public readonly int melee, basic;
+        public readonly int melee, torch;
+        /// Classes that cost nothing.
+        public readonly List<Kind> free;
+        /// The number of a class that somebody chose earlier, or of the closest one that is free here.
+        public int Fit(int kind, int kin = 0) => free.Exists(k => k.num == kind) ? kind : free.Exists(k => k.num == kin) ? kin : free[0].num;
+        /// Tops of the houses of every map: place, size and height of one after the other.
+        public readonly Dictionary<string, object> roofs;
 
-        public Rules(Dictionary<string, object> d)
+        /// With `server` only what the server plays by.
+        public Rules(Dictionary<string, object> d, bool server = false)
         {
             foreach (var o in Pack.L(d["weapons"]))
             {
@@ -60,8 +74,9 @@ namespace Gunfire
                 string S(string k) => w.TryGetValue(k, out var q) ? (string)q : "";
                 bool B(string k) => w.TryGetValue(k, out var q) && (bool)q;
                 if (S("id") == "wrench") melee = guns.Count;
+                if (S("id") == "torch") torch = guns.Count;
                 guns.Add(new Gun {
-                    num = guns.Count, id = S("id"), name = S("name"), blurb = S("blurb"), about = S("about"), kind = (Way)Array.IndexOf(new[] { "ray", "lob", "honk", "melee" }, S("kind")),
+                    num = guns.Count, id = S("id"), name = S("name"), blurb = S("blurb"), about = S("about"), kind = (Way)Array.IndexOf(new[] { "ray", "lob", "honk", "melee", "flame" }, S("kind")),
                     mag = (int)F("mag"), pellets = (int)F("pellets", 1), spare = (int)F("spare"), dmg = F("dmg"), rate = F("rate"), reload = F("reload"), spread = F("spread"), run = F("run"),
                     bloom = F("bloom"), kick = F("kick"), sway = F("sway"), reach = F("range"), speed = F("speed"), zoom = F("zoom"), shell = F("shell"), blast = F("blast"), slow = F("slow"),
                     mark = F("mark"), rush = F("rush"), heal = F("heal"), wreck = F("wreck", 1), ramp = B("ramp"), pierce = B("pierce"), punch = B("punch"), burn = B("burn") });
@@ -70,23 +85,25 @@ namespace Gunfire
             {
                 var s = Pack.D(o);
                 var id = (string)s["id"];
-                skills.Add(new Skill { num = skills.Count, id = id, name = (string)s["name"], blurb = (string)s["blurb"], cool = Pack.F(s["cool"]), time = Pack.F(s["time"]), dash = id is "dash" or "blitz", jet = id == "jet" });
+                skills.Add(new Skill { num = skills.Count, id = id, name = (string)s["name"], blurb = (string)s["blurb"], cool = Pack.F(s["cool"]), time = Pack.F(s["time"]), dash = id is "dash" or "blitz", jet = id == "jet", hover = s.TryGetValue("hover", out var q) && (bool)q });
             }
-            foreach (var o in Pack.L(d["classes"]))
+            foreach (var o in Pack.L(d[server ? "server" : "classes"]))
             {
                 var c = Pack.D(o);
                 float F(string k) => Pack.F(c[k]);
                 classes.Add(new Kind {
                     num = classes.Count, id = (string)c["id"], name = (string)c["name"], blurb = (string)c["blurb"], flaw = (string)c["flaw"], arms = Pack.L(c["arms"]).ConvertAll(Pack.I).ToArray(),
                     second = (int)F("p"), kin = (int)F("kin"), price = (int)F("price"), jumps = (int)F("jumps"), hp = F("hp"), soak = F("soak"), armor = F("armor"), speed = F("speed"), load = F("load"),
-                    take = F("take"), heavy = (bool)c["heavy"], skill = skills[(int)F("skill")] });
+                    take = F("take"), heavy = (bool)c["heavy"], skill = skills[(int)F("skill")], gone = c.TryGetValue("gone", out var q) && (bool)q });
+                if (c.TryGetValue("other", out q)) classes[^1].other = classes[^1].With(skills[Pack.I(q)]);
             }
             foreach (var o in Pack.L(d["nades"]))
             {
                 var n = Pack.D(o);
                 nades.Add(new Nade { id = (string)n["id"], name = (string)n["name"], blurb = (string)n["blurb"], speed = Pack.F(n["speed"]), fuse = Pack.F(n["fuse"]), splat = n.TryGetValue("splat", out var q) && (bool)q });
             }
-            basic = Pack.I(d["basic"]);
+            free = classes.FindAll(c => c.price == 0 && !c.gone);
+            roofs = Pack.D(d["roofs"]);
         }
     }
 }
