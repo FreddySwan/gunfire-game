@@ -179,7 +179,8 @@ namespace Gunfire
             Keep(shade);
             Shader.SetGlobalTexture("_ShadeMap", shade);
             var haze = Pack.L(d["haze"]).ConvertAll(Pack.F);
-            Shader.SetGlobalVector("_Wide", new Vector4(Pack.F(d["w"]) * Valley.Cell, Pack.F(d["h"]) * Valley.Cell, haze[0], haze[1] - haze[0]));
+            Shader.SetGlobalVector("_Wide", hazeWide = new Vector4(Pack.F(d["w"]) * Valley.Cell, Pack.F(d["h"]) * Valley.Cell, haze[0], haze[1] - haze[0]));
+            goggles = 0;
             // The numbers in the shader were matched to the first map
             var skies = Pack.D(Pack.Read("Baked/skies"));
             Vector3 here = Pack.V3(skies[(string)d["photo"]]), first = Pack.V3(skies["fair"]);
@@ -189,8 +190,23 @@ namespace Gunfire
             Shader.SetGlobalVector("_SkyLight", new Vector4(Tint(here.x, first.x), Tint(here.y, first.y), Tint(here.z, first.z), Pack.F(d["snow"]) > 0 ? 1.9f : 1.2f));
             Shader.SetGlobalVector("_SunDir", Pack.V3(sun["dir"]));
             Shader.SetGlobalVector("_SunLight", Pack.V3(sun["color"]) * (Pack.F(sun["power"]) * 0.8f / Mathf.PI));
-            Shader.SetGlobalVector("_HazeColor", Pack.V3(sun["fog"]));
+            Shader.SetGlobalVector("_HazeColor", hazeColor = Pack.V3(sun["fog"]));
             Noise();
+        }
+
+        static Vector4 hazeWide, hazeColor;
+        static float goggles, sharp;
+
+        /// Night vision: everything further away sinks into darkness. In smoke, for which it is made, one sees a long way.
+        public void Night(bool on, bool smoke, float dt)
+        {
+            float was = goggles, seen = sharp;
+            goggles = Mathf.MoveTowards(goggles, on ? 1 : 0, dt / 0.25f);
+            sharp = Mathf.MoveTowards(sharp, smoke ? 1 : 0, dt / 0.4f);
+            if (goggles == was && (goggles == 0 || sharp == seen)) return;
+            var dark = new Vector4(hazeWide.x, hazeWide.y, Mathf.Lerp(3, 16, sharp), Mathf.Lerp(15, 38, sharp));
+            Shader.SetGlobalVector("_Wide", goggles == 0 ? hazeWide : Vector4.Lerp(hazeWide, dark, Mathf.Sqrt(goggles)));
+            Shader.SetGlobalVector("_HazeColor", Vector4.Lerp(hazeColor, new Vector4(0.004f, 0.02f, 0.008f, 0), goggles));
         }
 
         /// The menu needs the same picture of soft spots before any map is there.

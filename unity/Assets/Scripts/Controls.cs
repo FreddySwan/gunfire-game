@@ -4,7 +4,7 @@ using UnityEngine;
 
 namespace Gunfire
 {
-    public enum Key { None, Fire, Jump, Zoom, Slide, Reload, Swap, Skill, Nade, Menu, View, Board, Crouch, Use }
+    public enum Key { None, Fire, Jump, Zoom, Slide, Reload, Swap, Skill, Nade, Menu, View, Board, Crouch, Use, Night }
 
     /// Touch, mouse and keyboard. All of them end up in the same few numbers.
     public class Controls
@@ -24,11 +24,13 @@ namespace Gunfire
         public enum Chip { Board, Mate }
 
         public Vector2 move, look;
-        readonly bool[] down = new bool[14];
+        readonly bool[] down = new bool[15];
         /// `slot` and `toss` are asked for once and taken by the next step. `kind` is the grenade that is thrown next.
         public int slot, kind;
         public bool zoom, toss, touch, active, stickOn;
         bool flying;
+        /// The goggles of an Infiltrator.
+        public bool night;
         /// Up and down are held then, instead of getting down once.
         public bool Flying { get => flying; set { if (value && !flying) down[(int)Key.Crouch] = down[(int)Key.Slide] = false; flying = value; } }
         /// Where the stick was put down and where the thumb is now.
@@ -146,6 +148,7 @@ namespace Gunfire
                 case Key.Menu: menu(); return;
                 case Key.View: view(); return;
                 case Key.Zoom: zoom = !zoom; return;
+                case Key.Night: night = !night; return;
                 case Key.Slide:
                     // One button for both: a slide while running, otherwise down and up again
                     if (flying || (!this[Key.Crouch] && move.magnitude > 0.7f)) { down[(int)Key.Slide] = true; f.held = Key.Slide; }
@@ -344,6 +347,7 @@ namespace Gunfire
             down[(int)Key.Nade] = Input.GetKey(KeyCode.G);
             down[(int)Key.Board] = Input.GetKey(KeyCode.Tab);
             if (Input.GetKeyDown(KeyCode.V)) view();
+            if (Input.GetKeyDown(KeyCode.N)) night = !night;
             // For whoever is out: another team-mate
             if (Input.GetKeyDown(KeyCode.D) || Input.GetMouseButtonDown(0)) watch(1);
             if (Input.GetKeyDown(KeyCode.A) || Input.GetMouseButtonDown(1)) watch(-1);

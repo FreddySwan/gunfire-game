@@ -191,7 +191,7 @@ export class ArenaRoom extends Room {
         if (i < 0 || !Array.isArray(m.c)) return;
         const c = m.c.slice(0, 4).filter((q) => q && typeof q === 'object');
         for (const q of c) if (q.mx || q.mz) p.moves++;
-        if (c.length) this.say({ t: 'cmd', i, c: c.map((q) => [num(q.seq, 0, 1e9), num(q.mx, -1, 1), num(q.mz, -1, 1), num(q.yaw, -1e4, 1e4), num(q.pitch, -1.5, 1.5), num(q.ay, -1e4, 1e4), num(q.ap, -1.5, 1.5), num(q.b, 0, 16383) | 0, num(q.rt, 0, 1e9)]) });
+        if (c.length) this.say({ t: 'cmd', i, c: c.map((q) => [num(q.seq, 0, 1e9), num(q.mx, -1, 1), num(q.mz, -1, 1), num(q.yaw, -1e4, 1e4), num(q.pitch, -1.5, 1.5), num(q.ay, -1e4, 1e4), num(q.ap, -1.5, 1.5), num(q.b, 0, 32767) | 0, num(q.rt, 0, 1e9)]) });
         return;
       }
       case 'class': if (i >= 0) this.say({ t: 'class', i, n: Math.round(num(m.i, 0, 99)), arm: Math.round(num(m.arm, 0, 9)), o: m.o === true }); return;

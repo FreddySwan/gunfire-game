@@ -111,6 +111,7 @@ namespace Gunfire
         /// A sentry gun fired. Returns where its barrels end.
         public Vector3 Fired(int id, Vector3 from)
         {
+            if (birds.TryGetValue(id, out var r) && r.head) { r.kick = 1; return r.root.activeSelf ? r.head.TransformPoint(new Vector3(0, 0.02f, -0.64f)) : from; }
             if (!posts.TryGetValue(id, out var p)) return from;
             p.kick = 1;
             return p.head.TransformPoint(new Vector3(Random.value < 0.5f ? 0.042f : -0.042f, 0.05f, -0.52f));
@@ -219,7 +220,7 @@ namespace Gunfire
             Sweep(crates);
             Sweep(shells);
             Sweep(zones);
-            foreach (var q in m.drones) Bird(q, m.fighters[q.by].squad == squad, q == inside, k, dt);
+            foreach (var q in m.drones) if (q.ground) Rover(q, m.fighters[q.by].squad == squad, q == inside, k, dt); else Bird(q, m.fighters[q.by].squad == squad, q == inside, k, dt);
             Sweep(birds);
             foreach (var f in m.fighters)
             {
@@ -421,6 +422,55 @@ namespace Gunfire
             if (q.hp >= Drone.Full * 0.5f || g.smoke > 0) return;
             g.smoke = 0.09f;
             effects.Puff(at, new Vector3(0.1f, 0.8f, 0.1f), 0.1f, 0.7f, new Color(0.25f, 0.23f, 0.21f, 0.6f));
+        }
+
+        /// The one on the ground. Its tracks turn the way it drives, its gun where the pilot looks, and a ring shows how far it heals.
+        void Rover(Drone q, bool own, bool inside, float k, float dt)
+        {
+            var at = Vector3.Lerp(q.was, q.at, k) - new Vector3(0, Drone.Rise, 0);
+            var ink = own ? Own : Foe;
+            float yaw = Num.Between(q.wasYaw, q.yaw, k);
+            if (!Known(birds, q.id, at, out var g))
+            {
+                Part(g, kit.things["rover"], town.surface);
+                g.head = new GameObject("Head").transform;
+                g.head.SetParent(g.root.transform, false);
+                g.head.localPosition = new Vector3(0, 0.44f, -0.06f);
+                Part(g, kit.things["rovergun"], town.surface, g.head);
+                var bulb = Painted(g, ball, ink);
+                bulb.localScale = Vector3.one * 0.03f;
+                bulb.localPosition = new Vector3(0, 0.44f, 0.24f);
+                Painted(g, disc, ink.With(0.07f)).localPosition = new Vector3(0, 0.03f, 0);
+                Painted(g, rim, ink.With(0.55f)).localPosition = new Vector3(0, 0.035f, 0);
+                g.yaw = yaw;
+            }
+            g.age += dt;
+            g.kick *= Mathf.Exp(-18 * dt);
+            float fast = Num.Long(q.v.x, q.v.z);
+            if (fast > 0.6f)
+            {
+                // It drives backwards as well as ahead
+                float off = Num.Turn(g.yaw, Mathf.Atan2(-q.v.x, -q.v.z));
+                if (Mathf.Abs(off) > Mathf.PI / 2) off -= Mathf.Sign(off) * Mathf.PI;
+                g.yaw += off * Num.Ease(8, dt);
+            }
+            g.root.transform.SetPositionAndRotation(at, Quaternion.Euler(Mathf.Sin(t * 31) * 0.12f * fast, g.yaw * Mathf.Rad2Deg, Mathf.Cos(t * 27) * 0.1f * fast));
+            g.root.transform.localScale = Vector3.one * Mathf.Min(1, 0.3f + g.age * 3);
+            g.head.rotation = Quaternion.Euler(q.pitch * Mathf.Rad2Deg, yaw * Mathf.Rad2Deg, 0);
+            g.head.localPosition = new Vector3(0, 0.44f, -0.06f) + g.head.localRotation * new Vector3(0, 0, g.kick * 0.04f);
+            for (int n = 0; n < 2; n++) g.parts[n].gameObject.SetActive(!inside);
+            float wide = Drone.Aura * Mathf.Min(1, g.age * 2);
+            g.parts[3].localScale = g.parts[4].localScale = new Vector3(wide, 1, wide);
+            for (int n = 0; n < 7; n++)
+            {
+                float r = Num.Mod(t * 0.45f + n * 0.37f, 1), a = n * 2.4f, far = Drone.Aura * (0.3f + 0.6f * Num.Mod(n * 0.37f, 1));
+                effects.Cross(at + new Vector3(Mathf.Cos(a) * far, 0.2f + r * 1.6f, Mathf.Sin(a) * far), 0.08f * Mathf.Sin(r * Mathf.PI), ink.With(0.8f));
+            }
+            g.smoke -= dt;
+            if (g.smoke > 0 || (fast < 2 && q.hp >= q.Most * 0.5f)) return;
+            g.smoke = 0.12f;
+            if (q.hp < q.Most * 0.5f) effects.Puff(at + new Vector3(0, 0.45f, 0), new Vector3(0.1f, 0.8f, 0.1f), 0.12f, 0.7f, new Color(0.25f, 0.23f, 0.21f, 0.6f));
+            else effects.Puff(at + new Vector3(0, 0.06f, 0), new Vector3(0, 0.35f, 0), 0.12f, 0.5f, new Color(0.62f, 0.57f, 0.48f, 0.22f), 1.5f);
         }
 
         void Shield(Fighter f, int squad, bool hidden, float dt, Vector3 at)
