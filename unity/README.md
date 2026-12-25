@@ -9,7 +9,7 @@ through the game server, accounts, shop, inventory, cases, daily tasks, sounds a
   soldiers, outfits, items and the numbers of all rules. `tools/pack.py` prepares pictures, sounds, music and fonts, and `tools/icons.mjs` draws the icons. They write
   to `Assets/Resources/Baked/` and `Assets/StreamingAssets/`, which are not in the repository. Every map is a file of its own, which a browser loads when it is played.
 - `tools/people.mjs` and `people.py` prepare the people of [Microsoft Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox) for the skeleton of the game. The result is in `tools/people/`. Some figures are put together from several people and get a new suit there.
-- `tools/outfits.ts` says what every class wears. `tools/fit.ts` lays plates, pouches and leaves on the body below, so that they follow its shape.
+- `tools/outfits.ts` says what every class wears. `tools/fit.ts` lays plates, pouches and leaves on the body below, so that they follow its shape. `tools/sights.ts` has the sights and how far in front of the eye each weapon is held.
 - `tools/outfits.ts` has what each class wears. Clothes, hat, face and outfit are one mesh, so that a soldier is drawn at once.
 - `Match.cs`, `Fighter.cs` and `Brain.cs` follow `src/sim/` with the same rules and numbers. They draw nothing. `Trial.cs` plays whole matches with them.
 - `tools/next.ts` has what only this version has so far: the flamethrower, the drone pilot, ammo and armor packs, a jetpack that hovers, and what these classes cost. `Tricks.cs` plays it.

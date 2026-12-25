@@ -27,6 +27,8 @@ namespace Gunfire
             public Color[] dye;
             /// Height of the barrel and of the sights, and where the barrel ends. The grip is the middle.
             public float bore, sight, tip;
+            /// Where the sight sits along the weapon, and how far in front of the eye it is held.
+            public float mount, far;
             public Vector3 port;
             public Clip[] clips;
             /// Where the weapon is when somebody stands and aims.
@@ -102,6 +104,7 @@ namespace Gunfire
                     int k = guns.Count;
                     var s = new Shape {
                         id = (string)g["id"], lods = Pack.L(g["lods"]).ConvertAll(One).ToArray(), melee = (bool)g["melee"], bore = Pack.F(g["bore"]) * 1.06f, sight = Pack.F(g["sight"]) * 1.06f, tip = Pack.F(g["muzzle"]) * 1.06f,
+                        mount = Pack.F(Pack.D(g["aim"])["at"]) * 1.06f, far = Pack.F(Pack.D(g["aim"])["far"]),
                         dye = g["dye"] == null ? null : Pack.L(g["dye"]).ConvertAll(Item.Hex).ToArray(), clips = clips[k < clips.Count ? k : melee], hold = Matrix4x4.identity };
                     var box = Pack.L(Pack.D(Pack.L(g["lods"])[0])["box"]).ConvertAll(Pack.F);
                     s.room.SetMinMax(new Vector3(box[0], box[1], box[2]), new Vector3(box[3], box[4], box[5]));

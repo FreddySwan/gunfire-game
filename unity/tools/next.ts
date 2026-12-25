@@ -13,8 +13,10 @@ export const HEAVY: Weapon[] = [
   as('organ', { id: 'autocannon', name: 'Autocannon', blurb: '30 mm gun of the fighting vehicle', ramp: false, pen: true, dmg: 40, rate: 4, mag: 20, spare: 60, reload: 3.6, range: 120, zoom: 2.2, wreck: 2, spread: 0.005, run: 1.2, bloom: 0.7, kick: 0.01, sway: 0.003 }),
   as('rocket', { id: 'cannon', name: 'Cannon', blurb: 'Main gun of the tank', dmg: 140, rate: 1, mag: 1, spare: 90, reload: 3.8, range: 120, zoom: 2.6, shell: 95, blast: 5.5, spread: 0.002, run: 1.4, kick: 0.05, sway: 0.004 }),
 ];
+/** How much closer the scopes bring things. The server does not need to know. */
+const GLASS: Record<string, number> = { ghost: 3, postcard: 4, woofer: 5 };
 /** The weapon list of the server with ours at the end. */
-export const ARMS: Weapon[] = [...WEAPONS, TORCH, ...HEAVY];
+export const ARMS: Weapon[] = [...WEAPONS.map((q) => ({ ...q, zoom: GLASS[q.id] ?? q.zoom })), TORCH, ...HEAVY];
 
 /** `hover` lets a jetpack hang in the air. */
 interface More { id: string; name: string; blurb: string; cool: number; time: number; hover?: boolean }

@@ -4,10 +4,10 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import { Fit, type Laid, type Skin, type Surface } from './fit.ts';
 
 /** A plain shape in metres, +Y up, facing -Z. `on` is the surface it is made of. */
-interface Shape { g: THREE.BufferGeometry; color: THREE.Color; on: Surface }
+export interface Shape { g: THREE.BufferGeometry; color: THREE.Color; on: Surface }
 
 const STEEL = '#5b6260', DARK = '#2b2f31', AMBER = '#c08a2a', WHITE = '#e4e2d8', GREEN = '#2f7d4a', OLIVE = '#59633f', RED = '#a63a28';
-const of = (g: THREE.BufferGeometry, color: string, on: Shape['on']): Shape => ({ g, color: new THREE.Color(color), on });
+export const of = (g: THREE.BufferGeometry, color: string, on: Shape['on']): Shape => ({ g, color: new THREE.Color(color), on });
 const box = (w: number, h: number, d: number, x: number, y: number, z: number, color: string, on: Shape['on'] = 'cloth', tip = 0, roll = 0) => of(new THREE.BoxGeometry(w, h, d).rotateX(tip).rotateZ(roll).translate(x, y, z), color, on);
 const tube = (top: number, low: number, h: number, x: number, y: number, z: number, color: string, on: Shape['on'] = 'steel', roll = 0) => of(new THREE.CylinderGeometry(top, low, h, 12).rotateZ(roll).translate(x, y, z), color, on);
 const both = (make: (side: number) => Shape[]) => [1, -1].flatMap(make);

@@ -71,10 +71,10 @@ namespace Gunfire
             turned = Vector2.ClampMagnitude(turned, 1);
             aimed += ((zoomed && f.reload <= 0 ? 1 : 0) - aimed) * Num.Ease(13, dt);
             float a = aimed, calm = 1 - a * 0.85f, away = 1 - Mathf.SmoothStep(0, 1, drawn), step = 0.012f * calm * stride * (1 + rush), off = Mathf.Sin(Mathf.Clamp01(toss / 0.45f) * Mathf.PI), wave = Mathf.Sin(steps);
-            var at = new Vector3(0.185f * (1 - a), -0.19f * (1 - a) - (shape.sight + 0.004f) * a, -0.43f + 0.11f * a);
+            var at = new Vector3(0.185f * (1 - a), -0.19f * (1 - a) - shape.sight * a, Mathf.Lerp(-0.43f, -shape.far - shape.mount, a));
             at += new Vector3(Mathf.Cos(steps) * step - turned.x * 0.03f * calm,
                 -wave * wave * step + turned.y * 0.02f * calm + Mathf.Sin(breath * 1.9f) * 0.003f * calm - away * 0.34f - rush * 0.05f - off * 0.16f,
-                kick * (0.055f - 0.02f * a) + rush * 0.03f);
+                kick * (0.055f - 0.035f * a) + rush * 0.03f);
             var way = Quaternion.Euler(new Vector3(kick * 0.07f * calm - away * 0.7f - rush * 0.12f + turned.y * 0.04f * calm - off * 0.4f,
                 0.05f * (1 - a) + rush * 0.42f - turned.x * 0.05f * calm + twist * kick * 0.02f,
                 turned.x * -0.06f * calm + rush * 0.12f - twist * kick * 0.03f * calm) * Mathf.Rad2Deg);
@@ -88,8 +88,8 @@ namespace Gunfire
             }
             mat.SetVector(PoseId, new Vector4(row, row, 0, over));
             mat.SetVector(LeanId, Vector4.zero);
-            // The world zooms in while aiming, the weapon does not
-            float k = Mathf.Tan(fov * Mathf.Deg2Rad / 2) / Mathf.Tan(Fov * Mathf.Deg2Rad / 2);
+            // The world zooms in while aiming. The weapon only comes a little closer, always by the same
+            float k = (1 + 0.6f * a) * Mathf.Tan(fov * Mathf.Deg2Rad / 2) / Mathf.Tan(Fov * Mathf.Deg2Rad / 2);
             var body = eye * Matrix4x4.Scale(new Vector3(k, k, 1)) * Matrix4x4.TRS(at, way, Vector3.one) * shape.hold.inverse;
             place = body * shape.hold;
             if (hidden) return;

@@ -47,6 +47,7 @@ namespace Gunfire
             }
             if (Choice("Sharpness", Prefs.sharp < 0 ? "adapts by itself" : $"{Meter.Steps[Prefs.sharp] * 100:0}%")) { some = true; Prefs.sharp = Prefs.sharp + 1 < Meter.Steps.Length ? Prefs.sharp + 1 : -1; meter.Choose(Prefs.sharp); }
             if (Choice("View", Prefs.first ? "Through the eyes" : "From the shoulder")) { some = true; Prefs.first = !Prefs.first; }
+            if (Choice("Aim through the sight", Prefs.sights ? "Yes" : "No")) { some = true; Prefs.sights = !Prefs.sights; }
             if (Choice("Frames a second", Prefs.rate ? "Yes" : "No")) { some = true; Prefs.rate = !Prefs.rate; }
             if (Choice("Language", Prefs.lang == "uk" ? "Українська" : "English")) { some = true; Prefs.lang = Prefs.lang == "uk" ? "en" : "uk"; }
             if (some) Prefs.Save();

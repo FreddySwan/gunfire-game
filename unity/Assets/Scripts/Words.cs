@@ -46,7 +46,7 @@ namespace Gunfire
             ["tap the weapon button for the next one, or hold it and slide to the one you want"] = "торкнись кнопки зброї, щоб узяти наступну, або затримай її й проведи до потрібної",
             ["hold the grenade button and slide to the one you want. A tap throws, holding and moving at once aims"] = "затримай кнопку гранати й проведи до потрібної. Дотик кидає, а якщо одразу повести пальцем, можна прицілитися",
             ["1 to 3, X or the wheel"] = "1–3, X або колесо миші", ["4 to 7, then G throws"] = "4–7, потім G кидає",
-            ["Longbow, Lance and Ghost show the view through the glass while you aim, with the distance"] = "Longbow, Lance і Ghost під час прицілювання показують вигляд крізь оптику й відстань",
+            ["you look through the sight of every weapon. The scopes of Ghost, Longbow and Lance bring things 3, 4 and 5 times closer"] = "ти дивишся крізь приціл кожної зброї. Оптика Ghost, Longbow і Lance наближає у 3, 4 і 5 разів", ["Aim"] = "Прицілювання", ["Aim through the sight"] = "Цілитися крізь приціл",
             ["Hold the weapon or grenade button to choose another one"] = "Затримай кнопку зброї чи гранати, щоб вибрати іншу",
             ["Drone pilot"] = "Оператор дронів", ["Finds enemies from the air and drops bombs on them"] = "Знаходить ворогів з повітря й скидає на них бомби",
             ["Dragon"] = "Дракон", ["A stream of fire that keeps burning"] = "Струмінь вогню, що горить далі",
@@ -91,7 +91,7 @@ namespace Gunfire
         public static int sharp = -1;
         public static float sens = 1, scoped = 1, music = 0.7f, effects = 0.8f;
         /// `auto` fires by itself, and `help` slows the view down on an enemy. Both are for thumbs.
-        public static bool auto = true, help = true, first, rate = true;
+        public static bool auto = true, help = true, first, sights = true, rate = true;
         /// Which of the three layouts of buttons is in use.
         public static int layout;
 
@@ -119,13 +119,14 @@ namespace Gunfire
             help = I("help", 1) != 0;
             layout = Mathf.Clamp(I("layout", 0), 0, Layout.Slots - 1);
             first = I("first", 0) != 0;
+            sights = I("sights", 1) != 0;
             rate = I("rate", 1) != 0;
         }
 
         public static void Save()
         {
             foreach (var (k, v) in new[] { ("name", name), ("map", map), ("lang", lang), ("token", token), ("key", key) }) PlayerPrefs.SetString(k, v);
-            foreach (var (k, v) in new[] { ("level", level), ("side", side), ("kind", kind), ("arm", arm), ("pick", pick ? 1 : 0), ("sharp", sharp), ("auto", auto ? 1 : 0), ("help", help ? 1 : 0), ("layout", layout), ("first", first ? 1 : 0), ("rate", rate ? 1 : 0) }) PlayerPrefs.SetInt(k, v);
+            foreach (var (k, v) in new[] { ("level", level), ("side", side), ("kind", kind), ("arm", arm), ("pick", pick ? 1 : 0), ("sharp", sharp), ("auto", auto ? 1 : 0), ("help", help ? 1 : 0), ("layout", layout), ("first", first ? 1 : 0), ("sights", sights ? 1 : 0), ("rate", rate ? 1 : 0) }) PlayerPrefs.SetInt(k, v);
             foreach (var (k, v) in new[] { ("sens", sens), ("scoped", scoped), ("music", music), ("effects", effects) }) PlayerPrefs.SetFloat(k, v);
             PlayerPrefs.Save();
         }

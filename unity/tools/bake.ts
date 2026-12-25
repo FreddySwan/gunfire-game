@@ -21,6 +21,7 @@ import { loadMen, clips, bonesOf } from '../../src/client/body.ts';
 import { FighterView } from '../../src/client/fighter.ts';
 import { DEFS, PAINT } from '../../src/client/arsenal.ts';
 // @ts-expect-error bake.mjs makes this one public
+import { aimOf, cleared, sightParts } from './sights.ts';
 import { model as modelPieces } from '../../src/client/guns.ts';
 import { suitOf } from '../../src/client/paint.ts';
 import { laid, THINGS, TORCH_PARTS } from './outfits.ts';
@@ -289,7 +290,9 @@ function arms(who: number, role: Role, extra: Mesh) {
 const CLOSE = [0, 1, 2];
 function gun(id: string, level: number) {
   const m = new Mesh();
-  for (const g of gunParts(id)) m.add(simple(g, [0.0002, 0.0015, 0.003][level]), new THREE.Matrix4().makeScale(1.06, 1.06, 1.06));
+  for (const g of gunParts(id)) m.add(simple(cleared(g, aimOf(id, same(id)).clear), [0.0002, 0.0015, 0.003][level]), new THREE.Matrix4().makeScale(1.06, 1.06, 1.06));
+  const aim = aimOf(id, same(id));
+  if (aim.new) for (const s of sightParts(aim, sightOf(id))) plain(m, { ...s, g: s.g.clone().scale(1.06, 1.06, 1.06) }, [0, 0, 0], -1, false);
   if (id === 'torch') for (const s of TORCH_PARTS()) plain(m, { ...s, g: s.g.clone().scale(1.06, 1.06, 1.06) }, [0, 0, 0], -1, false);
   // Painted corners stay marked, because skins dye them
   for (let i = 0; i < m.pos.length / 3; i++) { const o = i * 4; m.b[o + 1] = lift(m.b[o], m.b[o + 2] > 0); m.bones.push(COUNT, COUNT, 255, 0); }
@@ -299,7 +302,7 @@ function gun(id: string, level: number) {
 function gunParts(id: string) {
   const m = piecesOf(same(id));
   // What only the hand holds while loading is not on the weapon
-  return [m.body[0], def(id).loose ? null : m.clip[0], m.bolt, m.rounds, m.glass].filter((g): g is THREE.BufferGeometry => !!g);
+  return [m.body[0], def(id).loose ? null : m.clip[0], m.bolt, m.rounds, aimOf(id, same(id)).new ? null : m.glass].filter((g): g is THREE.BufferGeometry => !!g);
 }
 /** The same geometry with fewer triangles. No surface moves further than `off` metres, so that plates never fall together and leave holes. */
 function simple(g: THREE.BufferGeometry, off: number) {
@@ -316,7 +319,7 @@ function simple(g: THREE.BufferGeometry, off: number) {
 /** Whose model a weapon is made from. */
 const MADE: Record<string, string> = { blade: 'machete', torch: 'hose', javelin: 'rocket', mounted: 'organ', autocannon: 'organ', cannon: 'rocket' };
 function same(id: string) { return MADE[id] ?? id; }
-const def = (id: string) => (id === 'torch' ? { ...DEFS.hose, muzzle: -0.58 } : DEFS[same(id)]), dyes = (id: string) => (id === 'torch' ? ['#3d4038', '#2a2c2e'] : id === 'javelin' ? ['#55603a', '#23261f'] : id === 'woofer' ? ['#2a2c2f', '#1b1d1f'] : PAINT[same(id)] ?? null);
+const def = (id: string) => (id === 'torch' ? { ...DEFS.hose, muzzle: -0.58 } : DEFS[same(id)]), sightOf = (id: string) => aimOf(id, same(id)).sight ?? def(id).sight, dyes = (id: string) => (id === 'torch' ? ['#3d4038', '#2a2c2e'] : id === 'javelin' ? ['#55603a', '#23261f'] : id === 'woofer' ? ['#2a2c2f', '#1b1d1f'] : PAINT[same(id)] ?? null);
 const DIRS = 8, inv = (role: Role) => bonesOf(role).map((p) => new THREE.Matrix4().makeTranslation(-p[0], -p[1], -p[2]));
 /** Plays one movement on a figure and writes down where all its joints are. */
 function record(weapon: number, n: number, dt: number, o: { v?: [number, number]; warm?: number; pose?: Record<string, unknown>; before?: (v: FighterView) => void; each?: (k: number) => Record<string, unknown> }) {
@@ -400,11 +403,11 @@ Object.assign(men.head, {
   men: PEOPLE.map(([r, c]) => ({ role: r, lods: [false, true].map((rough) => { const m = complete(CAST[c], r, rough, dress(c, r, rough, BULK(c)), BULK(c)); console.log('soldier', r, KINDS[c].id, rough, m.tris, m.pos.length / 3); return m.save(men); }) })), cast: CAST,
   cars: cars(S).map(({ parts, ...q }) => ({ ...q, parts: Object.fromEntries(Object.entries(parts).map(([n, g]) => [n, g.map((s) => { const m = new Mesh(); m.add(s); console.log('car', n, m.tris); return m.save(men); })])) })),
   things: Object.fromEntries([...['nade0', 'nade1', 'nade2', 'nade3', 'supply', 'sentrylegs', 'sentryhead', 'sentryguns', 'medkit', 'sentrybox', 'tablet', 'case'].map((n) => [n, thing(n)]), ...Object.keys(THINGS).map((n) => [n, built(n)])]), items: ITEMS, patterns: PATTERNS,
-  guns: [...ARMS.map((q) => q.id), ...SHAPES].map((id) => ({ id, dye: dyes(id), melee: !!def(id).melee, muzzle: def(id).muzzle, bore: def(id).bore, sight: def(id).sight, shell: def(id).shell, port: def(id).port, lods: CLOSE.map((k) => { const m = gun(id, k); console.log(id, k, m.tris); return m.save(men); }) })),
+  guns: [...ARMS.map((q) => q.id), ...SHAPES].map((id) => ({ id, dye: dyes(id), melee: !!def(id).melee, muzzle: def(id).muzzle, bore: def(id).bore, sight: sightOf(id), aim: aimOf(id, same(id)), shell: def(id).shell, port: def(id).port, lods: CLOSE.map((k) => { const m = gun(id, k); console.log(id, k, m.tris); return m.save(men); }) })),
   ...heads(),
   arms: PEOPLE.map(([r, c]) => { const m = arms(CAST[c], r, dress(c, r, false)); console.log('arms', m.tris); return m.save(men); }),
   suits: [RAIDER, WARDEN].map((r) => { const s = suitOf(undefined, r, ''); return [s.a, s.b, s.c, s.d]; }),
-  weapons: ARMS, classes: KINDS, skills: TRICKS, nades: NADES,
+  weapons: ARMS.map((q) => ({ ...q, aim: aimOf(q.id, same(q.id)).mark })), classes: KINDS, skills: TRICKS, nades: NADES,
   // What the server plays by
   server: CLASSES,
   // Houses with their tops, which the routes on the ground know nothing about. Drones do

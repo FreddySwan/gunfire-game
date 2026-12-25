@@ -1201,9 +1201,30 @@ namespace Gunfire
             on.Circle(mid, 5, Num.Hex(0xff3a24, 0.3f), default);
             on.Circle(mid, 1.9f, Num.Hex(0xff4a30), default);
             var side = mid + new Vector2(-R * 0.62f, R * 0.52f);
-            on.Line(Russo, side, $"{game.me.hand.w.zoom:0.0}×".Replace(',', '.'), 14, Num.Hex(0xff5a40, 0.85f), Side.Left, false);
+            on.Line(Russo, side, $"{game.me.hand.w.zoom:0.#}×".Replace(',', '.'), 14, Num.Hex(0xff5a40, 0.85f), Side.Left, false);
             if (game.Far < 89) on.Line(Russo, side - new Vector2(0, 18), $"{Mathf.RoundToInt(game.Far)} {T("m")}", 14, Num.Hex(0xff5a40, 0.85f), Side.Left, false);
             if (k < 1) on.Box(0, 0, w, h, Color.black.With(1 - k));
+        }
+
+        /// The mark that belongs to the sight on the weapon.
+        void Sight(Flat on, Vector2 mid, Gun gun)
+        {
+            Color glow = Num.Hex(0xff3a24, 0.7f), soft = Num.Hex(0xff3a24, 0.25f);
+            if (gun.aim == "ring")
+            {
+                // All pellets land inside
+                float r = Mathf.Max(12, gap);
+                for (int k = 0; k < 4; k++) { float a = Quarter * (k + 0.5f); on.Arc(mid, r, a - 0.42f, a + 0.42f, 12, Color.black.With(0.4f), 4); on.Arc(mid, r, a - 0.4f, a + 0.4f, 12, Color.white.With(0.9f), 2); }
+            }
+            if (gun.aim == "ladder")
+                for (int k = 1; k < 4; k++) { float half = 11 - k * 2.5f, y = mid.y + k * 11; on.Line(new Vector2(mid.x - half, y), new Vector2(mid.x + half, y), 1.6f, glow); }
+            if (gun.aim == "dot" && gun.zoom > 1.4f)
+            {
+                on.Arc(mid, 13, 0, Tau, 32, glow.With(0.55f), 1.5f);
+                for (int k = 0; k < 4; k++) { var d = new Vector2(Mathf.Cos(k * Quarter), Mathf.Sin(k * Quarter)); on.Line(mid + d * 13, mid + d * 17, 1.7f, glow); }
+            }
+            on.Circle(mid, 5.5f, soft, default);
+            on.Circle(mid, 2.4f, Num.Hex(0xff5a40), default);
         }
 
         /// The gap in the crosshair is the real spread of the shots. While reloading a ring takes its place.
@@ -1225,13 +1246,9 @@ namespace Gunfire
                 on.Line(Russo, mid, me.reload.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture), 19, Color.white, Side.Middle);
                 return;
             }
-            if (game.eyes && game.Zoomed && gun.dot)
+            if (game.lean > 0 && game.eyes)
             {
-                // The light in the glass of a reflex sight
-                on.Arc(mid, 11, 0, Tau, 28, Num.Hex(0xff3a24, 0.55f), 1.4f);
-                for (int k = 0; k < 4; k++) { var d = new Vector2(Mathf.Cos(k * Quarter), Mathf.Sin(k * Quarter)); on.Line(mid + d * 11, mid + d * 15, 1.6f, Num.Hex(0xff3a24, 0.7f)); }
-                on.Circle(mid, 5, Num.Hex(0xff3a24, 0.25f), default);
-                on.Circle(mid, 2.2f, Num.Hex(0xff5a40), default);
+                if (game.Zoomed && game.lean >= 1) Sight(on, mid, gun);
                 return;
             }
             float g = Mathf.Round(gap) + 1;
