@@ -231,6 +231,10 @@ namespace Gunfire
                     if (k != null && !c.gone && told.Add(k.skill)) Line(k.skill.id, k.skill.name, k.skill.blurb);
             Head("Grenades");
             for (int n = 0; n < app.rules.nades.Count; n++) Line("nade" + n, app.rules.nades[n].name, app.rules.nades[n].blurb);
+            Head("Vehicles on Wild Field");
+            Line("enter", "Get in", app.controls.touch ? "the button with a door appears beside a vehicle, and the one with a seat changes places" : "E beside a vehicle, X changes places, Space brakes");
+            foreach (var c in Make.All) Line(c.id, c.name, c.about);
+            Line("missile", "Harpoon", "take it from a rack on the map, keep a vehicle in the sight until it locks on, then fire");
             return y;
         });
 

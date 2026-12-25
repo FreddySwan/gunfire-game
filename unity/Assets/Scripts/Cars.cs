@@ -6,7 +6,7 @@ namespace Gunfire
     /// One sort of vehicle: how it moves, what it withstands and which guns it has.
     public class Make
     {
-        public string id, name;
+        public string id, name, about;
         /// Half of the length and of the width, and the height.
         public float along, wide, tall;
         public float hp, fast, pull, turn;
@@ -25,13 +25,13 @@ namespace Gunfire
         public float stand;
 
         public static readonly Make[] All = {
-            new() { id = "truck", name = "Hummer", along = 2.35f, wide = 1.1f, tall = 1.85f, hp = 260, fast = 19, pull = 9, turn = 1.75f, thin = 0.35f, pen = 0.9f, boom = 1.25f,
+            new() { id = "truck", name = "Hummer", about = "fast, carries four and has no gun", along = 2.35f, wide = 1.1f, tall = 1.85f, hp = 260, fast = 19, pull = 9, turn = 1.75f, thin = 0.35f, pen = 0.9f, boom = 1.25f,
                 guns = new string[] { null, null, null, null }, pivot = new Vector3[4], swing = new float[4], tilt = new Vector2[4] },
-            new() { id = "gunner", name = "Hummer with a machine gun", along = 2.35f, wide = 1.1f, tall = 1.85f, hp = 300, fast = 17.5f, pull = 8, turn = 1.7f, thin = 0.33f, pen = 0.85f, boom = 1.2f, open = 1, stand = 0.82f,
+            new() { id = "gunner", name = "Hummer with a machine gun", about = "fast, but whoever fires sits in the open", along = 2.35f, wide = 1.1f, tall = 1.85f, hp = 300, fast = 17.5f, pull = 8, turn = 1.7f, thin = 0.33f, pen = 0.85f, boom = 1.2f, open = 1, stand = 0.82f,
                 guns = new[] { null, "mounted", null, null }, pivot = new[] { default, new Vector3(-0.15f, 2.2f, 1.15f), default, default }, swing = new[] { 0, 6f, 0, 0 }, tilt = new[] { default, new Vector2(-0.4f, 0.8f), default, default } },
-            new() { id = "ifv", name = "Fighting vehicle", along = 3.3f, wide = 1.5f, tall = 2.5f, hp = 600, fast = 13, pull = 6, turn = 1.25f, tracks = true, thin = 0.05f, pen = 0.6f, boom = 0.9f,
+            new() { id = "ifv", name = "Fighting vehicle", about = "carries four, its cannon goes through light armour", along = 3.3f, wide = 1.5f, tall = 2.5f, hp = 600, fast = 13, pull = 6, turn = 1.25f, tracks = true, thin = 0.05f, pen = 0.6f, boom = 0.9f,
                 guns = new[] { "autocannon", null, null, null }, pivot = new[] { new Vector3(0.2f, 2.12f, 2.35f), default, default, default }, swing = new[] { 2.4f, 0, 0, 0 }, tilt = new[] { new Vector2(-0.2f, 0.7f), default, default, default } },
-            new() { id = "tank", name = "Tank", along = 3.5f, wide = 1.75f, tall = 2.45f, hp = 850, fast = 10.5f, pull = 4.5f, turn = 1, tracks = true, thin = 0, pen = 0.2f, boom = 0.6f,
+            new() { id = "tank", name = "Tank", about = "slow, and only missiles, cannons and other tanks hurt it much", along = 3.5f, wide = 1.75f, tall = 2.45f, hp = 850, fast = 10.5f, pull = 4.5f, turn = 1, tracks = true, thin = 0, pen = 0.2f, boom = 0.6f,
                 guns = new[] { "cannon", "mounted" }, pivot = new[] { new Vector3(0.1f, 1.9f, 4.6f), new Vector3(-0.35f, 2.72f, 1.05f) }, swing = new[] { 1.5f, 5 }, tilt = new[] { new Vector2(-0.16f, 0.42f), new Vector2(-0.3f, 0.8f) } },
         };
 
