@@ -29,7 +29,7 @@ namespace Gunfire
             public string what;
             public int cell;
             /// Height of its foot and top, what it withstands now and when whole, and the share of a bullet's force that is left behind it.
-            public float x, z, foot, top, tough, whole, left;
+            public float x, z, foot, top, tough, whole, left, high;
             /// Corners of a piece of a house: a wall, a step, a window or furniture. The others fill their cell.
             public bool block;
             public Vector3 lo, hi;
@@ -105,7 +105,7 @@ namespace Gunfire
                 var what = (string)q[0];
                 int c = Pack.I(q[2]) * w + Pack.I(q[1]);
                 propIn[c] = props.Count;
-                props.Add(new Prop { what = what, cell = c, x = (Pack.F(q[1]) + 0.5f) * Cell, z = (Pack.F(q[2]) + 0.5f) * Cell, foot = Pack.F(q[3]), top = heights[c], tough = Pack.F(q[4]), whole = Pack.F(q[4]), left = what == "crate" ? 0.55f : what == "tall" ? 0.45f : 0 });
+                props.Add(new Prop { what = what, cell = c, x = (Pack.F(q[1]) + 0.5f) * Cell, z = (Pack.F(q[2]) + 0.5f) * Cell, foot = Pack.F(q[3]), top = heights[c], high = heights[c], tough = Pack.F(q[4]), whole = Pack.F(q[4]), left = what == "crate" ? 0.55f : what == "tall" ? 0.45f : 0 });
             }
             plain = props.Count;
             home = new int[size][];
@@ -129,6 +129,13 @@ namespace Gunfire
                 }
                 foreach (var q in all) home[q.Key] = q.Value.ToArray();
             }
+            if (d.TryGetValue("land", out var hills) && hills != null)
+            {
+                land = p.Floats(Pack.D(hills)["y"]);
+                wide = Pack.I(Pack.D(hills)["w"]);
+                foreach (var q in props) { float up = Lift(q.x, q.z); if (!q.block) { q.foot += up; q.top += up; } }
+            }
+            dug = new bool[size];
             routes = p.Ints(d["routes"]);
             goals = Pack.L(d["goals"]).ConvertAll(Pack.I).ToArray();
             spawns = Pack.L(d["spawns"]).ConvertAll(s => Pack.L(s).ConvertAll(Pack.V3).ToArray()).ToArray();
@@ -157,6 +164,89 @@ namespace Gunfire
                 points.Add(s);
             }
         }
+
+        // --- Hills and holes. Everything else counts from the ground up, as if it were flat
+        /// Metres between two places whose height is known.
+        public const float Grid = 4;
+        /// How high the ground lies, in rows of `wide`. Null where it is flat.
+        public readonly float[] land;
+        public readonly int wide;
+        /// Holes that explosions left, oldest first, and the cells they reach.
+        public class Hole { public int id; public float x, z, r, deep; }
+        public readonly List<Hole> holes = new();
+        readonly bool[] dug;
+        public const int Holes = 24;
+        /// Goes up whenever a hole comes or goes.
+        public int digs;
+
+        /// Height of the ground, without what was built on it.
+        public float Hill(float x, float z)
+        {
+            if (land == null) return 0;
+            x = Mathf.Clamp(x / Grid, 0, wide - 1.001f);
+            z = Mathf.Clamp(z / Grid, 0, land.Length / wide - 1.001f);
+            int i = (int)x, j = (int)z, n = j * wide + i;
+            x -= i;
+            z -= j;
+            // Two triangles, the same ones that are drawn
+            return x > z ? land[n] + (land[n + 1] - land[n]) * x + (land[n + wide + 1] - land[n + 1]) * z : land[n] + (land[n + wide + 1] - land[n + wide]) * x + (land[n + wide] - land[n]) * z;
+        }
+
+        /// The same with the holes in it.
+        public float Lift(float x, float z)
+        {
+            float y = Hill(x, z), deep = 0;
+            if (holes.Count == 0) return y;
+            int c = CellAt(x, z);
+            if (c < 0 || !dug[c]) return y;
+            foreach (var q in holes)
+            {
+                float k = 1 - ((x - q.x) * (x - q.x) + (z - q.z) * (z - q.z)) / (q.r * q.r);
+                if (k > 0) deep = Mathf.Max(deep, q.deep * k * k);
+            }
+            return y - deep;
+        }
+
+        /// How large a hole can get somewhere: it stays away from houses, walls and raised floors. 0 when there is no room.
+        public float Room(float x, float z, float r)
+        {
+            int at = CellAt(x, z);
+            if (at < 0) return 0;
+            int n = Mathf.CeilToInt(r / Cell);
+            for (int j = at / w - n; j <= at / w + n; j++)
+                for (int i = at % w - n; i <= at % w + n; i++)
+                {
+                    int c = i < 0 || j < 0 || i >= w || j >= h ? -1 : j * w + i;
+                    if (c >= 0 && home[c] == null && floors[c] == 0 && kinds[c] != 1 && kinds[c] != 2 && (heights[c] == 0 || (propIn[c] >= 0 && props[propIn[c]].tough > 0)) && edges[c * 2] == 0 && edges[c * 2 + 1] == 0) continue;
+                    float dx = Mathf.Clamp(x, i * Cell, (i + 1) * Cell) - x, dz = Mathf.Clamp(z, j * Cell, (j + 1) * Cell) - z;
+                    r = Mathf.Min(r, Num.Long(dx, dz) - 0.3f);
+                }
+            foreach (var q in holes) if (Num.Long(q.x - x, q.z - z) < q.r * 0.5f && q.r >= r * 0.9f) return 0;
+            return r < 1.1f ? 0 : r;
+        }
+
+        public void Dig(int id, float x, float z, float r)
+        {
+            holes.Add(new Hole { id = id, x = x, z = z, r = r, deep = 0.3f * r });
+            holes.Sort((a, b) => a.id - b.id);
+            if (holes.Count > Holes) holes.RemoveAt(0);
+            Reach();
+        }
+
+        /// Fills up all holes that came before a number.
+        public void Fill(int before) { if (holes.RemoveAll(q => q.id < before) > 0) Reach(); }
+
+        void Reach()
+        {
+            digs++;
+            Array.Clear(dug, 0, size);
+            foreach (var q in holes)
+                for (int j = Mathf.Max(0, Floor((q.z - q.r) / Cell)); j <= Mathf.Min(h - 1, Floor((q.z + q.r) / Cell)); j++)
+                    for (int i = Mathf.Max(0, Floor((q.x - q.r) / Cell)); i <= Mathf.Min(w - 1, Floor((q.x + q.r) / Cell)); i++) dug[j * w + i] = true;
+        }
+
+        /// Which way the ground faces.
+        public Vector3 Slope(float x, float z) => new Vector3(Lift(x - 0.2f, z) - Lift(x + 0.2f, z), 0.4f, Lift(x, z - 0.2f) - Lift(x, z + 0.2f)).normalized;
 
         /// Where a ray enters something round that stands upright.
         public static bool Drum(Vector3 at, float r, float high, Vector3 o, Vector3 d, out float t)
@@ -193,11 +283,11 @@ namespace Gunfire
         public void Break(int n, bool gone)
         {
             var o = props[n];
-            if (!o.block) heights[o.cell] = gone ? floors[o.cell] : o.top;
+            if (!o.block) heights[o.cell] = gone ? floors[o.cell] : o.high;
             o.tough = gone ? 0 : o.whole;
         }
 
-        public void MendAll() { for (int n = 0; n < props.Count; n++) Break(n, false); }
+        public void MendAll() { Fill(int.MaxValue); for (int n = 0; n < props.Count; n++) Break(n, false); }
 
         /// Whether a piece of a house is there. Corners and the roof always are.
         public bool Stands(int n) => props[n].whole <= 0 || props[n].tough > 0;
@@ -333,20 +423,20 @@ namespace Gunfire
         }
 
         /// Top of whatever stands somewhere, with the roofs. Nothing gets past the edge of the map.
-        public float TopAt(float x, float z) { int c = CellAt(x, z); return c < 0 ? 99 : Mathf.Max(heights[c], roofs[c]); }
+        public float TopAt(float x, float z) { int c = CellAt(x, z); return c < 0 ? 99 : Mathf.Max(heights[c], roofs[c]) + Lift(x, z); }
 
-        public float FloorAt(float x, float z) { int c = CellAt(x, z); return c < 0 ? 0 : floors[c]; }
+        public float FloorAt(float x, float z) { int c = CellAt(x, z); return c < 0 ? 0 : floors[c] + Lift(x, z); }
 
         /// The same for whoever may be upstairs: the highest floor, step or roof that is not above them.
         public float FloorAt(float x, float z, float y)
         {
             int c = CellAt(x, z);
-            return c < 0 ? 0 : home[c] == null ? floors[c] : Shelf(c, x, z, y, false);
+            return c < 0 ? 0 : home[c] == null ? floors[c] + Lift(x, z) : Shelf(c, x, z, y, false);
         }
 
         float Shelf(int c, float x, float z, float y, bool things)
         {
-            float top = floors[c];
+            float top = floors[c] + Hill(x, z);
             foreach (int n in home[c])
             {
                 var q = props[n];
@@ -370,7 +460,10 @@ namespace Gunfire
         public float GroundBelow(float x, float y, float z)
         {
             int c = CellAt(x, z);
-            return c < 0 ? 0 : home[c] != null ? Shelf(c, x, z, y, true) : heights[c] <= y + 0.3f ? heights[c] : floors[c];
+            if (c < 0) return 0;
+            if (home[c] != null) return Shelf(c, x, z, y, true);
+            float up = Lift(x, z);
+            return (heights[c] + up <= y + 0.3f ? heights[c] : floors[c]) + up;
         }
 
         /// The capture point whose circle covers a place, or -1.
@@ -429,13 +522,34 @@ namespace Gunfire
                     var room = home[c];
                     if (room != null && Room(room, o, d, t1 + 1e-4f, panes)) return hitT < far;
                     float top = room != null ? floors[c] : heights[c];
-                    if (o.y + d.y * t0 < top - 1e-6f)
+                    if (land != null || dug[c])
+                    {
+                        // Compared with the ground below it, which is not even
+                        float High(float t) => o.y + d.y * t - Lift(o.x + d.x * t, o.z + d.z * t) - top;
+                        float a = t0, b = t1, low = High(a);
+                        if (low < -0.02f)
+                        {
+                            hitT = t0;
+                            hitN = (nx != 0 || nz != 0) && top > 0 ? new Vector3(nx, 0, nz) : Vector3.up;
+                            return true;
+                        }
+                        bool down = High(b) < 0;
+                        if (!down && dug[c]) for (int k = 1; k < 4 && !down; k++) { b = t0 + (t1 - t0) * k / 4; down = High(b) < 0; }
+                        if (down)
+                        {
+                            for (int k = 0; k < 9; k++) { float m = (a + b) / 2; if (High(m) < 0) b = m; else a = m; }
+                            hitT = a;
+                            hitN = Slope(o.x + d.x * a, o.z + d.z * a);
+                            return true;
+                        }
+                    }
+                    else if (o.y + d.y * t0 < top - 1e-6f)
                     {
                         hitT = t0;
                         hitN = new Vector3(nx, nx != 0 || nz != 0 ? 0 : 1, nz);
                         return true;
                     }
-                    if (d.y < 0)
+                    if (d.y < 0 && land == null && !dug[c])
                     {
                         float tt = (top - o.y) / d.y;
                         if (tt >= t0 && tt <= t1) { hitT = tt; hitN = Vector3.up; return true; }

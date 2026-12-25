@@ -169,15 +169,20 @@ namespace Gunfire
         }
 
         /// Height of what a body stands on, even where it does not fit.
-        public float Stand(Valley v, float px, float pz, float feet) { Under(v, px, pz, feet); return Mathf.Max(0, stand); }
+        public float Stand(Valley v, float px, float pz, float feet) { Under(v, px, pz, feet); return stand; }
 
-        /// Height of the floor under a body, or -1 when something is in the way.
+        /// No room for a body.
+        public const float None = -90;
+
+        /// Height of the floor under a body, or `None` when something is in the way.
         public float Under(Valley v, float px, float pz, float feet, float tall = Small)
         {
-            ledge = stand = 0;
+            ledge = -99;
+            stand = 0;
             int c = v.CellAt(px, pz);
-            if (c >= 0 && v.easy[c] != 0) return stand = v.floors[c];
-            float top = 0;
+            float lift = v.Lift(px, pz);
+            if (c >= 0 && v.easy[c] != 0) return stand = v.floors[c] + lift;
+            float top = lift;
             bool blocked = false;
             for (int j = Mathf.FloorToInt((pz - Radius) / 2); j <= Mathf.FloorToInt((pz + Radius) / 2); j++)
                 for (int i = Mathf.FloorToInt((px - Radius) / 2); i <= Mathf.FloorToInt((px + Radius) / 2); i++)
@@ -187,11 +192,11 @@ namespace Gunfire
                     if (high == Valley.Wall && i >= 0 && j >= 0 && i < v.w && j < v.h && v.home[j * v.w + i] is { } all) { blocked |= Indoors(v, all, px, pz, feet, tall, ref top); continue; }
                     float dx = Mathf.Clamp(px, i * 2f, i * 2f + 2) - px, dz = Mathf.Clamp(pz, j * 2f, j * 2f + 2) - pz;
                     if (dx * dx + dz * dz >= Radius * Radius) continue;
-                    if (high == Valley.Wall || high > feet + Valley.Step) { blocked = true; ledge = Mathf.Max(ledge, high); }
-                    else top = Mathf.Max(top, high);
+                    if (high == Valley.Wall || high + lift > feet + Valley.Step) { blocked = true; ledge = Mathf.Max(ledge, high + lift); }
+                    else top = Mathf.Max(top, high + lift);
                 }
             stand = top;
-            return blocked ? -1 : top;
+            return blocked ? None : top;
         }
 
         /// Whether a step runs into a fence. Moving away from one is always possible.
@@ -216,7 +221,7 @@ namespace Gunfire
                 if (!v.FenceNear(x + nx * d, z + nz * d, 0.3f) || v.fenceX != along) continue;
                 float far = d + Past, tx = x + nx * far, tz = z + nz * far;
                 if (Mathf.Abs(v.FloorAt(tx, tz) - v.FloorAt(x, z)) > Valley.Step) continue;
-                if (Under(v, x + nx * d, z + nz * d, y) < 0 || Under(v, tx, tz, y) < 0 || v.FenceNear(tx, tz, 0.36f)) continue;
+                if (Under(v, x + nx * d, z + nz * d, y) < None || Under(v, tx, tz, y) < None || v.FenceNear(tx, tz, 0.36f)) continue;
                 vault = Vault;
                 vx = nx * far / Vault;
                 vz = nz * far / Vault;
@@ -239,7 +244,7 @@ namespace Gunfire
             for (int n = 0; n < 4; n++)
             {
                 float dx = n == 0 ? 1 : n == 1 ? -1 : 0, dz = n == 2 ? 1 : n == 3 ? -1 : 0;
-                if (Under(v, x + dx * 0.3f, z + dz * 0.3f, y) < 0) { px -= dx; pz -= dz; }
+                if (Under(v, x + dx * 0.3f, z + dz * 0.3f, y) < None) { px -= dx; pz -= dz; }
             }
             float far = Num.Long(px, pz);
             if (far < 0.5f) return false;
@@ -268,7 +273,7 @@ namespace Gunfire
                 float ax = x + vx * dt, az = z + vz * dt, from = 1 - vault / Vault;
                 vault -= dt;
                 if (vault < 1e-6f) vault = 0;
-                if (Under(v, ax, az, y) < 0) { vault = vx = vz = 0; return; }
+                if (Under(v, ax, az, y) < None) { vault = vx = vz = 0; return; }
                 x = ax;
                 z = az;
                 y = Mathf.Max(v.FloorAt(ax, az), y + Arc(1 - vault / Vault) - Arc(from));
@@ -325,7 +330,7 @@ namespace Gunfire
             int at = v.CellAt(x, z);
             bool inside = at >= 0 && v.home[at] != null;
             // In the air one draws in the legs, and climbs through windows that way
-            cramped = ground && Under(v, x, z, y, Small) >= 0 && Under(v, x, z, y, Tall) < 0;
+            cramped = ground && Under(v, x, z, y, Small) > None && Under(v, x, z, y, Tall) < None;
             float tall = !ground || cramped || slide > 0 || crouch > 0.5f ? Small : Tall;
             // 1 is ice, 2 a bounce pad
             int under = ground && y < floorHere + 0.1f ? v.kinds[Mathf.Max(0, v.CellAt(x, z))] : 0;
@@ -348,20 +353,20 @@ namespace Gunfire
                 cool = Mathf.Min(skill.cool, cool + dt * skill.cool / skill.time * (hover ? 0.42f : 1));
                 vy = hover ? vy + ((Has(Keys.Slide | Keys.Crouch) ? -JetSink : Mathf.Sin(cool * 5) * 0.25f) - vy) * Mathf.Min(1, dt * 7) + Gravity * dt : Mathf.Min(JetClimb, vy + (Gravity + 16) * dt);
                 ground = false;
-                float top = Mathf.Max(skill.hover ? HoverHigh : JetHigh, floorHere + 2);
+                float top = Mathf.Max((skill.hover ? HoverHigh : JetHigh) + v.Hill(x, z), floorHere + 2);
                 if (y > top - 1) vy = Mathf.Min(vy, (top - y) * 4 + Gravity * dt);
             }
             if (under == 2 && !frozen) { vy = 10.5f; jumps = 1; ground = false; }
 
-            float wall = 0, nx = x + vx * dt;
-            if (Under(v, nx, z, y, tall) >= 0 && !Fenced(v, nx, z)) x = nx;
+            float wall = -99, nx = x + vx * dt;
+            if (Under(v, nx, z, y, tall) > None && !Fenced(v, nx, z)) x = nx;
             else
             {
                 if (Mathf.Abs(tx) > 1) wall = Mathf.Max(wall, ledge);
                 vx = 0;
             }
             float nz = z + vz * dt;
-            if (Under(v, x, nz, y, tall) >= 0 && !Fenced(v, x, nz)) z = nz;
+            if (Under(v, x, nz, y, tall) > None && !Fenced(v, x, nz)) z = nz;
             else
             {
                 if (Mathf.Abs(tz) > 1) wall = Mathf.Max(wall, ledge);
@@ -369,7 +374,7 @@ namespace Gunfire
             }
             // Pull up onto a ledge when jumping against it
             float rise = wall - y;
-            if (!ground && vy < 3.2f && wall > 0 && wall - floorHere <= 2.21f && (wall < 3.7f || inside) && rise > Valley.Step && rise <= 1.35f)
+            if (!ground && vy < 3.2f && wall > floorHere && wall - floorHere <= 2.21f && (wall - floorHere < 3.7f || inside) && rise > Valley.Step && rise <= 1.35f)
                 vy = Mathf.Sqrt(2 * Gravity * (rise + 0.12f));
 
             if (dash > 0 && vy <= 0) vy = 0;

@@ -173,6 +173,8 @@ namespace Gunfire
 
         /// Which piece of the houses is told next.
         int piece;
+        /// The same for holes in the ground.
+        int hole;
 
         /// Four props as a digit: which of them are gone.
         char Missing(int from, int end)
@@ -220,6 +222,13 @@ namespace Gunfire
             o.s.Append('"');
             if (Bombs) o.Key("bm").Open('[').N(attack).N(sites[0]).N(sites[1]).N((int)stage).N(carrier).N(bomb).N(worker).N(toil).Shut(']');
             if (Raids) o.Key("bo").Open('[').N(wave).N(rest).N(foes).N(lives).N(boss).N(camp).Shut(']');
+            // Holes in the ground: the oldest that is left, the newest one, and the others in turn
+            if (valley.holes.Count > 0)
+            {
+                o.Key("dg").Open('[').N(valley.holes[0].id);
+                for (int k = 0; k < 2; k++) { var q = valley.holes[k == 0 ? valley.holes.Count - 1 : ++hole % valley.holes.Count]; o.N(q.id).N(q.x, 3).N(q.z, 3).N(q.r, 3); }
+                o.Shut(']');
+            }
             // Pieces of houses go round in small parts, for whoever came later or missed something
             if (valley.props.Count > valley.plain)
             {

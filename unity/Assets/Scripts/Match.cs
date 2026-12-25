@@ -708,7 +708,7 @@ namespace Gunfire
             var foot = new Vector3(q.at.x, floor, q.at.z);
             if (kind == "jar")
             {
-                Explode(new Vector3(q.at.x, Mathf.Max(0.1f, q.at.y), q.at.z), q.blast, q.dmg, by, q.w);
+                Explode(new Vector3(q.at.x, Mathf.Max(valley.FloorAt(q.at.x, q.at.z) + 0.1f, q.at.y), q.at.z), q.blast, q.dmg, by, q.w);
                 if (q.burn) AddZone(Stuff.Sauce, q.by, foot, 1.7f, 3.5f);
                 return;
             }
@@ -799,9 +799,24 @@ namespace Gunfire
             }
         }
 
+        /// Number of the next hole in the ground.
+        int digs = 1;
+
+        /// Leaves a hole where something large blew up on open ground.
+        void Dig(Vector3 at, float r)
+        {
+            if (at.y - valley.FloorAt(at.x, at.z) > 1.8f) return;
+            float wide = valley.Room(at.x, at.z, Mathf.Clamp(r * 0.42f, 1.6f, 4.5f));
+            if (wide <= 0) return;
+            valley.Dig(digs++, at.x, at.z, wide);
+            foreach (var c in cars) if (!c.make.flies) c.at.y = valley.FloorAt(c.at.x, c.at.z);
+            foreach (var s in sentries) if (Num.Long(s.at.x - at.x, s.at.z - at.z) < wide) s.at.y = valley.GroundBelow(s.at.x, s.at.y, s.at.z);
+        }
+
         void Explode(Vector3 at, float r, float dmg, Fighter by, int w)
         {
             events.Add(new Happening { what = What.Boom, a = at, d = r });
+            if (r >= 4.5f || (dmg >= 90 && r >= 3.5f)) Dig(at, r);
             valley.Shatter(at, r, bits);
             foreach (int n in bits) Crack(n);
             foreach (var f in fighters)
@@ -1136,7 +1151,7 @@ namespace Gunfire
                 var at = new Vector3(f.x + d.x * far, 0, f.z + d.z * far);
                 int c = valley.CellAt(at.x, at.z);
                 if (c < 0 || Mathf.Abs(valley.GroundBelow(at.x, f.y + 0.3f, at.z) - f.y) >= 0.6f) { at = new Vector3(f.x, 0, f.z); c = valley.CellAt(f.x, f.z); }
-                at.y = Mathf.Max(0, valley.GroundBelow(at.x, f.y + 0.3f, at.z));
+                at.y = valley.GroundBelow(at.x, f.y + 0.3f, at.z);
                 sentries.RemoveAll(q => q.by == f.id);
                 sentries.Add(new Sentry { id = ++next, by = f.id, at = at, yaw = f.yaw, t = s.time });
             }

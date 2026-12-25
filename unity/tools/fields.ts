@@ -46,7 +46,7 @@ const PLANS: Plan[] = [
     ammo: [[45, 113], [27, 52], [70, 72], [14, 135], [24, 84], [54, 136], [84, 124], [57, 108], [44, 44], [60, 66], [8, 100], [42, 98], [12, 62], [96, 142]],
     crates: [[51, 119], [33, 50], [78, 72], [28, 88], [58, 94], [66, 110], [90, 114], [42, 66], [16, 42], [52, 44], [70, 60], [8, 84], [76, 134]],
     theme: (old) => ({ kind: 'fair', photo: 'fair', floor: { base: ['grass', 3.4, 1.15], dirt: ['dry_ground_rocks', 4, 1], slab: ['asphalt_02', 3.6, 1], wet: 0 },
-      style: { ...old.style, walls: [{ s: 'rough_plaster_broken', size: 1.8, c: [1.2, 1.2, 1.2] }, { s: 'blue_plaster_weathered', size: 2.2, c: [1.1, 1.1, 1.1] }, { s: 'damaged_plaster', size: 2.2, c: [1.25, 1.12, 0.9] }, { s: 'mixed_brick_wall', size: 1.8, c: [1.35, 1.35, 1.35] }, { s: 'red_brick_plaster_patch_02', size: 1.7 }], roof: { s: 'worn_corrugated_iron', size: 1.8, c: [0.85, 0.75, 0.68] }, tall: 0.12, lit: 0, halls: 0.5 },
+      style: { ...old.style, walls: [T('plastered_wall_04', 3.2, 1.65, [1.12, 1.05, 0.9]), T('plastered_wall_04', 3.2, 1.45, [1.08, 1, 0.84]), { s: 'blue_plaster_weathered', size: 2.2, c: [1.1, 1.1, 1.1] }, { s: 'damaged_plaster', size: 2.2, c: [1.25, 1.12, 0.9] }, { s: 'mixed_brick_wall', size: 1.8, c: [1.35, 1.35, 1.35] }, { s: 'red_brick_plaster_patch_02', size: 1.7 }], roof: { s: 'worn_corrugated_iron', size: 1.8, c: [0.85, 0.75, 0.68] }, tall: 0.12, lit: 0, halls: 0.5 },
       sun: [128, 34, '#ffe2b4', 5.2], sky: 0.66, fog: '#d3cdb6', haze: [80, 620], land: ['grass', [1.1, 1.08, 1]], hills: [34, false] }),
   },
   {
@@ -66,7 +66,7 @@ const PLANS: Plan[] = [
     ammo: [[37, 59], [65, 121], [72, 70], [10, 82], [30, 92], [46, 118], [94, 126], [60, 100], [36, 46], [60, 58], [10, 104], [46, 82], [16, 34], [76, 132], [48, 24]],
     crates: [[43, 59], [59, 115], [78, 78], [26, 88], [56, 96], [44, 104], [94, 112], [50, 62], [20, 46], [64, 42], [66, 56], [10, 98], [28, 120], [60, 140]],
     theme: (old) => ({ kind: 'fair', photo: 'fair', floor: { base: ['coast_sand_01', 5, 1.12], dirt: ['dry_ground_rocks', 4, 1.12], slab: ['asphalt_02', 3.6, 1.35], wet: 0 },
-      style: { ...old.style, walls: [T('rough_plaster_broken', 1.8, 1.2, [1.1, 1, 0.84]), T('sandstone_blocks_05', 3, 1.05), T('white_sandstone_bricks', 2.2, 1.15, [1.12, 1, 0.86]), T('concrete_wall_008', 2.7, 1.15, [1.18, 1.02, 0.86]), T('cracked_concrete_wall', 1.5, 1, [1.1, 1, 0.88])], trim: T('sandstone_blocks_05', 3, 0.95), base: T('sandstone_blocks_05', 3, 0.8), roof: T('dry_ground_rocks', 4), paints: [[0.26, 0.4, 0.44], [0.46, 0.3, 0.17], [0.34, 0.38, 0.26]], frame: [0.36, 0.28, 0.2], tall: 0.22, lit: 0, halls: 0.25 },
+      style: { ...old.style, walls: [T('plastered_wall_04', 3.2, 1.6, [1.3, 1.1, 0.82]), T('rough_plaster_broken', 1.8, 1.3, [1.1, 1, 0.84]), T('sandstone_blocks_05', 3, 1.05), T('white_sandstone_bricks', 2.2, 1.15, [1.12, 1, 0.86]), T('concrete_wall_008', 2.7, 1.15, [1.18, 1.02, 0.86]), T('cracked_concrete_wall', 1.5, 1, [1.1, 1, 0.88])], trim: T('sandstone_blocks_05', 3, 0.95), base: T('sandstone_blocks_05', 3, 0.8), roof: T('dry_ground_rocks', 4), paints: [[0.26, 0.4, 0.44], [0.46, 0.3, 0.17], [0.34, 0.38, 0.26]], frame: [0.36, 0.28, 0.2], tall: 0.22, lit: 0, halls: 0.25 },
       sun: [118, 48, '#fff0d4', 5.1], sky: 0.62, fog: '#dccfb2', haze: [70, 560], land: ['coast_sand_01', [1.15, 1.1, 1]], hills: [60, false] }),
   },
   {
@@ -166,6 +166,33 @@ function shapes(S: Surfaces, ground: Ground): Map<string, [THREE.BufferGeometry,
   for (let k = 0; k < 3; k++) make(`tuft${k}`, (to, fine) => { if (fine) for (let n = 0; n < 6; n++) { const a = n * 1.05 + k, x = Math.cos(a) * 0.12, z = Math.sin(a) * 0.12, h = 0.3 + rnd(n + k * 9) * 0.32, w = 0.045, lean = 0.22; for (const s of [1, -1]) to.tris([x - Math.sin(a) * w * s, 0, z + Math.cos(a) * w * s, x + Math.sin(a) * w * s, 0, z - Math.cos(a) * w * s, x + Math.cos(a) * lean, h, z + Math.sin(a) * lean], [0, 1, 0, 0, 1, 0, 0, 1, 0], [0, 0, 0.1, 0, 0.05, 0.3], tone(STRAW, ...({ steppe: [0.95 - k * 0.16, 1.02 - k * 0.05, 0.6], desert: [1.15, 1, 0.66 - k * 0.05], snow: [0.95, 0.88, 0.72] }[ground] as P3))); } });
   return all;
 }
+/** Metres between two places whose height is known, and how many there are in a row. */
+const GRID = 4, ROW = (N * CELL) / GRID + 1;
+/** How high the ground lies: `y` in rows of `w`. */
+export interface Land { w: number; y: Float32Array }
+/** Low hills on the steppe, dunes in the desert, and drifts beside the runway. Both halves are the same, and every house stands on even ground. */
+function hills(ground: Ground, houses: Rect[]): Land {
+  const y = new Float32Array(ROW * ROW), group = new Int32Array(ROW * ROW).fill(-1), soft = (v: number) => { const k = Math.max(0, Math.min(1, v)); return k * k * (3 - 2 * k); };
+  // Cosines of what turns its sign on the other side are the same on both
+  const shape: Record<Ground, (u: number, v: number) => number> = {
+    steppe: (u, v) => 2.6 + 1.5 * Math.cos(0.05 * u + 0.029 * v) + 1.2 * Math.cos(0.027 * u - 0.058 * v) + 0.45 * Math.cos(0.1 * u + 0.075 * v + 1.1 * Math.sin(0.03 * v)),
+    desert: (u, v) => 1.3 + 3.1 * (0.5 + 0.5 * Math.cos(0.082 * u + 0.034 * v + 0.9 * Math.sin(0.045 * v - 0.02 * u))) ** 1.7 + 1.3 * Math.cos(0.026 * u - 0.047 * v),
+    snow: (u, v) => soft((Math.abs(v) - 14) / 34) * (2.5 + 1.6 * Math.cos(0.048 * u + 0.05 * v) + 1.2 * Math.cos(0.066 * u - 0.03 * v)),
+  };
+  for (let j = 0; j < ROW; j++) for (let i = 0; i < ROW; i++) { const x = i * GRID, z = j * GRID, far = Math.min(x, z, N * CELL - x, N * CELL - z); y[j * ROW + i] = Math.max(0, shape[ground](x - N, z - N)) * soft((far - 6) / 26); }
+  // Whatever belongs together moves together: the edge, and the ground below a house and those right next to it
+  const pad = new Uint8Array(ROW * ROW); for (const [x, z, w, h] of houses) for (let j = Math.max(0, Math.floor(((z - 1) * CELL) / GRID)); j <= Math.min(ROW - 1, Math.ceil(((z + h + 1) * CELL) / GRID)); j++) for (let i = Math.max(0, Math.floor(((x - 1) * CELL) / GRID)); i <= Math.min(ROW - 1, Math.ceil(((x + w + 1) * CELL) / GRID)); i++) pad[j * ROW + i] = 1;
+  let groups = 1; const edge = (i: number, j: number) => i < 2 || j < 2 || i > ROW - 3 || j > ROW - 3;
+  for (let n = 0; n < y.length; n++) {
+    if (group[n] >= 0) continue; if (edge(n % ROW, Math.floor(n / ROW))) { group[n] = 0; continue; } const id = groups++; group[n] = id; if (!pad[n]) continue;
+    const list = [n]; let sum = 0; for (let k = 0; k < list.length; k++) { sum += y[list[k]]; for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { const q = list[k] + b * ROW + a; if (pad[q] && group[q] < 0 && !edge(q % ROW, Math.floor(q / ROW))) { group[q] = id; list.push(q); } } } for (const k of list) y[k] = sum / list.length;
+  }
+  /** Nowhere steeper than this, so that everybody and every vehicle gets up. */
+  const STEEP = 0.62, move = new Float32Array(groups), count = new Float32Array(groups), pull = (a: number, b: number) => { const d = y[a] - y[b], over = Math.abs(d) - STEEP; if (over <= 0 || group[a] === group[b]) return; const m = (Math.sign(d) * over) / 2; move[group[a]] -= m; count[group[a]]++; move[group[b]] += m; count[group[b]]++; };
+  for (let round = 0; round < 5000; round++) { move.fill(0); count.fill(0); for (let j = 0; j < ROW; j++) for (let i = 0; i < ROW; i++) { const n = j * ROW + i; if (i + 1 < ROW) pull(n, n + 1); if (j + 1 < ROW) pull(n, n + ROW); } for (let n = 0; n < y.length; n++) if (group[n] && count[group[n]]) y[n] += move[group[n]] / count[group[n]]; }
+  let worst = 0; for (let n = 0; n < y.length - ROW; n++) if ((n + 1) % ROW) worst = Math.max(worst, Math.abs(y[n] - y[n + 1]), Math.abs(y[n] - y[n + ROW])); if (worst > 0.8) throw new Error(`${ground}: too steep, ${worst.toFixed(2)}`);
+  return { w: ROW, y };
+}
 /** Everything about one open map. */
 function field(plan: Plan) {
   const BELTS = both(plan.belts), HOUSES = both(plan.houses), POINTS = plan.points, SPAWN = plan.spawn, TUBES = twice(plan.tubes), VATS = twice(plan.vats), AMMO = twice(plan.ammo), CRATES = twice(plan.crates), soil = EARTH[plan.ground];
@@ -238,6 +265,6 @@ function field(plan: Plan) {
   }
   /** What is a road, for the small map: 3 asphalt, 4 dirt. */
   const lanes = Uint8Array.from(map.ground, (k, c) => (map.heights[c] ? k : toRoad((c % N) + 0.5, Math.floor(c / N) + 0.5, true) < 0 ? 3 : toRoad((c % N) + 0.5, Math.floor(c / N) + 0.5, false) < 0 ? 4 : k));
-  const rooms = twins(plan); return { map, lanes, cars, racks, wild, rooms: (h: House) => rooms.some(([x, y]) => x === h.x && y === h.y), modelFor, grow, paint, themeOf: (old: Record<string, never>) => plan.theme(old as never) as never, shapes: (S: Surfaces) => shapes(S, plan.ground) };
+  const rooms = twins(plan), land = hills(plan.ground, HOUSES); return { map, land, lanes, cars, racks, wild, rooms: (h: House) => rooms.some(([x, y]) => x === h.x && y === h.y), modelFor, grow, paint, themeOf: (old: Record<string, never>) => plan.theme(old as never) as never, shapes: (S: Surfaces) => shapes(S, plan.ground) };
 }
 export const FIELDS = PLANS.map(field);

@@ -31,8 +31,9 @@ import { girder, riveter, spike, volt } from './guns.ts';
 import { FLING, GONE, TOSS, WOUND, apart, natural } from './hands.ts';
 import { ninja, STANCES } from './ninja.ts';
 import { ARMS, KINDS, PLAIN, TRICKS } from './next.ts';
-import { FIELDS as OPEN } from './fields.ts';
+import { type Land, FIELDS as OPEN } from './fields.ts';
 import { DEN, den, type Block } from './dens.ts';
+import { crest, homes } from './homes.ts';
 import { DECOYS, yule } from './yule.ts';
 import { cars } from './cars.ts';
 import { CASES, CASE_PRICE, ITEMS, PATTERNS, RANKS, shopOf } from '../../src/sim/items.ts';
@@ -42,7 +43,7 @@ import { COUNT, J } from '../../src/client/motion.ts';
 import { strideOf } from '../../src/client/gait.ts';
 
 /** Maps that only this game has. What one of them has to offer beyond the others is left out where it is missing. */
-interface Only { rooms?(h: House): boolean; posts?: number[]; items?: number[][]; dim?: number; bright?: number; firm?: boolean }
+interface Only { rooms?(h: House): boolean; posts?: number[]; items?: number[][]; dim?: number; bright?: number; firm?: boolean; land?: Land }
 const FIELDS = [...OPEN, yule] as ((typeof OPEN)[0] & Only)[];
 void container; void FENCE; await MeshoptSimplifier.ready;
 /** A model as fine as it was made. */
@@ -101,13 +102,21 @@ new Surfaces([...sides('valley'), 'rusty_painted_metal', 'container_side', 'worn
 new Surfaces(['grass', 'foliage', 'straw']);
 for (const map of PLACES.filter((m) => m.id === ONLY)) {
 const { w: W, h: H } = map, theme = THEMES[map.id], style = theme.style, world = new Pack(), open = FIELDS.find((f) => f.map === map);
-aimSun(map.id); bright = open?.bright ?? 1;
+aimSun(map.id); const soils = open?.land;
+/** How high the ground lies somewhere. Between known places it is made of two triangles, like the one that is drawn. */
+const lay = (px: number, pz: number) => {
+  if (!soils) return 0; const { w, y } = soils, x = Math.max(0, Math.min(w - 1.001, px / 4)), z = Math.max(0, Math.min(w - 1.001, pz / 4)), i = Math.floor(x), j = Math.floor(z), n = j * w + i, u = x - i, v = z - j;
+  return u > v ? y[n] + (y[n + 1] - y[n]) * u + (y[n + w + 1] - y[n + 1]) * v : y[n] + (y[n + w + 1] - y[n + w]) * u + (y[n + w] - y[n]) * v;
+}, lifted = (m: Mesh) => { if (soils) for (let k = 0; k < m.pos.length; k += 3) m.pos[k + 1] += lay(m.pos[k], m.pos[k + 2]); };
+ bright = open?.bright ?? 1;
 /** Squares are this many cells wide. */
 const STEP = W > 128 ? 10 : 8, NX = Math.ceil(W / STEP), NZ = Math.ceil(H / STEP), square = (x: number, z: number) => Math.max(0, Math.min(NZ - 1, Math.floor(z / CELL / STEP))) * NX + Math.max(0, Math.min(NX - 1, Math.floor(x / CELL / STEP)));
 
 const big = new Grid(S, STEP * CELL), small = new Grid(S, STEP * CELL), afar = new Grid(S, 1e6), things: Thing[] = [], houses = plots(map, style).filter((h) => !open?.wild(h)), dens = houses.filter((h) => open?.rooms?.(h));
 for (const h of dens) h.top = DEN;
-town(map, style, houses.filter((h) => !dens.includes(h)), big, small, things); fences(map, theme.kind, small, things); theme.extra?.(map, afar, small, things); open?.grow(map, big, things);
+const dress = homes(map.id, style, big, small);
+town(map, style, houses.filter((h) => !dens.includes(h)), big, small, things, dress.side); for (const h of houses) if (dens.includes(h)) dress.open(h); else dress.roof(h);
+fences(map, theme.kind, small, things); theme.extra?.(map, afar, small, things); open?.grow(map, big, things);
 // Sides of raised floors
 const solid = (i: number, j: number) => i < 0 || j < 0 || i >= W || j >= H || map.heights[j * W + i] === WALL, lip = { ...style.trim, c: [0.85, 0.85, 0.85] as P3 };
 for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
@@ -158,9 +167,9 @@ for (const q of squares) raster(q.walls); raster(cover);
 for (const h of houses) for (let j = h.y * RES; j < (h.y + h.h) * RES; j++) for (let i = h.x * RES; i < (h.x + h.w) * RES; i++) top[j * X + i] = Math.max(top[j * X + i], h.top);
 for (let j = 0; j < Z; j++) for (let i = 0; i < X; i++) { const c = Math.floor(j / RES) * W + Math.floor(i / RES); if (map.floor[c] && map.heights[c] !== WALL) top[j * X + i] = Math.max(top[j * X + i], map.floor[c]); }
 /** Heights are kept in one byte up to this many metres. */
-const HIGH = 10, flat = Math.hypot(SUN.x, SUN.z), sx = SUN.x / flat, sz = SUN.z / flat, tan = SUN.y / flat, shade = new Float32Array(X * Z);
+const HIGH = 10, flat = Math.hypot(SUN.x, SUN.z), sx = SUN.x / flat, sz = SUN.z / flat, tan = SUN.y / flat, shade = new Float32Array(X * Z), soil = new Float32Array(X * Z); if (soils) for (let j = 0; j < Z; j++) for (let i = 0; i < X; i++) soil[j * X + i] = lay((i + 0.5) * px, (j + 0.5) * px);
 for (let j = 0; j < Z; j++) for (let i = 0; i < X; i++) {
-  let y = 0; for (let s = 1.2; s * px * tan < HIGH; s += 0.75) { const a = Math.floor(i + 0.5 + sx * s), b = Math.floor(j + 0.5 + sz * s); if (a < 0 || b < 0 || a >= X || b >= Z) break; const q = top[b * X + a] - s * px * tan; if (q > y) y = q; } shade[j * X + i] = y;
+  let y = 0; for (let s = 1.2; s * px * tan < HIGH; s += 0.75) { const a = Math.floor(i + 0.5 + sx * s), b = Math.floor(j + 0.5 + sz * s); if (a < 0 || b < 0 || a >= X || b >= Z) break; const q = top[b * X + a] + soil[b * X + a] - soil[j * X + i] - s * px * tan; if (q > y) y = q; } shade[j * X + i] = y;
 }
 const spots = plan(map, theme.kind !== 'snow').image as { data: Uint8Array; width: number; height: number }, ground = new Uint8Array(X * Z * 4);
 const from = (x: number, z: number, k: number) => { const u = Math.max(0, Math.min(spots.width - 1.001, ((x + 0.5) / X) * spots.width - 0.5)), v = Math.max(0, Math.min(spots.height - 1.001, ((z + 0.5) / Z) * spots.height - 0.5)), a = Math.floor(u), b = Math.floor(v), f = u - a, g = v - b, at = (i: number, j: number) => spots.data[(j * spots.width + i) * 4 + k]; return (at(a, b) * (1 - f) + at(a + 1, b) * f) * (1 - g) + (at(a, b + 1) * (1 - f) + at(a + 1, b + 1) * f) * g; };
@@ -168,8 +177,15 @@ const from = (x: number, z: number, k: number) => { const u = Math.max(0, Math.m
 for (let j = 0; j < Z; j++) for (let i = 0; i < X; i++) { const o = (j * X + i) * 4; ground[o] = from(i, j, 0); ground[o + 1] = from(i, j, 1); ground[o + 2] = Math.min(255, Math.round((shade[j * X + i] / HIGH) * 255)); ground[o + 3] = from(i, j, 3); }
 open?.paint(ground, X, Z, houses, map);
 
+for (const q of squares) { lifted(q.walls); lifted(q.near); lifted(q.far); } for (const b of blocks) { const y = lay((b.lo[0] + b.hi[0]) / 2, (b.lo[2] + b.hi[2]) / 2); b.lo = [b.lo[0], b.lo[1] + y, b.lo[2]]; b.hi = [b.hi[0], b.hi[1] + y, b.hi[2]]; }
+
 // --- Ground: the fewest rectangles that cover every open cell ---------------------------------------
-const earth = { pos: [] as number[], ix: [] as number[] }, done = new Uint8Array(W * H);
+const earth = { pos: [] as number[], ix: [] as number[] }, done = new Uint8Array(W * H).fill(soils ? 1 : 0);
+if (soils) {
+  // Hills are drawn as they are, but not below houses
+  const { w, y } = soils, under = (i: number, j: number) => houses.some((h) => i * 2 >= h.x && i * 2 + 2 <= h.x + h.w && j * 2 >= h.y && j * 2 + 2 <= h.y + h.h); for (let n = 0; n < y.length; n++) earth.pos.push((n % w) * 4, y[n], Math.floor(n / w) * 4);
+  for (let j = 0; j < w - 1; j++) for (let i = 0; i < w - 1; i++) { const n = j * w + i; if (!under(i, j)) earth.ix.push(n, n + 1, n + w + 1, n, n + w + 1, n + w); }
+}
 for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
   if (done[j * W + i] || solid(i, j)) continue; const y = map.floor[j * W + i], ok = (a: number, b: number) => a < W && b < H && !done[b * W + a] && !solid(a, b) && map.floor[b * W + a] === y;
   let w = 1; while (ok(i + w, j)) w++; let h = 1; while ([...Array(w).keys()].every((a) => ok(i + a, j + h))) h++;
@@ -184,15 +200,16 @@ const EYES = [2.3, 3, 3.9], row = Math.ceil((NX * NZ) / 8), seen = new Uint8Arra
 // One looks through houses with windows and holes
 for (const h of dens) for (let j = h.y; j < h.y + h.h; j++) for (let i = h.x; i < h.x + h.w; i++) roofs[j * W + i] = 0;
 for (const h of houses.filter((q) => !dens.includes(q))) for (let j = h.y; j < h.y + h.h; j++) for (let i = h.x; i < h.x + h.w; i++) roofs[j * W + i] = Math.max(roofs[j * W + i], h.top);
-const RAYS = 240, near = squares.map((_, k) => { const b = boxes[k], i0 = (k % NX) * STEP, j0 = Math.floor(k / NX) * STEP; return { b, i0, j0 }; }), squareOf = new Uint8Array(W * H).map((_, c) => Math.floor(Math.floor(c / W) / STEP) * NX + Math.floor((c % W) / STEP));
+const deep = roofs.map((_, c) => lay(((c % W) + 0.5) * CELL, (Math.floor(c / W) + 0.5) * CELL)), RAYS = 240, near = squares.map((_, k) => { const b = boxes[k], i0 = (k % NX) * STEP, j0 = Math.floor(k / NX) * STEP; return { b, i0, j0 }; }), squareOf = new Uint8Array(W * H).map((_, c) => Math.floor(Math.floor(c / W) / STEP) * NX + Math.floor((c % W) / STEP));
 /** Marks every square that a line of sight reaches below its highest point. Lines pass over roofs. */
 function look(x: number, y: number, z: number, at: number) {
+  y += lay(x, z);
   for (let n = 0; n < RAYS; n++) {
     const a = ((n + 0.5) / RAYS) * Math.PI * 2, dx = Math.cos(a), dz = Math.sin(a), si = dx > 0 ? 1 : -1, sj = dz > 0 ? 1 : -1, ax = Math.abs(CELL / dx), az = Math.abs(CELL / dz);
     let i = Math.floor(x / CELL), j = Math.floor(z / CELL), d = 0, slope = -Infinity, tx = ((dx > 0 ? i + 1 : i) * CELL - x) / dx, tz = ((dz > 0 ? j + 1 : j) * CELL - z) / dz;
     while (i >= 0 && j >= 0 && i < W && j < H) {
       const c = j * W + i, k = squareOf[c]; if (near[k].b.max.y >= y + (slope > 0 ? slope * Math.max(0, d - 1) : slope === -Infinity ? -9 : slope * (d + 3))) seen[at + (k >> 3)] |= 1 << (k & 7);
-      const r = roofs[c]; if (r) { const s = (r - y) / Math.max(d + (r > y ? 2 : 0), 0.01); if (s > slope) slope = s; }
+      const r = roofs[c] && roofs[c] + deep[c]; if (r) { const s = (r - y) / Math.max(d + (r > y ? 2 : 0), 0.01); if (s > slope) slope = s; }
       if (tx < tz) { d = tx; tx += ax; i += si; } else { d = tz; tz += az; j += sj; }
       if (y + slope * d > tall) break;
     }
@@ -217,7 +234,7 @@ const edges = (map as unknown as { edges: Uint8Array }).edges, inside = (map as 
 // Cells on even floor with nothing next to them. Whoever stands there cannot touch anything, so most steps need no closer look.
 const easy = new Uint8Array(W * H); for (let j = 1; j < H - 1; j++) for (let i = 1; i < W - 1; i++) { const c = j * W + i, y = map.floor[c]; let ok = 1; for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { const q = c + b * W + a; if (map.heights[q] !== y) ok = 0; } for (let b = -1; b <= 2; b++) for (let a = -1; a <= 2; a++) { const q = c + b * W + a; if ((a < 2 && edges[q * 2 + 1]) || (b < 2 && edges[q * 2])) ok = 0; } easy[c] = ok; }
 const rims = map.points.map((p, k) => {
-  const pos: number[] = [], ix: number[] = [], N = 72, at = (n: number, r: number): P3 => { const a = (n / N) * Math.PI * 2, x = p.x + Math.cos(a) * r, z = p.z + Math.sin(a) * r; return [x, map.floorAt(x, z) + 0.05, z]; };
+  const pos: number[] = [], ix: number[] = [], N = 72, at = (n: number, r: number): P3 => { const a = (n / N) * Math.PI * 2, x = p.x + Math.cos(a) * r, z = p.z + Math.sin(a) * r; return [x, map.floorAt(x, z) + lay(x, z) + (soils ? 0.07 : 0.05), z]; };
   for (let n = 0; n < N; n++) { const [x, , z] = at(n + 0.5, POINT.r - 0.3); if (map.pointAt(x, z) !== k) continue; const q = [at(n, POINT.r), at(n + 1, POINT.r), at(n + 1, POINT.r - 0.2), at(n, POINT.r - 0.2)], i = pos.length / 3; if (Math.max(...q.map((v) => v[1])) - Math.min(...q.map((v) => v[1])) > 0.6) continue; pos.push(...q.flat()); ix.push(i, i + 1, i + 2, i, i + 2, i + 3); }
   return { pos: world.put(new Float32Array(pos)), ix: world.put(new Int32Array(ix)) };
 });
@@ -235,7 +252,7 @@ if (open?.items) Object.assign(world.head, { items: open.items, decoys: DECOYS.m
 if (open?.dim) world.head.dim = open.dim;
 Object.assign(world.head, {
   blocks: blocks.map((b) => [b.what, ...[...b.lo, ...b.hi].map((v) => +v.toFixed(3)), b.hp]), dens: dens.map((h) => [h.x, h.y, h.w, h.h]),
-  cars: open?.cars ?? [], racks: open?.racks ?? [],
+  land: soils ? { w: soils.w, y: world.put(soils.y) } : null, cars: open?.cars ?? [], racks: open?.racks ?? [],
   w: W, h: H, step: STEP, eyes: EYES, nx: NX, nz: NZ, row, heights: world.put(map.heights), floor: world.put(map.floor), edges: world.put(edges), inside: world.put(inside), easy: world.put(easy), seen: world.put(seen), routes: world.put(routes), goals,
   points: map.points.map((p, k) => ({ name: p.name, x: p.x, z: p.z, cell: p.cell, cells: p.cells, rim: rims[k] })), spawns: map.spawns.map((s) => s.map(([x, z]) => [x, z, +map.spawnYaw(x, z).toFixed(3)])), ammoSpots: map.ammoSpots, crateSpots: map.crateSpots,
   id: map.id, name: map.name, haze: theme.haze, snow: theme.style.snow ? 1 : 0, photo: theme.photo ?? map.id, kinds: world.put(open?.lanes ?? map.ground), props: map.props.map((p) => [p.prop, p.x, p.y, p.base, open?.firm ? 0 : TOUGH[p.prop]?.hp ?? 0]), ice: ice.save(world), rubble: rubble.map((m) => m.save(world)),
@@ -456,7 +473,7 @@ Object.assign(men.head, {
   // What the server plays by
   server: CLASSES,
   // Houses with their tops, which the routes on the ground know nothing about. Drones do
-  roofs: Object.fromEntries(PLACES.map((m) => [m.id, plots(m, THEMES[m.id].style).flatMap((h) => [h.x, h.y, h.w, h.h, FIELDS.find((f) => f.map === m)?.wild(h) ? 8 : FIELDS.find((f) => f.map === m)?.rooms?.(h) ? DEN : +h.top.toFixed(2)])])),
+  roofs: Object.fromEntries(PLACES.map((m) => [m.id, plots(m, THEMES[m.id].style).flatMap((h) => [h.x, h.y, h.w, h.h, FIELDS.find((f) => f.map === m)?.wild(h) ? 8 : FIELDS.find((f) => f.map === m)?.rooms?.(h) ? DEN + crest(m.id, h) : +(h.top + crest(m.id, h)).toFixed(2)])])),
 });
 // The Ukrainian text of the browser game, and what the menus need to know about the maps before one is loaded
 writeFileSync(resolve(OUT, 'uk.json'), JSON.stringify(UK));

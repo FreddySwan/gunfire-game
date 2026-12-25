@@ -607,7 +607,7 @@ namespace Gunfire
             {
                 int e = valley.CellAt(x + p.x * k - p.y * s, z - p.x * s - p.y * k);
                 if (e < 0) return false;
-                if (valley.heights[e] - c.at.y < c.make.step) continue;
+                if (valley.heights[e] - c.at.y + valley.Lift(c.at.x, c.at.z) < c.make.step) continue;
                 int n = valley.propIn[e];
                 if (guess != null && guess.Contains(n)) continue;
                 if (n < 0 || valley.props[n].tough <= 0) return false;

@@ -12,6 +12,7 @@ namespace Gunfire
         static readonly int ColorId = Shader.PropertyToID("_Color");
 
         readonly Valley valley;
+        readonly Material soil;
         public readonly GameObject root;
         public readonly Material surface;
         public Transform surfaceRoot => root.transform;
@@ -100,6 +101,8 @@ namespace Gunfire
             ground.SetVector("_Dirt", floors[1]);
             ground.SetVector("_Slab", floors[2]);
             Add(Keep(p.Plain(d["earth"])), ground);
+            soil = ground;
+            Hills();
             foreach (var k in new[] { "outside", "rim", "ice" })
             {
                 var m = Keep(p.Shape(d[k]));
@@ -167,6 +170,101 @@ namespace Gunfire
                     ix.AddRange(new[] { k, k + 1, k + around + 1, k + 1, k + around + 2, k + around + 1 });
                 }
             return new Mesh { vertices = at.ToArray(), triangles = ix.ToArray(), normals = at.ConvertAll(q => q.normalized).ToArray(), bounds = new Bounds(Vector3.zero, Vector3.one * r * 2) };
+        }
+
+        /// Tells the shaders how high the ground lies.
+        void Hills()
+        {
+            var y = valley.land ?? new float[1];
+            int w = valley.land != null ? valley.wide : 1;
+            var map = Keep(new Texture2D(w, y.Length / w, TextureFormat.RHalf, false, true) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear });
+            map.SetPixelData(System.Array.ConvertAll(y, Mathf.FloatToHalf), 0);
+            map.Apply(false, true);
+            Shader.SetGlobalTexture("_LandMap", map);
+            Shader.SetGlobalVector("_Lands", new Vector4(1 / (Valley.Grid * w), 0.5f / w, 0, 0));
+        }
+
+        // --- Holes that explosions leave: the ground is not drawn there, and a bowl with a rim takes its place
+        int digs;
+        Texture2D whole;
+        MeshRenderer bowls;
+        /// How far from the middle its rings are, compared with where the hole ends.
+        static readonly float[] Bowl = { 0, 0.22f, 0.42f, 0.6f, 0.76f, 0.9f, 1.02f, 1.14f, 1.3f, 1.52f };
+
+        /// Looks whether there are other holes than before.
+        void Dig()
+        {
+            if (digs == valley.digs) return;
+            digs = valley.digs;
+            var all = valley.holes;
+            if (all.Count == 0)
+            {
+                soil.DisableKeyword("DUG");
+                if (bowls) bowls.enabled = false;
+                return;
+            }
+            float wide = valley.w * Valley.Cell, deep = valley.h * Valley.Cell;
+            if (!whole)
+            {
+                int size = wide > 200 ? 1024 : 512;
+                whole = Keep(new Texture2D(size, size, TextureFormat.R8, false, true) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear });
+                bowls = Add(Keep(new Mesh { indexFormat = IndexFormat.UInt32 }), soil);
+                soil.SetTexture("_HoleMap", whole);
+            }
+            soil.EnableKeyword("DUG");
+            bowls.enabled = true;
+            var px = whole.GetPixelData<byte>(0);
+            int n = whole.width;
+            for (int k = 0; k < px.Length; k++) px[k] = 255;
+            float step = Mathf.Max(wide, deep) / n;
+            foreach (var q in all)
+            {
+                float r = q.r * 1.02f, out_ = r + step * 3;
+                for (int j = Mathf.Max(0, (int)((q.z - out_) / deep * n)); j <= Mathf.Min(n - 1, (int)((q.z + out_) / deep * n)); j++)
+                    for (int i = Mathf.Max(0, (int)((q.x - out_) / wide * n)); i <= Mathf.Min(n - 1, (int)((q.x + out_) / wide * n)); i++)
+                    {
+                        float far = Num.Long((i + 0.5f) * wide / n - q.x, (j + 0.5f) * deep / n - q.z);
+                        byte v = (byte)(255 * Mathf.Clamp01(0.5f + (far - r) / (step * 4)));
+                        if (v < px[j * n + i]) px[j * n + i] = v;
+                    }
+            }
+            whole.Apply(false);
+
+            const int Round = 26;
+            int rings = Bowl.Length, each = rings * Round;
+            var at = new Vector3[all.Count * each];
+            var nor = new Vector3[at.Length];
+            var dug = new Vector2[at.Length];
+            var ix = new List<int>();
+            for (int h = 0; h < all.Count; h++)
+            {
+                var q = all[h];
+                float High(float x, float z)
+                {
+                    float far = Num.Long(x - q.x, z - q.z) / q.r, a = Mathf.Atan2(z - q.z, x - q.x), lump = 0.7f + 0.3f * Mathf.Sin(a * 5 + q.id) * Mathf.Sin(a * 3 + q.id * 2.3f), rim = (far - 1.08f) / 0.17f;
+                    return valley.Lift(x, z) + q.r * 0.07f * lump * Mathf.Exp(-rim * rim) + (far > 1.4f ? -0.05f : 0.015f);
+                }
+                for (int k = 0; k < rings; k++)
+                    for (int m = 0; m < Round; m++)
+                    {
+                        float a = m * Num.Tau / Round, jag = Bowl[k] > 1.1f ? 1 + 0.09f * Mathf.Sin(a * 7 + q.id) : 1, x = q.x + Mathf.Cos(a) * Bowl[k] * q.r * jag, z = q.z + Mathf.Sin(a) * Bowl[k] * q.r * jag;
+                        int c = h * each + k * Round + m;
+                        at[c] = new Vector3(x, High(x, z), z);
+                        nor[c] = new Vector3(High(x - 0.15f, z) - High(x + 0.15f, z), 0.3f, High(x, z - 0.15f) - High(x, z + 0.15f)).normalized;
+                        // Soot in the middle, fresh earth around it
+                        dug[c] = new Vector2(Mathf.Clamp(1.75f - Bowl[k] * 0.9f, 0.05f, 1), Mathf.Clamp(0.62f - Bowl[k] * 0.45f, 0, 0.6f));
+                        if (k == 0) continue;
+                        int b = c - Round, next = m == Round - 1 ? 1 - Round : 1;
+                        ix.AddRange(new[] { b, c + next, c, b, b + next, c + next });
+                    }
+            }
+            var mesh = bowls.GetComponent<MeshFilter>().sharedMesh;
+            mesh.Clear();
+            mesh.vertices = at;
+            mesh.normals = nor;
+            mesh.uv = dug;
+            mesh.SetTriangles(ix, 0);
+            mesh.RecalculateBounds();
         }
 
         /// Tells all shaders about the sun, the haze and the map of shadows.
@@ -420,8 +518,10 @@ namespace Gunfire
         /// Works out what can be seen from here. Only does something when the camera has moved a little.
         public void Look(Vector3 eye)
         {
+            Dig();
             int c = valley.CellAt(eye.x, eye.z), b = 0;
-            while (b < eyes.Length && eye.y > eyes[b] + 0.05f) b++;
+            float over = eye.y - valley.Hill(eye.x, eye.z);
+            while (b < eyes.Length && over > eyes[b] + 0.05f) b++;
             if (c == cell && b == band && (eye - looked).sqrMagnitude < 2) return;
             cell = c;
             band = b;
