@@ -15,10 +15,13 @@ namespace Gunfire
         /// A weapon from 1 to 3, or this for the next one.
         public const int Next = 4;
 
-        class Finger { public Vector2 at; public Key held; public bool looks; }
+        class Finger { public Vector2 at, from; public Key held; public bool looks; public float since; }
+
+        /// After this time a button opens its choice, unless the finger has moved away before.
+        const float Hold = 0.26f, Still = 11;
 
         /// Things of the HUD that can be touched besides the buttons.
-        public enum Chip { Arm, Nade, Board, Mate }
+        public enum Chip { Board, Mate }
 
         public Vector2 move, look;
         readonly bool[] down = new bool[14];
@@ -36,6 +39,14 @@ namespace Gunfire
         public readonly HashSet<Key> hidden = new();
         /// Weapons, grenades and the score. The panels that draw them fill this in.
         public readonly List<(Rect box, Chip what, int n)> chips = new();
+        /// How many weapons or kinds of grenades the button chooses from, and whether one of them can be taken.
+        public Func<Key, int> many = _ => 0;
+        public Func<Key, int, bool> has = (_, _) => true;
+        /// The button whose choice is open, and which one the thumb points at, or -1.
+        public Key choosing;
+        public int over = -1;
+        /// The choice stays open for a moment after the thumb has gone, so that it can also be tapped.
+        float closes;
         /// Somebody else is watched while the player is out.
         public Action<int> watch = _ => { };
         public Action menu = () => { }, view = () => { };
@@ -89,6 +100,7 @@ namespace Gunfire
             move = look = Vector2.zero;
             zoom = toss = stickOn = false;
             slot = 0;
+            choosing = Key.None;
             stickId = Nobody;
             fingers.Clear();
         }
@@ -105,6 +117,12 @@ namespace Gunfire
 
         bool Press(Vector2 at, Finger f)
         {
+            if (choosing != Key.None)
+            {
+                int n = Under(at);
+                if (n >= 0) { Take(n); return true; }
+                choosing = Key.None;
+            }
             foreach (var (k, b) in buttons)
             {
                 if (hidden.Contains(k) || (at - b.at).magnitude >= b.r * 1.12f) continue;
@@ -114,9 +132,7 @@ namespace Gunfire
             foreach (var (box, what, n) in chips)
             {
                 if (!box.Contains(at)) continue;
-                if (what == Chip.Nade) kind = n;
-                else if (what == Chip.Arm) slot = n + 1;
-                else if (what == Chip.Board) down[(int)Key.Board] = !this[Key.Board];
+                if (what == Chip.Board) down[(int)Key.Board] = !this[Key.Board];
                 else watch(n);
                 return true;
             }
@@ -130,7 +146,6 @@ namespace Gunfire
                 case Key.Menu: menu(); return;
                 case Key.View: view(); return;
                 case Key.Zoom: zoom = !zoom; return;
-                case Key.Swap: slot = Next; return;
                 case Key.Slide:
                     // One button for both: a slide while running, otherwise down and up again
                     if (flying || (!this[Key.Crouch] && move.magnitude > 0.7f)) { down[(int)Key.Slide] = true; f.held = Key.Slide; }
@@ -139,6 +154,8 @@ namespace Gunfire
                 case Key.Jump: down[(int)Key.Crouch] = false; break;
             }
             f.held = k;
+            f.since = Time.unscaledTime;
+            f.from = f.at;
             f.looks = k == Key.Fire || k == Key.Nade;
             down[(int)k] = true;
         }
@@ -147,13 +164,68 @@ namespace Gunfire
         {
             if (fingers.Remove(id, out var f) && f.held != Key.None)
             {
-                if (f.held == Key.Nade) toss = true;
                 down[(int)f.held] = false;
+                if (f.held == choosing) { if (over >= 0) Take(over); else closes = Time.unscaledTime + 3; }
+                else if (f.held == Key.Nade) toss = true;
+                else if (f.held == Key.Swap) slot = Next;
             }
             if (id != stickId) return;
             stickId = Nobody;
             stickOn = false;
             move = Vector2.zero;
+        }
+
+        /// Where the things to choose from lie: in an arc around the button, towards the middle of the screen.
+        public Vector2 Choice(int n, out float r)
+        {
+            var b = buttons[choosing];
+            int all = many(choosing);
+            r = Mathf.Max(25, b.r);
+            float far = b.r + r + 30, step = 2 * Mathf.Asin(Mathf.Min(1, (r + 4) / far)), high = Mathf.Sin(step * (all - 1) / 2) * far + r + 6, wide = Flat.OnPage(Vector2.zero).y;
+            float side = b.at.x > Flat.OnPage(new Vector2(Screen.width, 0)).x / 2 ? -1 : 1, a = (n - (all - 1) / 2f) * step;
+            float y = Mathf.Clamp(b.at.y, Mathf.Min(high, wide / 2), Mathf.Max(wide - high, wide / 2));
+            return new Vector2(b.at.x + side * Mathf.Cos(a) * far, y + Mathf.Sin(a) * far);
+        }
+
+        int Under(Vector2 at)
+        {
+            int best = -1;
+            float near = 1;
+            for (int n = many(choosing) - 1; n >= 0; n--)
+            {
+                float d = (Choice(n, out float r) - at).magnitude / (r * 1.35f);
+                if (d < near && has(choosing, n)) { near = d; best = n; }
+            }
+            return best;
+        }
+
+        void Take(int n)
+        {
+            if (choosing == Key.Nade) kind = n; else slot = n + 1;
+            choosing = Key.None;
+            over = -1;
+        }
+
+        /// Opens the choice of a button that is held, and follows the thumb over it.
+        void Choose()
+        {
+            bool held = false;
+            foreach (var f in fingers.Values)
+            {
+                if (f.held != Key.Nade && f.held != Key.Swap) continue;
+                if (choosing == Key.None && f.looks | f.held == Key.Swap && f.since > 0 && many(f.held) > 1)
+                {
+                    // Whoever moves the thumb at once aims with the grenade instead
+                    if ((f.at - f.from).magnitude > Still) f.since = 0;
+                    else if (Time.unscaledTime - f.since > Hold) { choosing = f.held; f.looks = false; down[(int)f.held] = false; }
+                }
+                if (f.held != choosing) continue;
+                held = true;
+                over = Under(f.at);
+            }
+            if (held) closes = 0;
+            else if (choosing != Key.None && (closes == 0 || Time.unscaledTime > closes || many(choosing) < 2)) choosing = Key.None;
+            if (choosing == Key.None || !held) over = -1;
         }
 
         void Push(Vector2 at)
@@ -227,6 +299,7 @@ namespace Gunfire
                 foreach (int id in lifted) Release(id);
                 lifted.Clear();
             }
+            Choose();
             if (any) return;
             // Nothing stays pressed when the end of a touch was never reported
             if (pointing != Nobody) { pointing = Nobody; holding = false; }

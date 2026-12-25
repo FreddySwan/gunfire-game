@@ -106,6 +106,8 @@ namespace Gunfire
             sounds.ground = map is "peak" or "glacier" ? "snow" : map == "fair" ? "sand" : "";
             controls.menu = () => Pause(!paused);
             controls.watch = n => { if (n == 0) controls.view(); else Watch(n); };
+            controls.many = k => me.car != null || me.flies != null ? 0 : k == Key.Swap ? me.packs.Count : me.kind.price > 0 ? 0 : me.nades.Length;
+            controls.has = (k, n) => k == Key.Swap || me.nades[n] > 0;
             controls.view = () => { Prefs.first = !Prefs.first; Prefs.Save(); rig.Reset(focus.y); };
             hud = new Hud(this, app.canvas);
             app.screen.Up();
@@ -293,6 +295,10 @@ namespace Gunfire
         /// How many classes have a face in the small pictures.
         public int Faces => kit.arms.Count / 2;
 
+        /// From 0 to 1, how close the eye has come to the glass of a scope.
+        public float scope;
+        /// How far away the thing under the crosshair is.
+        public float Far => foeFar;
         public bool Zoomed => controls.zoom && me.alive && me.flies == null && me.hand.w.kind != Way.Melee && !Unarmed;
 
         /// Turns the view: input, help for thumbs, and the push of shots.
@@ -779,6 +785,7 @@ namespace Gunfire
             bool zoomed = Zoomed && f == me;
             rig.Third(valley, at, f.Low, yaw, pitch, zoomed, dt);
             var bird = Flown;
+            if (bird != null || Drives != null) scope = 0;
             if (bird != null)
             {
                 if (f != me || demo) { float e = Num.Ease(5, dt); yaw = yawTo = softYaw = Num.Between(softYaw, bird.yaw, e); pitch = pitchTo = softPitch = Mathf.Lerp(softPitch, bird.pitch, e); }
@@ -790,7 +797,10 @@ namespace Gunfire
             rush += (hurry - rush) * Num.Ease(f.dash > 0 ? 26 : 9, dt);
             shake = Mathf.Max(0, shake - dt * 2.4f);
             camera.fieldOfView = Mathf.Lerp(camera.fieldOfView, 2 * Mathf.Rad2Deg * Mathf.Atan(Mathf.Tan((66 + 6 * rush) * Mathf.Deg2Rad / 2) / (zoomed ? me.hand.w.zoom : 1)), Num.Ease(16, dt));
-            eyes = f.alive && (Prefs.first || rig.back < 0.7f);
+            bool glass = zoomed && me.hand.w.scoped && me.reload <= 0;
+            scope = Mathf.MoveTowards(scope, glass ? 1 : 0, dt / (glass ? 0.2f : 0.12f));
+            // Through a scope one looks with the own eyes, also when the camera is behind the shoulder
+            eyes = f.alive && (Prefs.first || rig.back < 0.7f || scope > 0.5f);
             var place = rig.place;
             if (eyes)
             {
@@ -806,6 +816,7 @@ namespace Gunfire
             effects.Watch(place, turn * Vector3.right, turn * Vector3.up);
             sounds.Watch(place, turn * Vector3.right);
             town.Look(place);
+            hands.hidden = scope > 0.5f;
             if (eyes) hands.Update(f, f == me ? gear : System.Array.Empty<int>(), zoomed, new Vector2(Num.Turn(wasLook.x, yaw), pitch - wasLook.y), camera.fieldOfView, Matrix4x4.TRS(place, turn, Vector3.one), dt);
             wasLook = new Vector2(yaw, pitch);
 
@@ -957,6 +968,7 @@ namespace Gunfire
             town.Remove();
             controls.Give(false);
             controls.menu = controls.view = () => { };
+            controls.many = _ => 0;
             controls.watch = _ => { };
         }
     }
