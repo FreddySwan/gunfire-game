@@ -18,6 +18,10 @@ _SuitB ("Suit B", Vector) = (1,1,1,1)
 _SuitC ("Suit C", Vector) = (1,1,1,1)
 _Person ("Person", Float) = 0
 _Faint ("Faint", Float) = 0
+_Grip ("Grip", Vector) = (0,0,0,0)
+_RestA ("Rest A", Vector) = (1,0,0,0)
+_RestB ("Rest B", Vector) = (0,1,0,0)
+_RestC ("Rest C", Vector) = (0,0,1,0)
 _Card ("Card", Vector) = (-1000000,1000000,-1000000,1000000)
 	}
 	SubShader {

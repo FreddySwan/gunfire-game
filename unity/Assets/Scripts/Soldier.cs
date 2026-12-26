@@ -87,7 +87,7 @@ namespace Gunfire
             public Kit(Pack p)
             {
                 var d = p.head;
-                var clips = Pack.L(d["clips"]).ConvertAll(o =>
+                Clip[] Moves(object o)
                 {
                     var t = Pack.D(o);
                     var all = new Clip[(int)Do.Creep + 8];
@@ -95,7 +95,9 @@ namespace Gunfire
                     for (int k = 1; k < all.Length; k++)
                         if (t.TryGetValue(Name(k), out var q)) all[k] = new Clip { at = Pack.I(Pack.D(q)["at"]), n = Pack.I(Pack.D(q)["n"]), hip = Pack.F(Pack.L(Pack.D(q)["hip"])[1]) };
                     return all;
-                });
+                }
+                var clips = Pack.L(d["clips"]).ConvertAll(Moves);
+                var stab = Moves(d["stab"]);
                 var r = Pack.D(d["reach"]);
                 (run, back, creep, sprint) = (Pack.F(r["run"]), Pack.F(r["back"]), Pack.F(r["creep"]), Pack.F(r["sprint"]));
                 Shader.SetGlobalTexture("_Pictures", pictures);
@@ -124,6 +126,7 @@ namespace Gunfire
                 foreach (var o in Pack.L(d["cars"])) cars[(string)Pack.D(o)["id"]] = new Garage.Model(Pack.D(o), p);
                 foreach (var (id, o) in Pack.D(d["things"])) things[id] = p.Shape(o);
                 int melee = Pack.L(d["guns"]).FindIndex(o => (string)Pack.D(o)["id"] == "blade");
+                int shovel = Pack.L(d["guns"]).FindIndex(o => (string)Pack.D(o)["id"] == "wrench");
                 foreach (var o in Pack.L(d["guns"]))
                 {
                     var g = Pack.D(o);
@@ -131,7 +134,7 @@ namespace Gunfire
                     var s = new Shape {
                         id = (string)g["id"], lods = Pack.L(g["lods"]).ConvertAll(One).ToArray(), melee = (bool)g["melee"], bore = Pack.F(g["bore"]) * 1.06f, sight = Pack.F(g["sight"]) * 1.06f, tip = Pack.F(g["muzzle"]) * 1.06f,
                         mount = Pack.F(Pack.D(g["aim"])["at"]) * 1.06f, far = Pack.F(Pack.D(g["aim"])["far"]),
-                        dye = g["dye"] == null ? null : Pack.L(g["dye"]).ConvertAll(Item.Hex).ToArray(), clips = clips[k < clips.Count ? k : melee], hold = Matrix4x4.identity };
+                        dye = g["dye"] == null ? null : Pack.L(g["dye"]).ConvertAll(Item.Hex).ToArray(), clips = k < clips.Count ? clips[k] : (string)g["id"] == "axe" ? clips[shovel] : stab, hold = Matrix4x4.identity };
                     var box = Pack.L(Pack.D(Pack.L(g["lods"])[0])["box"]).ConvertAll(Pack.F);
                     s.room.SetMinMax(new Vector3(box[0], box[1], box[2]), new Vector3(box[3], box[4], box[5]));
                     if (g.TryGetValue("shell", out var q) && q != null) s.shell = (string)q;
@@ -165,6 +168,9 @@ namespace Gunfire
 
             /// The shape that somebody's skin gives to a weapon. Skins are numbers + 1, as in the messages of the server.
             public int ShapeOf(int gun, int skin) => skin > 0 && items[skin - 1].shape != null ? shapes[items[skin - 1].shape] : gun;
+
+            /// The same for somebody of a class: a Commander has a knife instead of the shovel.
+            public int ShapeOf(int gun, int skin, Kind kind) => kind.chief && guns[gun].id == "wrench" && (skin <= 0 || items[skin - 1].shape == null) ? shapes["knife"] : ShapeOf(gun, skin);
 
             /// Colours of a weapon: gold, a skin, its own two colours, or as the model was made.
             public void DyeGun(Material m, int shape, int skin, bool gold)
@@ -291,6 +297,8 @@ namespace Gunfire
         public void Remove() { UnityEngine.Object.Destroy(root); UnityEngine.Object.Destroy(mat); }
 
         public MeshRenderer Weapon => gun;
+        /// Whether a knife is in the hand rather than something heavy.
+        public bool Light => shape?.id is "knife" or "talon";
         public void Shot() => kick = 0.05f;
         public void Blow() { swing = 0; second = !second; }
 
@@ -316,7 +324,7 @@ namespace Gunfire
         /// The foot and the tip of the glowing edge of the energy blade, on the weapon.
         public static readonly Vector3 Foot = new(0, 0.054f, -0.135f), Tip = new(0, 0.553f, -0.768f);
         /// Whether a glowing blade is in the hands, and whether it is cutting.
-        public bool Glows => shape != null && shape.way != null && f.alive;
+        public bool Glows => shape != null && shape.id == "blade" && f.alive;
         Vector4 pose;
 
         /// The same place on a blade that moves with the body.
@@ -341,7 +349,7 @@ namespace Gunfire
             if (arm.w == heldGun && arm.gold == heldGold) return;
             heldGun = arm.w;
             heldGold = arm.gold;
-            int skin = Skin(3 + arm.w.num), n = kit.ShapeOf(arm.w.num, skin);
+            int skin = Skin(3 + arm.w.num), n = kit.ShapeOf(arm.w.num, skin, f.kind);
             shape = kit.guns[n];
             kit.DyeGun(mat, n, skin, arm.gold);
             clip = 0;

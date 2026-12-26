@@ -44,5 +44,10 @@ for m in maps:
         small[k] = [len(kept), size]
         kept += body[at:at + size]
         kept += b'\0' * (-len(kept) % 4)
+    if head.get('land'):
+        at, size = head['land']['y'][:2]
+        small['land'] = {'w': head['land']['w'], 'y': [len(kept), size]}
+        kept += body[at:at + size]
+        kept += b'\0' * (-len(kept) % 4)
     write(out / f"maps/{m['id']}.bin", small, kept)
 print(sum(f.stat().st_size for f in out.rglob('*.bin')) // 1024, 'KB')

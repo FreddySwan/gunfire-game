@@ -30,6 +30,7 @@ namespace Gunfire
         {
             public GameObject root;
             public int id;
+            public Vector3 up = Vector3.up;
             public Transform hull, turret, gun, roof, rotor, fan, legs, barrels;
             public Walker walker;
             public readonly List<Piece> all = new();
@@ -199,7 +200,16 @@ namespace Gunfire
                 if (rough != q.rough) { q.rough = rough; foreach (var p in q.all) p.f.sharedMesh = p.shapes[rough]; }
                 float speed = Mathf.Abs(c.v), shake = dead ? 0 : speed * (c.make.tracks ? 0.0007f : 0.0005f);
                 if (dead && q.gone > 11) at.y -= (q.gone - 11) * 0.9f;
-                q.root.transform.SetPositionAndRotation(at, Quaternion.Euler(0, yaw * Mathf.Rad2Deg, 0));
+                // Lies on the ground as it is below its four corners
+                var up = Vector3.up;
+                if (q.walker == null && at.y < valley.FloorAt(at.x, at.z) + 0.5f)
+                {
+                    float fx = Mathf.Sin(yaw) * c.make.along * 0.7f, fz = Mathf.Cos(yaw) * c.make.along * 0.7f, wx = Mathf.Cos(yaw) * c.make.wide * 0.8f, wz = -Mathf.Sin(yaw) * c.make.wide * 0.8f;
+                    float High(float x, float z) => valley.Lift(at.x + x, at.z + z);
+                    up = Vector3.Cross(new Vector3(2 * fx, High(fx, fz) - High(-fx, -fz), 2 * fz), new Vector3(2 * wx, High(wx, wz) - High(-wx, -wz), 2 * wz)).normalized;
+                }
+                q.up = Vector3.Lerp(q.up, up, Num.Ease(9, dt));
+                q.root.transform.SetPositionAndRotation(at, Quaternion.FromToRotation(Vector3.up, q.up) * Quaternion.Euler(0, yaw * Mathf.Rad2Deg, 0));
                 q.hull.localRotation = Quaternion.Euler((-q.lean + Mathf.Sin(t * 23 + n) * shake) * Mathf.Rad2Deg, 0, (q.roll + Mathf.Sin(t * 17 + n * 2) * shake) * Mathf.Rad2Deg);
                 q.hull.localPosition = new Vector3(0, dead ? -0.12f : c.riders[0] >= 0 ? Mathf.Sin(t * 41 + n) * 0.004f : 0, 0);
                 if (q.walker != null)

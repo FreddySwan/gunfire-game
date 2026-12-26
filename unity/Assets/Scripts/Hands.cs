@@ -7,7 +7,7 @@ namespace Gunfire
     public class Hands
     {
         const float Fov = 66;
-        static readonly int PoseId = Shader.PropertyToID("_Pose"), LeanId = Shader.PropertyToID("_Lean");
+        static readonly int PoseId = Shader.PropertyToID("_Pose"), LeanId = Shader.PropertyToID("_Lean"), GripId = Shader.PropertyToID("_Grip"), RestA = Shader.PropertyToID("_RestA"), RestB = Shader.PropertyToID("_RestB"), RestC = Shader.PropertyToID("_RestC");
 
         readonly Soldier.Kit kit;
         readonly Material mat;
@@ -39,13 +39,59 @@ namespace Gunfire
 
         public Vector3 Muzzle => shape != null ? place.MultiplyPoint3x4(new Vector3(0, shape.bore, shape.tip)) : Vector3.zero;
         public Vector3 On(Vector3 at) => place.MultiplyPoint3x4(at);
-        public bool Glows => shape != null && shape.way != null && !hidden;
+        public bool Glows => shape != null && shape.id == "blade" && !hidden;
         public bool Cuts => swing is > 0.06f and < 0.32f;
         public Vector3 Port => shape != null ? place.MultiplyPoint3x4(shape.port) : Vector3.zero;
         public string Shell => shape != null ? shape.shell : "";
 
         /// Behind the glass of a scope neither the weapon nor the hands are seen.
         public bool hidden;
+
+        /// How far a blow with something heavy has come in one of its parts.
+        float Part(float from, float to) => Mathf.SmoothStep(0, 1, (swing - from) / (to - from));
+
+        /// Blows of shovels, axes and knives: back, through with all the weight, a moment where it ends, and home again.
+        float deep;
+        void Hew(ref Vector3 at, ref Quaternion way)
+        {
+            bool light = shape.id is "knife" or "talon";
+            float all = light ? 0.4f : 0.56f;
+            deep = 0;
+            if (swing >= all) return;
+            float ready = Part(0, light ? 0.05f : 0.08f), go = Part(light ? 0.04f : 0.07f, light ? 0.13f : 0.19f), home = 1 - Part(light ? 0.2f : 0.3f, all);
+            // What it hits shakes it for a moment
+            float jolt = go >= 1 ? Mathf.Sin((swing - 0.13f) * 70) * Mathf.Exp(-(swing - 0.13f) * 22) : 0;
+            Vector3 off, turn;
+            if (light && !second)
+            {
+                // A stab: the elbow goes back, then the whole arm out into the middle
+                off = Vector3.Lerp(new Vector3(0.07f, 0.03f, 0.17f), new Vector3(-0.15f, 0.1f, -0.36f), go);
+                turn = Vector3.Lerp(new Vector3(-0.35f, 0.12f, 0.25f), new Vector3(-0.72f, 0.1f, -0.5f), go);
+            }
+            else if (light)
+            {
+                // A cut from the outside to the left
+                off = Vector3.Lerp(new Vector3(0.13f, 0.09f, 0.02f), new Vector3(-0.34f, 0.02f, -0.1f), go) + new Vector3(0, 0.02f, -0.17f) * Mathf.Sin(go * Mathf.PI);
+                turn = Vector3.Lerp(new Vector3(-0.15f, -0.6f, -0.7f), new Vector3(-0.6f, 0.95f, 0.9f), go);
+            }
+            else if (!second)
+            {
+                // Down from over the shoulder
+                off = Vector3.Lerp(new Vector3(0.03f, 0.17f, 0.12f), new Vector3(-0.17f, -0.1f, -0.2f), go) + new Vector3(0, 0.04f, -0.14f) * Mathf.Sin(go * Mathf.PI);
+                turn = Vector3.Lerp(new Vector3(0.55f, -0.1f, -0.25f), new Vector3(-1.25f, 0.3f, 0.35f), go);
+            }
+            else
+            {
+                // Flat from the left, with the edge ahead
+                off = Vector3.Lerp(new Vector3(-0.36f, 0.05f, 0.05f), new Vector3(0.12f, 0, -0.08f), go) + new Vector3(0, 0, -0.22f) * Mathf.Sin(go * Mathf.PI);
+                turn = Vector3.Lerp(new Vector3(-0.35f, 0.75f, 1.25f), new Vector3(-0.55f, -0.75f, -1.2f), go);
+            }
+            off += new Vector3(0, jolt * 0.018f, jolt * 0.012f);
+            turn.x += jolt * 0.09f;
+            deep = ready * home;
+            at += off * deep;
+            way = Quaternion.Euler(turn * (Mathf.Rad2Deg * deep)) * way;
+        }
 
         /// `turn` is how far the view moved in this frame, `eye` the camera's own matrix.
         public void Update(Fighter f, int[] gear, bool zoomed, Vector2 turn, float fov, Matrix4x4 eye, float dt)
@@ -55,7 +101,7 @@ namespace Gunfire
             {
                 gun = arm.w;
                 gold = arm.gold;
-                int skin = 3 + gun.num < gear.Length ? gear[3 + gun.num] : 0, n = kit.ShapeOf(gun.num, skin);
+                int skin = 3 + gun.num < gear.Length ? gear[3 + gun.num] : 0, n = kit.ShapeOf(gun.num, skin, f.kind);
                 shape = kit.guns[n];
                 kit.DyeGun(mat, n, skin, gold);
                 kit.DyeSuit(mat, f.squad, gear.Length > 2 ? gear[2] : 0);
@@ -86,6 +132,7 @@ namespace Gunfire
                 0.05f * (1 - a) + rush * 0.42f - turned.x * 0.05f * calm + twist * kick * 0.02f,
                 turned.x * -0.06f * calm + rush * 0.12f - twist * kick * 0.03f * calm) * Mathf.Rad2Deg);
 
+            var (at0, way0) = (at, way);
             float row = shape.row;
             bool throws = toss.Row(shape, true, out float over);
             if (throws) at += new Vector3(0.05f, 0, 0) * off;
@@ -94,6 +141,11 @@ namespace Gunfire
                 // The hands come to the middle, where one can see what they do
                 float part = f.reload / (gun.reload * f.kind.load);
                 at += new Vector3(-0.07f, -0.02f, -0.06f) * (Mathf.SmoothStep(0, 1, (1 - part) / 0.15f) * Mathf.SmoothStep(0, 1, part / 0.12f));
+            }
+            else if (shape.melee && shape.id != "blade")
+            {
+                over = -1;
+                Hew(ref at, ref way);
             }
             else if (shape.way != null)
             {
@@ -113,6 +165,19 @@ namespace Gunfire
             float k = (1 + 0.6f * a) * Mathf.Tan(fov * Mathf.Deg2Rad / 2) / Mathf.Tan(Fov * Mathf.Deg2Rad / 2);
             var body = eye * Matrix4x4.Scale(new Vector3(k, k, 1)) * Matrix4x4.TRS(at, way, Vector3.one) * shape.own.inverse;
             place = body * shape.own;
+            // In a blow only the hands follow the weapon all the way
+            bool blow = shape.melee && !throws && swing < 0.6f;
+            Vector4 grip = shape.own.GetColumn(3);
+            grip.w = blow ? 1 : 0;
+            mat.SetVector(GripId, grip);
+            if (blow)
+            {
+                // The shoulders sink out of the picture, so nobody looks into an open sleeve
+                var rest = eye * Matrix4x4.Scale(new Vector3(k, k, 1)) * Matrix4x4.TRS(at0 + (shape.id == "blade" ? Vector3.zero : new Vector3(0.08f, -0.24f, 0.06f) * deep), way0, Vector3.one) * shape.own.inverse;
+                mat.SetVector(RestA, rest.GetRow(0));
+                mat.SetVector(RestB, rest.GetRow(1));
+                mat.SetVector(RestC, rest.GetRow(2));
+            }
             if (hidden) return;
             if (throws && toss.Holds) Graphics.RenderMesh(new RenderParams(kit.paint) { worldBounds = new Bounds(eye.GetColumn(3), Vector3.one * 8) }, kit.things["nade" + f.nade], 0, Matrix4x4.TRS(body.MultiplyPoint3x4(shape.Palm(over)), eye.rotation, Vector3.one * 0.62f));
             var how = new RenderParams(mat) { worldBounds = new Bounds(eye.GetColumn(3), Vector3.one * 8) };

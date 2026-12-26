@@ -79,6 +79,7 @@ export const TRICKS: More[] = [
   { id: 'flares', name: 'Flares', blurb: 'Lead missiles away from the helicopter', cool: 14, time: 2.5 },
   { id: 'strike', name: 'Strike map', blurb: 'Choose an enemy that your team has spotted. Twelve rockets come down there, or missiles go for a helicopter', cool: 26, time: 0 },
   { id: 'shroud', name: 'Black smoke', blurb: 'Thick smoke around you. Infiltrators see through smoke with night vision', cool: 15, time: 0 },
+  { id: 'command', name: 'Command tablet', blurb: 'Choose a place on the map: a plane drops bombs there, or three crates with supplies', cool: 40, time: 0 },
 ];
 const trick = (id: string) => TRICKS.map((q) => q.id).lastIndexOf(id), was = (id: string) => CLASSES.find((q) => q.id === id)!, at = (id: string) => ARMS.findIndex((q) => q.id === id);
 
@@ -102,4 +103,5 @@ export const KINDS: Kind[] = [
   { ...was('heavy'), id: 'tanker', name: 'Tank', blurb: 'Starts in a tank with a cannon. A team-mate can take the machine gun', flaw: 'Slow. Launchers, artillery and helicopters find it easily', price: 800, p: -1, kin: 4, hp: 100, armor: 50, speed: 1, heavy: false, skill: trick('screen'), arms: [at('popper')], w: at('popper'), ride: 'tank' },
   { ...was('assault'), id: 'flyer', name: 'Helicopter', blurb: 'Starts in the air with a chin gun and rockets', flaw: 'Everybody can shoot at it, and missiles bring it down quickly', price: 900, p: -1, kin: 4, hp: 100, armor: 50, skill: trick('flares'), arms: [at('popper')], w: at('popper'), ride: 'heli' },
   { ...was('engineer'), id: 'battery', name: 'Artillery', blurb: 'Drives a rocket launcher and strikes places on the map from far away', flaw: 'Has no gun for close range. Drones and helicopters destroy it quickly', price: 700, p: -1, kin: 4, hp: 100, armor: 50, skill: trick('strike'), arms: [at('popper')], w: at('popper'), ride: 'battery' },
+  { ...was('assault'), id: 'commander', name: 'Commander', blurb: 'Calls in air strikes and supplies. Everybody close by heals and hits harder', flaw: 'Only one in a team, with a pistol, a knife and explosives', price: 600, p: -1, kin: 0, hp: 110, armor: 60, speed: 1.03, skill: trick('command'), arms: ['judge', 'popper', 'whisper'].map(at), w: at('judge'), charges: 3 },
 ];

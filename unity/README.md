@@ -59,6 +59,17 @@ Words after the question mark of the browser version's address, or on the comman
 `tools/dens.ts` builds the houses of Dust Plain and White Airfield out of pieces: walls, floors, steps, glass and furniture. `Valley.Shatter` finds the pieces that a blast
 takes away, and `Match.Crack` those that a bullet does. Bots walk around houses, not into them. To start in a place, add `spot=x,z,yaw` to the address.
 
+`tools/homes.ts` dresses all other houses in the manner of their map: mud bricks, tiled roofs, snow or metal.
+
+## Hills and craters
+
+`hills` in `tools/fields.ts` makes the land of the open maps: heights on a grid of 4 metres, level below houses. Everything else is measured from the ground, and `Valley.Lift` says how high
+the ground lies at a place, craters included. `Match.Dig` leaves a crater after large explosions, `Town.Dig` draws it. Add `dig=x,z,r` to the address to start with one.
+
+## Commander
+
+`Command.cs` has the rules: one in a team at a time, help for everybody close by, and the planes. `Tablet.cs` is the map to call them from.
+
 ## Bomb and boss
 
 The boss is a walking machine that only explosives hurt: `Walker.cs` moves its legs and `unity/tools/mech.ts` builds it. `Charges.cs` has the sticky bombs. Add `mode=3&boss=look` to stand in front of the boss at once.

@@ -14,6 +14,7 @@ export interface Stance {
   low?: number; lean?: number; twist?: number; roll?: number; look?: number;
   /** How far each foot moves: to the right, up and back. */ right?: P3; left?: P3;
   R?: Reach; L?: Reach;
+  /** How much of all this counts, from 0 to 1. The rest stays as it was. */ much?: number;
 }
 const V = (p: P3) => new THREE.Vector3(...p), SIZE = 1.06, GRIP = new THREE.Vector3(0, -0.062, 0.03);
 /** Where a blade points and where its edge is while nothing is turned. */
@@ -26,6 +27,7 @@ export function ninja(v: FighterView, role: Role, k: number, how: (k: number) =>
   const s = how(k), rest = bonesOf(role), joints = v.parts.joints, gun = v.parts.gun, root = v.parts.root, back = root.matrixWorld.clone().invert(), spot = (j: number) => joints[j].getWorldPosition(new THREE.Vector3()).applyMatrix4(back), rq = root.getWorldQuaternion(new THREE.Quaternion()).invert(), turn = (j: number) => joints[j].getWorldQuaternion(new THREE.Quaternion()).premultiply(rq);
   const fresh = () => root.updateMatrixWorld(true), set = (j: number, q: THREE.Quaternion) => { const p = joints[j].parent!, w = p.getWorldQuaternion(new THREE.Quaternion()).premultiply(rq); joints[j].quaternion.copy(w.invert().multiply(q)); fresh(); }, by = (j: number, q: THREE.Quaternion) => set(j, q.clone().multiply(turn(j)));
   const feet = ([[1, J.RightFoot, s.right], [-1, J.LeftFoot, s.left]] as const).map(([side, foot, off]) => ({ side, foot, at: spot(foot).add(V(off ?? [0, 0, 0])), q: turn(foot) })), hand = turn(J.RightHand).invert(), rel = { p: gun.position.clone().sub(spot(J.RightHand)).applyQuaternion(hand), q: hand.clone().multiply(gun.quaternion) };
+  const was = { y: joints[0].position.y, q: joints.map((j) => j.quaternion.clone()), at: gun.position.clone(), way: gun.quaternion.clone() };
   joints[0].position.y -= s.low ?? 0; fresh();
   // Legs reach for the same places on the ground from hips that are lower
   for (const f of feet) { const l = limb(rest, f.side as 1 | -1, true), a = new THREE.Quaternion(), b = new THREE.Quaternion(); legFor(l, spot(l.upper), f.at, [f.side * 0.25, 0, -1], a, b); set(l.upper, a); set(l.fore, b); set(f.foot, f.q); }
@@ -40,7 +42,9 @@ export function ninja(v: FighterView, role: Role, k: number, how: (k: number) =>
     if (side > 0) { gun.quaternion.copy(q); gun.position.copy(point).sub(GRIP.clone().multiplyScalar(SIZE).applyQuaternion(q)); }
   };
   if (s.R) reach(1, s.R); else { const q = turn(J.RightHand); gun.position.copy(rel.p.applyQuaternion(q).add(spot(J.RightHand))); gun.quaternion.copy(q.multiply(rel.q)); }
-  if (s.L) reach(-1, s.L); fresh();
+  if (s.L) reach(-1, s.L);
+  const much = s.much ?? 1; if (much < 1) { joints[0].position.y = was.y + (joints[0].position.y - was.y) * much; joints.forEach((j, i) => j.quaternion.copy(was.q[i].slerp(j.quaternion, much))); gun.position.lerpVectors(was.at, gun.position.clone(), much); gun.quaternion.copy(was.way.slerp(gun.quaternion, much)); }
+  fresh();
 }
 
 const mix = (a: P3, b: P3, k: number): P3 => [0, 1, 2].map((i) => a[i] + (b[i] - a[i]) * k) as P3, soft = (k: number) => { k = Math.min(1, Math.max(0, k)); return k * k * (3 - 2 * k); };
@@ -49,6 +53,9 @@ const path = (keys: [number, Reach][], k: number): Reach => { let n = 0; while (
 /** The free hand flat in front of the chest, fingers up. */
 const GUARD: Reach = { at: [-0.06, 0.02, -0.36], to: [0.1, 0.75, -0.6], edge: [0.2, -0.6, -0.75], elbow: [-0.7, -1, 0.1] };
 const TRAIL = (side: 1 | -1, out = 0.3): Reach => ({ at: [side * out, -0.16, 0.4], to: [side * 0.22, 0.12, 1], edge: [0, -1, 0.1], elbow: [side * 0.5, 0.5, 1] });
+
+/** The other fist further down on the same shaft. */
+const shaft = (r: Reach): Reach => { const d = V(r.to).normalize().multiplyScalar(-0.25); return { at: [r.at[0] + d.x, r.at[1] + d.y, r.at[2] + d.z], to: r.to, edge: r.edge, elbow: [-0.7, -0.7, 0.3] }; };
 
 export const STANCES: Record<string, Record<string, (k: number) => Stance>> = {
   blade: {
@@ -67,6 +74,20 @@ export const STANCES: Record<string, Record<string, (k: number) => Stance>> = {
     // From over the right shoulder down to the left hip, then back in a wide circle at the height of the neck
     swing: (k) => ({ low: 0.13, lean: 0.25 + 0.2 * soft(k * 2.5), twist: -0.75 + 1.55 * soft((k - 0.12) / 0.34) - 0.8 * soft((k - 0.6) / 0.4), look: 0.9, right: [0.08, 0, 0.18], left: [-0.05, 0, -0.18], R: path([[0, { at: [0.36, 0.22, 0.05], to: [0.4, 0.8, 0.5], edge: [-0.2, 0.5, -0.8] }], [0.16, { at: [0.3, 0.32, -0.02], to: [0.4, 0.75, 0.55], edge: [-0.3, 0.55, -0.8] }], [0.3, { at: [0.08, 0.02, -0.52], to: [0, 0.35, -1], edge: [-0.55, -0.75, -0.2] }], [0.46, { at: [-0.32, -0.22, -0.24], to: [-0.85, -0.35, 0.2], edge: [-0.3, -0.5, 0.8], elbow: [0.5, -0.4, -0.9] }], [0.65, { at: [-0.32, -0.22, -0.2], to: [-0.85, -0.3, 0.3], edge: [-0.3, -0.5, 0.8], elbow: [0.5, -0.4, -0.9] }], [1, { at: [0.34, -0.18, 0.12], to: [0.55, 0.2, 0.75], edge: [0.1, -1, 0.1], elbow: [0.7, 0, 1] }]], k), L: { at: [-0.3, -0.05, -0.12 + 0.2 * soft(k * 3)], to: [-0.5, 0.2, -0.8], elbow: [-0.7, -0.3, 1] } }),
     swing2: (k) => ({ low: 0.17, lean: 0.35, twist: 0.8 - 1.7 * soft((k - 0.1) / 0.36) + 0.5 * soft((k - 0.65) / 0.35), look: 0.9, right: [0.08, 0, 0.18], left: [-0.05, 0, -0.18], R: path([[0, { at: [-0.3, -0.1, -0.2], to: [-0.9, 0.1, 0.3], edge: [0.3, -0.3, -0.9], elbow: [0.5, -0.4, -0.9] }], [0.14, { at: [-0.32, -0.02, -0.18], to: [-0.85, 0.1, 0.5], edge: [0.5, -0.2, -0.85], elbow: [0.5, -0.4, -0.9] }], [0.3, { at: [0.08, 0.06, -0.54], to: [0, 0.12, -1], edge: [0.95, -0.2, -0.1] }], [0.46, { at: [0.52, 0.08, -0.04], to: [0.95, 0.12, 0.15], edge: [0.1, -0.2, 0.95], elbow: [0.6, -0.5, 0.7] }], [0.66, { at: [0.5, 0.04, 0.04], to: [0.85, 0.1, 0.45], edge: [0.1, -0.4, 0.85], elbow: [0.6, -0.4, 0.8] }], [1, { at: [0.34, -0.18, 0.12], to: [0.55, 0.2, 0.75], edge: [0.1, -1, 0.1], elbow: [0.7, 0, 1] }]], k), L: { ...GUARD, at: [-0.2, -0.05, -0.22] } }),
+  },
+  // Shovels and axes in both fists: down from over the shoulder with the whole back, then flat from the left with a turn of the hips
+  wrench: {
+    swing: (k) => { const R = path([[0, { at: [0.2, 0.2, -0.16], to: [0.2, 0.95, 0.15], edge: [0, 0.2, -1] }], [0.13, { at: [0.22, 0.34, -0.04], to: [0.25, 0.55, 0.8], edge: [0, 0.8, -0.6] }], [0.3, { at: [0.04, 0.04, -0.5], to: [-0.08, 0.12, -1], edge: [0, -1, -0.1] }], [0.42, { at: [-0.04, -0.24, -0.42], to: [-0.2, -0.72, -0.7], edge: [0, -0.7, 0.7] }], [0.6, { at: [-0.04, -0.25, -0.4], to: [-0.2, -0.68, -0.72], edge: [0, -0.7, 0.7] }], [1, { at: [0.14, -0.08, -0.32], to: [0, 0.62, -0.79], edge: [0, -0.79, -0.62] }]], k); return {
+      much: Math.min(soft(k / 0.08), 1 - soft((k - 0.68) / 0.32)), low: 0.02 + 0.13 * soft((k - 0.14) / 0.2), lean: -0.18 + 0.85 * soft((k - 0.12) / 0.24), twist: -0.35 + 0.7 * soft((k - 0.12) / 0.24), look: 0.85, right: [0.05, 0, 0.16], left: [-0.04, 0.05 * (1 - soft((k - 0.1) / 0.2)), -0.24], R, L: shaft(R) }; },
+    swing2: (k) => { const R = path([[0, { at: [-0.12, 0, -0.28], to: [-0.95, 0.35, 0], edge: [0, -0.2, -1] }], [0.13, { at: [-0.18, 0.08, -0.16], to: [-0.85, 0.35, 0.55], edge: [-0.5, -0.1, -0.85] }], [0.29, { at: [0.02, 0.02, -0.5], to: [-0.1, 0.12, -1], edge: [1, -0.15, -0.1] }], [0.42, { at: [0.34, 0.04, -0.24], to: [0.95, 0.2, -0.05], edge: [0, -0.15, 1] }], [0.6, { at: [0.36, 0.05, -0.18], to: [0.92, 0.25, 0.15], edge: [-0.1, -0.15, 1] }], [1, { at: [0.14, -0.08, -0.32], to: [0, 0.62, -0.79], edge: [0, -0.79, -0.62] }]], k); return {
+      much: Math.min(soft(k / 0.08), 1 - soft((k - 0.68) / 0.32)), low: 0.1, lean: 0.25, twist: 0.7 - 1.5 * soft((k - 0.12) / 0.26), look: 0.9, right: [0.08, 0, 0.14], left: [-0.05, 0, -0.2], R, L: shaft(R) }; },
+  },
+  // Knives: a long straight stab with a step, then a cut across from the outside
+  knife: {
+    swing: (k) => ({ much: Math.min(soft(k / 0.08), 1 - soft((k - 0.6) / 0.4)), low: 0.05 + 0.12 * soft((k - 0.08) / 0.16), lean: 0.1 + 0.4 * soft((k - 0.08) / 0.18), twist: -0.55 + 1.15 * soft((k - 0.08) / 0.18) - 0.3 * soft((k - 0.4) / 0.3), look: 0.95, right: [0.06, 0, 0.22], left: [-0.04, 0.06 * Math.sin(Math.min(1, k * 4) * Math.PI), -0.3],
+      R: path([[0, { at: [0.3, -0.06, -0.02], to: [0.05, 0.25, -1], edge: [0, -1, -0.25] }], [0.1, { at: [0.33, -0.02, 0.16], to: [0.02, 0.15, -1], edge: [0, -1, -0.15] }], [0.26, { at: [0.03, 0.08, -0.66], to: [-0.04, 0.1, -1], edge: [0.3, -1, -0.1] }], [0.4, { at: [0.03, 0.05, -0.62], to: [-0.1, 0.05, -1], edge: [0.5, -0.9, 0] }], [1, { at: [0.22, -0.12, -0.28], to: [0, 0.45, -0.9], edge: [0, -0.9, -0.45] }]], k), L: { ...GUARD, at: [-0.16, 0.02, -0.2 + 0.1 * soft(k * 4)] } }),
+    swing2: (k) => ({ much: Math.min(soft(k / 0.08), 1 - soft((k - 0.6) / 0.4)), low: 0.1, lean: 0.3, twist: -0.7 + 1.5 * soft((k - 0.1) / 0.24) - 0.4 * soft((k - 0.5) / 0.3), look: 0.95, right: [0.06, 0, 0.18], left: [-0.05, 0, -0.22],
+      R: path([[0, { at: [0.36, 0.1, -0.1], to: [0.75, 0.5, -0.4], edge: [-0.4, -0.2, -0.9] }], [0.1, { at: [0.44, 0.16, 0.04], to: [0.95, 0.3, 0.1], edge: [-0.1, -0.2, -1] }], [0.25, { at: [0.06, 0.06, -0.56], to: [0.1, 0.1, -1], edge: [-1, -0.1, -0.1] }], [0.38, { at: [-0.3, 0, -0.32], to: [-0.95, 0, -0.35], edge: [-0.35, -0.1, 0.95], elbow: [0.5, -0.5, -0.7] }], [0.55, { at: [-0.28, -0.02, -0.3], to: [-0.9, 0.05, -0.3], edge: [-0.35, -0.2, 0.9], elbow: [0.5, -0.5, -0.7] }], [1, { at: [0.22, -0.12, -0.28], to: [0, 0.45, -0.9], edge: [0, -0.9, -0.45] }]], k), L: { ...GUARD, at: [-0.2, 0, -0.16] } }),
   },
   whisper: {
     own: () => ({ L: { at: [-0.28, -0.55, 0.1], to: [0, -1, -0.2], edge: [0, 0, -1] } }), idle: () => ({ low: 0.12, right: [0.08, 0, 0.2], left: [-0.04, 0, -0.16] }), run: () => ({ low: 0.09, look: 1 }), back: () => ({ low: 0.09, look: 1 }),

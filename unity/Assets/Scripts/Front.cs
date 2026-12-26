@@ -11,7 +11,7 @@ namespace Gunfire
     public class Front : Link
     {
         /// Has to be the same as in Host.cs.
-        public const int Version = 7;
+        public const int Version = 8;
 
         int salvo, flak;
         /// Where the own vehicle was drawn last. Repeating steps moves it on its own.
@@ -39,7 +39,7 @@ namespace Gunfire
         public override void Choose(Fighter f, int n, int a, bool other = false)
         {
             var c = rules.classes[n];
-            if (hunt || c.price > f.points || c.gone || !Offered(c, f.squad)) return;
+            if (hunt || c.price > f.points || c.gone || !Offered(c, f.squad, f)) return;
             f.nextKind = KindOf(n, other);
             f.nextArm = Mathf.Clamp(a, 0, c.arms.Length - 1);
             chose = Net.Now;
@@ -51,6 +51,13 @@ namespace Gunfire
             var can = Can(f, at, bird);
             if (can == Order.Go) net.Say("strike", ("x", at.x), ("z", at.z), ("bird", bird?.id ?? 0));
             return can;
+        }
+
+        public override bool Call(Fighter f, Vector3 at, bool crates)
+        {
+            if (!CanCall(f, at)) return false;
+            net.Say("strike", ("x", at.x), ("z", at.z), ("bird", crates ? -2 : -1));
+            return true;
         }
 
         // --- Updates from the server ---

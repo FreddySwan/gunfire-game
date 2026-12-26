@@ -46,12 +46,14 @@ namespace Gunfire
         {
             if (m.hunt) return;
             if (m.cars.Count > 0 && Called(m, f) is Kind called && m.Rnd() < 0.55f) { m.Choose(f, called.num, 0); return; }
+            // Somebody has to lead, but the place is left free where people play
+            if (m.rules.classes.Find(c => c.chief) is Kind chief && chief.price <= f.points && m.Offered(chief, f.squad, f) && !m.fighters.Exists(o => o.squad == f.squad && (o.human || o != f && !o.alive && o.nextKind.chief)) && m.Rnd() < 0.6f) { m.Choose(f, chief.num, 0); return; }
             int rich = 0, n = m.rules.free[m.Pick(m.rules.free.Count)].num;
-            foreach (var c in m.rules.classes) if (c.price > 0 && !c.gone && c.ride == null && c.price <= f.points) rich++;
+            foreach (var c in m.rules.classes) if (c.price > 0 && !c.gone && !c.chief && c.ride == null && c.price <= f.points) rich++;
             if (rich > 0 && m.Rnd() < 0.4f)
             {
                 int k = m.Pick(rich);
-                foreach (var c in m.rules.classes) if (c.price > 0 && !c.gone && c.ride == null && c.price <= f.points && k-- == 0) n = c.num;
+                foreach (var c in m.rules.classes) if (c.price > 0 && !c.gone && !c.chief && c.ride == null && c.price <= f.points && k-- == 0) n = c.num;
             }
             m.Choose(f, n, m.Pick(m.rules.classes[n].arms.Length), m.Rnd() < 0.5f);
         }
@@ -83,6 +85,7 @@ namespace Gunfire
             if (f.flies != null) { Steer(m, f, f.flies, dt); return; }
             if (f.car != null) { Travel(m, f, dt); return; }
             int turn = m.tick + f.id;
+            Order(m, f);
             if (turn % Look == 0) { LookAround(m, f, dt * Look); SpotCar(m, f); }
             if (seen != null && !seen.alive) seen = null;
             // Goggles on while there is smoke around
@@ -273,6 +276,7 @@ namespace Gunfire
             var id = f.kind.skill.id;
             switch (id)
             {
+                case "command": return false;
                 case "dash": return any && (f.hurt < 1 || m.Rnd() < 0.25f);
                 case "blitz": return any ? Num.Long(foe.x - f.x, foe.z - f.z) > 3 : f.hurt < 0.5f;
                 case "cloak": return any ? f.reload > 0 || f.hurt < 1 : moving && m.Rnd() < 0.35f;

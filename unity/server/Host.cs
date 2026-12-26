@@ -39,7 +39,7 @@ namespace Gunfire
     public class Host : Match
     {
         /// Goes up whenever the messages or the rules change in a way that an older copy of the game would not understand.
-        public const int Version = 7;
+        public const int Version = 8;
         /// How many steps can wait, and how far back a shot can reach for somebody with a slow connection.
         const int Backlog = 15;
         const float Rewind = 0.35f;
@@ -96,7 +96,9 @@ namespace Gunfire
         public void Call(int i, float x, float z, int bird)
         {
             var f = fighters[i];
-            if (f.alive) Strike(f, new Vector3(Mathf.Clamp(x, 0, valley.w * Valley.Cell), 0, Mathf.Clamp(z, 0, valley.h * Valley.Cell)), CarOf(bird));
+            var at = new Vector3(Mathf.Clamp(x, 0, valley.w * Valley.Cell), 0, Mathf.Clamp(z, 0, valley.h * Valley.Cell));
+            if (bird < 0) base.Call(f, at, bird < -1);
+            else if (f.alive) Strike(f, at, CarOf(bird));
         }
 
         // --- Steps ---
@@ -173,6 +175,8 @@ namespace Gunfire
 
         /// Which piece of the houses is told next.
         int piece;
+        /// The same for holes in the ground.
+        int hole;
 
         /// Four props as a digit: which of them are gone.
         char Missing(int from, int end)
@@ -220,6 +224,13 @@ namespace Gunfire
             o.s.Append('"');
             if (Bombs) o.Key("bm").Open('[').N(attack).N(sites[0]).N(sites[1]).N((int)stage).N(carrier).N(bomb).N(worker).N(toil).Shut(']');
             if (Raids) o.Key("bo").Open('[').N(wave).N(rest).N(foes).N(lives).N(boss).N(camp).Shut(']');
+            // Holes in the ground: the oldest that is left, the newest one, and the others in turn
+            if (valley.holes.Count > 0)
+            {
+                o.Key("dg").Open('[').N(valley.holes[0].id);
+                for (int k = 0; k < 2; k++) { var q = valley.holes[k == 0 ? valley.holes.Count - 1 : ++hole % valley.holes.Count]; o.N(q.id).N(q.x, 3).N(q.z, 3).N(q.r, 3); }
+                o.Shut(']');
+            }
             // Pieces of houses go round in small parts, for whoever came later or missed something
             if (valley.props.Count > valley.plain)
             {

@@ -75,7 +75,7 @@ namespace Gunfire
                         if (!o.alive || o.squad == 1) continue;
                         float d = Num.Long(o.x - at.x, o.z - at.y);
                         if (d < 22) q -= 22 - d;
-                        if (valley.CanSee(o.EyeAt, new Vector3(at.x, valley.floors[c] + 1.5f, at.y))) q -= 6;
+                        if (valley.CanSee(o.EyeAt, new Vector3(at.x, valley.FloorAt(at.x, at.y) + 1.5f, at.y))) q -= 6;
                     }
                 if (q > top) { top = q; best = new Vector3(at.x, at.y, squad == 1 ? Mathf.Atan2(at.x - p.x, at.y - p.z) : Mathf.Atan2(p.x - at.x, p.z - at.y)); }
             }

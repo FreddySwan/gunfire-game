@@ -264,6 +264,7 @@ namespace Gunfire
             foreach (var c in Make.All) Line(c.id, c.name, c.about);
             Line("flares", "Helicopter", app.controls.touch ? "the stick flies, the buttons with arrows go up and down, and the one with a weapon changes between the gun and rockets" : "W A S D fly, Space goes up, C down, X changes between the gun and rockets");
             Line("strike", "Artillery", "stop, open the strike map with the fire button and tap an enemy that your team has found. Helicopters can be hit too, but flares lead the missiles away");
+            Line("command", "Commander", app.controls.touch ? "the button with the tablet opens a map: choose bombs or supplies, tap a place and send the plane. Everybody close to you heals and hits harder" : "F opens the tablet: choose bombs or supplies, click a place and send the plane. Everybody close to you heals and hits harder");
             Line("drone", "Drone", "the picture fades towards the edge of the signal. Beyond it you have 6 seconds to turn back, or the drone is lost");
             Line("rover", "Ground drone", app.controls.touch ? "the stick drives, the fire button shoots. Everybody of the team inside the ring gets better" : "W A S D drive, the mouse aims and shoots, R loads, F brings you back. Everybody of the team inside the ring gets better");
             Line("missile", "Harpoon", "take it from a rack on the map, keep a vehicle in the sight until it locks on, then fire");

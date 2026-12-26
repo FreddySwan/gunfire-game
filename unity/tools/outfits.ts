@@ -233,6 +233,22 @@ const WORN: Record<string, (f: Fit, paint: (c: string) => THREE.Color) => void> 
     f.stick(t, Y(1.25), 180, [...rucksack('@web', '@dark', 0.95), ...quad(true).map((q) => ({ ...q, g: q.g.scale(0.86, 0.86, 0.86).rotateX(-Math.PI / 2).translate(0, 0.045, -0.215) })), ...[1, -1].flatMap((s) => [...aerial(s * 0.13, 0.2, -0.05, 0.3, s * -0.1), rb(0.03, 0.03, 0.03, s * 0.13, 0.19, -0.05, IRON, 'polymer')])], 0.03);
     sides((s) => { armband(f, s); f.stick(t, Y(1.0), s * 76, pouch(0.1, 0.12, 0.05, '@web'), 0.008, 'Hips'); f.stick(f.limb('UpLeg', s), 0.34, 88, pouch(0.1, 0.13, 0.03, '@cloth'), 0.004); });
   },
+  // A beret with a star, a headset, gold on the shoulders, binoculars, a radio with a long aerial, a map case and the tablet on the arm
+  commander: (f, paint) => {
+    const t = f.trunk, GOLD = '#d2a63c'; vest(f, '@web', '@dark'); legs(f, '@dark', 'polymer'); belt(f, '#4a3322', 'leather'); headset(f);
+    const g = new THREE.SphereGeometry(1, 26, 10, 0, Math.PI * 2, 0, Math.PI * 0.52), p = g.getAttribute('position');
+    // It hangs over the right ear
+    for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i), low = Math.max(0, x) * 0.035; p.setXYZ(i, x * (x > 0 ? 0.145 : 0.112), 1.712 + y * 0.075 - low * (1 + y), z * 0.132 + 0.004); }
+    g.computeVertexNormals(); f.put('Head', [{ g, color: '@mark', on: 'cloth' }, { g: new THREE.CylinderGeometry(1, 1, 0.026, 26, 1, true).scale(0.106, 1, 0.13).translate(0, 1.706, 0.002), color: BLACK, on: 'leather' },
+      { g: new THREE.CylinderGeometry(0.02, 0.02, 0.006, 5).rotateX(Math.PI / 2).translate(-0.045, 1.735, -0.124), color: GOLD, on: 'steel' }, { g: new THREE.SphereGeometry(0.0085, 8, 6).translate(-0.045, 1.735, -0.128), color: WHITE, on: 'steel' }]);
+    f.stick(t, Y(1.24), 180, [rb(0.27, 0.34, 0.11, 0, 0, -0.055, '@dark'), rb(0.24, 0.06, 0.09, 0, 0.19, -0.055, COAL, 'polymer'), ...[-0.07, -0.02, 0.03].map((x) => cy(0.014, 0.014, 0.02, x, 0.226, -0.055, IRON, 'steel')), rb(0.2, 0.13, 0.03, 0, -0.06, -0.12, '@web'), ...aerial(0.1, 0.22, -0.05, 0.62, -0.1), ...aerial(-0.1, 0.22, -0.05, 0.3, 0.14)], 0.03);
+    // Binoculars on the chest
+    f.stick(t, Y(1.24), 0, [...[1, -1].flatMap((s) => [cy(0.028, 0.023, 0.1, s * 0.036, 0, -0.03, BLACK, 'polymer'), cy(0.024, 0.024, 0.004, s * 0.036, 0.051, -0.03, '#4a8fa8', 'plain'), rope(0.005, BLACK, 'cloth', [s * 0.05, 0.03, -0.02], [s * 0.09, 0.12, -0.012], [s * 0.1, 0.2, 0.02])]), rb(0.03, 0.05, 0.024, 0, 0.01, -0.03, COAL, 'polymer')], 0.034);
+    f.stick(t, Y(1.36), 26, [rb(0.07, 0.03, 0.006, 0, 0, -0.004, GOLD, 'plain'), rb(0.07, 0.008, 0.008, 0, 0, -0.005, RED, 'plain')], 0.034); f.stick(t, Y(1.34), -28, [rb(0.055, 0.1, 0.03, 0, 0, -0.016, BLACK, 'polymer'), ...aerial(-0.015, 0.05, -0.016, 0.14, -0.1)], 0.034);
+    sides((s) => { armband(f, s, GOLD); f.plate(f.strap(s, 0.115, 0.165), { v: [0.05, 0.95], arc: [-34, 34], color: '@dark', on: 'cloth', thick: 0.012, gap: 0.014, nv: 3, nu: 6 }); f.plate(f.strap(s, 0.125, 0.155), { v: [0.3, 0.7], arc: [-22, 22], color: GOLD, on: 'plain', thick: 0.004, gap: 0.028, nv: 3, nu: 4 }); });
+    f.stick(t, Y(1.0), 80, pouch(0.1, 0.13, 0.05, '#5b3f26'), 0.008, 'Hips'); f.stick(t, Y(0.99), -80, [rb(0.06, 0.15, 0.035, 0, -0.03, -0.018, '#4a3322', 'leather'), rb(0.03, 0.07, 0.028, 0, 0.065, -0.02, BLACK, 'polymer')], 0.008, 'Hips');
+    f.stick(f.limb('ForeArm', -1), 0.45, 62, [rb(0.1, 0.15, 0.016, 0, 0, -0.01, BLACK, 'polymer'), rb(0.086, 0.13, 0.004, 0, 0, -0.019, '#2c6b62', 'plain'), ...[0.035, 0.005, -0.03].map((y, k) => rb(0.05 - k * 0.01, 0.006, 0.003, k * 0.01 - 0.008, y, -0.0215, '#9fe0c8', 'plain')), rb(0.012, 0.012, 0.003, 0.02, -0.01, -0.0215, '#ff5a3a', 'plain')], 0.012);
+  },
   // Steel in front, behind, and on the shoulders and thighs, over a body that is wider than others, see `bulk` in bake.ts
   juggernaut: (f) => { vest(f, STEEL, COAL, 'steel', 0.03); legs(f, STEEL, 'steel', STEEL); sides((s) => f.plate(f.limb('Arm', s), { v: [-0.1, 0.4], arc: [-70, 150], color: STEEL, on: 'steel', gap: 0.02, thick: 0.016 })); },
 };

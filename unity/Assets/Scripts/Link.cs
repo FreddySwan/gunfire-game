@@ -124,6 +124,7 @@ namespace Gunfire
                 now = s;
                 Props((string)s["bk"]);
                 if (s.TryGetValue("w", out var pieces)) Pieces(L(pieces));
+                Dug(s.TryGetValue("dg", out var pits) ? L(pits) : null);
                 foreach (var e in L(s["ev"])) Heard(e);
             }
             net.fresh.Clear();
@@ -170,6 +171,15 @@ namespace Gunfire
         }
 
         static bool Standing(string mask, int n) => n >> 2 >= mask.Length || (Convert.ToInt32(mask[n >> 2].ToString(), 16) >> (n & 3) & 1) == 0;
+
+        /// Holes in the ground: number of the oldest one that is left, then some of them with their place and size.
+        void Dug(List<object> q)
+        {
+            if (q == null) { valley.Fill(int.MaxValue); return; }
+            int first = I(q[0]);
+            valley.Fill(first);
+            for (int k = 1; k + 3 < q.Count; k += 4) if (I(q[k]) >= first && !valley.holes.Exists(o => o.id == I(q[k]))) valley.Dig(I(q[k]), F(q[k + 1]), F(q[k + 2]), F(q[k + 3]));
+        }
 
         /// A part of the houses that people can go into, 64 pieces at a time: where it begins, and which of them are gone.
         void Pieces(List<object> q)

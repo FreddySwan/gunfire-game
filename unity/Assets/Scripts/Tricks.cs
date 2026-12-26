@@ -48,7 +48,7 @@ namespace Gunfire
             float wx = (mx * c - mz * s) / m * Roll, wz = (-mx * s - mz * c) / m * Roll, k = Mathf.Min(1, dt * 5);
             v.x += (wx - v.x) * k;
             v.z += (wz - v.z) * k;
-            bool Open(float x, float z) => by.Under(v0, x, z, foot) >= 0 && (!v0.FenceNear(x, z, 0.36f) || foot >= v0.fenceTop || v0.easy[Mathf.Max(0, v0.CellAt(x, z))] != 0);
+            bool Open(float x, float z) => by.Under(v0, x, z, foot) > Fighter.None && (!v0.FenceNear(x, z, 0.36f) || foot >= v0.fenceTop || v0.easy[Mathf.Max(0, v0.CellAt(x, z))] != 0);
             if (Open(at.x + v.x * dt, at.z)) at.x += v.x * dt; else v.x = 0;
             if (Open(at.x, at.z + v.z * dt)) at.z += v.z * dt; else v.z = 0;
             float floor = by.Stand(v0, at.x, at.z, foot);
@@ -179,7 +179,7 @@ namespace Gunfire
             if (s.id == "rover")
             {
                 var foot = new Vector3(f.x + d.x * 0.9f, f.y, f.z + d.z * 0.9f);
-                if (f.Under(valley, foot.x, foot.z, f.y) < 0 || valley.FenceNear(foot.x, foot.z, 0.36f)) foot = f.Place;
+                if (f.Under(valley, foot.x, foot.z, f.y) < Fighter.None || valley.FenceNear(foot.x, foot.z, 0.36f)) foot = f.Place;
                 foot.y += Drone.Rise;
                 drones.Add(f.flies = new Drone { id = ++next, by = f.id, ground = true, hp = Drone.Tough, bombs = Drone.Box, load = Drone.Change, at = foot, was = foot, yaw = f.yaw, wasYaw = f.yaw, t = s.time });
                 return;

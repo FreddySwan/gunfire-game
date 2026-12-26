@@ -92,7 +92,7 @@ namespace Gunfire
                 var c = list[n];
                 bool on = c.Is(k);
                 var box = new Rect(r.x + n % 3 * (wide + gap), y + n / 3 * (tall + gap), wide, tall);
-                if (ui.Button(box, T(c.name) + (c.price > 0 ? "  " + c.price : ""), on, c.price <= me.points && (on || game.fight.Offered(c, me.squad)), 17, on || c.price == 0 ? null : new Color(0.27f, 0.22f, 0.1f, 0.95f), default, Side.Left, "class" + c.num)) Pick(c.num, 0);
+                if (ui.Button(box, T(c.name) + (c.price > 0 ? "  " + c.price : ""), on, c.price <= me.points && (on || game.fight.Offered(c, me.squad, me)), 17, on || c.price == 0 ? null : new Color(0.27f, 0.22f, 0.1f, 0.95f), default, Side.Left, "class" + c.num)) Pick(c.num, 0);
             }
             y += (list.Count + 2) / 3 * (tall + gap);
             var more = k.flaw != "" ? $" {T("Weakness")}: {T(k.flaw)}." : "";

@@ -31,6 +31,7 @@ namespace Gunfire
         {
             if (!dark) { dark = new Texture2D(4, 4, TextureFormat.RGBA32, false, true); dark.SetPixels32(new Color32[16]); dark.Apply(); }
             Shader.SetGlobalTexture("_ShadeMap", dark);
+            Shader.SetGlobalTexture("_LandMap", dark);
             Shader.SetGlobalVector("_Wide", new Vector4(1, 1, 500, 5000));
             Shader.SetGlobalVector("_SunDir", new Vector3(0.45f, 0.62f, 0.64f).normalized);
             Shader.SetGlobalVector("_SunLight", new Vector3(1.9f, 1.6f, 1.25f));

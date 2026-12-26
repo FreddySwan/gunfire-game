@@ -4,7 +4,7 @@ using UnityEngine;
 namespace Gunfire
 {
     public enum Phase { Ready, Live, Done }
-    public enum What { Live, Spawn, Done, Free, Take, Ammo, Swap, Skill, Slide, Jump, Reload, Toss, Pop, Boom, Dazzled, Shot, Line, Bonk, Honk, Sentry, Clank, Scrap, Break, Gone, Mend, Hit, Ko, Chain, Assist, Points, Crate, Landed, Crash, Board, Leave, Launcher, Wreck, Fixed, Bump, Change, Bell, Beat }
+    public enum What { Live, Spawn, Done, Free, Take, Ammo, Swap, Skill, Slide, Jump, Reload, Toss, Pop, Boom, Dazzled, Shot, Line, Bonk, Honk, Sentry, Clank, Scrap, Break, Gone, Mend, Hit, Ko, Chain, Assist, Points, Crate, Landed, Crash, Board, Leave, Launcher, Wreck, Fixed, Bump, Change, Bell, Beat, Sortie }
     public enum Loot { Heal, Armor, Golden, Reveal, Rush, Jars, Spring, Dud }
 
     /// Something that happened during a step: who did it, whom it met, with which weapon, and where.
@@ -65,7 +65,8 @@ namespace Gunfire
         public class Zone { public int id, by; public Stuff kind; public Vector3 at; public float r = 1, t; public readonly Dictionary<int, float> fed = new(); }
         public class Sentry { public int id, by; public Vector3 at; public float yaw, hp = 110, t, fire = 0.7f; }
         /// `y` is the height above the floor while it falls.
-        public class Crate { public int id; public float x, z, y = 14; }
+        /// `sent` crates were called by a Commander and hold only good things.
+        public class Crate { public int id; public float x, z, y = 14; public bool sent; }
         class Damage { public Fighter to; public float d; public bool head; public Vector3 at; }
 
         public readonly Valley valley;
@@ -160,7 +161,7 @@ namespace Gunfire
         public virtual void Choose(Fighter f, int n, int arm, bool other = false)
         {
             var c = rules.classes[n];
-            if (hunt || c.price > f.points || c.gone || !Offered(c, f.squad)) return;
+            if (hunt || c.price > f.points || c.gone || !Offered(c, f.squad, f)) return;
             if (other && c.other != null) c = c.other;
             f.nextKind = c;
             f.nextArm = Mathf.Clamp(arm, 0, c.arms.Length - 1);
@@ -177,7 +178,7 @@ namespace Gunfire
         void Kit(Fighter f)
         {
             if (hunt) { Outfit(f); return; }
-            if (f.nextKind.price > f.points || !Offered(f.nextKind, f.squad)) { f.nextKind = f.baseKind; f.nextArm = f.baseArm; }
+            if (f.nextKind.price > f.points || !Offered(f.nextKind, f.squad, f)) { f.nextKind = f.baseKind; f.nextArm = f.baseArm; }
             var c = f.nextKind;
             // Before the match everybody can change their mind
             if (f.car != null) Unmount(f);
@@ -372,7 +373,9 @@ namespace Gunfire
             if (hunt) { Hunt(); return; }
             if (mode == Mode.Battle) HoldPoints();
             Stock();
-            if (!Bombs) Drop();
+            if (!Bombs || crates.Count > 0) Drop();
+            Lead();
+            Planes();
             Buzz();
             Burn();
             Guard();
@@ -703,12 +706,13 @@ namespace Gunfire
 
         void Pop(Shell q, Fighter by)
         {
+            if (q.w == ByPlane) { Land(q); return; }
             var kind = rules.nades[q.kind].id;
             float floor = valley.FloorAt(q.at.x, q.at.z, q.at.y);
             var foot = new Vector3(q.at.x, floor, q.at.z);
             if (kind == "jar")
             {
-                Explode(new Vector3(q.at.x, Mathf.Max(0.1f, q.at.y), q.at.z), q.blast, q.dmg, by, q.w);
+                Explode(new Vector3(q.at.x, Mathf.Max(valley.FloorAt(q.at.x, q.at.z) + 0.1f, q.at.y), q.at.z), q.blast, q.dmg, by, q.w);
                 if (q.burn) AddZone(Stuff.Sauce, q.by, foot, 1.7f, 3.5f);
                 return;
             }
@@ -799,9 +803,26 @@ namespace Gunfire
             }
         }
 
+        /// Number of the next hole in the ground.
+        int digs = 1;
+
+        /// Leaves a hole where something large blew up on open ground.
+        void Dig(Vector3 at, float r)
+        {
+            if (at.y - valley.FloorAt(at.x, at.z) > 1.8f) return;
+            float wide = valley.Room(at.x, at.z, Mathf.Clamp(r * 0.42f, 1.6f, 4.5f));
+            if (wide <= 0) return;
+            valley.Dig(digs++, at.x, at.z, wide);
+            foreach (var c in cars) if (!c.make.flies) c.at.y = valley.FloorAt(c.at.x, c.at.z);
+            // An old hole closes when a new one needs its place, and lifts whoever stands in it
+            foreach (var f in fighters) if (f.alive && f.car == null && valley.Hill(f.x, f.z) - f.y is > 0.02f and < 1.6f) f.y = valley.FloorAt(f.x, f.z, f.y + 1.6f);
+            foreach (var s in sentries) if (Num.Long(s.at.x - at.x, s.at.z - at.z) < wide) s.at.y = valley.GroundBelow(s.at.x, s.at.y, s.at.z);
+        }
+
         void Explode(Vector3 at, float r, float dmg, Fighter by, int w)
         {
             events.Add(new Happening { what = What.Boom, a = at, d = r });
+            if (r >= 4.5f || (dmg >= 90 && r >= 3.5f)) Dig(at, r);
             valley.Shatter(at, r, bits);
             foreach (int n in bits) Crack(n);
             foreach (var f in fighters)
@@ -884,7 +905,7 @@ namespace Gunfire
 
         // --- Weapons ---
 
-        float Force(Fighter f) => (f.hand.gold ? 1.25f : 1) * Harm(f);
+        float Force(Fighter f) => (f.hand.gold ? 1.25f : 1) * (Near(f) ? Stirred : 1) * Harm(f);
 
         static readonly float[] Sides = { 0, -0.18f, 0.18f, -0.36f, 0.36f };
 
@@ -1114,7 +1135,7 @@ namespace Gunfire
         void UseSkill(Fighter f)
         {
             var s = f.kind.skill;
-            if (s.dash || s.jet) return;
+            if (s.dash || s.jet || s.id == "command") return;
             f.cool = s.cool;
             f.act = s.time;
             var e = new Happening { what = What.Skill, by = f.id, n = s.num };
@@ -1136,7 +1157,7 @@ namespace Gunfire
                 var at = new Vector3(f.x + d.x * far, 0, f.z + d.z * far);
                 int c = valley.CellAt(at.x, at.z);
                 if (c < 0 || Mathf.Abs(valley.GroundBelow(at.x, f.y + 0.3f, at.z) - f.y) >= 0.6f) { at = new Vector3(f.x, 0, f.z); c = valley.CellAt(f.x, f.z); }
-                at.y = Mathf.Max(0, valley.GroundBelow(at.x, f.y + 0.3f, at.z));
+                at.y = valley.GroundBelow(at.x, f.y + 0.3f, at.z);
                 sentries.RemoveAll(q => q.by == f.id);
                 sentries.Add(new Sentry { id = ++next, by = f.id, at = at, yaw = f.yaw, t = s.time });
             }
@@ -1235,7 +1256,7 @@ namespace Gunfire
         void Drop()
         {
             crateT -= Tick;
-            if (crateT <= 0)
+            if (crateT <= 0 && !Bombs)
             {
                 crateT = 12;
                 if (crates.Count < valley.crateSpots.Length * 0.7f) DropCrate();
@@ -1257,7 +1278,7 @@ namespace Gunfire
 
         void Open(Fighter f, Crate c)
         {
-            var loot = (Loot)Pick(8);
+            var loot = c.sent ? Sent[Pick(Sent.Length)] : (Loot)Pick(8);
             // The side that is behind gets a second try after the two bad results
             if (loot is Loot.Dud or Loot.Spring && score[f.squad] < score[1 - f.squad]) loot = (Loot)Pick(8);
             // The weapon stays. It only gets better, for as long as this life lasts

@@ -202,7 +202,7 @@ export class ArenaRoom extends Room {
       }
       case 'class': if (i >= 0) this.say({ t: 'class', i, n: Math.round(num(m.i, 0, 99)), arm: Math.round(num(m.arm, 0, 9)), o: m.o === true }); return;
       case 'deploy': if (i >= 0) this.say({ t: 'deploy', i, at: Math.round(num(m.at, -1, 9)) }); return;
-      case 'strike': if (i >= 0) this.say({ t: 'strike', i, x: num(m.x, 0, 1e4), z: num(m.z, 0, 1e4), bird: Math.round(num(m.bird, 0, 1e9)) }); return;
+      case 'strike': if (i >= 0) this.say({ t: 'strike', i, x: num(m.x, 0, 1e4), z: num(m.z, 0, 1e4), bird: Math.round(num(m.bird, -2, 1e9)) }); return;
       case 'bots': if (p.id === this.host && !this.world && m.n !== undefined) this.bots = Math.round(num(m.n, 0, SQUAD_SIZE * 2)); super.handle(p, m); return;
       case 'mode':
         if (p.id !== this.host || this.world) return;

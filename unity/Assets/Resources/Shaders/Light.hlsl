@@ -7,6 +7,9 @@ float4 _SunDir, _SunLight, _HazeColor;
 float4 _SkyLight;
 /// Metres across the map, then where the haze starts and how far it takes to close.
 float4 _Wide;
+/// Height of the ground where it is not flat, and how to find a place in it: one step, half a step.
+float4 _Lands;
+TEXTURE2D(_LandMap); SAMPLER(sampler_LandMap);
 TEXTURE2D(_ShadeMap); SAMPLER(sampler_ShadeMap);
 TEXTURE2D(_NoiseMap); SAMPLER(sampler_NoiseMap);
 TEXTURE2D_ARRAY(_Pictures); SAMPLER(sampler_Pictures);
@@ -16,8 +19,11 @@ TEXTURE2D_ARRAY(_Pictures); SAMPLER(sampler_Pictures);
 
 float3 Around(float up) { return lerp(float3(.170, .144, .108) * _SkyLight.w, float3(.493, .539, .582), up * .5 + .5) * _SkyLight.rgb; }
 
+/// How far above the ground a place is.
+float Above(float3 at) { return at.y - SAMPLE_TEXTURE2D_LOD(_LandMap, sampler_LandMap, at.xz * _Lands.x + _Lands.y, 0).r; }
+
 /// How much of the sun reaches a place, from 0 to 1.
-float Sunny(float3 at, float3 n) { return smoothstep(-.12, .12, at.y - SAMPLE_TEXTURE2D_LOD(_ShadeMap, sampler_ShadeMap, (at.xz + n.xz * .35) / _Wide.xy, 0).b * HIGH + .02); }
+float Sunny(float3 at, float3 n) { return smoothstep(-.12, .12, Above(at) - SAMPLE_TEXTURE2D_LOD(_ShadeMap, sampler_ShadeMap, (at.xz + n.xz * .35) / _Wide.xy, 0).b * HIGH + .02); }
 
 float Haze(float d) { return 1. - exp(-3. * pow(max(d - _Wide.z, 0.0001) / _Wide.w, 1.25)); }
 

@@ -87,6 +87,24 @@ new('air_town', -29, 1, lambda n: loop(layers(wind(100, 700, 0.6, 6), (cut(read(
 new('war', -21, 3, lambda n: cut(read(f'{AIR}/war_distant.ogg'), 2 + n * 9, 6, hi=1400, fall=2.5))
 new('fly', -20, 1, lambda n: loop(layers(cut(np.random.default_rng(7).standard_normal(3 * SR), lo=250, hi=3800), (cut(np.random.default_rng(8).standard_normal(3 * SR), lo=40, hi=160), 1.4, 0)), 2, 0.5))
 
+def flyby(secs, peak, lo, hi, drop, seed):
+    """Something that comes, passes over and goes: loudest at `peak`, and lower once it has passed."""
+    r = np.random.default_rng(seed); m = int(secs * SR); t = np.arange(m) / SR; x = r.standard_normal(m)
+    k = 1 / (1 + np.exp(-(t - peak) * 5)); near = 1 / (1 + ((t - peak) / np.where(t < peak, 0.62, 0.95)) ** 2)
+    return (band(x, lo, hi) * (1 - k) + band(x, lo * drop, hi * drop) * k) * near, near, t, k
+def jet(n):
+    x, near, t, k = flyby(6, 3, 420, 6500, 0.4, 21); low = flyby(6, 3.2, 40, 320, 0.7, 22)[0]
+    tone = np.sin(2 * np.pi * np.cumsum(2300 - 1100 * k) / SR) * near ** 1.6
+    return fade(x / np.abs(x).max() + low / np.abs(low).max() * 1.1 + tone * 0.07, 0.3, 1.2)
+def cargo(n):
+    x, near, t, k = flyby(8, 3.2, 90, 900, 0.8, 23); near = 1 / (1 + ((t - 3.2) / 1.7) ** 2)
+    hum = sum(np.sin(2 * np.pi * np.cumsum((74 - 9 * k) * h * d) / SR) / h for h in (1, 2, 3, 4) for d in (1, 1.013)) * (0.8 + 0.2 * np.sin(2 * np.pi * 17 * t))
+    return fade(hum * near * 0.3 + x / np.abs(x).max() * 0.5, 0.5, 1.8)
+new('jet', -8, 1, jet)
+new('cargo', -12, 1, cargo)
+for name, k in (('knife', 1.25), ('spade', 0.85)):
+    new(name, -17, 3, lambda n, k=k: layers((swell(hiss(0.22 / k, 700 * k, 5200 * k, 0.2), 0.07), 1, 0), (swell(hiss(0.16, 250, 900, 0.14), 0.05), 0.5, 0.02), (cloth(n, 1.2 * k), 0.35, 0)))
+
 table = json.loads((BAKED / 'sounds.json').read_text()); only = sys.argv[2:]
 for name, (db, n, make) in made.items():
     if only and name not in only: continue

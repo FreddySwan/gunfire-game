@@ -92,15 +92,18 @@ namespace Gunfire
             if (bare > 0) m.SetSubMesh(1, new SubMeshDescriptor(bare, ix.Length - bare), quiet);
         }
 
-        /// A shape that is only corners.
+        /// A shape that is only corners. The empty second set is for the ground, whose shader reads it: browsers fill a missing one with ones.
         public Mesh Plain(object what)
         {
             var d = D(what);
             var pos = Floats(d["pos"]);
             var all = new Vector3[pos.Length / 3];
             for (int i = 0; i < all.Length; i++) all[i] = new Vector3(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]);
-            var m = new Mesh { vertices = all };
+            var m = new Mesh { vertices = all, uv = new Vector2[all.Length] };
             m.triangles = Ints(d["ix"]);
+            // The world is mirrored, so they come out upside down
+            m.RecalculateNormals();
+            m.normals = System.Array.ConvertAll(m.normals, n => -n);
             m.RecalculateBounds();
             m.UploadMeshData(true);
             return m;

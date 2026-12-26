@@ -256,13 +256,14 @@ namespace Gunfire
         /// The place of a side or of nobody in the lists of colours.
         public static Color Of(int owner) => Held[owner + 1];
 
-        string Cause(int w) => w >= Match.ByCar && w < Match.ByCar + Make.All.Length ? T(Make.All[w - Match.ByCar].name) : w == Match.ByDrone ? T("Drone") : w == Match.ByRover ? T("Ground drone") : w == Match.BySticky ? T("Sticky bomb") : w == Match.BySentry ? T("Sentry gun") : w >= Match.ByNade ? T(game.rules.nades[w - Match.ByNade].name) : w >= 0 ? T(game.rules.guns[w].name) : "";
+        string Cause(int w) => w >= Match.ByCar && w < Match.ByCar + Make.All.Length ? T(Make.All[w - Match.ByCar].name) : w == Match.ByDrone ? T("Drone") : w == Match.ByRover ? T("Ground drone") : w == Match.BySticky ? T("Sticky bomb") : w == Match.ByPlane ? T("Air strike") : w == Match.BySentry ? T("Sentry gun") : w >= Match.ByNade ? T(game.rules.nades[w - Match.ByNade].name) : w >= 0 ? T(game.rules.guns[w].name) : "";
 
         /// The picture of a weapon, a grenade or the sentry gun.
         static void Tool(Flat on, int w, Rect at)
         {
             if (w >= Match.ByCar && w < Match.ByCar + Make.All.Length) on.Sign(Make.All[w - Match.ByCar].id, at.center, at.height * 1.3f, Color.white);
             else if (w == Match.BySticky) on.Sign("sticky", at.center, at.height * 1.15f, Color.white);
+            else if (w == Match.ByPlane) on.Sign("plane", at.center, at.height * 1.25f, Color.white);
             else if (w == Match.ByRover) on.Sign("rover", at.center, at.height * 1.15f, Color.white);
             else if (w == Match.ByDrone) on.Sign("drone", at.center, at.height * 1.15f, Color.white);
             else if (w == Match.BySentry) on.Small(Stage.SentryAt, at.center, at.height, Color.white);
@@ -370,6 +371,7 @@ namespace Gunfire
                 left += wide + 5;
             }
             Tag(T(game.Hunt ? me.squad == 0 ? "Seeker" : "Hider" : me.kind.name), Paper);
+            if (game.fight.Near(me)) Tag(T("Commander is close: health and damage up"), Amber);
             if (me.alive && me.burn > 0) Tag(T("On fire!"), Bad);
             if (me.alive && (me.safe > 0 || me.slow > 0)) Tag(T(me.safe > 0 ? "Protected" : "Soaked!"), Ice);
             if (me.armor <= 0) return;
@@ -392,7 +394,7 @@ namespace Gunfire
             var c = game.controls;
             var arm = me.hand;
             bool touch = c.touch, blade = arm.w.kind == Way.Melee, few = !blade && arm.ammo <= arm.Mag * 0.25f;
-            var name = arm.gold ? T("Golden {w}", ("w", T(arm.w.name))) : T(arm.w.name);
+            var name = arm.gold ? T("Golden {w}", ("w", T(arm.w.name))) : me.kind.chief && arm.w.id == "wrench" ? T("Combat Knife") : T(arm.w.name);
             float pad = touch ? middle ? 9 : 12 : 14, big = touch ? 27 : 34, small = touch ? 12 : 13, line = small * 1.4f, mag = touch ? 6 : 7;
             float spare = blade || game.Hunt ? 0 : Wide(Rubik, "/ " + arm.spare, 16) + 6, count = spare + (blade ? 30 : Wide(Russo, arm.ammo.ToString(), big));
             float inner = Mathf.Max(touch ? 92 : 112, Mathf.Max(Wide(Rubik, name, small), count)), wide = touch ? inner + pad * 2 : 8 + 104 + 8 + inner + 14, high = touch ? 65.2f : 76.6f;
@@ -532,7 +534,7 @@ namespace Gunfire
         /// The skill beside the grenades on a computer.
         void Skill(Flat on)
         {
-            float y = (!game.me.kind.Throws || game.Hunt ? b - 126 - 2 : NadesAt - 2) - 5 - 23, size = tight ? 21 : 23;
+            float y = (!game.me.kind.Throws && game.me.kind.charges == 0 || game.Hunt ? b - 126 - 2 : NadesAt - 2) - 5 - 23, size = tight ? 21 : 23;
             var at = new Vector2(r - size, y);
             on.Circle(at, size, G1, default);
             Ring(on, at, size, 25, 1);
@@ -787,7 +789,7 @@ namespace Gunfire
                 if (!f.alive || f.car != null || (f == game.focus && game.Flown == null) || (f.squad != me.squad && !game.spotted[f.id])) continue;
                 var p = On(f.x, f.z);
                 on.Circle(p, 5.75f * s, Ink, default);
-                on.Circle(p, 4.25f * s, f.squad == me.squad ? Num.Hex(0x4fd17a) : Num.Hex(0xff3b1f), default);
+                on.Circle(p, 4.25f * s, f.squad == me.squad ? f.kind.chief ? Amber : Num.Hex(0x4fd17a) : Num.Hex(0xff3b1f), default);
             }
             foreach (var q in m.drones)
             {
