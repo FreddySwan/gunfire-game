@@ -28,7 +28,7 @@ export const HOLDS: Record<string, Hold> = {
   popcorn: { ...RIFLE, way: 'bar', L: [0.01, 0.112, -0.1], gun: [0.08, -0.26, 0.03], turn: [0.03, 0.06, 0], elbowR: [0.5, -0.6, 1], elbowL: [-1, -0.25, 0.4] },
   // The tube lies on the shoulder, beside the head
   rocket: front(-0.045, -0.36, { gun: [0.075, 0.07, 0.14] }),
-  corker: PISTOL, calmer: PISTOL, judge: PISTOL, flare: PISTOL, whisper: PISTOL, stub: below(0.035, -0.14),
+  corker: PISTOL, calmer: PISTOL, judge: PISTOL, eagle: PISTOL, flare: PISTOL, whisper: PISTOL, stub: below(0.035, -0.14),
 };
 const q0 = new THREE.Quaternion(), BAR = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), -0.9).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2));
 /** Turn and palm of a hand that closes around a point. A fist of the left hand is the mirror picture of the right one. */
@@ -45,7 +45,7 @@ export function natural(v: FighterView, role: Role, id: string, what = 'idle', _
   const set = (j: number, q: THREE.Quaternion) => { const w = joints[j].parent!.getWorldQuaternion(new THREE.Quaternion()).premultiply(rq); joints[j].quaternion.copy(w.invert().multiply(q)); root.updateMatrixWorld(true); };
   // Where the other hand is now, along the weapon. While it loads or holds on to a fence it keeps going its own way
   const kind = what.replace('own', '');
-  const gl = clips.grip.Left, at = spot(J.LeftHand).add(V(gl.palm as P3).applyQuaternion(turnOf(J.LeftHand))).sub(gun.position).applyQuaternion(gun.quaternion.clone().invert()).divideScalar(SIZE), def = DEFS[id === 'whisper' ? 'corker' : id], own = V(def.hold as P3), stay = 1 - ramp(at.distanceTo(own), 0.03, 0.12), run = kind === 'sprint' ? 0.5 : 1;
+  const gl = clips.grip.Left, at = spot(J.LeftHand).add(V(gl.palm as P3).applyQuaternion(turnOf(J.LeftHand))).sub(gun.position).applyQuaternion(gun.quaternion.clone().invert()).divideScalar(SIZE), def = DEFS[id === 'whisper' ? 'corker' : id === 'eagle' ? 'calmer' : id], own = V(def.hold as P3), stay = 1 - ramp(at.distanceTo(own), 0.03, 0.12), run = kind === 'sprint' ? 0.5 : 1;
   const still = what.endsWith('own');
   if (h.gun && !still) gun.position.add(V(h.gun).multiplyScalar(run));
   if (h.turn && !still) { const [a, b, c] = h.turn, piv = GRIP.clone().multiplyScalar(SIZE), hand = piv.clone().applyQuaternion(gun.quaternion).add(gun.position); gun.quaternion.premultiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(a * run, b * run, c * run, 'YXZ'))); gun.position.copy(hand.sub(piv.applyQuaternion(gun.quaternion))); }

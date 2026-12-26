@@ -63,6 +63,8 @@ namespace Gunfire
         public bool open;
         string title, sub;
         bool over;
+        /// Whether the controls are explained instead of the settings.
+        bool manual;
         Meter.Result result;
 
         public Menu(Game g, Ui u) { game = g; ui = u; }
@@ -105,8 +107,15 @@ namespace Gunfire
                 y = Vault.Reward(ui, game.prize, game.bag, game.rules, edge, y, wide) + 12;
                 y = Hud.Board(on, Size, game, true, y);
             }
-            else y = Settings.Draw(ui, game.meter, game.controls.touch, edge, y, wide);
-            if (result.any)
+            else
+            {
+                float half = (wide - 12) / 2;
+                if (ui.Button(new Rect(edge, y, half, 48), T("Settings"), !manual, true, 20)) manual = false;
+                if (ui.Button(new Rect(edge + half + 12, y, half, 48), T("Controls"), manual, true, 20)) manual = true;
+                y += 60;
+                y = manual ? Manual.Draw(ui, game.rules, game.controls.touch, game.Hunt ? null : game.me.kind, edge, y, wide) : Settings.Draw(ui, game.meter, game.controls.touch, edge, y, wide);
+            }
+            if (result.any && !manual)
             {
                 var m = game.meter;
                 y += 6 + ui.Note(edge, y + 6, wide, $"{T("On average {a} frames a second, {b} in the hardest moments", ("a", Mathf.RoundToInt(result.average)), ("b", Mathf.RoundToInt(result.low)))}. {T("40 and more: {n}% of the time", ("n", Mathf.RoundToInt(result.good * 100)))}\n{SystemInfo.graphicsDeviceName}, {Screen.width}×{Screen.height}, {m.Scale * 100:0}%, CPU {(m.whole > 0 ? m.whole : m.mine):0.0} ms", 14, null, Side.Middle);

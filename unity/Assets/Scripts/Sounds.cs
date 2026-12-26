@@ -249,7 +249,7 @@ namespace Gunfire
         }
 
         /// Weapons that only this game has borrow the sound of another one.
-        static int Like(Gun w) => w.id switch { "javelin" or "cannon" or "pods" or "salvo" or "flak" => 13, "mounted" => 12, "autocannon" or "chin" => 8, "whisper" => 21, "volt" => 1, "riveter" => 2, "girder" => 9, "spike" => 13, _ => w.num < Far.Length ? w.num : 2 };
+        static int Like(Gun w) => w.id switch { "javelin" or "cannon" or "pods" or "salvo" or "flak" => 13, "mounted" => 12, "autocannon" or "chin" => 8, "whisper" => 21, "volt" => 1, "riveter" => 2, "girder" => 9, "spike" => 13, "eagle" => 23, _ => w.num < Far.Length ? w.num : 2 };
         string Name(Gun w) => clips.ContainsKey("s" + w.id) ? "s" + w.id : "s" + (w.kind == Way.Melee ? Blade : Like(w));
 
         /// A shot sounds sharp close by and dull from afar.
