@@ -173,7 +173,7 @@ for s in ('Left', 'Right'):
     t = (pos - a) @ (b - a) / ((b - a) @ (b - a))
     fore[mine] = t[mine]
     line = a + t[:, None] * (b - a)
-    k = np.where(t > .2, .74, np.where(t > .02, 1.07, 1))
+    k = np.where(t > .2, .74 + .27 * np.clip((t - .74) / .1, 0, 1), np.where(t > .02, 1.07, 1))
     pos[mine] = (line + (pos - line) * k[:, None])[mine]
 
 img = np.asarray(Image.open(HERE / 'people.jpg').convert('RGB')).copy()
@@ -200,6 +200,8 @@ new = np.where(boots[..., None], color('#1d1e20') * np.clip(srgb(lum) / np.maxim
 # Skin, and the light inside of the sleeves where they are rolled up
 flesh = color('#c08d6c') * (1 + .10 * (noise(at, .03, 9) - .5)[..., None]) * (1 + .05 * (noise(at, .004, 8) - .5)[..., None])
 new = np.where((body & (arm > .2))[..., None], flesh, new)
+# The gloves reach over the wrists
+new = np.where((body & (arm > .66))[..., None], color('#232323') * np.where(np.abs(arm - .685) < .01, .6, 1)[..., None] * grain, new)
 roll = body & (arm > .02) & (arm <= .2)
 new = np.where(roll[..., None], color('#8d9c6c') * (.72 + .4 * np.abs(np.sin(arm * 52)))[..., None] * grain, new)
 # The head: dark hair, and green and black stripes over the cheeks and the forehead

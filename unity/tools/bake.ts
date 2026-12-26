@@ -313,7 +313,7 @@ function person(who: number, role: Role, rough: boolean, bulk = 0) {
   };
   const low = less(0, q.bare), top = less(q.bare, q.index), old = body(role, [0, 0, 0, 0], rough ? 2 : 1), grip = (v: number) => [0, 1].reduce((n, k) => n + ([J.LeftHand, J.RightHand].includes(old.bones[v * 4 + k]) ? old.bones[v * 4 + 2 + k] : 0), 0);
   old.ix = old.ix.filter((_, i) => { const t = i - (i % 3); return Math.max(grip(old.ix[t]), grip(old.ix[t + 1]), grip(old.ix[t + 2])) > 60; });
-  m.ix = low; const hands = part(old, () => true); if (who === GLOVES) for (let i = 0; i < hands.a.length; i += 4) for (let k = 0; k < 3; k++) hands.a[i + k] = Math.round(hands.a[i + k] * 0.3); return { body: m, hands, top };
+  m.ix = low; const hands = part(old, () => true); if (who === GLOVES) { const on = S.layer('leather'); for (let i = 0; i < hands.a.length; i += 4) { hands.a.splice(i, 3, 2, 2, 2); hands.b.splice(i, 4, on, lift(on, false), 0, 0); } } return { body: m, hands, top };
 }
 /** Somebody complete: body, hands and what the class wears, and the head at the end. */
 function complete(who: number, role: Role, rough: boolean, extra: Mesh, bulk = 0) {
