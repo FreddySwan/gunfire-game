@@ -5,24 +5,30 @@ import type { Cmd } from './move.ts';
 import type { GameEvent, Phase } from './world.ts';
 
 export type ClientMsg =
-  | { t: 'create'; name: string; token: string; look: Look; badge?: Badge }
-  | { t: 'join'; code: string; name: string; token: string; look: Look; badge?: Badge }
+  /** `v` is the version of the arena that this copy of the game understands, see src/server/arena.ts. */
+  | { t: 'create'; name: string; token: string; look: Look; badge?: Badge; v?: number }
+  | { t: 'join'; code: string; name: string; token: string; look: Look; badge?: Badge; v?: number }
   | { t: 'squad'; squad: 0 | 1 }
-  | { t: 'bots'; level: number }
+  /** How good the bots are, and in an arena also how many there are at most. */
+  | { t: 'bots'; level: number; n?: number }
   | { t: 'map'; map: number }
+  /** Whether the next match is hide and seek. Only in an arena. */
+  | { t: 'mode'; mode: number }
   | { t: 'start' }
   | { t: 'again' }
   | { t: 'cmd'; c: Cmd[] }
   /** The class and its main weapon for the next life, and coming back at a point or, with -1, at the base. */
-  | { t: 'class'; i: number; arm: number }
+  | { t: 'class'; i: number; arm: number; o?: boolean }
+  /** Where artillery strikes, and the helicopter it aims at or 0. Only in an arena. */
+  | { t: 'strike'; x: number; z: number; bird?: number }
   | { t: 'deploy'; at: number }
   | { t: 'ping'; n: number }
   | { t: 'leave' };
 
 export interface LobbyPlayer { id: number; name: string; squad: number; on: boolean; look: Look; person: Person }
 export type ServerMsg =
-  | { t: 'lobby'; code: string; you: number; host: number; players: LobbyPlayer[]; level: number; map: number; playing: boolean }
-  | { t: 'go'; you: number; every: number; map: number; names: string[]; humans: boolean[]; looks: Look[]; gear: Gear[]; people: Person[]; levels?: number[] }
+  | { t: 'lobby'; code: string; you: number; host: number; players: LobbyPlayer[]; level: number; map: number; playing: boolean; arena?: number; bots?: number; hunt?: boolean; mode?: number; round?: number }
+  | { t: 'go'; you: number; every: number; map: number; names: string[]; humans: boolean[]; looks: Look[]; gear: Gear[]; people: Person[]; levels?: number[]; arena?: number; hunt?: boolean; mode?: number; round?: number }
   | { t: 'reward'; r: Reward | null; p: Profile | null }
   | { t: 'snap'; s: Snap }
   | { t: 'pong'; n: number }

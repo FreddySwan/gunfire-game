@@ -18,7 +18,7 @@ export interface Player { id: number; token: string; name: string; look: Look; s
 export interface Extra { gear?: Gear; person?: Person; badge?: unknown; account?: number; raw?: (s: string) => void }
 const noTally = (): Tally => ({ ko: 0, out: 0, goals: 0, mins: 0, won: false, cls: noClasses() });
 
-const num = (v: unknown, lo: number, hi: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : 0);
+export const num = (v: unknown, lo: number, hi: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : 0);
 const r2 = (v: number) => Math.round(v * 100) / 100;
 const r3 = (v: number) => Math.round(v * 1e3) / 1e3;
 const r4 = (v: number) => Math.round(v * 1e4) / 1e4;
@@ -34,7 +34,9 @@ export class Room {
   onReward: ((p: Player, m: Tally) => { r: Reward | null; p: Profile | null } | null) | null = null;
   readonly code: string;
   readonly every: number;
-  private nextId = 1; private tickN = 0; private playing = -1; private bots: string[] = [];
+  private nextId = 1; private tickN = 0; protected playing = -1; private spares: string[] = [];
+  /** Maps to choose from. */
+  protected get maps() { return MAPS.length; }
 
   constructor(code: string, every = 1) { this.code = code; this.every = every; }
 
@@ -71,7 +73,7 @@ export class Room {
         if (!this.world && (m.squad === 0 || m.squad === 1) && this.players.filter((o) => o.squad === m.squad && o !== p).length < SQUAD_SIZE) { p.squad = m.squad; this.lobby(); }
         break;
       case 'bots': if (p.id === this.host && !this.world) { this.level = Math.round(num(m.level, 0, 2)); this.lobby(); } break;
-      case 'map': if (p.id === this.host && !this.world) { this.map = Math.round(num(m.map, RANDOM_MAP, MAPS.length - 1)); this.lobby(); } break;
+      case 'map': if (p.id === this.host && !this.world) { this.map = Math.round(num(m.map, RANDOM_MAP, this.maps - 1)); this.lobby(); } break;
       case 'start': if (p.id === this.host && !this.world) this.start(); break;
       case 'again':
         if (p.id === this.host && this.world?.phase === 'done') { this.world = null; this.players = this.players.filter((o) => o.send); for (const o of this.players) o.seat = -1; this.lobby(); }
@@ -94,16 +96,16 @@ export class Room {
   }
 
   private botName() {
-    const used = new Set([...(this.world?.fighters.map((f) => f.name) ?? []), ...this.bots]);
+    const used = new Set([...(this.world?.fighters.map((f) => f.name) ?? []), ...this.spares]);
     return BOT_NAMES.find((n) => !used.has(n)) ?? 'Spare';
   }
 
   start() {
     const taken = new Set(this.players.map((p) => p.name)), names = BOT_NAMES.filter((n) => !taken.has(n)).sort(() => Math.random() - 0.5).slice(0, SQUAD_SIZE * 2);
     // Random never repeats the map that was just played.
-    const pool = MAPS.map((_, i) => i).filter((i) => i !== this.playing);
+    const pool = Array.from({ length: this.maps }, (_, i) => i).filter((i) => i !== this.playing);
     this.playing = this.map === RANDOM_MAP ? pool[Math.floor(Math.random() * pool.length)] : this.map;
-    this.world = new World(names, this.level, Math.random, MAPS[this.playing]);
+    this.world = this.make(names);
     for (const f of this.world.fighters) { const { look, gear } = botPerson(f.name); f.look = look; f.gear = gear; }
     this.tickN = 0;
     for (const p of this.players) { p.tally = noTally(); p.moves = 0; p.ticks = 0; }
@@ -111,11 +113,26 @@ export class Room {
     for (const p of this.players) this.sit(p);
   }
 
+  protected make(names: string[]) { return new World(names, this.level, Math.random, MAPS[this.playing]); }
+
+  /** Whether nobody plays in this place, not even a bot. */
+  protected vacant(_: Fighter) { return false; }
+  /** Whether a match is worth something for them. */
+  protected pays(_: Player, _w: World) { return true; }
+
+  /** Called when nobody will play here any more. */
+  close() {}
+
+  /** On which side somebody gets a seat. */
+  protected side(p: Player): 0 | 1 { return p.squad; }
+
   /** Puts a player in a bot's seat, on their squad when there is room. */
   private sit(p: Player) {
     const w = this.world!;
-    const free = (s: number) => w.fighters.find((f) => f.squad === s && !f.human && !this.players.some((o) => o !== p && o.seat === f.id));
+    const open = (f: Fighter, s: number) => f.squad === s && !f.human && !this.players.some((o) => o !== p && o.seat === f.id);
+    const free = (s: number) => w.fighters.find((f) => open(f, s) && this.vacant(f)) ?? w.fighters.find((f) => open(f, s));
     if (p.seat < 0) {
+      p.squad = this.side(p);
       const f = free(p.squad) ?? free(1 - p.squad);
       if (!f) return;
       p.seat = f.id; p.squad = f.squad;
@@ -128,14 +145,16 @@ export class Room {
     const w = this.world;
     // A bot that fills in for somebody who may come back keeps their place and their badge.
     const people = w?.fighters.map((f) => this.players.find((o) => o.seat === f.id)?.person ?? botPerson(f.name)).map(({ badge, level, played, won, ko, out, best }) => ({ badge, level, played, won, ko, out, best }));
-    if (w && people) for (const p of this.players) if (p.seat >= 0) p.send?.({ t: 'go', you: p.seat, every: this.every, map: this.playing, names: w.fighters.map((f) => f.name), humans: w.fighters.map((f) => f.human), looks: w.fighters.map((f) => f.look), gear: w.fighters.map((f) => f.gear), people,
+    if (w && people) for (const p of this.players) if (p.seat >= 0) p.send?.({ ...this.more, t: 'go', you: p.seat, every: this.every, map: this.playing, names: w.fighters.map((f) => f.name), humans: w.fighters.map((f) => f.human), looks: w.fighters.map((f) => f.look), gear: w.fighters.map((f) => f.gear), people,
       // Copies of the game from before profiles still read this.
       levels: people.map((q) => q.level) });
   }
 
-  private lobby() {
+  /** What else the lobby tells. */
+  protected get more(): { arena?: number; bots?: number; hunt?: boolean; mode?: number; round?: number } { return {}; }
+  protected lobby() {
     for (const p of this.players) p.send?.({
-      t: 'lobby', code: this.code, you: p.id, host: this.host, level: this.level, map: this.map, playing: !!this.world,
+      ...this.more, t: 'lobby', code: this.code, you: p.id, host: this.host, level: this.level, map: this.map, playing: !!this.world,
       players: this.players.map((o) => ({ id: o.id, name: o.name, squad: o.squad, on: !!o.send, look: dress(o.look, o.gear), person: o.person })),
     });
   }
@@ -145,8 +164,7 @@ export class Room {
     if (!w) return;
     w.step();
     const ev = w.events; w.events = [];
-    if (w.phase === 'live') for (const p of this.players) if (p.seat >= 0 && w.fighters[p.seat].human && ++p.ticks % MINUTE === 0) { p.tally.mins++; this.asClass(p, w)[0]++; }
-    for (const e of ev) this.count(e, w);
+    this.tell(ev, w);
     for (const p of this.players) p.events.push(...ev);
     if (++this.tickN % this.every) return;
     const shared = this.shared(w); let text = '';
@@ -158,8 +176,15 @@ export class Room {
     }
   }
 
+  /** Keeps every player's record of the match. */
+  protected tell(ev: World['events'], w: World) {
+    if (w.phase === 'live') for (const p of this.players) if (p.seat >= 0 && w.fighters[p.seat].human && ++p.ticks % MINUTE === 0) { p.tally.mins++; this.asClass(p, w)[0]++; }
+    for (const e of ev) this.count(e, w);
+  }
+
   /** What somebody did as the class they are now. A class with a price counts for the free one it is related to. */
-  private asClass(p: Player, w: World) { return p.tally.cls![CLASSES[w.fighters[p.seat].cls].kin]; }
+  private asClass(p: Player, w: World) { return p.tally.cls![this.kin(w.fighters[p.seat])]; }
+  protected kin(f: Fighter) { return CLASSES[f.cls].kin; }
   /** Keeps score for the reward at the end. Only counts what happened while seated. */
   private count(e: World['events'][0], w: World) {
     if (e.e === 'done') { this.finish(e.squad as number, w); return; }
@@ -174,7 +199,7 @@ export class Room {
   private finish(squad: number, w: World) {
     const paid = new Set<number>();
     for (const p of this.players) {
-      if (!p.send || p.seat < 0 || !this.onReward) continue;
+      if (!p.send || p.seat < 0 || !this.onReward || !this.pays(p, w)) continue;
       p.tally.won = w.fighters[p.seat].squad === squad;
       // Standing still all match, or a second window on the same account, earns nothing.
       const idle = p.moves < 150 * p.tally.mins || !p.tally.mins, twice = p.account > 0 && paid.has(p.account); paid.add(p.account);
