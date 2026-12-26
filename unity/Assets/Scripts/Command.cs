@@ -11,8 +11,8 @@ namespace Gunfire
         /// How far the Commander helps, what it does for the damage of the others, and the health they get back every second.
         public const float Around2 = 13, Stirred = 1.15f, Tends = 4;
         /// Seconds until the plane is over the place, and the pause after each order.
-        public const float Bombers = 4.2f, Carriers = 3.2f, BombPause = 45, CratePause = 35;
-        const int Bombs6 = 7;
+        public const float Bombers = 4.2f, Carriers = 3.2f, BombPause = 60, CratePause = 35;
+        const int Row = 6;
         const float Apart = 4.2f;
         static readonly Loot[] Sent = { Loot.Heal, Loot.Armor, Loot.Golden, Loot.Rush, Loot.Armor, Loot.Heal, Loot.Reveal };
 
@@ -71,15 +71,15 @@ namespace Gunfire
                 // Each bomb is let go early enough to come down at its own place in the row
                 const float High = 34, Fast = 15;
                 float falls = Mathf.Sqrt(2 * High / 16);
-                while (s.done < Bombs6 && s.t - falls + s.done * 0.17f <= 0)
+                while (s.done < Row && s.t - falls + s.done * 0.17f <= 0)
                 {
                     float side = (Rnd() - 0.5f) * 2.4f;
-                    var to = s.at + d * ((s.done - (Bombs6 - 1) / 2f) * Apart) + new Vector3(-d.z, 0, d.x) * side;
+                    var to = s.at + d * ((s.done - (Row - 1) / 2f) * Apart) + new Vector3(-d.z, 0, d.x) * side;
                     var from = to - d * (Fast * falls) + new Vector3(0, High, 0);
-                    shells.Add(new Shell { id = ++next, by = s.by, at = from, was = from, v = d * Fast, fuse = 6, dmg = 130, blast = 5.6f, contact = true, drops = true, hard = 160, heavy = 130, w = ByPlane });
+                    shells.Add(new Shell { id = ++next, by = s.by, at = from, was = from, v = d * Fast, fuse = 6, dmg = 105, blast = 4.8f, contact = true, drops = true, hard = 160, heavy = 130, w = ByPlane });
                     s.done++;
                 }
-                if (s.done >= Bombs6) sorties.RemoveAt(k);
+                if (s.done >= Row) sorties.RemoveAt(k);
             }
         }
 
@@ -122,7 +122,7 @@ namespace Gunfire
         {
             if (!f.kind.chief || f.cool > 0 || (m.tick + f.id) % 40 != 0) return;
             var at = m.Worth(f, out float most);
-            if (most >= 2) { m.Call(f, at, false); return; }
+            if (most >= 3) { m.Call(f, at, false); return; }
             int weak = 0;
             foreach (var o in m.fighters) if (o.alive && o.squad == f.squad && o.hp < o.kind.hp * 0.6f && (o.Place - f.Place).sqrMagnitude < 400) weak++;
             if (weak >= 2 || m.Rnd() < 0.04f) m.Call(f, f.Place, true);

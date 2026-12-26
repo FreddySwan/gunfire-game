@@ -89,7 +89,7 @@ namespace Gunfire
                 f.Line(p - way * 400, p + way * 400, 1.5f, ink.With(0.35f));
                 float blink = 0.7f + 0.3f * Mathf.Sin(Time.unscaledTime * 6);
                 if (goods) for (int n = -1; n < 2; n++) f.Sign("parcel", p + way * (n * 4.5f * metre), 22, ink);
-                else for (int n = -3; n < 4; n++) f.Circle(p + way * (n * 4.2f * metre), 5 * metre, ink.With(0.16f), ink.With(0.55f * blink), 1.5f);
+                else for (int n = 0; n < 6; n++) f.Circle(p + way * ((n - 2.5f) * 4.2f * metre), 5 * metre, ink.With(0.16f), ink.With(0.55f * blink), 1.5f);
                 f.Circle(p, 17, default, ink.With(blink), 2.5f);
                 f.Line(p - new Vector2(24, 0), p + new Vector2(24, 0), 1.5f, ink);
                 f.Line(p - new Vector2(0, 24), p + new Vector2(0, 24), 1.5f, ink);
@@ -114,7 +114,7 @@ namespace Gunfire
             if (ui.Button(new Rect(x, y, half, 58), T("Bombs"), !goods, true, 18, null, default, Side.Left, "plane")) { goods = false; picked = false; }
             if (ui.Button(new Rect(x + half + 8, y, half, 58), T("Supplies"), goods, true, 18, null, default, Side.Left, "parcel")) { goods = true; picked = false; }
             y += 70;
-            y += ui.Note(x, y, room, T(goods ? "Three crates come down on parachutes. They hold health, armor, a golden weapon or speed." : "Seven bombs come down in a row, along the line from you. They stop vehicles and leave craters. Your team is safe from them."), 15) + 10;
+            y += ui.Note(x, y, room, T(goods ? "Three crates come down on parachutes. They hold health, armor, a golden weapon or speed." : "Six bombs come down in a row, along the line from you. They stop vehicles and leave craters. Your team is safe from them."), 15) + 10;
             float cool = Mathf.Max(me.cool, 0);
             f.Tight(Russo, new(x, y + 20), cool > 0 ? T("Next plane in {n} s", ("n", Mathf.CeilToInt(cool))) : T("Plane is ready"), 19, room, cool > 0 ? Amber : Green);
             y += 30;

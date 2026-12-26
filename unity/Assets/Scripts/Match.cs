@@ -814,6 +814,8 @@ namespace Gunfire
             if (wide <= 0) return;
             valley.Dig(digs++, at.x, at.z, wide);
             foreach (var c in cars) if (!c.make.flies) c.at.y = valley.FloorAt(c.at.x, c.at.z);
+            // An old hole closes when a new one needs its place, and lifts whoever stands in it
+            foreach (var f in fighters) if (f.alive && f.car == null && valley.Hill(f.x, f.z) - f.y is > 0.02f and < 1.6f) f.y = valley.FloorAt(f.x, f.z, f.y + 1.6f);
             foreach (var s in sentries) if (Num.Long(s.at.x - at.x, s.at.z - at.z) < wide) s.at.y = valley.GroundBelow(s.at.x, s.at.y, s.at.z);
         }
 

@@ -122,7 +122,7 @@ namespace Gunfire
             ["F opens the tablet: choose bombs or supplies, click a place and send the plane. Everybody close to you heals and hits harder"] = "F відкриває планшет: обери бомби або припаси, клацни місце і відправ літак. Усі поруч із тобою лікуються і бʼють сильніше",
             ["Bombs"] = "Бомби", ["Supplies"] = "Припаси",
             ["Three crates come down on parachutes. They hold health, armor, a golden weapon or speed."] = "Три ящики спускаються на парашутах. У них здоровʼя, броня, золота зброя або швидкість.",
-            ["Seven bombs come down in a row, along the line from you. They stop vehicles and leave craters. Your team is safe from them."] = "Сім бомб падають у ряд, уздовж лінії від тебе. Вони зупиняють техніку й лишають вирви. Своїм вони не шкодять.",
+            ["Six bombs come down in a row, along the line from you. They stop vehicles and leave craters. Your team is safe from them."] = "Шість бомб падають у ряд, уздовж лінії від тебе. Вони зупиняють техніку й лишають вирви. Своїм вони не шкодять.",
             ["Next plane in {n} s"] = "Наступний літак за {n} с", ["Plane is ready"] = "Літак готовий", ["Tap a place on the map"] = "Торкнись місця на мапі", ["Put it away"] = "Сховати", ["Send the plane"] = "Відправити літак",
             ["Choose an enemy that your team has spotted. Twelve rockets come down there, or missiles go for a helicopter"] = "Вибери ворога, якого помітила команда. Туди впадуть дванадцять ракет, а у вертоліт полетять ракети-перехоплювачі",
             ["Chin gun"] = "Носова гармата",
