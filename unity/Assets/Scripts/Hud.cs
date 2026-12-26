@@ -256,13 +256,14 @@ namespace Gunfire
         /// The place of a side or of nobody in the lists of colours.
         public static Color Of(int owner) => Held[owner + 1];
 
-        string Cause(int w) => w >= Match.ByCar && w < Match.ByCar + Make.All.Length ? T(Make.All[w - Match.ByCar].name) : w == Match.ByDrone ? T("Drone") : w == Match.ByRover ? T("Ground drone") : w == Match.BySticky ? T("Sticky bomb") : w == Match.BySentry ? T("Sentry gun") : w >= Match.ByNade ? T(game.rules.nades[w - Match.ByNade].name) : w >= 0 ? T(game.rules.guns[w].name) : "";
+        string Cause(int w) => w >= Match.ByCar && w < Match.ByCar + Make.All.Length ? T(Make.All[w - Match.ByCar].name) : w == Match.ByDrone ? T("Drone") : w == Match.ByRover ? T("Ground drone") : w == Match.BySticky ? T("Sticky bomb") : w == Match.ByPlane ? T("Air strike") : w == Match.BySentry ? T("Sentry gun") : w >= Match.ByNade ? T(game.rules.nades[w - Match.ByNade].name) : w >= 0 ? T(game.rules.guns[w].name) : "";
 
         /// The picture of a weapon, a grenade or the sentry gun.
         static void Tool(Flat on, int w, Rect at)
         {
             if (w >= Match.ByCar && w < Match.ByCar + Make.All.Length) on.Sign(Make.All[w - Match.ByCar].id, at.center, at.height * 1.3f, Color.white);
             else if (w == Match.BySticky) on.Sign("sticky", at.center, at.height * 1.15f, Color.white);
+            else if (w == Match.ByPlane) on.Sign("plane", at.center, at.height * 1.25f, Color.white);
             else if (w == Match.ByRover) on.Sign("rover", at.center, at.height * 1.15f, Color.white);
             else if (w == Match.ByDrone) on.Sign("drone", at.center, at.height * 1.15f, Color.white);
             else if (w == Match.BySentry) on.Small(Stage.SentryAt, at.center, at.height, Color.white);
@@ -370,6 +371,7 @@ namespace Gunfire
                 left += wide + 5;
             }
             Tag(T(game.Hunt ? me.squad == 0 ? "Seeker" : "Hider" : me.kind.name), Paper);
+            if (game.fight.Near(me)) Tag(T("Commander is close: health and damage up"), Amber);
             if (me.alive && me.burn > 0) Tag(T("On fire!"), Bad);
             if (me.alive && (me.safe > 0 || me.slow > 0)) Tag(T(me.safe > 0 ? "Protected" : "Soaked!"), Ice);
             if (me.armor <= 0) return;
@@ -787,7 +789,7 @@ namespace Gunfire
                 if (!f.alive || f.car != null || (f == game.focus && game.Flown == null) || (f.squad != me.squad && !game.spotted[f.id])) continue;
                 var p = On(f.x, f.z);
                 on.Circle(p, 5.75f * s, Ink, default);
-                on.Circle(p, 4.25f * s, f.squad == me.squad ? Num.Hex(0x4fd17a) : Num.Hex(0xff3b1f), default);
+                on.Circle(p, 4.25f * s, f.squad == me.squad ? f.kind.chief ? Amber : Num.Hex(0x4fd17a) : Num.Hex(0xff3b1f), default);
             }
             foreach (var q in m.drones)
             {

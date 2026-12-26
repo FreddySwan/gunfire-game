@@ -30,6 +30,7 @@ namespace Gunfire
         public readonly Meter meter;
         public readonly Deploy deploy;
         public readonly Strike strike;
+        public readonly Tablet tablet;
         public readonly Bag bag;
         readonly Main app;
         readonly Sounds sounds;
@@ -124,6 +125,7 @@ namespace Gunfire
             app.screen.Up();
             deploy = new Deploy(this, app.ui);
             strike = new Strike(this, app.ui);
+            tablet = new Tablet(this, app.ui);
             menu = new Menu(this, app.ui);
             if (net != null) { net.started += Reseat; net.paid += Paid; }
             camera.cullingMask = ~(1 << Above.Own);
@@ -215,7 +217,7 @@ namespace Gunfire
         {
             if (fight.phase == Phase.Done && !on && !ended) return;
             paused = on;
-            controls.Give(!on && !deploy.open && !strike.open);
+            controls.Give(!on && !deploy.open && !strike.open && !tablet.open);
             // Nothing is drawn anew while the match waits
             if (on) { hud.Hide(); sounds.Hush(); }
             if (on) menu.Open(T("Pause"), $"{T(valley.name)}. {(net?.room != null ? $"{T("Room code")}: {net.room["code"]}" : T("Play against bots"))}", false);
@@ -302,7 +304,7 @@ namespace Gunfire
             Watch(between, dt);
             Draw(between, dt);
             sounds.Update();
-            if (!posing) { hud.Update(dt); deploy.Update(); strike.Update(); }
+            if (!posing) { hud.Update(dt); deploy.Update(); strike.Update(); tablet.Update(); }
             Opened();
             if (paused) menu.Draw();
             music.Turn(fight.phase == Phase.Done ? Mood.Menu : fight.phase == Phase.Ready ? Mood.Draw : fight.left < 60 || Mathf.Max(fight.score[0], fight.score[1]) > Match.Goal * 0.88f ? Mood.Hot : Mood.Live);
@@ -399,6 +401,8 @@ namespace Gunfire
                     | If(controls[Key.Crouch], Keys.Crouch) | If(controls[Key.Use], Keys.Use) | If(controls[Key.Skill], Keys.Skill) | If(Zoomed, Keys.Zoom) | If(controls.night && me.kind.ninja, Keys.Night) | (Keys)(controls.kind << Fighter.NadeBits) | (Keys)(slot << Fighter.SlotBits);
                 // While the player looks at the strike map the brakes are on
                 if (strike.open) me.keys = Keys.Jump;
+                // Whoever holds the tablet has no hand for a weapon, but can walk on
+                if (tablet.open) me.keys = Keys.None;
                 controls.toss = false;
                 controls.slot = 0;
                 emptyT -= Match.Tick;
@@ -514,6 +518,12 @@ namespace Gunfire
                 case What.Hit: Hit(e, by, to); break;
                 case What.Ko: Ko(e, by, to); break;
                 case What.Skill: Skill(e, by, mine, here); break;
+                case What.Sortie:
+                    gadgets.Fly(e.a, e.d, e.n == 1);
+                    sounds.At(e.n == 1 ? "cargo" : "jet", e.a + new Vector3(0, 6, 0), 1, 160);
+                    if (by.squad == me.squad) hud.Toast(T(e.n == 1 ? "Supplies are on the way" : "Air strike is on the way"));
+                    else if (e.n == 0 && me.alive && Num.Long(me.x - e.a.x, me.z - e.a.z) < 24) hud.Toast(T("Air strike! Get away from here"));
+                    break;
                 case What.Spawn:
                     if (!mine) break;
                     focus = me;
@@ -647,7 +657,14 @@ namespace Gunfire
             {
                 if (blade) s.Blow(); else s.Shot();
                 if (own) { if (blade) hands.Blow(); else hands.Shot(w.kick); }
-                if (mine)
+                if (blade && w.id == "wrench")
+                {
+                    var sound = s.Light ? "knife" : "spade";
+                    if (mine) sounds.Own(sound); else sounds.At(sound, who.EyeAt);
+                    // The whole body goes into it
+                    if (mine) { kickTo += new Vector2(Rnd(-0.012f, 0.012f), s.Light ? -0.014f : -0.032f); kickRest = 0; }
+                }
+                else if (mine)
                 {
                     sounds.ShotOwn(w);
                     float k = (controls.zoom ? 0.7f : 1) * (controls.touch ? 0.8f : 1) * (Num.Long(me.vx, me.vz) > 3 ? 1.2f : 1) * (1 - Mathf.Max(0.2f, w.crouch * 0.85f) * me.crouch);

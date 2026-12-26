@@ -168,6 +168,7 @@ namespace Gunfire
         {
             t += dt;
             puff -= dt;
+            Flights(dt);
             foreach (var s in m.sentries) Sentry(s, m.fighters[s.by].squad == squad, dt);
             foreach (var c in m.crates)
             {
@@ -193,7 +194,7 @@ namespace Gunfire
                     if (Mathf.Sin(q.age * (6 + q.age * 9)) > 0) { effects.Dot(at + new Vector3(0, 0.09f, 0), 0.1f, new Color(1, 0.12f, 0.06f, 1)); effects.Dot(at + new Vector3(0, 0.09f, 0), 0.34f, new Color(1, 0.1f, 0.05f, 0.35f)); }
                     continue;
                 }
-                if (s.contact && s.v.sqrMagnitude > 625)
+                if (s.contact && !s.drops && s.v.sqrMagnitude > 625)
                 {
                     // Shells are drawn along the third axis, with the tip towards its negative end
                     q.root.transform.rotation = Quaternion.LookRotation(-s.v);
@@ -215,6 +216,12 @@ namespace Gunfire
                     else effects.Dot(tail, 0.2f, new Color(1, 0.5f, 0.2f, 0.7f));
                 }
                 else if (s.contact && !s.drops && s.v.sqrMagnitude > 1) q.root.transform.rotation = Quaternion.LookRotation(-s.v);
+                else if (s.w == Match.ByPlane)
+                {
+                    // Heavy ones from a plane, with their nose the way they fall
+                    q.root.transform.localScale = Vector3.one * 4;
+                    q.root.transform.rotation = Quaternion.LookRotation(s.v) * Quaternion.Euler(-90, 0, 0);
+                }
                 else if (!s.drops) q.root.transform.Rotate(new Vector3(9, 0, 5) * (dt * Mathf.Rad2Deg));
             }
             foreach (var z in m.zones)
@@ -481,6 +488,45 @@ namespace Gunfire
             else effects.Puff(at + new Vector3(0, 0.06f, 0), new Vector3(0, 0.35f, 0), 0.12f, 0.5f, new Color(0.62f, 0.57f, 0.48f, 0.22f), 1.5f);
         }
 
+        class Flight { public Transform root; public readonly List<Transform> props = new(); public Vector3 at; public float yaw, t, over, fast; public bool goods; }
+        readonly List<Flight> flights = new();
+
+        /// A plane crosses the sky above a place: it is over it when its bombs or crates come down.
+        public void Fly(Vector3 at, float yaw, bool goods)
+        {
+            var o = town.Add(kit.things[goods ? "carrier" : "jet"], town.surface);
+            var q = new Flight { root = o.transform, at = at + new Vector3(0, goods ? 30 : 36, 0), yaw = yaw, goods = goods, fast = goods ? 38 : 85, over = goods ? Match.Carriers : Match.Bombers - 1.2f };
+            if (goods)
+                foreach (float x in new[] { -6.8f, -3.3f, 3.3f, 6.8f })
+                {
+                    var p = town.Add(kit.things["rotor"], town.surface, q.root).transform;
+                    p.localPosition = new Vector3(x, 1.25f, 3.7f);
+                    p.localScale = Vector3.one * 10;
+                    q.props.Add(p);
+                }
+            flights.Add(q);
+        }
+
+        void Flights(float dt)
+        {
+            for (int k = flights.Count - 1; k >= 0; k--)
+            {
+                var q = flights[k];
+                q.t += dt;
+                float along = (q.t - q.over) * q.fast;
+                if (along > 420) { Object.Destroy(q.root.gameObject); flights.RemoveAt(k); continue; }
+                var d = Match.Dir(q.yaw, 0);
+                // It pulls up once it has let go
+                float up = Mathf.Max(0, along - 20);
+                var at = q.at + d * along + new Vector3(0, up * up * (q.goods ? 0.0002f : 0.0009f), 0);
+                q.root.SetPositionAndRotation(at, Quaternion.Euler(up > 0 ? Mathf.Min(q.goods ? 4 : 24, up * 0.12f) : 0, q.yaw * Mathf.Rad2Deg, q.goods ? 0 : Mathf.Sin(q.t * 1.3f) * 3));
+                foreach (var p in q.props) p.localRotation = Quaternion.Euler(90, 0, 0) * Quaternion.Euler(0, t * 1700, 0);
+                if (!q.goods)
+                    for (int n = -1; n < 2; n += 2)
+                        effects.Puff(at - d * 5 + new Vector3(-d.z, 0, d.x) * (n * 4.6f), Vector3.zero, 0.22f, 0.9f, new Color(0.92f, 0.93f, 0.95f, 0.4f), 0.6f);
+            }
+        }
+
         void Shield(Fighter f, int squad, bool hidden, float dt, Vector3 at)
         {
             bool veil = f.Uses("cloak"), on = f.Guarded || veil, ours = f.squad == squad;
@@ -496,6 +542,8 @@ namespace Gunfire
 
         public void Clean()
         {
+            foreach (var q in flights) Object.Destroy(q.root.gameObject);
+            flights.Clear();
             foreach (var have in new[] { posts, crates, shells, zones, birds, canopies }) { foreach (var q in have.Values) q.here = false; Sweep(have); }
             System.Array.Clear(strong, 0, strong.Length);
             pulseT = 9;

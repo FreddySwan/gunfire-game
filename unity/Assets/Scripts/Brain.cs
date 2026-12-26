@@ -83,6 +83,7 @@ namespace Gunfire
             if (f.flies != null) { Steer(m, f, f.flies, dt); return; }
             if (f.car != null) { Travel(m, f, dt); return; }
             int turn = m.tick + f.id;
+            Order(m, f);
             if (turn % Look == 0) { LookAround(m, f, dt * Look); SpotCar(m, f); }
             if (seen != null && !seen.alive) seen = null;
             // Goggles on while there is smoke around
@@ -273,6 +274,7 @@ namespace Gunfire
             var id = f.kind.skill.id;
             switch (id)
             {
+                case "command": return false;
                 case "dash": return any && (f.hurt < 1 || m.Rnd() < 0.25f);
                 case "blitz": return any ? Num.Long(foe.x - f.x, foe.z - f.z) > 3 : f.hurt < 0.5f;
                 case "cloak": return any ? f.reload > 0 || f.hurt < 1 : moving && m.Rnd() < 0.35f;

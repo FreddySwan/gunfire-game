@@ -101,7 +101,9 @@ namespace Gunfire
             for (int i = 0; i < all.Length; i++) all[i] = new Vector3(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]);
             var m = new Mesh { vertices = all, uv = new Vector2[all.Length] };
             m.triangles = Ints(d["ix"]);
+            // The world is mirrored, so they come out upside down
             m.RecalculateNormals();
+            m.normals = System.Array.ConvertAll(m.normals, n => -n);
             m.RecalculateBounds();
             m.UploadMeshData(true);
             return m;

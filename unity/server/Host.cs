@@ -96,7 +96,9 @@ namespace Gunfire
         public void Call(int i, float x, float z, int bird)
         {
             var f = fighters[i];
-            if (f.alive) Strike(f, new Vector3(Mathf.Clamp(x, 0, valley.w * Valley.Cell), 0, Mathf.Clamp(z, 0, valley.h * Valley.Cell)), CarOf(bird));
+            var at = new Vector3(Mathf.Clamp(x, 0, valley.w * Valley.Cell), 0, Mathf.Clamp(z, 0, valley.h * Valley.Cell));
+            if (bird < 0) base.Call(f, at, bird < -1);
+            else if (f.alive) Strike(f, at, CarOf(bird));
         }
 
         // --- Steps ---

@@ -34,6 +34,8 @@ namespace Gunfire
         public int[] arms;
         public float hp, soak, armor, speed, load, take;
         public bool heavy;
+        /// Leads the team: only one at a time, helps everybody close by and calls planes.
+        public bool chief;
         /// Sees through smoke, kicks off walls and makes no noise.
         public bool ninja;
         /// Bombs that stick to vehicles and walls at the start of a life.
@@ -117,6 +119,7 @@ namespace Gunfire
                     second = (int)F("p"), kin = (int)F("kin"), price = (int)F("price"), jumps = (int)F("jumps"), hp = F("hp"), soak = F("soak"), armor = F("armor"), speed = F("speed"), load = F("load"),
                     take = F("take"), heavy = (bool)c["heavy"], skill = skills[(int)F("skill")], gone = c.TryGetValue("gone", out var q) && (bool)q, ride = c.TryGetValue("ride", out q) ? (string)q : null });
                 classes[^1].charges = c.TryGetValue("charges", out q) ? (int)Pack.F(q) : 0;
+                classes[^1].chief = classes[^1].id == "commander";
                 classes[^1].ninja = c.TryGetValue("ninja", out q) && (bool)q;
                 int each = classes[^1].price > 0 ? 0 : 1;
                 classes[^1].nades = c.TryGetValue("bombs", out q) ? Pack.L(q).ConvertAll(Pack.I).ToArray() : new[] { each, each, each, each };

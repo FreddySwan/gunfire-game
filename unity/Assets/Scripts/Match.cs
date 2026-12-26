@@ -4,7 +4,7 @@ using UnityEngine;
 namespace Gunfire
 {
     public enum Phase { Ready, Live, Done }
-    public enum What { Live, Spawn, Done, Free, Take, Ammo, Swap, Skill, Slide, Jump, Reload, Toss, Pop, Boom, Dazzled, Shot, Line, Bonk, Honk, Sentry, Clank, Scrap, Break, Gone, Mend, Hit, Ko, Chain, Assist, Points, Crate, Landed, Crash, Board, Leave, Launcher, Wreck, Fixed, Bump, Change, Bell, Beat }
+    public enum What { Live, Spawn, Done, Free, Take, Ammo, Swap, Skill, Slide, Jump, Reload, Toss, Pop, Boom, Dazzled, Shot, Line, Bonk, Honk, Sentry, Clank, Scrap, Break, Gone, Mend, Hit, Ko, Chain, Assist, Points, Crate, Landed, Crash, Board, Leave, Launcher, Wreck, Fixed, Bump, Change, Bell, Beat, Sortie }
     public enum Loot { Heal, Armor, Golden, Reveal, Rush, Jars, Spring, Dud }
 
     /// Something that happened during a step: who did it, whom it met, with which weapon, and where.
@@ -65,7 +65,8 @@ namespace Gunfire
         public class Zone { public int id, by; public Stuff kind; public Vector3 at; public float r = 1, t; public readonly Dictionary<int, float> fed = new(); }
         public class Sentry { public int id, by; public Vector3 at; public float yaw, hp = 110, t, fire = 0.7f; }
         /// `y` is the height above the floor while it falls.
-        public class Crate { public int id; public float x, z, y = 14; }
+        /// `sent` crates were called by a Commander and hold only good things.
+        public class Crate { public int id; public float x, z, y = 14; public bool sent; }
         class Damage { public Fighter to; public float d; public bool head; public Vector3 at; }
 
         public readonly Valley valley;
@@ -160,7 +161,7 @@ namespace Gunfire
         public virtual void Choose(Fighter f, int n, int arm, bool other = false)
         {
             var c = rules.classes[n];
-            if (hunt || c.price > f.points || c.gone || !Offered(c, f.squad)) return;
+            if (hunt || c.price > f.points || c.gone || !Offered(c, f.squad, f)) return;
             if (other && c.other != null) c = c.other;
             f.nextKind = c;
             f.nextArm = Mathf.Clamp(arm, 0, c.arms.Length - 1);
@@ -177,7 +178,7 @@ namespace Gunfire
         void Kit(Fighter f)
         {
             if (hunt) { Outfit(f); return; }
-            if (f.nextKind.price > f.points || !Offered(f.nextKind, f.squad)) { f.nextKind = f.baseKind; f.nextArm = f.baseArm; }
+            if (f.nextKind.price > f.points || !Offered(f.nextKind, f.squad, f)) { f.nextKind = f.baseKind; f.nextArm = f.baseArm; }
             var c = f.nextKind;
             // Before the match everybody can change their mind
             if (f.car != null) Unmount(f);
@@ -372,7 +373,9 @@ namespace Gunfire
             if (hunt) { Hunt(); return; }
             if (mode == Mode.Battle) HoldPoints();
             Stock();
-            if (!Bombs) Drop();
+            if (!Bombs || crates.Count > 0) Drop();
+            Lead();
+            Planes();
             Buzz();
             Burn();
             Guard();
@@ -703,6 +706,7 @@ namespace Gunfire
 
         void Pop(Shell q, Fighter by)
         {
+            if (q.w == ByPlane) { Land(q); return; }
             var kind = rules.nades[q.kind].id;
             float floor = valley.FloorAt(q.at.x, q.at.z, q.at.y);
             var foot = new Vector3(q.at.x, floor, q.at.z);
@@ -899,7 +903,7 @@ namespace Gunfire
 
         // --- Weapons ---
 
-        float Force(Fighter f) => (f.hand.gold ? 1.25f : 1) * Harm(f);
+        float Force(Fighter f) => (f.hand.gold ? 1.25f : 1) * (Near(f) ? Stirred : 1) * Harm(f);
 
         static readonly float[] Sides = { 0, -0.18f, 0.18f, -0.36f, 0.36f };
 
@@ -1129,7 +1133,7 @@ namespace Gunfire
         void UseSkill(Fighter f)
         {
             var s = f.kind.skill;
-            if (s.dash || s.jet) return;
+            if (s.dash || s.jet || s.id == "command") return;
             f.cool = s.cool;
             f.act = s.time;
             var e = new Happening { what = What.Skill, by = f.id, n = s.num };
@@ -1250,7 +1254,7 @@ namespace Gunfire
         void Drop()
         {
             crateT -= Tick;
-            if (crateT <= 0)
+            if (crateT <= 0 && !Bombs)
             {
                 crateT = 12;
                 if (crates.Count < valley.crateSpots.Length * 0.7f) DropCrate();
@@ -1272,7 +1276,7 @@ namespace Gunfire
 
         void Open(Fighter f, Crate c)
         {
-            var loot = (Loot)Pick(8);
+            var loot = c.sent ? Sent[Pick(Sent.Length)] : (Loot)Pick(8);
             // The side that is behind gets a second try after the two bad results
             if (loot is Loot.Dud or Loot.Spring && score[f.squad] < score[1 - f.squad]) loot = (Loot)Pick(8);
             // The weapon stays. It only gets better, for as long as this life lasts

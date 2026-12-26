@@ -366,7 +366,7 @@ Object.assign(OWN, { volt, girder, riveter, spike });
 /** Whose model a weapon is made from. */
 const MADE: Record<string, string> = { blade: 'machete', torch: 'hose', javelin: 'rocket', mounted: 'organ', autocannon: 'organ', cannon: 'rocket', whisper: 'corker', chin: 'organ', pods: 'rocket', salvo: 'rocket', flak: 'rocket', volt: 'rattler', girder: 'labeler', riveter: 'chugger', spike: 'rocket' };
 function same(id: string) { return MADE[id] ?? id; }
-function same2(id: string) { return id === 'blade' ? id : same(id); }
+function same2(id: string) { return id === 'blade' ? id : id === 'knife' ? 'wrench' : same(id); }
 /** Where the rounds leave weapons with a model of their own. */
 const NEWER: Record<string, object> = { volt: { muzzle: -0.36, bore: 0.071 }, girder: { muzzle: -0.46, bore: 0.066 }, riveter: { muzzle: -0.525, bore: 0.07 }, spike: { muzzle: -0.68, bore: 0.1 } };
 const def = (id: string) => (id === 'torch' ? { ...DEFS.hose, muzzle: -0.7, bore: 0.062 } : id === 'javelin' ? { ...DEFS.rocket, muzzle: -0.58, bore: 0.115 } : id === 'whisper' ? { ...DEFS.corker, muzzle: -0.29, bore: 0.06, sight: 0.0865, port: [0.012, 0.075, -0.03] as P3 } : NEWER[id] ? { ...DEFS[same(id)], ...NEWER[id] } : DEFS[same(id)]), sightOf = (id: string) => aimOf(id, same(id)).sight ?? def(id).sight, dyes = (id: string) => (OWN[id] ? null : id === 'woofer' ? ['#2a2c2f', '#1b1d1f'] : PAINT[same(id)] ?? null);
@@ -386,7 +386,7 @@ function record(weapon: number, n: number, dt: number, o: { v?: [number, number]
   const r = rows[at], q = bonesOf(WARDEN)[0]; return { at, n, hip: [0, 1, 2].map((a) => +(r[a * 4] * q[0] + r[a * 4 + 1] * q[1] + r[a * 4 + 2] * q[2] + r[a * 4 + 3]).toFixed(4)) };
 }
 /** Every weapon of the browser game, then those that move like nothing else there. */
-const SETS = [...GUNS, 'whisper'];
+const SETS = [...GUNS, 'whisper', 'knife'];
 SETS.forEach((id) => {
   const w = WEAPONS.findIndex((q) => q.id === same2(id)), t: Record<string, Clip> = {}, aim = clips.get('Rifle aim idle').sec, sit = clips.get('Crouch aim idle').sec;
   const st = (what: string, as = what) => { const f = STANCES[id]?.[what]; return { bend: (v: FighterView, k: number) => { natural(v, WARDEN, id, as); if (f) ninja(v, WARDEN, k, f); } }; }, toss = (f: typeof TOSS, as: string) => ({ bend: (v: FighterView, k: number) => { st('idle', as).bend(v, 0); ninja(v, WARDEN, k, f); } });
@@ -434,7 +434,7 @@ function dress(k: number, role: Role, rough: boolean, bulk = 0) {
 /** Something that is made of plain shapes only. */
 const built = (id: string) => { const m = new Mesh(); for (const q of FLYING[id] ? FLYING[id]().map((p) => lean(p, 1)) : THINGS[id]()) plain(m, q); console.log(id, m.tris); return m.save(men); };
 /** Who plays which class, from the list in people.mjs. The Infiltrator has taken over the figure of the Hunter. */
-const CAST = [0, 1, 2, 3, 4, 6, 6, 7, 5, 9, 10, 4, 10, 2], PEOPLE = ([RAIDER, WARDEN] as Role[]).flatMap((role) => KINDS.map((_, k): [Role, number] => [role, k]));
+const CAST = [0, 1, 2, 3, 4, 6, 6, 7, 5, 9, 10, 4, 10, 2, 8], PEOPLE = ([RAIDER, WARDEN] as Role[]).flatMap((role) => KINDS.map((_, k): [Role, number] => [role, k]));
 /** Whoever sits in a vehicle of their own is never seen in it, so they share the figure of another class. */
 const LIKE: Record<string, number> = { tanker: 4, flyer: 10, battery: 2, commando: 6 }, kept = new Map<string, unknown>(), once = <T>(key: string, make: () => T): T => { if (!kept.has(key)) kept.set(key, make()); return kept.get(key) as T; }, figure = (c: number) => LIKE[KINDS[c].id] ?? c;
 const LOOKS: [Role, [number, number, number, number]][] = [[RAIDER, [1, 0, 0, 0]], [WARDEN, [0, 0, 0, 0]]];
@@ -461,7 +461,7 @@ if (process.env.LOOK) {
   writeFileSync(process.env.LOOK, JSON.stringify({ people: all, names: S.names, drone: (() => { const m = new Mesh(); for (const q of THINGS.drone()) plain(m, q); return { pos: m.pos, nor: m.nor, uv: m.uv, a: m.a, b: m.b, ix: m.ix }; })() })); process.exit(0);
 }
 Object.assign(men.head, {
-  bones: BONES, spine: J.Spine2, left: J.LeftHand, palm: bonesOf(WARDEN)[J.LeftHand].map((q, i) => +(q + clips.grip.Left.palm[i]).toFixed(4)), wound: WOUND, away: GONE, columns: COLS, rows: TALL, poses: men.put(half), clips: [...table, ...ARMS.slice(WEAPONS.length).map((q) => table[SETS.includes(q.id) ? SETS.indexOf(q.id) : SETS.indexOf(same(q.id))])], dirs: DIRS, reach: { run: strideOf(5.4), back: strideOf(5.4, true), sprint: strideOf(6.75), creep: 1.45 },
+  bones: BONES, spine: J.Spine2, left: J.LeftHand, palm: bonesOf(WARDEN)[J.LeftHand].map((q, i) => +(q + clips.grip.Left.palm[i]).toFixed(4)), wound: WOUND, away: GONE, columns: COLS, rows: TALL, poses: men.put(half), clips: [...table.slice(0, WEAPONS.length), ...ARMS.slice(WEAPONS.length).map((q) => table[SETS.includes(q.id) ? SETS.indexOf(q.id) : SETS.indexOf(same(q.id))])], stab: table[SETS.indexOf('knife')], dirs: DIRS, reach: { run: strideOf(5.4), back: strideOf(5.4, true), sprint: strideOf(6.75), creep: 1.45 },
   men: PEOPLE.map(([r, k]): [Role, number] => [r, figure(k)]).map(([r, c]) => once(`man ${r} ${c}`, () => ({ role: r, lods: [false, true].map((rough) => { const m = complete(CAST[c], r, rough, dress(c, r, rough, BULK(c)), BULK(c)); console.log('soldier', r, KINDS[c].id, rough, m.tris, m.pos.length / 3); return m.save(men); }) }))), cast: CAST,
   cars: cars(S).map(({ parts, ...q }) => ({ ...q, parts: Object.fromEntries(Object.entries(parts).map(([n, g]) => [n, g.map((s) => { const m = new Mesh(); m.add(s); console.log('car', n, m.tris); return m.save(men); })])) })),
   things: Object.fromEntries([...['nade0', 'nade1', 'nade2', 'nade3', 'supply', 'sentrylegs', 'sentryhead', 'sentryguns', 'medkit', 'sentrybox', 'tablet', 'case'].map((n) => [n, thing(n)]), ...Object.keys({ ...THINGS, ...FLYING }).map((n) => [n, built(n)])]), items: ITEMS, patterns: PATTERNS,

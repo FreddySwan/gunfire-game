@@ -39,13 +39,56 @@ namespace Gunfire
 
         public Vector3 Muzzle => shape != null ? place.MultiplyPoint3x4(new Vector3(0, shape.bore, shape.tip)) : Vector3.zero;
         public Vector3 On(Vector3 at) => place.MultiplyPoint3x4(at);
-        public bool Glows => shape != null && shape.way != null && !hidden;
+        public bool Glows => shape != null && shape.id == "blade" && !hidden;
         public bool Cuts => swing is > 0.06f and < 0.32f;
         public Vector3 Port => shape != null ? place.MultiplyPoint3x4(shape.port) : Vector3.zero;
         public string Shell => shape != null ? shape.shell : "";
 
         /// Behind the glass of a scope neither the weapon nor the hands are seen.
         public bool hidden;
+
+        /// How far a blow with something heavy has come in one of its parts.
+        float Part(float from, float to) => Mathf.SmoothStep(0, 1, (swing - from) / (to - from));
+
+        /// Blows of shovels, axes and knives: back, through with all the weight, a moment where it ends, and home again.
+        void Hew(ref Vector3 at, ref Quaternion way)
+        {
+            bool light = shape.id is "knife" or "talon";
+            float all = light ? 0.4f : 0.56f;
+            if (swing >= all) return;
+            float ready = Part(0, light ? 0.05f : 0.08f), go = Part(light ? 0.04f : 0.07f, light ? 0.13f : 0.19f), home = 1 - Part(light ? 0.2f : 0.3f, all);
+            // What it hits shakes it for a moment
+            float jolt = go >= 1 ? Mathf.Sin((swing - 0.13f) * 70) * Mathf.Exp(-(swing - 0.13f) * 22) : 0;
+            Vector3 off, turn;
+            if (light && !second)
+            {
+                // A stab: the elbow goes back, then the whole arm out into the middle
+                off = Vector3.Lerp(new Vector3(0.07f, 0.03f, 0.17f), new Vector3(-0.15f, 0.1f, -0.36f), go);
+                turn = Vector3.Lerp(new Vector3(-0.35f, 0.12f, 0.25f), new Vector3(-0.72f, 0.1f, -0.5f), go);
+            }
+            else if (light)
+            {
+                // A cut from the outside to the left
+                off = Vector3.Lerp(new Vector3(0.13f, 0.09f, 0.02f), new Vector3(-0.34f, 0.02f, -0.1f), go) + new Vector3(0, 0.02f, -0.17f) * Mathf.Sin(go * Mathf.PI);
+                turn = Vector3.Lerp(new Vector3(-0.15f, -0.6f, -0.7f), new Vector3(-0.6f, 0.95f, 0.9f), go);
+            }
+            else if (!second)
+            {
+                // Down from over the shoulder
+                off = Vector3.Lerp(new Vector3(0.03f, 0.17f, 0.12f), new Vector3(-0.17f, -0.1f, -0.2f), go) + new Vector3(0, 0.04f, -0.14f) * Mathf.Sin(go * Mathf.PI);
+                turn = Vector3.Lerp(new Vector3(0.55f, -0.1f, -0.25f), new Vector3(-1.25f, 0.3f, 0.35f), go);
+            }
+            else
+            {
+                // Flat from the left, with the edge ahead
+                off = Vector3.Lerp(new Vector3(-0.36f, 0.05f, 0.05f), new Vector3(0.12f, 0, -0.08f), go) + new Vector3(0, 0, -0.22f) * Mathf.Sin(go * Mathf.PI);
+                turn = Vector3.Lerp(new Vector3(-0.35f, 0.75f, 1.25f), new Vector3(-0.55f, -0.75f, -1.2f), go);
+            }
+            off += new Vector3(0, jolt * 0.018f, jolt * 0.012f);
+            turn.x += jolt * 0.09f;
+            at += off * (ready * home);
+            way = Quaternion.Euler(turn * (Mathf.Rad2Deg * ready * home)) * way;
+        }
 
         /// `turn` is how far the view moved in this frame, `eye` the camera's own matrix.
         public void Update(Fighter f, int[] gear, bool zoomed, Vector2 turn, float fov, Matrix4x4 eye, float dt)
@@ -55,7 +98,7 @@ namespace Gunfire
             {
                 gun = arm.w;
                 gold = arm.gold;
-                int skin = 3 + gun.num < gear.Length ? gear[3 + gun.num] : 0, n = kit.ShapeOf(gun.num, skin);
+                int skin = 3 + gun.num < gear.Length ? gear[3 + gun.num] : 0, n = kit.ShapeOf(gun.num, skin, f.kind);
                 shape = kit.guns[n];
                 kit.DyeGun(mat, n, skin, gold);
                 kit.DyeSuit(mat, f.squad, gear.Length > 2 ? gear[2] : 0);
@@ -94,6 +137,11 @@ namespace Gunfire
                 // The hands come to the middle, where one can see what they do
                 float part = f.reload / (gun.reload * f.kind.load);
                 at += new Vector3(-0.07f, -0.02f, -0.06f) * (Mathf.SmoothStep(0, 1, (1 - part) / 0.15f) * Mathf.SmoothStep(0, 1, part / 0.12f));
+            }
+            else if (shape.melee && shape.id != "blade")
+            {
+                over = -1;
+                Hew(ref at, ref way);
             }
             else if (shape.way != null)
             {
