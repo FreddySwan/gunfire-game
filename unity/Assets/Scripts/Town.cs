@@ -242,20 +242,23 @@ namespace Gunfire
                 float High(float x, float z)
                 {
                     float far = Num.Long(x - q.x, z - q.z) / q.r, a = Mathf.Atan2(z - q.z, x - q.x), lump = 0.7f + 0.3f * Mathf.Sin(a * 5 + q.id) * Mathf.Sin(a * 3 + q.id * 2.3f), rim = (far - 1.08f) / 0.17f;
-                    return valley.Lift(x, z) + q.r * 0.07f * lump * Mathf.Exp(-rim * rim) + (far > 1.4f ? -0.05f : 0.015f);
+                    return valley.Lift(x, z) + q.r * 0.07f * lump * Mathf.Exp(-rim * rim);
                 }
                 for (int k = 0; k < rings; k++)
                     for (int m = 0; m < Round; m++)
                     {
                         float a = m * Num.Tau / Round, jag = Bowl[k] > 1.1f ? 1 + 0.09f * Mathf.Sin(a * 7 + q.id) : 1, x = q.x + Mathf.Cos(a) * Bowl[k] * q.r * jag, z = q.z + Mathf.Sin(a) * Bowl[k] * q.r * jag;
                         int c = h * each + k * Round + m;
-                        at[c] = new Vector3(x, High(x, z), z);
+                        // The outermost ring dives below the ground, so that no edge shows
+                        at[c] = new Vector3(x, High(x, z) + (Bowl[k] > 1.4f ? -0.05f : 0.015f), z);
                         nor[c] = new Vector3(High(x - 0.15f, z) - High(x + 0.15f, z), 0.3f, High(x, z - 0.15f) - High(x, z + 0.15f)).normalized;
-                        // Soot in the middle, fresh earth around it
-                        dug[c] = new Vector2(Mathf.Clamp(1.75f - Bowl[k] * 0.9f, 0.05f, 1), Mathf.Clamp(0.62f - Bowl[k] * 0.45f, 0, 0.6f));
+                        // The bowl is made of what lies around it: broken up inside, and as dark as a hollow is
+                        float in_ = Mathf.Clamp01(1 - Bowl[k] / 1.3f);
+                        dug[c] = new Vector2(1, in_ * in_ * (3 - 2 * in_));
                         if (k == 0) continue;
                         int b = c - Round, next = m == Round - 1 ? 1 - Round : 1;
-                        ix.AddRange(new[] { b, c + next, c, b, b + next, c + next });
+                        // The same way round as the ground, or nobody sees it
+                        ix.AddRange(new[] { b, c, c + next, b, c + next, b + next });
                     }
             }
             var mesh = bowls.GetComponent<MeshFilter>().sharedMesh;

@@ -2,9 +2,10 @@
 // machines on flat roofs. Only the Unity game has it. Nothing here stops anybody: all of it hangs on a wall or lies on a roof.
 import * as THREE from 'three';
 import { CELL } from '../../src/sim/map.ts';
-import { rnd, type Bay, type Face, type House, type Style } from '../../src/client/town.ts';
+import { rnd, type Ask, type Bay, type Face, type Fit, type House, type Style, type Thing } from '../../src/client/town.ts';
 import type { Grid, Look, P3, Soup } from '../../src/client/soup.ts';
 import { LEAVES, lump, put } from './fields.ts';
+import { named, type Tone } from './parts.ts';
 
 /** A desert village, tiled houses on the steppe, houses under snow, or a factory town. */
 type Manner = 'mud' | 'tiles' | 'snow' | 'works';
@@ -16,12 +17,25 @@ const RUGS: P3[] = [[1.5, 0.35, 0.25], [1.4, 0.7, 0.3], [0.4, 0.65, 0.8], [1.2, 
 /** How far a roof hangs over, and how steep it is. */
 const OVER = 0.42, STEEP: Record<Manner, number> = { tiles: 0.5, snow: 0.62, mud: 0, works: 0 };
 
-const pitched = (m: Manner, h: House) => (m === 'tiles' || m === 'snow') && (h.kind === 'house' || h.kind === 'hall') && Math.min(h.w, h.h) >= 2 && Math.min(h.w, h.h) <= 9;
+const pitched = (m: Manner, h: House) => h.top > 3.7 && (m === 'tiles' || m === 'snow') && (h.kind === 'house' || h.kind === 'hall') && Math.min(h.w, h.h) >= 2 && Math.min(h.w, h.h) <= 9;
 const rise = (m: Manner, h: House) => { const half = Math.min(h.w, h.h) * CELL / 2 + OVER; return h.kind === 'hall' ? Math.min(2.4, half * 0.36) : Math.min(3.2, half * STEEP[m]); };
 /** How much higher a house got, for whatever flies. */
 export const crest = (id: string, h: House) => (pitched(MANNERS[id], h) ? +(rise(MANNERS[id], h) * 0.7).toFixed(2) : 0);
 
-export function homes(id: string, style: Style, big: Grid, small: Grid) {
+/** Cuts large houses into a main part, a lower wing and a terrace, so that not every house is one block. */
+export function shaped(id: string, houses: House[], whole: (h: House) => boolean): House[] {
+  return houses.flatMap((h) => {
+    const long = Math.max(h.w, h.h), thin = Math.min(h.w, h.h); if (h.kind !== 'house' || whole(h) || thin < 4 || long < 5 || rnd(h.x * 3.1 + h.y * 7.7) < 0.15) return [h];
+    const r = (k: number) => rnd(h.x * 5.3 + h.y * 11.9 + k * 3.7), wide = h.w >= h.h, a = Math.max(3, Math.round(long * (0.5 + r(1) * 0.15))), flip = r(2) < 0.5, low = r(3) < 0.75 ? Math.max(2, Math.round(thin * 0.55)) : thin, turned = r(4) < 0.5, high = h.top > 6.6 ? h.top : r(5) < 0.6 ? 7.15 + r(6) * 0.4 : h.top;
+    // Along the long side, then across it
+    const cut = (u: number, l: number, v: number, t: number, top: number, n: number): House => { const u0 = flip ? long - u - l : u, v0 = turned ? thin - v - t : v; return { ...h, x: h.x + (wide ? u0 : v0), y: h.y + (wide ? v0 : u0), w: wide ? l : t, h: wide ? t : l, top, n: h.n + n * 0.31 }; };
+    return [cut(0, a, 0, thin, high, 0), cut(a, long - a, 0, low, high > 6.6 ? 4.2 + r(7) * 0.35 : 3.75 + r(7) * 0.1, 1), ...(low < thin ? [cut(a, long - a, low, thin - low, 3.42, 2)] : [])];
+  }); void id;
+}
+/** Colours that doors and windows are painted in. */
+const HUES: Record<Manner, P3[]> = { tiles: [[1.75, 1.7, 1.55], [0.5, 0.72, 0.46], [0.42, 0.62, 0.82], [0.85, 0.5, 0.3]], snow: [[1.7, 1.7, 1.65], [0.82, 0.3, 0.22], [0.42, 0.58, 0.55], [0.75, 0.5, 0.32]], mud: [[0.36, 0.68, 0.76], [0.78, 0.46, 0.27], [0.45, 0.68, 0.45], [1.15, 0.9, 0.62]], works: [[1, 1, 1], [0.8, 0.95, 0.85], [0.85, 0.92, 1]] };
+
+export function homes(id: string, style: Style, big: Grid, small: Grid, things: Thing[]) {
   const manner = MANNERS[id];
   const at = (f: Face, u: number, y: number, o: number): P3 => [f.x + f.ux * u + f.nx * o, y, f.z + f.uz * u + f.nz * o];
   const dice = (h: House, k: number) => rnd(h.x * 13.7 + h.y * 5.3 + k * 17.9);
@@ -48,6 +62,52 @@ export function homes(id: string, style: Style, big: Grid, small: Grid) {
       const t = rnd(seed + k), wide = 0.75 * (1 - t * 0.55), a = u + (rnd(seed + k + 0.2) - 0.5) * 2 * wide * (0.6 + 0.4 * Math.sin(t * 9 + seed)), y = f.floor + t * high, s = 0.1 + rnd(seed + k + 0.4) * 0.13, w = rnd(seed + k + 0.6) * 6.283, o = 0.03 + rnd(seed + k + 0.8) * 0.09;
       const p = [0, 2.1, 4.2].map((q) => [a + Math.cos(w + q) * s, y + Math.sin(w + q) * s]); to.tris(p.flatMap(([c, v], i) => at(f, c, v, o + (i ? 0 : 0.05))), [0, 1, 2].flatMap(() => [f.nx, 0.35, f.nz]), p.flatMap(([c, v]) => [c, v]), g, 0.75 + 0.25 * rnd(k));
     }
+  }
+
+  // --- Windows and doors from scans ----------------------------------------------------------------
+  const thing = (name: string, f: Face, u: number, y: number, o: number, size: P3, tone: Tone = {}, turn = 0) => { const p = at(f, u, y, o); things.push({ model: named(name, tone), x: p[0], y: p[1], z: p[2], turn: f.turn + turn, size, big: true } as Thing); };
+  const hue = (q: House) => HUES[manner][Math.floor(dice(q, 71) * HUES[manner].length)];
+  function fit(q: House, f: Face, ask: Ask): Fit | null {
+    const c = hue(q), y0 = f.floor, up = ask.what === 'upper', tin = q.wall.s === 'worn_corrugated_iron' || q.wall.s === 'rusty_painted_metal', D = small.at(f.x, f.z), B = big.at(f.x, f.z), door = { ...style.paints[0] } as never; void door;
+    if (ask.what === 'door') {
+      if (manner === 'works' || tin) { thing('steel', f, 0, y0, 0, [1, 1, 1], { c: manner === 'works' ? c : [0.75, 0.8, 0.85], dirt: 0.25 }); return { half: 0.55, v0: y0 + 0.01, v1: y0 + 2.25, deep: 0.2 }; }
+      if (manner === 'mud') { thing('leaf', f, 0, y0, 0, [1.05, 1, 1], { c: c.map((v) => v * 0.85) as P3, dirt: 0.3 }); return { half: 0.5, v0: y0 + 0.01, v1: y0 + 2.2, deep: 0.2 }; }
+      thing('door', f, 0, y0, 0, [1.05, 1, 1], { c, dirt: 0.2 }); return { half: 0.58, v0: y0 + 0.01, v1: y0 + 2.5, deep: 0.2 };
+    }
+    if (ask.free) {
+      // A balcony where the wall would stay bare
+      if (!up || ask.n < 3 || ask.i === 0 || ask.i === ask.n - 1 || manner === 'works' || f.blocked || rnd(q.n * 6.1 + f.nx * 3 + f.nz * 7) > 0.6 || ask.i !== 1 + Math.floor(rnd(q.n * 2.7 + f.nx) * (ask.n - 2))) return null;
+      balcony(D, B, f); thing('leaf', f, 0, 3.62, 0, [1.05, 1, 1], { c, dirt: 0.1 }); return { half: 0.5, v0: 3.63, v1: 5.82, deep: 0.2 };
+    }
+    const tone: Tone = { c, lit: ask.lit, dirt: 0.15 }, big_ = manner === 'works' || q.kind === 'hall';
+    if (big_) { const arch = dice(q, 72) < 0.35 && !tin, y = up ? 4.3 : y0 + 0.98; thing(arch ? 'arch' : 'panes', f, 0, y, 0, [1.05, 1, 1], tone); return { half: arch ? 0.62 : 0.66, v0: y + 0.13, v1: y + (arch ? 1.32 : 1.62), deep: 0.2 }; }
+    if (manner === 'mud') {
+      const y = up ? 4.25 : y0 + 0.95; thing('plain', f, 0, y, 0, [1.25, 1, 1], tone);
+      if (dice(q, 73) < 0.6) for (const e of [-1, 1]) { D.box(at(f, e * 0.76, y + 0.08, 0.035), 0.46, 1.54, 0.04, f.turn, { s: 'brown_planks_09', size: 0.7, c: c.map((v) => v * 1.1) as P3 }, { open: 'b', dirt: 0.3 }); for (const v of [0.25, 1.3]) D.box(at(f, e * 0.76, y + v, 0.06), 0.42, 0.05, 0.02, f.turn, IRON, { open: 'bd' }); }
+      return { half: 0.48, v0: y + 0.08, v1: y + 1.6, deep: 0.22 };
+    }
+    // An enclosed bay that hangs from the upper floor
+    if (up && ask.i > 0 && ask.i < ask.n - 1 && rnd(f.x * 1.9 + f.z * 4.3 + q.n) < 0.22) { oriel(B, f, q); thing('sash', f, 0, 4.12, 0.62, [1.2, 0.95, 1], tone); return { half: 0.6, v0: 4.3, v1: 5.9, deep: 0.05 }; }
+    const y = up ? 4.12 : y0 + 0.78; thing('sash', f, 0, y, 0, [1.3, 1, 1], tone); return { half: 0.55, v0: y + 0.2, v1: y + 1.78, deep: 0.2 };
+  }
+  function balcony(D: Soup, B: Soup, f: Face) {
+    const wood: Look = manner === 'mud' ? { ...POLE, c: [0.8, 0.6, 0.42] } : TIMBER, y = 3.5; B.box(at(f, 0, y, 0.52), 2.1, 0.13, 1.05, f.turn, { ...RAFTER, c: [0.75, 0.62, 0.5] }, { open: 'b' });
+    for (const u of [-0.95, 0, 0.95]) { B.box(at(f, u, y - 0.16, 0.5), 0.12, 0.16, 1, f.turn, wood, { open: 'b' }); D.bar(at(f, u, y - 0.75, 0.04), at(f, u, y - 0.1, 0.8), 0.05, wood, 5); }
+    for (const u of [-0.99, 0.99]) { B.box(at(f, u, y + 0.13, 0.97), 0.1, 1.02, 0.1, f.turn, wood); B.box(at(f, u, y + 1.02, 0.5), 0.09, 0.08, 1, f.turn, wood); for (let k = 0; k < 5; k++) D.box(at(f, u, y + 0.13, 0.15 + k * 0.17), 0.04, 0.9, 0.04, f.turn, wood, { open: 'ud' }); }
+    B.box(at(f, 0, y + 1.02, 0.97), 2.04, 0.08, 0.11, f.turn, wood); B.box(at(f, 0, y + 0.2, 0.97), 1.9, 0.06, 0.05, f.turn, wood); for (let k = 0; k < 11; k++) D.box(at(f, -0.85 + k * 0.17, y + 0.2, 0.97), 0.045, 0.84, 0.045, f.turn, wood, { open: 'ud' });
+  }
+  function oriel(B: Soup, f: Face, q: House) {
+    const wall: Look = manner === 'snow' ? { ...T('weathered_planks', 2.2, [1.7, 1.4, 1.1]) } : { ...q.wall, c: (q.wall.c ?? [1, 1, 1]).map((v) => v * 1.06) as P3 }, y = 3.55, d = 0.62;
+    B.box(at(f, 0, y, d / 2), 1.86, 0.78, d, f.turn, wall, { open: 'b' }); B.box(at(f, 0, y + 2.28, d / 2), 1.86, 0.32, d, f.turn, wall, { open: 'b' }); for (const e of [-1, 1]) B.box(at(f, e * 0.73, y + 0.78, d / 2), 0.4, 1.5, d, f.turn, wall, { open: 'bud' }); B.box(at(f, 0, y + 0.78, 0.2), 1.1, 1.5, 0.04, f.turn, DARK, { open: 'budlr' });
+    B.box(at(f, 0, y - 0.1, d / 2 + 0.02), 1.98, 0.12, d + 0.1, f.turn, TIMBER, { open: 'b' }); for (const e of [-0.7, 0.7]) B.bar(at(f, e, y - 0.7, 0.03), at(f, e, y - 0.08, d - 0.08), 0.06, TIMBER, 5);
+    const P = (u: number, h: number, o: number) => at(f, u, h, o), t = y + 2.6, L = manner === 'snow' ? SNOW : TILES[Math.floor(dice(q, 1) * 3)]; B.quad([P(-1.05, t, d + 0.16), P(1.05, t, d + 0.16), P(0.95, t + 0.42, 0), P(-0.95, t + 0.42, 0)], [f.nx * 0.45, 0.88, f.nz * 0.45], [[-1, 0], [1, 0], [1, -0.9], [-1, -0.9]], L); B.quad([P(1.05, t, d + 0.16), P(-1.05, t, d + 0.16), P(-0.95, t, 0), P(0.95, t, 0)], [0, -1, 0], [[0, 0], [2, 0], [2, 0.7], [0, 0.7]], RAFTER, [0.6, 0.6, 0.6, 0.6]);
+  }
+  /** A small round tower on a corner, that begins above everybody's heads. */
+  function turret(q: House) {
+    const e = dice(q, 81) < 0.5 ? 0 : 1, g = dice(q, 82) < 0.5 ? 0 : 1, x = (q.x + e * q.w) * CELL, z = (q.y + g * q.h) * CELL, B = big.at((q.x + q.w / 2) * CELL, (q.y + q.h / 2) * CELL), R = 0.95, y = 2.75, top = q.top + 0.7, look = { ...q.wall };
+    put(B, new THREE.CylinderGeometry(R, 0.25, 0.95, 18, 1, true).translate(x, y - 0.02, z), look, (h) => 0.6 + 0.4 * (h - y + 0.5)); put(B, new THREE.CylinderGeometry(R, R, top - y - 0.4, 18, 1, true).translate(x, (top + y + 0.4) / 2 + 0.03, z), look); for (const h of [y + 0.42, top - 0.25]) put(B, new THREE.CylinderGeometry(R + 0.07, R + 0.07, 0.14, 18).translate(x, h, z), style.trim);
+    put(B, new THREE.SphereGeometry(R * 1.02, 18, 7, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.75, 1).translate(x, top, z), { ...look, c: (look.c ?? [1, 1, 1]).map((c) => Math.min(1.6, c * 1.1)) as P3 }); B.bar([x, top + 0.65, z], [x, top + 1.25, z], 0.035, IRON, 5);
+    for (let k = 0; k < 6; k++) { const a = (k / 6) * 6.283 + 0.3; B.box([x + Math.cos(a) * (R - 0.02), q.top - 1.25, z + Math.sin(a) * (R - 0.02)], 0.2, 0.75, 0.08, Math.atan2(Math.cos(a), Math.sin(a)), DARK, { open: 'b' }); }
   }
 
   // --- Sides ---------------------------------------------------------------------------------------
@@ -88,6 +148,9 @@ export function homes(id: string, style: Style, big: Grid, small: Grid) {
       // Plaster comes off everywhere
       if (bare && !tin && r > 0.2 && r < 0.46) { scar(D, f, (rnd(r * 55) - 0.5) * 0.7, low + 0.9 + rnd(r * 77) * Math.max(0.4, Math.min(2.2, q.top - low - 2.2)), 0.42 + rnd(r * 99) * 0.4, 0.36 + rnd(r * 33) * 0.5, brick, r * 1000); if (r < 0.29 && low < 0.1) rubble(D, f, 0, brick, r * 700); }
     });
+    // Mouldings along the edge of flat roofs, and stairs of steel on the front of tall ones
+    if (manner === 'works' && !tin) run.forEach((f, i) => { const rich = tall && dice(q, 74) < 0.5; thing(rich ? 'crown' : 'edge', f, 0, q.top - (rich ? 0.62 : 0.2), 0.02, [0.667 + (i === n - 1 && !f.right ? 0.05 : 0), rich ? 1 : 1.2, 1], { c: rich ? (style.trim.c ?? [1, 1, 1]).map((c) => Math.min(2.5, c * 2.2)) as P3 : style.trim.c }); if (tall) thing('belt', f, 0, 3.42, 0.03, [0.667, 1.1, 1], { c: style.trim.c }); });
+    if (manner === 'works' && tall && n >= 4 && !run[0].blocked && dice(q, 75) < 0.55) { const f = run[1 + Math.floor(dice(q, 76) * (n - 3))], c: P3 = [0.9, 0.9, 0.9]; thing('landing', f, 1, 2.98, 0, [0.95, 1, 0.9], { c }); thing('rails', f, 1, 3.72, 0, [0.95, 1, 0.9], { c }); thing('rungs', f, 3, 0.7, 1.05, [0.8, 0.62, 1], { c }); }
     if (manner === 'mud') run.forEach((f, i) => battlement(q, f, i, false)); else if (manner === 'works') run.forEach((f) => big.at(f.x, f.z).box(at(f, 0, q.top + 0.14, -0.1), 2, 0.42, 0.22, f.turn, q.wall, { open: 'dlr' }));
   }
   /** Cloth on two poles above a door. */
@@ -106,6 +169,7 @@ export function homes(id: string, style: Style, big: Grid, small: Grid) {
   // --- Roofs ---------------------------------------------------------------------------------------
   function roof(q: House) {
     if (q.kind === 'fence' || q.kind === 'box') return;
+    if (q.top < 3.6 && manner !== 'works') { terrace(q); return; } if (manner === 'mud' && q.top > 6.6 && q.top !== 6.75 && dice(q, 80) < 0.4) turret(q);
     const X = q.x * CELL, Z = q.y * CELL, W = q.w * CELL, D = q.h * CELL, cx = X + W / 2, cz = Z + D / 2, B = big.at(cx, cz), S = small.at(cx, cz), y0 = q.top + 0.15;
     if (manner === 'mud') { flat(); return; } if (manner === 'works') { machines(); return; } if (!pitched(manner, q)) return;
     const up = rise(manner, q), wide = W >= D, hx = W / 2 + OVER, hz = D / 2 + OVER, half = Math.min(hx, hz), hall = q.kind === 'hall', look = hall ? SHEET : TILES[Math.floor(dice(q, 1) * 3)];
@@ -199,6 +263,13 @@ export function homes(id: string, style: Style, big: Grid, small: Grid) {
       else if (r < 0.65) { B.bar([x, top, z], [x, top + 3.6, z], 0.035, IRON, 5); for (const [y, l] of [[2.4, 0.7], [2.9, 0.55], [3.3, 0.4]]) S.bar([x - l, top + y, z], [x + l, top + y, z], 0.014, GREY, 4); for (const a of [0, 2.1, 4.2]) S.bar([x, top + 2.6, z], [x + Math.cos(a) * 1.1, top, z + Math.sin(a) * 1.1], 0.008, DARK, 3); }
     }
   }
+  /** The flat roof of the lowest part of a house, with a rail and something to sit on. */
+  function terrace(q: House) {
+    const X = q.x * CELL, Z = q.y * CELL, W = q.w * CELL, D = q.h * CELL, B = big.at(X + W / 2, Z + D / 2), S = small.at(X + W / 2, Z + D / 2), y = q.top + 0.02, wood: Look = manner === 'mud' ? { ...POLE, c: [0.8, 0.6, 0.42] } : TIMBER;
+    for (const [x0, z0, x1, z1] of [[X, Z, X + W, Z], [X, Z + D, X + W, Z + D], [X, Z, X, Z + D], [X + W, Z, X + W, Z + D]]) { const l = Math.hypot(x1 - x0, z1 - z0), t = Math.atan2(z1 - z0, x1 - x0) ? Math.PI / 2 : 0; for (const h of [0.5, 0.95]) B.box([(x0 + x1) / 2, y + h, (z0 + z1) / 2], l, 0.07, 0.08, t, wood); for (let k = 0; k <= l; k += 1) B.box([x0 + ((x1 - x0) * k) / l, y, z0 + ((z1 - z0) * k) / l], 0.09, 1, 0.09, 0, wood, { open: 'd' }); }
+    if (manner === 'snow') { put(B, lump(W * 0.4, 0.22, D * 0.4, X + W / 2, y, Z + D / 2, q.n, 12, 5, 0.08), SNOW); return; }
+    things.push({ model: named('table', { c: [1, 1, 1] }), x: X + W / 2, y, z: Z + D / 2, turn: dice(q, 90) * 3, size: 0.75 }, { model: named('chair', {}), x: X + W / 2 + 0.9, y, z: Z + D / 2 + 0.6, turn: -2, size: 0.95 }); void S;
+  }
   /** Houses with rooms inside get a roof and what hangs right below it, because their walls can break. */
   function open(q: House) {
     roof(q); if (manner !== 'mud') return;
@@ -207,5 +278,5 @@ export function homes(id: string, style: Style, big: Grid, small: Grid) {
       for (let m = 0; m < 3; m++) small.at(f.x, f.z).bar(at(f, -0.67 + m * 0.667, q.top - 0.28, -0.05), at(f, -0.67 + m * 0.667, q.top - 0.26, 0.3 + rnd(f.x + m) * 0.14), 0.055, POLE, 6, 0.85);
     }
   }
-  return { side, roof, open };
+  return { side, roof, open, fit };
 }

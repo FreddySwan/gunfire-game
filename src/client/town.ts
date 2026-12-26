@@ -47,8 +47,12 @@ export interface Face { x: number; z: number; ux: number; uz: number; nx: number
 
 /** What is in a piece of wall one cell wide. */
 export type Bay = 'gate' | 'door' | 'window' | 'bare';
-/** `more` is told about every side of a house once it stands, to add to it. */
-export function town(map: GameMap, style: Style, houses: House[], big: Grid, small: Grid, things: Thing[], more?: (q: House, run: Face[], bays: Bay[]) => void) {
+/** A window or door made elsewhere: the hole it needs in the wall, half its width and from where to where. */
+export interface Fit { half: number; v0: number; v1: number; deep: number }
+/** What a piece of wall is about to get. `free` says that nothing is planned there. */
+export interface Ask { what: 'window' | 'upper' | 'door'; free: boolean; lit: boolean; k: number; i: number; n: number }
+/** `more` is told about every side of a house once it stands, to add to it. `own` may put windows and doors of its own in. */
+export function town(map: GameMap, style: Style, houses: House[], big: Grid, small: Grid, things: Thing[], more?: (q: House, run: Face[], bays: Bay[]) => void, own?: (q: House, f: Face, ask: Ask) => Fit | null) {
   const { w: W, h: H } = map, owner = new Int32Array(W * H).fill(-1); houses.forEach((q, n) => { for (let b = 0; b < q.h; b++) for (let a = 0; a < q.w; a++) owner[(q.y + b) * W + q.x + a] = n; });
   const solid = (i: number, j: number) => i < 0 || j < 0 || i >= W || j >= H || map.heights[j * W + i] === WALL, roofAt = (i: number, j: number) => { const k = i < 0 || j < 0 || i >= W || j >= H ? -1 : owner[j * W + i]; return k < 0 ? WALL : houses[k].top; };
   for (const q of houses) {
@@ -104,6 +108,7 @@ export function town(map: GameMap, style: Style, houses: House[], big: Grid, sma
         else if (shut < 0.42) for (let m = 0; m < 4; m++) box(D(f), (rnd(m + r) - 0.5) * 0.08, v0 + 0.08 + m * 0.33, 0.025, 1.4, 0.17, 0.03, { s: 'brown_planks_09', size: 1.3, c: [0.8, 0.74, 0.66] }, { open: 'b', dirt: 0.3 });
         else if (shut < 0.66) { for (let m = 0; m < 6; m++) D(f).bar(P(-0.46 + m * 0.184, v0, 0.03), P(-0.46 + m * 0.184, v1, 0.03), 0.012, IRON, 4); for (const y of [v0 + 0.2, v1 - 0.2]) box(D(f), 0, y, 0.03, 1.1, 0.03, 0.012, IRON, { open: 'b' }); }
       };
+      const ask = (what: Ask['what'], free: boolean, lit: boolean) => own?.(q, f, { what, free, lit, k, i, n }) ?? null; let made = false, fit: Fit | null = null;
       // Ground floor
       const top = upper ? storey : y1;
       if (gate >= 0 && i >= gate && i < gate + 2 && y0 < 0.4 && !run[gate].blocked && !run[gate + 1].blocked) {
@@ -112,16 +117,17 @@ export function town(map: GameMap, style: Style, houses: House[], big: Grid, sma
         const l = i === gate, h = 3.1, u0 = l ? -0.62 : -1, u1 = l ? 1 : 0.62; hole(s, f, y0, top, u0, u1, y0 + 0.01, h, wall, 0.16, dirt); s.quad([P(u0, y0, -0.15), P(u1, y0, -0.15), P(u1, h, -0.15), P(u0, h, -0.15)], [f.nx, 0, f.nz], [[-y0, u0], [-y0, u1], [-h, u1], [-h, u0]], { s: 'worn_corrugated_iron', size: 1.8, c: mul(paint, 1.35), metal: 0.1 }, [0.55, 0.55, 0.5, 0.5], [0.8, 0.8, 0.1, 0.1]);
         box(D(f), l ? 0.19 : -0.19, h, 0.04, 1.66, 0.2, 0.14, IRON, { open: 'b' }); box(D(f), l ? -0.7 : 0.7, y0, 0.03, 0.14, h, 0.08, IRON, { open: 'b' }); if (l) things.push({ model: 'lamp', x: P(1, 0, 0.14)[0], y: h + 0.42, z: P(1, 0, 0.14)[2], turn: f.turn });
       } else if (i === door && !f.blocked && top_ - y0 > 2.6 && gate < 0) {
-        bays[i] = 'door'; const h = y0 + 2.2; hole(s, f, y0, top, -0.52, 0.52, y0 + 0.01, h, wall, 0.14, dirt); pane(s, f, -0.52, 0.52, y0, h, -0.12, { s: 'green_metal_rust', size: 1.7, c: mul(paint, 1.5) }, 0.72); const to = D(f);
+        bays[i] = 'door'; fit = ask('door', false, false); if (fit) { made = true; hole(s, f, y0, top, -fit.half, fit.half, fit.v0, fit.v1, wall, fit.deep, dirt); } else { const h = y0 + 2.2; hole(s, f, y0, top, -0.52, 0.52, y0 + 0.01, h, wall, 0.14, dirt); pane(s, f, -0.52, 0.52, y0, h, -0.12, { s: 'green_metal_rust', size: 1.7, c: mul(paint, 1.5) }, 0.72); const to = D(f);
         for (const y of [0.25, 1.25]) box(to, 0, y0 + y, -0.112, 0.78, 0.8, 0.02, { s: 'green_metal_rust', size: 1.3, c: mul(paint, 1.35) }, { open: 'bd', ao: 0.75 }); box(to, 0.4, y0 + 1.02, -0.07, 0.035, 0.16, 0.05, IRON, { open: 'b' }); for (const e of [-1, 1]) box(to, e * 0.56, y0, 0.01, 0.1, 2.25, 0.05, style.trim, { open: 'bd' }); box(to, 0, h, 0.01, 1.22, 0.12, 0.06, style.trim, { open: 'b' });
         if (k < 0.45) { const a = 0.62; to.quad([P(-0.8, h + 0.16, a), P(0.8, h + 0.16, a), P(0.8, h + 0.42, 0), P(-0.8, h + 0.42, 0)], [f.nx * 0.4, 0.92, f.nz * 0.4], [[0, 0], [0, 1.6], [0.7, 1.6], [0.7, 0]], { s: 'worn_corrugated_iron', size: 1.8, c: [0.8, 0.8, 0.8] }); to.quad([P(-0.8, h + 0.41, 0), P(0.8, h + 0.41, 0), P(0.8, h + 0.15, a), P(-0.8, h + 0.15, a)], [0, -1, 0], [[0, 0], [0, 1.6], [0.7, 1.6], [0.7, 0]], { s: 'worn_corrugated_iron', size: 1.8, c: [0.5, 0.5, 0.5] }, [0.5, 0.5, 0.5, 0.5]); }
-        if (k > 0.3) things.push({ model: 'lamp', x: P(0.82, 0, 0.14)[0], y: y0 + 2.45, z: P(0.82, 0, 0.14)[2], turn: f.turn });
+        } if (k > 0.3) things.push({ model: 'lamp', x: P(0.82, 0, 0.14)[0], y: y0 + 2.45, z: P(0.82, 0, 0.14)[2], turn: f.turn });
       } else if (win && r > 0.74) { bays[i] = 'window'; piece(s, f, -1, 1, y0, y0 + 1.4, wall, 0.62, 0.95, dirt, 0.3); piece(s, f, -1, 1, y0 + 1.4, top, wall, 0.95, 1, 0.3, 0.2); const p = P(0, 0, 0.1); things.push({ model: r > 0.8 ? 'tagged' : 'shutter', x: p[0], y: y0 + 1.02, z: p[2], turn: f.turn, size: [0.86, 0.92, 0.6] }); }
+      else if (win && (fit = ask('window', false, r < style.lit * 0.8))) { bays[i] = 'window'; hole(s, f, y0, top, -fit.half, fit.half, fit.v0, fit.v1, wall, fit.deep, dirt); }
       else if (win) { bays[i] = 'window'; hole(s, f, y0, top, -0.56, 0.56, y0 + 1.05, y0 + 2.5, wall, 0.14, dirt); window(y0 + 1.05, y0 + 2.5, r < style.lit * 0.8, rnd(q.n * 4.4)); }
       else { const m = Math.min(top, y0 + 1.3); piece(s, f, -1, 1, y0, m, wall, 0.62, 1, dirt, 0.25); piece(s, f, -1, 1, m, top, wall, 1, 1, 0.25, 0.25); extra(f, r, y0, top, q, D(f)); }
       // Upper floor and what runs along the front
-      if (upper) { if ((i + off) % 2 === 0 && n > 1) { hole(s, f, storey, y1, -0.56, 0.56, 4.55, 6, wall, 0.14, 0); window(4.55, 6, rnd(r * 99) < style.lit, rnd(q.n * 4.4)); if (r > 0.45 && r < 0.6) { const p = P(0, 0, 0.3); things.push({ model: 'aircon', x: p[0], y: 3.72, z: p[2], turn: f.turn, size: 0.8 }); } } else piece(s, f, -1, 1, storey, y1, wall, 1, 1, 0.1, 0.35); box(s, 0, storey - 0.08, 0.03, 2, 0.16, 0.07, style.trim, { open: 'blr' }); }
-      if (y0 < 3) box(s, 0, y0, 0.02, 2, 0.34, 0.05, style.base, { open: 'blrd', ao: 0.72, dirt: 0.75 });
+      if (upper) { const free = !((i + off) % 2 === 0 && n > 1), up = ask('upper', free, rnd(r * 99) < style.lit); if (up) hole(s, f, storey, y1, -up.half, up.half, up.v0, up.v1, wall, up.deep, 0); else if (!free) { hole(s, f, storey, y1, -0.56, 0.56, 4.55, 6, wall, 0.14, 0); window(4.55, 6, rnd(r * 99) < style.lit, rnd(q.n * 4.4)); if (r > 0.45 && r < 0.6) { const p = P(0, 0, 0.3); things.push({ model: 'aircon', x: p[0], y: 3.72, z: p[2], turn: f.turn, size: 0.8 }); } } else piece(s, f, -1, 1, storey, y1, wall, 1, 1, 0.1, 0.35); box(s, 0, storey - 0.08, 0.03, 2, 0.16, 0.07, style.trim, { open: 'blr' }); }
+      if (y0 < 3 && !made) box(s, 0, y0, 0.02, 2, 0.34, 0.05, style.base, { open: 'blrd', ao: 0.72, dirt: 0.75 });
       box(s, 0, y1 - 0.1, 0.05, 2 + (f.left ? 0 : 0.1) + (f.right ? 0 : 0.1), 0.26, 0.14, style.trim, { open: 'blr', dirt: 0.2 }); s.box(P(0, y1 - 0.1, -0.12), 2, 0.26, 0.24, f.turn, style.trim, { open: 'flr' });
       if (i === 0 && k > 0.35 && !f.left) { const g: Look = { ...IRON, c: [0.62, 0.6, 0.56] }; D(f).bar(P(-0.86, y0 + 0.15, 0.09), P(-0.86, y1 - 0.1, 0.09), 0.055, g, 7); for (const y of [y0 + 0.6, y0 + 2.1, y1 - 0.5]) box(D(f), -0.86, y, 0.05, 0.16, 0.05, 0.1, IRON, { open: 'b' }); D(f).bar(P(-0.86, y0 + 0.16, 0.09), P(-0.86, y0 + 0.04, 0.24), 0.055, g, 7); }
     });
