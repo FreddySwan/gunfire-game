@@ -1,7 +1,7 @@
 {
- "version": "0.19.0",
- "path": "/app/gunfire-0.19.0.apk.",
+ "version": "0.20.0",
+ "path": "/app/gunfire-0.20.0.apk.",
  "each": 20000000,
- "size": 199275395,
- "sha256": "27f0435ba9a8215038d1f7ba5e4967a0bc374e1862f2561f6046be28003aa9ec"
+ "size": 219343387,
+ "sha256": "78a8d3bb7b0d8b0938a90b358c4da34a58381e7d64db686d6b8716cc4053326e"
 }
