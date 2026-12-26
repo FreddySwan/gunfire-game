@@ -18,7 +18,7 @@ namespace Gunfire
         int salvoGun = -1, flakGun;
 
         /// Whether the map has vehicles that belong to a class, and the side has none too many of this one.
-        public bool Offered(Kind k, int squad, Fighter who = null) => k.chief ? !Led(squad, who) : k.ride == null || !Bombs && System.Array.Exists(valley.cars, q => Make.All[q.kind].id == k.ride) && Out(k.ride, squad) < Make.Of(k.ride).most;
+        public bool Offered(Kind k, int squad, Fighter who = null) => test || (k.chief ? !Led(squad, who) : k.ride == null || !Bombs && System.Array.Exists(valley.cars, q => Make.All[q.kind].id == k.ride) && Out(k.ride, squad) < Make.Of(k.ride).most);
 
         /// How many of them a side has right now.
         public int Out(string ride, int squad)
@@ -61,13 +61,28 @@ namespace Gunfire
         {
             Valley.Bay bay = null;
             foreach (var q in valley.cars) if (Make.All[q.kind] == m && q.side == f.squad) bay = q;
+            if (put is Vector3 there) bay = new Valley.Bay { kind = System.Array.IndexOf(Make.All, m), side = f.squad, home = there };
+            else if (bay == null && test) { var s = valley.spawns[f.squad][0]; bay = new Valley.Bay { kind = System.Array.IndexOf(Make.All, m), side = f.squad, home = s }; }
             if (bay == null) return;
             var c = Build(bay);
             c.own = f.id;
+            c.put = test;
+            Settle(c);
+            cars.Add(c);
+            Sit(f, c, 0);
+            f.yaw = f.aimYaw = f.wasYaw = c.yaw;
+            f.was = f.Place;
+            f.cool = 0;
+        }
+
+        /// Finds room for a new vehicle around the place where it belongs.
+        void Settle(Car c)
+        {
+            var m = c.make;
             for (int n = 0; n < 40; n++)
             {
                 // Round and round, a little further out each time
-                float a = n * 2.4f, r = n == 0 ? 0 : 3.5f + n * 0.7f, x = bay.home.x + Mathf.Cos(a) * r, z = bay.home.y + Mathf.Sin(a) * r;
+                float a = n * 2.4f, r = n == 0 ? 0 : 3.5f + n * 0.7f, x = c.home.x + Mathf.Cos(a) * r, z = c.home.y + Mathf.Sin(a) * r;
                 bool ok = Fits(c, x, z, c.yaw) && work.Count == 0;
                 foreach (var o in cars) if (Num.Long(o.at.x - x, o.at.z - z) < o.make.along + m.along + (m.flies && o.make.flies ? 5 : 0)) ok = false;
                 if (!ok) continue;
@@ -76,11 +91,6 @@ namespace Gunfire
             }
             if (m.flies) c.at.y += c.above = 12;
             c.was = c.at;
-            cars.Add(c);
-            Sit(f, c, 0);
-            f.yaw = f.aimYaw = f.wasYaw = c.yaw;
-            f.was = f.Place;
-            f.cool = 0;
         }
 
         /// Puts a vehicle of a class on the map without anybody in it, for pictures and tests.
@@ -117,7 +127,7 @@ namespace Gunfire
         }
 
         /// Whatever belonged to a class and has been left or lost does not come back.
-        bool Gone(Car c) => c.make.bought && (c.Alive ? c.own < 0 && c.Empty && c.idle > (c.make.solo ? 12 : 30) : c.dead <= 0);
+        bool Gone(Car c) => c.put ? !c.Alive && c.dead <= 0 : c.make.bought && (c.Alive ? c.own < 0 && c.Empty && c.idle > (c.make.solo ? 12 : 30) : c.dead <= 0);
 
         /// Jumps out of a helicopter with a parachute.
         void Bail(Fighter f, Car c)

@@ -137,6 +137,7 @@ namespace Gunfire
             Other("cloak", "F", "Hide and seek: hider", "The skill button turns you into the thing under the crosshair, or into any other one", "Turns you into the thing under the crosshair, or into any other one");
             Other("scan", "F", "Hide and seek: seeker", "The skill button makes the hidden ones ring. Wrong shots cost health", "Makes the hidden ones ring. Wrong shots cost health");
             Other("head", "A / D", "While you are out", "Tap the arrows beside the name to watch another team-mate", "Watch another team-mate. The mouse buttons work too");
+            Other("scan", "T", "Test mode", "Start it in the settings. The button at the top then opens the page where you add bots and vehicles", "Start it in the settings. T then opens the page where you add bots and vehicles");
             Other("list", "Esc", "Menu", "The button at the top right opens this menu", "Opens this menu. The match with friends goes on meanwhile");
             End();
             return y;

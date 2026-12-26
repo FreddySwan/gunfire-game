@@ -285,11 +285,13 @@ namespace Gunfire
                 else if (me.car == null || me.car.own == me.id) Skill(on);
             }
             // The two buttons in the corner
-            foreach (var key in new[] { Key.View, Key.Menu })
+            foreach (var key in new[] { Key.View, Key.Menu, Key.Test })
             {
+                if (key == Key.Test && !c.testing) continue;
                 var at = c.buttons[key].at;
                 on.Plate(new Rect(at.x - 21, at.y - 21, 42, 42), G1, 4);
                 if (key == Key.Menu) on.Sign("list", at, 26, Color.white);
+                else if (key == Key.Test) on.Line(Rubik, at, T("Test"), 14, Amber, Side.Middle);
                 else on.Line(Rubik, at, T(Prefs.first ? "3rd" : "1st"), 14, Color.white, Side.Middle);
             }
             // How it runs
@@ -300,7 +302,7 @@ namespace Gunfire
                 text = $"{T("{n} fps", ("n", m.fps))} · CPU {(m.whole > 0 ? m.whole : m.mine):0}";
             }
             if (game.net != null && delay > 0) text += (text != "" ? " · " : "") + T("{n} ms", ("n", Mathf.RoundToInt(delay)));
-            if (text != "") on.Line(Rubik, new(tight ? w / 2 - (narrow ? 66 : 80) : r - 100, U + (tight ? 48 : 12) + 8.4f), text, 12, delay > 150 ? Num.Hex(0xff9a80) : delay > 80 ? Amber : Num.Hex(0xb9ffd0), Side.Right);
+            if (text != "") on.Line(Rubik, new(tight ? w / 2 - (narrow ? 66 : 80) : r - (c.testing ? 149 : 100), U + (tight ? 48 : 12) + 8.4f), text, 12, delay > 150 ? Num.Hex(0xff9a80) : delay > 80 ? Amber : Num.Hex(0xb9ffd0), Side.Right);
             // Points, below the map
             float size = c.touch ? 19 : 22, y = c.touch ? U + 114 : U + Mathf.Clamp(w * 0.16f, 150, 236) * 1.125f + 8;
             var points = me.points.ToString();
@@ -540,7 +542,7 @@ namespace Gunfire
             int next = game.NextSlot();
             foreach (var (key, (at, size, fade)) in c.buttons)
             {
-                if (key is Key.Menu or Key.View || c.hidden.Contains(key)) continue;
+                if (key is Key.Menu or Key.View or Key.Test || c.hidden.Contains(key)) continue;
                 bool held = c[key] || (key == Key.Zoom && c.zoom) || (key == Key.Night && c.night) || (key == Key.Slide && c[Key.Crouch]);
                 if (key == Key.Skill)
                 {

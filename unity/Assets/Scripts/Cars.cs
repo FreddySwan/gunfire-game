@@ -91,6 +91,8 @@ namespace Gunfire
         /// How many times as much it withstands as others of its kind.
         public float thick = 1;
         public bool brakes;
+        /// Somebody put it there in the test mode: it stays, but does not come back.
+        public bool put;
         /// Whose class it belongs to, or -1, and the other gun of the driver.
         public int own = -1;
         public Arm more;
@@ -280,11 +282,18 @@ namespace Gunfire
         {
             racks = new float[valley.racks.Length];
             if (valley.cars.Length == 0 && !Raids) return;
+            Lanes();
             foreach (var q in valley.cars)
             {
                 if (Make.All[q.kind].bought) continue;
                 cars.Add(Build(q));
             }
+        }
+
+        /// The ways of vehicles to every point, and those of people to the racks.
+        void Lanes()
+        {
+            if (lanes.Length > 0) return;
             byte[] wide = Flow.Costs(valley, true), foot = Flow.Costs(valley, false);
             lanes = wide;
             roads = valley.points.ConvertAll(p => new Flow(valley, wide, p.cell)).ToArray();
@@ -521,7 +530,7 @@ namespace Gunfire
                 if (!c.Alive)
                 {
                     if (c.make.flies) Fall(c);
-                    if (c.make.bought) { c.dead -= Tick; continue; }
+                    if (c.make.bought || c.put) { c.dead -= Tick; continue; }
                     c.dead -= Tick;
                     if (c.dead <= 0 && Clear(c)) Home(c);
                     continue;
@@ -538,7 +547,7 @@ namespace Gunfire
                 if (c.make.id == "battery") Battery(c);
                 if (!c.Empty) { c.idle = 0; continue; }
                 c.idle += Tick;
-                if (c.make.bought) continue;
+                if (c.make.bought || c.put) continue;
                 if (c.idle < 50 || Num.Long(c.at.x - c.home.x, c.at.z - c.home.y) < 8) continue;
                 // Left somewhere: goes back when nobody is around
                 bool alone = Clear(c);
@@ -804,7 +813,7 @@ namespace Gunfire
 
         public void Wound(Car c, float dmg, Fighter by, Vector3 at, int w)
         {
-            if (!c.Alive || Ours(c, by)) return;
+            if (!c.Alive || Ours(c, by) || Iron(c)) return;
             float d = Mathf.Max(1, Mathf.Floor(dmg / c.thick + 0.5f));
             c.hp -= d;
             c.hurt = 0;

@@ -46,7 +46,7 @@ namespace Gunfire
         /// Chooses a class for the next life. Usually takes the best one it can pay for, sometimes saves.
         public void Dress(Match m, Fighter f)
         {
-            if (m.hunt) return;
+            if (m.hunt || m.test) return;
             if (m.cars.Count > 0 && Called(m, f) is Kind called && m.Rnd() < 0.55f) { m.Choose(f, called.num, 0); return; }
             // Somebody has to lead, but the place is left free where people play
             if (m.rules.classes.Find(c => c.chief) is Kind chief && chief.price <= f.points && m.Offered(chief, f.squad, f) && !m.fighters.Exists(o => o.squad == f.squad && (o.human || o != f && !o.alive && o.nextKind.chief)) && m.Rnd() < 0.6f) { m.Choose(f, chief.num, 0); return; }

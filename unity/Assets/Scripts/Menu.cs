@@ -10,7 +10,7 @@ namespace Gunfire
     public static class Settings
     {
         /// Draws the list and returns where it ends.
-        public static float Draw(Ui ui, Meter meter, bool touch, float x, float y, float wide)
+        public static float Draw(Ui ui, Meter meter, bool touch, float x, float y, float wide, System.Action test = null)
         {
             const float tall = 48, gap = 8;
             float half = Mathf.Min(420, wide * 0.55f);
@@ -50,6 +50,7 @@ namespace Gunfire
             if (Choice("Aim through the sight", Prefs.sights ? "Yes" : "No")) { some = true; Prefs.sights = !Prefs.sights; }
             if (Choice("Frames a second", Prefs.rate ? "Yes" : "No")) { some = true; Prefs.rate = !Prefs.rate; }
             if (Choice("Language", Prefs.lang == "uk" ? "Українська" : "English")) { some = true; Prefs.lang = Prefs.lang == "uk" ? "en" : "uk"; }
+            if (test != null && Choice("Test mode: put any enemy and vehicle on the map", "Start")) { test(); return y; }
             if (some) Prefs.Save();
             return y;
         }
@@ -64,7 +65,7 @@ namespace Gunfire
         string title, sub;
         bool over;
         /// Whether the controls are explained instead of the settings.
-        bool manual;
+        bool manual, bench;
         Meter.Result result;
 
         public Menu(Game g, Ui u) { game = g; ui = u; }
@@ -76,8 +77,11 @@ namespace Gunfire
             over = end;
             open = true;
             result = game.meter.Summary();
+            Bench.Fresh();
             ui.ToTop("menu");
         }
+
+        public void ToBench() => bench = true;
 
         public void Draw()
         {
@@ -109,11 +113,21 @@ namespace Gunfire
             }
             else
             {
-                float half = (wide - 12) / 2;
-                if (ui.Button(new Rect(edge, y, half, 48), T("Settings"), !manual, true, 20)) manual = false;
-                if (ui.Button(new Rect(edge + half + 12, y, half, 48), T("Controls"), manual, true, 20)) manual = true;
+                bool test = game.fight.test, now = test && bench;
+                int tabs = test ? 3 : 2, tab = 0;
+                float one = (wide - 12 * (tabs - 1)) / tabs;
+                bool Tab(string text, bool chosen) => ui.Button(new Rect(edge + tab++ * (one + 12), y, one, 48), T(text), chosen, true, 20);
+                if (test && Tab("Test mode", now)) bench = true;
+                if (Tab("Settings", !now && !manual)) manual = bench = false;
+                if (Tab("Controls", !now && manual)) { manual = true; bench = false; }
                 y += 60;
-                y = manual ? Manual.Draw(ui, game.rules, game.controls.touch, game.Hunt ? null : game.me.kind, edge, y, wide) : Settings.Draw(ui, game.meter, game.controls.touch, edge, y, wide);
+                if (now)
+                {
+                    y = Bench.Draw(ui, game, edge, y, wide);
+                    ui.EndScroll("menu", y + 8);
+                    return;
+                }
+                y = manual ? Manual.Draw(ui, game.rules, game.controls.touch, game.Hunt ? null : game.me.kind, edge, y, wide) : Settings.Draw(ui, game.meter, game.controls.touch, edge, y, wide, game.CanTest ? () => { game.Test(true); bench = true; ui.ToTop("menu"); } : null);
             }
             if (result.any && !manual)
             {
