@@ -33,7 +33,8 @@ import { ninja, STANCES } from './ninja.ts';
 import { ARMS, KINDS, PLAIN, TRICKS } from './next.ts';
 import { type Land, FIELDS as OPEN } from './fields.ts';
 import { DEN, den, type Block } from './dens.ts';
-import { crest, homes } from './homes.ts';
+import { crest, homes, shaped } from './homes.ts';
+import { byName, LAYERS } from './parts.ts';
 import { DECOYS, yule } from './yule.ts';
 import { cars } from './cars.ts';
 import { CASES, CASE_PRICE, ITEMS, PATTERNS, RANKS, shopOf } from '../../src/sim/items.ts';
@@ -99,7 +100,7 @@ const ONLY = process.argv[2], sides = (id: string) => { const { floor, land: far
 // Every map asks for its pictures at once, so that all files count them the same way
 new Surfaces([...sides('valley'), 'rusty_painted_metal', 'container_side', 'worn_corrugated_iron', 'weathered_planks', 'rock_face', 'rust_coarse_01', 'sandstone_blocks_05', ...kit.surfaces, ...MAPS.flatMap((m) => sides(m.id))]);
 // After everything else, so that maps that were baked before keep their numbers
-new Surfaces(['grass', 'foliage', 'straw']);
+new Surfaces(['grass', 'foliage', 'straw', ...LAYERS]);
 for (const map of PLACES.filter((m) => m.id === ONLY)) {
 const { w: W, h: H } = map, theme = THEMES[map.id], style = theme.style, world = new Pack(), open = FIELDS.find((f) => f.map === map);
 aimSun(map.id); const soils = open?.land;
@@ -112,10 +113,10 @@ const lay = (px: number, pz: number) => {
 /** Squares are this many cells wide. */
 const STEP = W > 128 ? 10 : 8, NX = Math.ceil(W / STEP), NZ = Math.ceil(H / STEP), square = (x: number, z: number) => Math.max(0, Math.min(NZ - 1, Math.floor(z / CELL / STEP))) * NX + Math.max(0, Math.min(NX - 1, Math.floor(x / CELL / STEP)));
 
-const big = new Grid(S, STEP * CELL), small = new Grid(S, STEP * CELL), afar = new Grid(S, 1e6), things: Thing[] = [], houses = plots(map, style).filter((h) => !open?.wild(h)), dens = houses.filter((h) => open?.rooms?.(h));
+const big = new Grid(S, STEP * CELL), small = new Grid(S, STEP * CELL), afar = new Grid(S, 1e6), things: Thing[] = [], houses = shaped(map.id, plots(map, style).filter((h) => !open?.wild(h)), (h) => !!open?.rooms?.(h)), dens = houses.filter((h) => open?.rooms?.(h));
 for (const h of dens) h.top = DEN;
-const dress = homes(map.id, style, big, small);
-town(map, style, houses.filter((h) => !dens.includes(h)), big, small, things, dress.side); for (const h of houses) if (dens.includes(h)) dress.open(h); else dress.roof(h);
+const dress = homes(map.id, style, big, small, things);
+town(map, style, houses.filter((h) => !dens.includes(h)), big, small, things, dress.side, dress.fit); for (const h of houses) if (dens.includes(h)) dress.open(h); else dress.roof(h);
 fences(map, theme.kind, small, things); theme.extra?.(map, afar, small, things); open?.grow(map, big, things);
 // Sides of raised floors
 const solid = (i: number, j: number) => i < 0 || j < 0 || i >= W || j >= H || map.heights[j * W + i] === WALL, lip = { ...style.trim, c: [0.85, 0.85, 0.85] as P3 };
@@ -135,7 +136,7 @@ console.log('small soup', [...(small as unknown as { cells: Map<string, { ix: { 
 each(big, (k, g) => squares[k].walls.add(g)); each(small, (k, g) => squares[k].near.add(g)); each(afar, (_, g) => outside.add(g));
 
 const shape = (s: Shape) => { const g = new THREE.BufferGeometry(), m = s.mat.slice(); for (let k = 0; k < m.length; k += 4) m[k] = S.layer(kit.surfaces[m[k]]); g.setAttribute('position', new THREE.BufferAttribute(s.position, 3)); g.setAttribute('normal', new THREE.BufferAttribute(s.normal, 4, true)); g.setAttribute('uv', new THREE.BufferAttribute(s.uv, 2)); g.setAttribute('mat', new THREE.BufferAttribute(m, 4)); g.setAttribute('tint', new THREE.BufferAttribute(s.tint, 4)); g.setIndex(new THREE.BufferAttribute(s.index, 1)); return g; };
-const models = open ? open.shapes(S) : new Map<string, [THREE.BufferGeometry, THREE.BufferGeometry]>(), model = (n: string) => { let q = models.get(n); if (!q) { const b = kit.models[n][1] ?? kit.models[n][0]; models.set(n, (q = b.index.length / 3 > 800 ? [shape(crude(b, 750)), shape(crude(b, 220))] : [shape(b), shape(b)])); } return q; };
+const models = open ? open.shapes(S) : new Map<string, [THREE.BufferGeometry, THREE.BufferGeometry]>(), model = (n: string) => { let q = models.get(n); if (!q && n.startsWith('piece:')) models.set(n, (q = byName(S, n))); if (!q) { const b = kit.models[n][1] ?? kit.models[n][0]; models.set(n, (q = b.index.length / 3 > 800 ? [shape(crude(b, 750)), shape(crude(b, 220))] : [shape(b), shape(b)])); } return q; };
 const placed: { model: string; x: number; y: number; z: number; turn: number; size?: Thing['size']; big: boolean; n?: number }[] = things.map((t) => ({ ...t, big: t.model === 'barrier' || !!(t as { big?: boolean }).big }));
 map.props.forEach((p, n) => {
   if (p.prop === 'ride') return;
@@ -146,7 +147,7 @@ const rides = map.props.filter((p) => p.prop === 'ride'), middle = (a: number[])
 if (rides.length) placed.push({ model: 'bunker', x: middle(rides.map((p) => p.x)), y: 0, z: middle(rides.map((p) => p.y)), turn: 0, big: true });
 /** What houses with rooms are made of. They count on after the props. */
 const blocks: Block[] = dens.flatMap((h, n) => den(S, h, n % (dens.length / 2 || 1)));
-blocks.forEach((b, n) => { if (!b.g) return; const q = squares[square((b.lo[0] + b.hi[0]) / 2, (b.lo[2] + b.hi[2]) / 2)], m = new Mesh(); m.add(b.g); const a = q.near.ix.length, c = q.far.ix.length; q.near.join(m); q.far.join(m); q.cuts.push([map.props.length + n, a, m.ix.length, c, m.ix.length]); });
+blocks.forEach((b, n) => { if (!b.g && !b.more) return; const q = squares[square((b.lo[0] + b.hi[0]) / 2, (b.lo[2] + b.hi[2]) / 2)], a = q.near.ix.length, c = q.far.ix.length; for (const [to, k] of [[q.near, 0], [q.far, 1]] as [Mesh, number][]) { if (b.g) to.add(b.g); for (const [what, m] of b.more ?? []) to.add(what[k], m); } q.cuts.push([map.props.length + n, a, q.near.ix.length - a, c, q.far.ix.length - c]); });
 const cover = new Mesh(), up = new THREE.Vector3(0, 1, 0);
 for (const t of placed) {
   const k = t.size ?? 1, m = new THREE.Matrix4().compose(new THREE.Vector3(t.x, t.y, t.z), new THREE.Quaternion().setFromAxisAngle(up, t.turn), typeof k === 'number' ? new THREE.Vector3(k, k, k) : new THREE.Vector3(...k)), q = squares[square(t.x, t.z)], [fine, rough] = model(t.model), a = q.near.ix.length, b = q.far.ix.length;
@@ -295,7 +296,9 @@ const PHOTO = 63;
 /** Cloth and webbing of both sides, in light. Pictures of both are grey and reflect this much. */
 const DYES = [['#83694a', '#5e4c31'], ['#434f5b', '#2a3239']].map((q) => q.map((c) => new THREE.Color(c))), GREY = 0.4;
 /** The dark suits of the Hunter and the Infiltrator keep only a breath of the colour of their side. */
-const SUITS: Record<number, THREE.Color[][]> = Object.fromEntries([[6, '#3b352f', '#2f363e'], [8, '#5d5038', '#38434f']].map(([k, a, b]) => [k, [a, b].map((c) => [new THREE.Color(c), new THREE.Color(c)])]));
+const SUITS: Record<number, THREE.Color[][]> = Object.fromEntries([[6, '#3b352f', '#2f363e'], [8, '#3b352f', '#2f363e']].map(([k, a, b]) => [k, [a, b].map((c) => [new THREE.Color(c), new THREE.Color(c)])]));
+/** Who wears black gloves: the Commander. */
+const GLOVES = 11;
 /** One of the crowd in the colours of a side, with fewer triangles when `rough` and `bulk` metres thicker. The hands are those of the old figure, which know how to hold a weapon. */
 function person(who: number, role: Role, rough: boolean, bulk = 0) {
   const q = crowd[who], m = new Mesh(), R = q.rows, tint = SUITS[who]?.[role === RAIDER ? 0 : 1] ?? DYES[role === RAIDER ? 0 : 1];
@@ -310,7 +313,7 @@ function person(who: number, role: Role, rough: boolean, bulk = 0) {
   };
   const low = less(0, q.bare), top = less(q.bare, q.index), old = body(role, [0, 0, 0, 0], rough ? 2 : 1), grip = (v: number) => [0, 1].reduce((n, k) => n + ([J.LeftHand, J.RightHand].includes(old.bones[v * 4 + k]) ? old.bones[v * 4 + 2 + k] : 0), 0);
   old.ix = old.ix.filter((_, i) => { const t = i - (i % 3); return Math.max(grip(old.ix[t]), grip(old.ix[t + 1]), grip(old.ix[t + 2])) > 60; });
-  m.ix = low; const hands = part(old, () => true); return { body: m, hands, top };
+  m.ix = low; const hands = part(old, () => true); if (who === GLOVES) { const on = S.layer('leather'); for (let i = 0; i < hands.a.length; i += 4) { hands.a.splice(i, 3, 2, 2, 2); hands.b.splice(i, 4, on, lift(on, false), 0, 0); } } return { body: m, hands, top };
 }
 /** Somebody complete: body, hands and what the class wears, and the head at the end. */
 function complete(who: number, role: Role, rough: boolean, extra: Mesh, bulk = 0) {
@@ -434,7 +437,7 @@ function dress(k: number, role: Role, rough: boolean, bulk = 0) {
 /** Something that is made of plain shapes only. */
 const built = (id: string) => { const m = new Mesh(); for (const q of FLYING[id] ? FLYING[id]().map((p) => lean(p, 1)) : THINGS[id]()) plain(m, q); console.log(id, m.tris); return m.save(men); };
 /** Who plays which class, from the list in people.mjs. The Infiltrator has taken over the figure of the Hunter. */
-const CAST = [0, 1, 2, 3, 4, 6, 6, 7, 5, 9, 10, 4, 10, 2, 8], PEOPLE = ([RAIDER, WARDEN] as Role[]).flatMap((role) => KINDS.map((_, k): [Role, number] => [role, k]));
+const CAST = [0, 1, 2, 3, 4, 6, 6, 7, 5, 9, 10, 4, 10, 2, 11], PEOPLE = ([RAIDER, WARDEN] as Role[]).flatMap((role) => KINDS.map((_, k): [Role, number] => [role, k]));
 /** Whoever sits in a vehicle of their own is never seen in it, so they share the figure of another class. */
 const LIKE: Record<string, number> = { tanker: 4, flyer: 10, battery: 2, commando: 6 }, kept = new Map<string, unknown>(), once = <T>(key: string, make: () => T): T => { if (!kept.has(key)) kept.set(key, make()); return kept.get(key) as T; }, figure = (c: number) => LIKE[KINDS[c].id] ?? c;
 const LOOKS: [Role, [number, number, number, number]][] = [[RAIDER, [1, 0, 0, 0]], [WARDEN, [0, 0, 0, 0]]];
@@ -473,7 +476,7 @@ Object.assign(men.head, {
   // What the server plays by
   server: CLASSES,
   // Houses with their tops, which the routes on the ground know nothing about. Drones do
-  roofs: Object.fromEntries(PLACES.map((m) => [m.id, plots(m, THEMES[m.id].style).flatMap((h) => [h.x, h.y, h.w, h.h, FIELDS.find((f) => f.map === m)?.wild(h) ? 8 : FIELDS.find((f) => f.map === m)?.rooms?.(h) ? DEN + crest(m.id, h) : +(h.top + crest(m.id, h)).toFixed(2)])])),
+  roofs: Object.fromEntries(PLACES.map((m) => [m.id, shaped(m.id, plots(m, THEMES[m.id].style), (h) => { const f = FIELDS.find((f) => f.map === m); return !!f?.wild(h) || !!f?.rooms?.(h); }).flatMap((h) => [h.x, h.y, h.w, h.h, FIELDS.find((f) => f.map === m)?.wild(h) ? 8 : FIELDS.find((f) => f.map === m)?.rooms?.(h) ? DEN + crest(m.id, h) : +(h.top + crest(m.id, h)).toFixed(2)])])),
 });
 // The Ukrainian text of the browser game, and what the menus need to know about the maps before one is loaded
 writeFileSync(resolve(OUT, 'uk.json'), JSON.stringify(UK));

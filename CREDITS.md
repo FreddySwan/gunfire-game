@@ -4,7 +4,7 @@ Everything below may be used in a public or commercial game. The files here are 
 
 | What | From | Licence |
 | --- | --- | --- |
-| Surfaces, skies, many props, and the scans behind four weapons | [Poly Haven](https://polyhaven.com) | CC0 1.0 |
+| Surfaces, skies, many props, the scans behind four weapons, and the windows, doors, fire stairs and furniture of the Unity version | [Poly Haven](https://polyhaven.com) | CC0 1.0 |
 | Bodies and faces of the soldiers | Exported from Ara 3D, based on [MakeHuman](http://www.makehumancommunity.org) by Data Collection AB, Joel Palmius and Jonas Hauquier | CC0 1.0 |
 | People in the Unity version | [Microsoft Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox) | MIT, below |
 | Part of the movements | [CMU Graphics Lab Motion Capture Database](http://mocap.cs.cmu.edu), by way of Ara 3D | Free to use, not to be resold as motion data |
