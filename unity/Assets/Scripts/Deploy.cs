@@ -164,7 +164,7 @@ namespace Gunfire
             float k = Mathf.Min(room.width / v.w, room.height / v.h);
             var frame = new Rect(room.center.x - v.w * k / 2, room.center.y - v.h * k / 2, v.w * k, v.h * k);
             f.Box(frame.x - 3, frame.y - 3, frame.width + 6, frame.height + 6, Ink);
-            f.Map(frame, v.w, v.h);
+            f.Above(game.chart.Picture, frame);
             var home = Vector2.zero;
             foreach (var q in v.spawns[me.squad]) home += new Vector2(q.x, q.y) / v.spawns[me.squad].Length;
             for (int n = -1; n < v.points.Count; n++)

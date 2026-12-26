@@ -27,7 +27,8 @@ import { suitOf } from '../../src/client/paint.ts';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { laid, THINGS } from './outfits.ts';
 import { FLYING, OWN, type Piece } from './arms.ts';
-import { eagle, girder, riveter, spike, volt } from './guns.ts';
+import { girder, riveter, spike, volt } from './guns.ts';
+import * as PISTOLS from './pistols.ts';
 import { FLING, GONE, TOSS, WOUND, apart, natural } from './hands.ts';
 import { ninja, STANCES } from './ninja.ts';
 import { ARMS, KINDS, PLAIN, TRICKS } from './next.ts';
@@ -365,14 +366,16 @@ function simple(g: THREE.BufferGeometry, off: number) {
   r.setIndex(new THREE.BufferAttribute(index, 1)); return r;
 }
 
-Object.assign(OWN, { eagle, volt, girder, riveter, spike });
+Object.assign(OWN, { volt, girder, riveter, spike }, PISTOLS);
 /** Whose model a weapon is made from. */
 const MADE: Record<string, string> = { blade: 'machete', torch: 'hose', javelin: 'rocket', mounted: 'organ', autocannon: 'organ', cannon: 'rocket', whisper: 'corker', chin: 'organ', pods: 'rocket', salvo: 'rocket', flak: 'rocket', volt: 'rattler', girder: 'labeler', riveter: 'chugger', spike: 'rocket', eagle: 'calmer' };
 function same(id: string) { return MADE[id] ?? id; }
 function same2(id: string) { return id === 'blade' ? id : id === 'knife' ? 'wrench' : same(id); }
 /** Where the rounds leave weapons with a model of their own. */
-const NEWER: Record<string, object> = { volt: { muzzle: -0.36, bore: 0.071 }, girder: { muzzle: -0.46, bore: 0.066 }, riveter: { muzzle: -0.525, bore: 0.07 }, spike: { muzzle: -0.68, bore: 0.1 }, eagle: { muzzle: -0.238, bore: 0.069, sight: 0.113, port: [0.018, 0.082, -0.03], shell: 'brass' } };
-const def = (id: string) => (id === 'torch' ? { ...DEFS.hose, muzzle: -0.7, bore: 0.062 } : id === 'javelin' ? { ...DEFS.rocket, muzzle: -0.58, bore: 0.115 } : id === 'whisper' ? { ...DEFS.corker, muzzle: -0.29, bore: 0.06, sight: 0.0865, port: [0.012, 0.075, -0.03] as P3 } : NEWER[id] ? { ...DEFS[same(id)], ...NEWER[id] } : DEFS[same(id)]), sightOf = (id: string) => aimOf(id, same(id)).sight ?? def(id).sight, dyes = (id: string) => (OWN[id] ? null : id === 'woofer' ? ['#2a2c2f', '#1b1d1f'] : PAINT[same(id)] ?? null);
+const NEWER: Record<string, object> = { volt: { muzzle: -0.36, bore: 0.071 }, girder: { muzzle: -0.46, bore: 0.066 }, riveter: { muzzle: -0.525, bore: 0.07 }, spike: { muzzle: -0.68, bore: 0.1 }, 
+  popper: { muzzle: -0.153, bore: 0.05, sight: 0.0662, port: [0.012, 0.055, -0.063] }, eagle: { muzzle: -0.22, bore: 0.058, sight: 0.081, port: [0.014, 0.066, -0.043], shell: 'brass' }, whisper: { muzzle: -0.334, bore: 0.053, sight: 0.0739, port: [0.013, 0.058, -0.055] },
+  judge: { muzzle: -0.219, bore: 0.062, sight: 0.0848 }, calmer: { muzzle: -0.24, bore: 0.052 }, flare: { muzzle: -0.161, bore: 0.056, sight: 0.0808 } };
+const def = (id: string) => (id === 'torch' ? { ...DEFS.hose, muzzle: -0.7, bore: 0.062 } : id === 'javelin' ? { ...DEFS.rocket, muzzle: -0.58, bore: 0.115 } : NEWER[id] ? { ...DEFS[same(id)], ...NEWER[id] } : DEFS[same(id)]), sightOf = (id: string) => aimOf(id, same(id)).sight ?? def(id).sight, dyes = (id: string) => (OWN[id] ? null : id === 'woofer' ? ['#2a2c2f', '#1b1d1f'] : PAINT[same(id)] ?? null);
 const DIRS = 8, inv = (role: Role) => bonesOf(role).map((p) => new THREE.Matrix4().makeTranslation(-p[0], -p[1], -p[2]));
 /** Plays one movement on a figure and writes down where all its joints are. */
 function record(weapon: number, n: number, dt: number, o: { v?: [number, number]; warm?: number; pose?: Record<string, unknown>; before?: (v: FighterView) => void; each?: (k: number) => Record<string, unknown>; /** Changes the posture afterwards. `k` runs from 0 to 1. */ bend?: (v: FighterView, k: number) => void }) {
@@ -419,11 +422,11 @@ const thing = (id: string) => { const m = new Mesh(); m.add(simple(fine(id), 0.0
 /** The picture of a surface laid on from the side that a corner faces, four times in a metre. */
 const flat = ([x, y, z]: number[], n: number[]) => { const [a, b, c] = n.map(Math.abs); return (b > a && b > c ? [x, z] : a > c ? [z, y] : [x, y]).map((v) => v * 4); };
 /** Adds a plain shape. With a joint `lift` goes where the shader looks for it, without one the colour is brighter by as much. */
-function plain(m: Mesh, { g, color, on, glow = 0 }: { g: THREE.BufferGeometry; color: THREE.Color; on: string; glow?: number }, o: ArrayLike<number> = [0, 0, 0], joint = -1, bright = joint < 0) {
+function plain(m: Mesh, { g, color, on, glow = 0, paint = 0 }: { g: THREE.BufferGeometry; color: THREE.Color; on: string; glow?: number; paint?: number }, o: ArrayLike<number> = [0, 0, 0], joint = -1, bright = joint < 0) {
   const at = m.pos.length / 3, p = g.getAttribute('position'), n = g.getAttribute('normal'), c = g.getAttribute('color'), ix = g.index, layer = S.layer(on), up = lift(layer, false), k = bright ? up * 10 : 100, corner = (i: number) => at + (ix ? ix.getX(i) : i);
   for (let i = 0; i < p.count; i++) {
     m.pos.push(p.getX(i) + o[0], p.getY(i) + o[1], p.getZ(i) + o[2]); m.nor.push(n.getX(i), n.getY(i), n.getZ(i)); m.uv.push(...flat([p.getX(i), p.getY(i), p.getZ(i)], [n.getX(i), n.getY(i), n.getZ(i)]));
-    m.a.push(...[color.r * (c ? c.getX(i) : 1), color.g * (c ? c.getY(i) : 1), color.b * (c ? c.getZ(i) : 1)].map((v) => Math.min(255, Math.round(v * k))), 255); m.b.push(layer, joint < 0 ? 0 : up, 0, glow * 85); if (joint >= 0) m.bones.push(joint, joint, 255, 0);
+    m.a.push(...[color.r * (c ? c.getX(i) : 1), color.g * (c ? c.getY(i) : 1), color.b * (c ? c.getZ(i) : 1)].map((v) => Math.min(255, Math.round(v * k))), 255); m.b.push(layer, joint < 0 ? 0 : up, paint, glow * 85); if (joint >= 0) m.bones.push(joint, joint, 255, 0);
   }
   for (let i = 0; i < (ix ?? p).count; i += 3) m.ix.push(corner(i), corner(i + 2), corner(i + 1));
 }

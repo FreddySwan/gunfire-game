@@ -78,7 +78,7 @@ namespace Gunfire
 
             PlayerSettings.companyName = "Gunfire";
             PlayerSettings.productName = "Gunfire";
-            PlayerSettings.bundleVersion = "0.22.0";
+            PlayerSettings.bundleVersion = "0.23.0";
             PlayerSettings.colorSpace = ColorSpace.Gamma;
             PlayerSettings.enableFrameTimingStats = true;
             PlayerSettings.stripEngineCode = true;
@@ -99,7 +99,7 @@ namespace Gunfire
             PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Android, "game.gunfire.unity");
             PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
             PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel25;
-            PlayerSettings.Android.bundleVersionCode = 25;
+            PlayerSettings.Android.bundleVersionCode = 26;
             PlayerSettings.Android.renderOutsideSafeArea = true;
             // The same graphics interface as in the Godot trial, so that only the engines differ
             PlayerSettings.SetUseDefaultGraphicsAPIs(BuildTarget.Android, false);

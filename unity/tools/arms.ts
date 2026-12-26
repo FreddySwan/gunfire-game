@@ -5,7 +5,7 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import type { Surface } from './fit.ts';
 
 /** A shape in the space of the weapon. `glow` from 1 to 3 shines by itself. */
-export interface Piece { g: THREE.BufferGeometry; color: THREE.Color; on: Surface; glow?: number }
+export interface Piece { g: THREE.BufferGeometry; color: THREE.Color; on: Surface; glow?: number; /** Which colour of a skin it takes: 1 the main one, 2 the other one. */ paint?: 1 | 2 }
 export const BLACK = '#17181a', COAL = '#26282a', IRON = '#3b3f41', STEEL = '#6d7374', BRIGHT = '#a9aeb0', OLIVE = '#4b5535', MOSS = '#3b4429', YELLOW = '#e0b81c', BRASS = '#b58a3c', RED = '#a8321f', WHITE = '#dcdcd4';
 export const of = (g: THREE.BufferGeometry, c: string, on: Surface = 'steel', glow = 0): Piece => ({ g, color: new THREE.Color(c), on, glow });
 /** A tube along the weapon from `z0` to `z1`, with its own radius at each end. */

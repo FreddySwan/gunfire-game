@@ -22,7 +22,7 @@ const RIFLE: Hold = { R: [0, 0.022, -0.03], gun: [0, 0, 0.03], way: 'palm', elbo
 /** The front grip of a weapon: how far below the barrel and how far ahead its middle is. */
 const front = (y: number, z: number, more: Hold = {}): Hold => ({ ...RIFLE, way: 'fist', L: [0, y + 0.02, z + 0.004], ...more }), below = (y: number, z: number, more: Hold = {}): Hold => ({ ...RIFLE, L: [0, y, z], ...more });
 export const HOLDS: Record<string, Hold> = {
-  popper: front(-0.05, -0.18), rattler: below(0.032, -0.24), chugger: below(0.035, -0.28), knocker: below(0.045, -0.29), postcard: below(0.012, -0.3), lobber: front(-0.045, -0.31), honker: front(-0.055, -0.245), labeler: below(0.037, -0.24), hose: front(-0.05, -0.21), washer: below(0.01, -0.25), woofer: below(0.036, -0.3),
+  popper: PISTOL, rattler: below(0.032, -0.24), chugger: below(0.035, -0.28), knocker: below(0.045, -0.29), postcard: below(0.012, -0.3), lobber: front(-0.045, -0.31), honker: front(-0.055, -0.245), labeler: below(0.037, -0.24), hose: front(-0.05, -0.21), washer: below(0.01, -0.25), woofer: below(0.036, -0.3),
   organ: below(0.026, -0.27, { gun: [0.02, -0.09, 0.02], elbowL: [-1, -0.2, -0.1] }), bastion: below(0.028, -0.28, { gun: [0.01, -0.03, 0.03], elbowL: [-0.8, -0.6, 0] }), spearhead: below(0.012, -0.28), lifeline: below(0.012, -0.125), sapper: below(0.01, -0.29), ghost: below(0.036, -0.3),
   // Too heavy for a shoulder: the grip beside the hip, the other hand on the handle above
   popcorn: { ...RIFLE, way: 'bar', L: [0.01, 0.112, -0.1], gun: [0.08, -0.26, 0.03], turn: [0.03, 0.06, 0], elbowR: [0.5, -0.6, 1], elbowL: [-1, -0.25, 0.4] },

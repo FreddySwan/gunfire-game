@@ -55,7 +55,7 @@ namespace Gunfire
 
             float k = Mathf.Min((glass.height - 16) / v.h, glass.width * 0.6f / v.w);
             var frame = new Rect(glass.x + 8, glass.y + (glass.height - v.h * k) / 2, v.w * k, v.h * k);
-            f.Map(frame, v.w, v.h);
+            f.Above(game.chart.Picture, frame);
             f.Box(frame.x, frame.y, frame.width, frame.height, Num.Hex(0x123a34, 0.35f));
             Vector2 On(float x, float z) => frame.position + new Vector2(x, z) / Valley.Cell * k;
             float metre = k / Valley.Cell;
