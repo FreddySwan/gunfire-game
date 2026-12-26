@@ -16,6 +16,8 @@ namespace Gunfire
         Fighter prey;
         public bool moving;
         public Vector2 way;
+        /// Where they last stood outside of a house.
+        Vector2 porch;
         float yaw, pitch, seenT, lostT = 9, lookT, stayCell, aimT, stayT, strafe = 1, strafeT, ex, ey, errT, stuckT, px, pz, sideT, wait, alarmT, fragT, skillT;
         int foeId = -1, cell = -1, box = -1;
         bool duck, fence, flying;
@@ -221,6 +223,10 @@ namespace Gunfire
                 if (Wants(m, f, foe)) f.keys |= Keys.Skill;
             }
 
+            // No route leads through houses. Whoever got into one goes back to where they came from
+            int here = v.CellAt(f.x, f.z);
+            if (here < 0 || v.home[here] == null) porch = new Vector2(f.x, f.z);
+            else if (moving) way = porch;
             if (!moving) return;
             if (fence) f.keys |= Keys.Jump;
             float a = Num.Turn(yaw, YawTo(way.x - f.x, way.y - f.z));
