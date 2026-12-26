@@ -19,6 +19,8 @@ namespace Gunfire
         public void Prove(bool keep)
         {
             test = true;
+            // Maps without vehicles have not worked out any ways for them yet
+            Lanes();
             if (keep) return;
             foreach (var f in fighters) if (f.human) f.ready = true; else Clear(f, true);
             left = 0;
