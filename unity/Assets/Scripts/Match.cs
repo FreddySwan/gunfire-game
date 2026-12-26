@@ -161,7 +161,7 @@ namespace Gunfire
         public virtual void Choose(Fighter f, int n, int arm, bool other = false)
         {
             var c = rules.classes[n];
-            if (hunt || c.price > f.points || c.gone || !Offered(c, f.squad, f)) return;
+            if (hunt || (c.price > f.points && !test) || c.gone || !Offered(c, f.squad, f)) return;
             if (other && c.other != null) c = c.other;
             f.nextKind = c;
             f.nextArm = Mathf.Clamp(arm, 0, c.arms.Length - 1);
@@ -178,7 +178,7 @@ namespace Gunfire
         void Kit(Fighter f)
         {
             if (hunt) { Outfit(f); return; }
-            if (f.nextKind.price > f.points || !Offered(f.nextKind, f.squad, f)) { f.nextKind = f.baseKind; f.nextArm = f.baseArm; }
+            if ((f.nextKind.price > f.points && !test) || !Offered(f.nextKind, f.squad, f)) { f.nextKind = f.baseKind; f.nextArm = f.baseArm; }
             var c = f.nextKind;
             // Before the match everybody can change their mind
             if (f.car != null) Unmount(f);
@@ -192,7 +192,7 @@ namespace Gunfire
             f.cool = f.act = 0;
             ArmWith(f, c.arms[f.arm], false);
             // The next life is free again unless they ask for more
-            if (c.price > 0) { f.nextKind = f.baseKind; f.nextArm = f.baseArm; }
+            if (c.price > 0 && !test) { f.nextKind = f.baseKind; f.nextArm = f.baseArm; }
             if (c.ride != null) Mount(f, Make.Of(c.ride));
         }
 
@@ -340,6 +340,7 @@ namespace Gunfire
                 if (f.flies != null) { f.flies.was = f.flies.at; f.flies.wasYaw = f.flies.yaw; }
                 if (f.gone) continue;
                 if (!f.human) f.brain.Think(this, f, Tick);
+                if (test && !f.human) { Tame(f); if (f.gone) continue; }
                 bool was = f.alive;
                 Turn(f);
                 if (was)
@@ -382,6 +383,7 @@ namespace Gunfire
             Mend();
             if (Bombs) { Siege(); return; }
             if (Raids) { Raid(); return; }
+            if (test) { Prove(); return; }
             int ahead = score[0] - score[1];
             if (ahead != 0 && (Mathf.Max(score[0], score[1]) >= Goal || left <= 0))
             {
@@ -399,6 +401,7 @@ namespace Gunfire
             if (hunt) { Say(What.Live); return; }
             if (Bombs) { Round(); return; }
             if (Raids) Muster();
+            if (test && !Raids) { Say(What.Live); return; }
             for (int n = Mathf.CeilToInt(valley.crateSpots.Length * 0.6f); n > 0; n--) DropCrate();
             Say(What.Live);
         }
@@ -1080,7 +1083,7 @@ namespace Gunfire
         /// `w` is what did it, and `from` where it came from.
         void Hurt(Fighter to, Fighter by, float dmg, bool head, Vector3 at, int w, Vector3 from)
         {
-            if (!to.alive || to.safe > 0 || phase != Phase.Live || to.Uses("blitz")) return;
+            if (!to.alive || to.safe > 0 || Iron(to) || phase != Phase.Live || to.Uses("blitz")) return;
             bool lucky = by != to && Rnd() < 0.08f;
             // The open back of a heavy class
             float wx = from.x - to.x, wz = from.z - to.z;

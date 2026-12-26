@@ -137,6 +137,31 @@ namespace Gunfire
             Start();
         }
 
+        // --- The test mode ---
+
+        /// Which of the speeds the match runs at.
+        public int speed;
+        public bool CanTest => net == null && !demo && !fight.test && fight.mode == Mode.Battle && fight.phase == Phase.Live;
+
+        /// Makes a test of this match, with or without the bots that are in it.
+        public void Test(bool keep)
+        {
+            app.testing = true;
+            fight.Prove(keep);
+            controls.testing = true;
+            controls.bench = () => { menu.ToBench(); Pause(true); };
+            controls.Place();
+        }
+
+        /// Somebody put the player into another place or vehicle, so the view turns with them.
+        public void Turned()
+        {
+            if (!me.alive) return;
+            Face(me.yaw);
+            if (me.car != null) hullYaw = me.car.yaw;
+            rig.Reset(me.y);
+        }
+
         void Reseat()
         {
             // A new round on the same map
@@ -162,7 +187,7 @@ namespace Gunfire
             {
                 // For trying things out: `spot=x,z,yaw` in the address
                 if (Main.Word("spot") is { } place) { var q = System.Array.ConvertAll(place.Split(','), v => float.Parse(v, System.Globalization.CultureInfo.InvariantCulture)); for (int k = 0; k < Match.Squad; k++) valley.spawns[Prefs.side][k] = new Vector3(q[0] + k % 3 * 0.7f, q[1] + k / 3 * 0.7f, q[2]); }
-                fight = new Match(valley, rules, names, 0, Prefs.level, false, Prefs.mode == 1 && valley.decoys.Length == 0 ? Mode.Battle : (Mode)Mathf.Clamp(Prefs.mode, 0, 3));
+                fight = new Match(valley, rules, names, 0, Prefs.level, false, app.testing ? Mode.Battle : Prefs.mode == 1 && valley.decoys.Length == 0 ? Mode.Battle : (Mode)Mathf.Clamp(Prefs.mode, 0, 3));
                 if (Main.Word("dig") is { } pits) { var q = System.Array.ConvertAll(pits.Split(','), v => float.Parse(v, System.Globalization.CultureInfo.InvariantCulture)); for (int k = 0; k + 2 < q.Length; k += 3) valley.Dig(k, q[k], q[k + 1], q[k + 2]); }
                 me = fight.fighters[Prefs.side * Match.Squad];
                 me.human = !demo;
@@ -172,7 +197,7 @@ namespace Gunfire
                 // `boss` in the address goes straight to the last wave of a raid
                 if (Main.Word("boss") != null) fight.Last();
                 Cast();
-                bag.Begin();
+                if (app.testing) Test(false); else bag.Begin();
             }
             ko = outs = goals = mins = live = movedT = 0;
             won = false;
@@ -284,6 +309,7 @@ namespace Gunfire
         public void Frame(float raw, bool resized)
         {
             if (slow && net == null && me.alive) raw *= 0.1f;
+            if (fight.test && !paused) raw *= Bench.Speeds[speed];
             long began = Stopwatch.GetTimestamp();
             float dt = Mathf.Min(raw, 0.1f);
             if (resized) hud.Again();
@@ -416,7 +442,7 @@ namespace Gunfire
             fight.Step();
             if (fight is Link { recast: true }) Cast();
             foreach (var e in fight.events) Happened(e);
-            if (net == null) Count();
+            if (net == null && !fight.test) Count();
             if (me.human) Moves();
             Bounces();
             if (fight.phase == Phase.Live && ++liveT % 1800 == 0) Did("min");
@@ -911,7 +937,7 @@ namespace Gunfire
         {
             int kin = Mathf.Min(4, me.kind.kin);
             if (what == "ko") { liveKo++; liveBy[kin, 1]++; } else if (what == "goal") { liveGoals++; liveBy[kin, 2]++; } else { liveMins++; liveBy[kin, 0]++; }
-            if (bag.p == null) return;
+            if (bag.p == null || fight.test) return;
             var list = bag.Missions(bag.day);
             bool shown = false;
             for (int k = 0; k < 3; k++)
@@ -1185,7 +1211,8 @@ namespace Gunfire
             chart.Remove();
             town.Remove();
             controls.Give(false);
-            controls.menu = controls.view = () => { };
+            controls.menu = controls.view = controls.bench = () => { };
+            controls.testing = false;
             controls.many = _ => 0;
             controls.watch = _ => { };
         }

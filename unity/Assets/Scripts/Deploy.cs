@@ -86,7 +86,7 @@ namespace Gunfire
             bool worn = game.fight.phase == Phase.Ready && me.kind.price > 0 && me.nextKind.Is(me.baseKind);
             var k = worn ? me.kind : me.nextKind;
             int arm = worn ? me.arm : me.nextArm;
-            var list = game.rules.classes.FindAll(c => !c.gone && (c.ride == null || System.Array.Exists(game.valley.cars, q => Make.All[q.kind].id == c.ride)));
+            var list = game.rules.classes.FindAll(c => !c.gone && (c.ride == null || game.fight.test || System.Array.Exists(game.valley.cars, q => Make.All[q.kind].id == c.ride)));
             for (int n = 0; n < list.Count; n++)
             {
                 var c = list[n];

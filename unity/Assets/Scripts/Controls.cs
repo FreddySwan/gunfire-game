@@ -4,7 +4,7 @@ using UnityEngine;
 
 namespace Gunfire
 {
-    public enum Key { None, Fire, Jump, Zoom, Slide, Reload, Swap, Skill, Nade, Menu, View, Board, Crouch, Use, Night }
+    public enum Key { None, Fire, Jump, Zoom, Slide, Reload, Swap, Skill, Nade, Menu, View, Board, Crouch, Use, Night, Test }
 
     /// Touch, mouse and keyboard. All of them end up in the same few numbers.
     public class Controls
@@ -24,7 +24,7 @@ namespace Gunfire
         public enum Chip { Board, Mate }
 
         public Vector2 move, look;
-        readonly bool[] down = new bool[15];
+        readonly bool[] down = new bool[16];
         /// `slot` and `toss` are asked for once and taken by the next step. `kind` is the grenade that is thrown next.
         public int slot, kind;
         public bool zoom, toss, touch, active, stickOn;
@@ -51,7 +51,9 @@ namespace Gunfire
         float closes;
         /// Somebody else is watched while the player is out.
         public Action<int> watch = _ => { };
-        public Action menu = () => { }, view = () => { };
+        public Action menu = () => { }, view = () => { }, bench = () => { };
+        /// The test mode has a button of its own beside the others.
+        public bool testing;
 
         /// For menus: the finger or the mouse. A tap ends where it began, everything else is a drag.
         public Vector2 pointer, drag;
@@ -90,6 +92,7 @@ namespace Gunfire
             float x = s.x - Mathf.Max(12, Flat.Aside);
             buttons[Key.Menu] = (new(x - 21, 29), 21, 1);
             buttons[Key.View] = (new(x - 70, 29), 21, 1);
+            if (testing) buttons[Key.Test] = (new(x - 119, 29), 21, 1); else buttons.Remove(Key.Test);
             Flat.Units();
         }
 
@@ -147,6 +150,7 @@ namespace Gunfire
             {
                 case Key.Menu: menu(); return;
                 case Key.View: view(); return;
+                case Key.Test: bench(); return;
                 case Key.Zoom: zoom = !zoom; return;
                 case Key.Night: night = !night; return;
                 case Key.Slide:
@@ -347,6 +351,7 @@ namespace Gunfire
             down[(int)Key.Nade] = Input.GetKey(KeyCode.G);
             down[(int)Key.Board] = Input.GetKey(KeyCode.Tab);
             if (Input.GetKeyDown(KeyCode.V)) view();
+            if (testing && Input.GetKeyDown(KeyCode.T)) { bench(); return; }
             if (Input.GetKeyDown(KeyCode.N)) night = !night;
             // For whoever is out: another team-mate
             if (Input.GetKeyDown(KeyCode.D) || Input.GetMouseButtonDown(0)) watch(1);

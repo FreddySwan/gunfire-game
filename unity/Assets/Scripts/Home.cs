@@ -228,7 +228,7 @@ namespace Gunfire
         });
         readonly Dictionary<int, float> tall = new();
 
-        void Setup() => Sheet(T("Settings"), Front, (x, y, wide) => Settings.Draw(ui, app.meter, app.controls.touch, x + (wide - Mathf.Min(wide, 860)) / 2, y, Mathf.Min(wide, 860)));
+        void Setup() => Sheet(T("Settings"), Front, (x, y, wide) => Settings.Draw(ui, app.meter, app.controls.touch, x + (wide - Mathf.Min(wide, 860)) / 2, y, Mathf.Min(wide, 860), () => { app.testing = true; Prefs.Save(); app.Fight(Prefs.map); }));
 
         void Keys() => Sheet(T("Controls"), Front, (x, y, wide) => Manual.Draw(ui, app.rules, app.controls.touch, null, x, y, wide));
 

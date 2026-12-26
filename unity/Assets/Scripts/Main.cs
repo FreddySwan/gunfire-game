@@ -95,6 +95,7 @@ namespace Gunfire
             if (int.TryParse(Word("class"), out int kind)) Prefs.kind = Mathf.Clamp(kind, 0, rules.classes.Count - 1);
             else Prefs.kind = rules.Fit(Prefs.kind);
             if (int.TryParse(Word("skill"), out int pick)) Prefs.pick = pick != 0;
+            testing = Word("test") != null;
             if (Word("hunt") != null) Prefs.mode = 1;
             if (int.TryParse(Word("mode"), out int play)) Prefs.mode = play;
             if (int.TryParse(Word("side"), out int side)) Prefs.side = side;
@@ -147,7 +148,10 @@ namespace Gunfire
             if (!loads && !(now is Game g && g.net != null && g.map == id)) Fight(id, net);
         }
 
-        public void Leave() { net.Leave(); Show(new Home(this, null)); }
+        /// The next match is one of the test mode.
+        public bool testing;
+
+        public void Leave() { testing = false; net.Leave(); Show(new Home(this, null)); }
 
         public void Fight(string id, Net online = null) { if (!loads) StartCoroutine(Load(id, online)); }
 
@@ -191,6 +195,7 @@ namespace Gunfire
             float began = Time.realtimeSinceStartup;
             Show(null);
             yield return null;
+            if (online != null) testing = false;
             var g = new Game(this, place.id, pack, sky, online, Word("demo") != null);
             pack = null;
             Show(g);
