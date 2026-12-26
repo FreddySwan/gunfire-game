@@ -22,6 +22,8 @@ export const HEAVY: Weapon[] = [
   as('chugger', { id: 'girder', name: 'Girder', blurb: 'Short carbine for work and for the way there', dmg: 22, rate: 9.5, mag: 30, spare: 3, reload: 1.9, range: 60, zoom: 1.5, about: 'Compact carbine with a sliding stock. Quicker in the hands than a rifle, and still good across a street.' }),
   as('chugger', { id: 'riveter', name: 'Riveter', blurb: 'Heavy slugs that go through light armour', dmg: 42, rate: 3.2, mag: 12, spare: 3, reload: 2.5, range: 70, wreck: 3, pen: true, zoom: 1.6, about: 'Rifle for slugs. Slow, but it hurts light vehicles and helicopters and takes cover apart three times as fast.' }),
   as('rocket', { id: 'spike', name: 'Spike', blurb: 'One light rocket against vehicles', dmg: 80, rate: 1, mag: 1, spare: 2, reload: 2.8, range: 120, shell: 62, blast: 3.2, zoom: 1.8, about: 'Light launcher that flies straight. One hit takes most of a car, and two or three stop heavy armour. It does not follow anybody.' }),
+  // The big pistol of the Commander
+  as('judge', { id: 'eagle', name: 'Eagle', blurb: 'Large pistol that hits like a rifle', dmg: 56, rate: 2.7, mag: 7, spare: 4, reload: 1.8, range: 80, zoom: 1.6, about: 'Seven rounds of the largest calibre that a pistol can fire. Two hits in the chest are enough for almost anybody, but it kicks hard.' }),
 ];
 /** What the infiltrator has instead of a machete. */
 const BLADE = { name: 'Energy Blade', blurb: 'Two cuts, or one from behind', about: 'A long blade with a glowing edge. Useless across a street, final across a table.' };
@@ -29,7 +31,7 @@ const BLADE = { name: 'Energy Blade', blurb: 'Two cuts, or one from behind', abo
 const GLASS: Record<string, number> = { ghost: 3, postcard: 4, woofer: 5 };
 /** What sort of weapon each one is. Weapons of vehicles have no family. */
 const FAMILY: Record<string, string[]> = {
-  pistol: ['popper', 'calmer', 'judge', 'whisper'], smg: ['rattler', 'lifeline', 'corker', 'volt'], rifle: ['chugger', 'spearhead', 'washer', 'labeler', 'girder', 'riveter'], marksman: ['ghost'], sniper: ['postcard', 'woofer'],
+  pistol: ['popper', 'calmer', 'judge', 'whisper', 'eagle'], smg: ['rattler', 'lifeline', 'corker', 'volt'], rifle: ['chugger', 'spearhead', 'washer', 'labeler', 'girder', 'riveter'], marksman: ['ghost'], sniper: ['postcard', 'woofer'],
   shotgun: ['knocker', 'sapper', 'stub'], lmg: ['organ', 'bastion', 'popcorn'], launcher: ['lobber', 'rocket', 'javelin', 'flare', 'spike'], special: ['honker', 'hose', 'torch'], melee: ['wrench', 'blade'],
 };
 /** What every family has in common. `crouch` is how much of the spread goes away when somebody crouches, `steady` what is left of it behind the sights, `near` the share of the
@@ -46,7 +48,7 @@ const HABITS: Record<string, object> = {
 };
 /** Numbers of single weapons that make their family plain: submachine guns are light, quick and short, machine guns heavy and wild until somebody crouches, scopes useless from the hip. */
 const TUNED: Record<string, object> = {
-  popper: { speed: 1.12, range: 55, run: 1.6 }, calmer: { speed: 1.12, run: 1.6 }, judge: { dmg: 52, kick: 0.055, speed: 1.08, run: 2.4 }, whisper: { speed: 1.16 },
+  popper: { speed: 1.12, range: 55, run: 1.6 }, calmer: { speed: 1.12, run: 1.6 }, judge: { dmg: 52, kick: 0.055, speed: 1.08, run: 2.4 }, eagle: { kick: 0.06, speed: 1.08, run: 2.2 }, whisper: { speed: 1.16 },
   rattler: { dmg: 15, rate: 14, mag: 36, range: 38, speed: 1.12, spread: 0.028, run: 1.15, bloom: 0.8, kick: 0.0055, sway: 0.009 },
   lifeline: { dmg: 16, rate: 12.5, range: 40, speed: 1.12, spread: 0.022, run: 1.15, bloom: 0.7, kick: 0.005, sway: 0.006 },
   corker: { dmg: 12, rate: 15, range: 30, speed: 1.14, spread: 0.024, run: 1.2, bloom: 1.1, kick: 0.009, sway: 0.009 },
@@ -103,5 +105,5 @@ export const KINDS: Kind[] = [
   { ...was('heavy'), id: 'tanker', name: 'Tank', blurb: 'Starts in a tank with a cannon. A team-mate can take the machine gun', flaw: 'Slow. Launchers, artillery and helicopters find it easily', price: 800, p: -1, kin: 4, hp: 100, armor: 50, speed: 1, heavy: false, skill: trick('screen'), arms: [at('popper')], w: at('popper'), ride: 'tank' },
   { ...was('assault'), id: 'flyer', name: 'Helicopter', blurb: 'Starts in the air with a chin gun and rockets', flaw: 'Everybody can shoot at it, and missiles bring it down quickly', price: 900, p: -1, kin: 4, hp: 100, armor: 50, skill: trick('flares'), arms: [at('popper')], w: at('popper'), ride: 'heli' },
   { ...was('engineer'), id: 'battery', name: 'Artillery', blurb: 'Drives a rocket launcher and strikes places on the map from far away', flaw: 'Has no gun for close range. Drones and helicopters destroy it quickly', price: 700, p: -1, kin: 4, hp: 100, armor: 50, skill: trick('strike'), arms: [at('popper')], w: at('popper'), ride: 'battery' },
-  { ...was('assault'), id: 'commander', name: 'Commander', blurb: 'Calls in air strikes and supplies. Everybody close by heals and hits harder', flaw: 'Only one in a team, with a pistol, a knife and explosives', price: 600, p: -1, kin: 0, hp: 110, armor: 60, speed: 1.03, skill: trick('command'), arms: ['judge', 'popper', 'whisper'].map(at), w: at('judge'), charges: 3 },
+  { ...was('assault'), id: 'commander', name: 'Commander', blurb: 'Calls in air strikes and supplies. Everybody close by heals and hits harder', flaw: 'Only one in a team, with a pistol, a knife and explosives', price: 600, p: -1, kin: 0, hp: 110, armor: 60, speed: 1.03, skill: trick('command'), arms: ['eagle', 'judge', 'popper'].map(at), w: at('eagle'), charges: 3 },
 ];

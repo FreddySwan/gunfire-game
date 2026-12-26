@@ -275,6 +275,7 @@ namespace Gunfire
             ["Hold the weapon or grenade button to choose another one"] = "Затримай кнопку зброї чи гранати, щоб вибрати іншу",
             ["Energy Blade"] = "Енергоклинок", ["Two cuts, or one from behind"] = "Два удари або один зі спини",
             ["A long blade with a glowing edge. Useless across a street, final across a table."] = "Довгий клинок із сяйливим лезом. Через вулицю марний, через стіл вирішальний.",
+            ["Eagle"] = "Беркут", ["Large pistol that hits like a rifle"] = "Великий пістолет, що бʼє як гвинтівка", ["Seven rounds of the largest calibre that a pistol can fire. Two hits in the chest are enough for almost anybody, but it kicks hard."] = "Сім набоїв найбільшого пістолетного калібру. Двох влучань у груди вистачить майже на кожного, але віддача сильна.",
             ["Whisper"] = "Шепіт", ["Silenced pistol, only good across a room"] = "Безшумний пістолет, добрий лише в межах кімнати",
             ["Silenced pistol of the infiltrator. It is weak and reaches only 15 metres, but hardly anybody hears it."] = "Безшумний пістолет диверсанта. Слабкий і бʼє лише на 15 метрів, зате його майже ніхто не чує.",
             ["Black smoke"] = "Чорний дим", ["Thick smoke around you. Infiltrators see through smoke with night vision"] = "Густий дим навколо тебе. Крізь дим диверсант бачить у нічному баченні",

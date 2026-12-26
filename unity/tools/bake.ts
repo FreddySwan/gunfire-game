@@ -27,7 +27,7 @@ import { suitOf } from '../../src/client/paint.ts';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { laid, THINGS } from './outfits.ts';
 import { FLYING, OWN, type Piece } from './arms.ts';
-import { girder, riveter, spike, volt } from './guns.ts';
+import { eagle, girder, riveter, spike, volt } from './guns.ts';
 import { FLING, GONE, TOSS, WOUND, apart, natural } from './hands.ts';
 import { ninja, STANCES } from './ninja.ts';
 import { ARMS, KINDS, PLAIN, TRICKS } from './next.ts';
@@ -365,13 +365,13 @@ function simple(g: THREE.BufferGeometry, off: number) {
   r.setIndex(new THREE.BufferAttribute(index, 1)); return r;
 }
 
-Object.assign(OWN, { volt, girder, riveter, spike });
+Object.assign(OWN, { eagle, volt, girder, riveter, spike });
 /** Whose model a weapon is made from. */
-const MADE: Record<string, string> = { blade: 'machete', torch: 'hose', javelin: 'rocket', mounted: 'organ', autocannon: 'organ', cannon: 'rocket', whisper: 'corker', chin: 'organ', pods: 'rocket', salvo: 'rocket', flak: 'rocket', volt: 'rattler', girder: 'labeler', riveter: 'chugger', spike: 'rocket' };
+const MADE: Record<string, string> = { blade: 'machete', torch: 'hose', javelin: 'rocket', mounted: 'organ', autocannon: 'organ', cannon: 'rocket', whisper: 'corker', chin: 'organ', pods: 'rocket', salvo: 'rocket', flak: 'rocket', volt: 'rattler', girder: 'labeler', riveter: 'chugger', spike: 'rocket', eagle: 'calmer' };
 function same(id: string) { return MADE[id] ?? id; }
 function same2(id: string) { return id === 'blade' ? id : id === 'knife' ? 'wrench' : same(id); }
 /** Where the rounds leave weapons with a model of their own. */
-const NEWER: Record<string, object> = { volt: { muzzle: -0.36, bore: 0.071 }, girder: { muzzle: -0.46, bore: 0.066 }, riveter: { muzzle: -0.525, bore: 0.07 }, spike: { muzzle: -0.68, bore: 0.1 } };
+const NEWER: Record<string, object> = { volt: { muzzle: -0.36, bore: 0.071 }, girder: { muzzle: -0.46, bore: 0.066 }, riveter: { muzzle: -0.525, bore: 0.07 }, spike: { muzzle: -0.68, bore: 0.1 }, eagle: { muzzle: -0.238, bore: 0.069, sight: 0.113, port: [0.018, 0.082, -0.03], shell: 'brass' } };
 const def = (id: string) => (id === 'torch' ? { ...DEFS.hose, muzzle: -0.7, bore: 0.062 } : id === 'javelin' ? { ...DEFS.rocket, muzzle: -0.58, bore: 0.115 } : id === 'whisper' ? { ...DEFS.corker, muzzle: -0.29, bore: 0.06, sight: 0.0865, port: [0.012, 0.075, -0.03] as P3 } : NEWER[id] ? { ...DEFS[same(id)], ...NEWER[id] } : DEFS[same(id)]), sightOf = (id: string) => aimOf(id, same(id)).sight ?? def(id).sight, dyes = (id: string) => (OWN[id] ? null : id === 'woofer' ? ['#2a2c2f', '#1b1d1f'] : PAINT[same(id)] ?? null);
 const DIRS = 8, inv = (role: Role) => bonesOf(role).map((p) => new THREE.Matrix4().makeTranslation(-p[0], -p[1], -p[2]));
 /** Plays one movement on a figure and writes down where all its joints are. */
@@ -389,7 +389,7 @@ function record(weapon: number, n: number, dt: number, o: { v?: [number, number]
   const r = rows[at], q = bonesOf(WARDEN)[0]; return { at, n, hip: [0, 1, 2].map((a) => +(r[a * 4] * q[0] + r[a * 4 + 1] * q[1] + r[a * 4 + 2] * q[2] + r[a * 4 + 3]).toFixed(4)) };
 }
 /** Every weapon of the browser game, then those that move like nothing else there. */
-const SETS = [...GUNS, 'whisper', 'knife'];
+const SETS = [...GUNS, 'whisper', 'eagle', 'knife'];
 SETS.forEach((id) => {
   const w = WEAPONS.findIndex((q) => q.id === same2(id)), t: Record<string, Clip> = {}, aim = clips.get('Rifle aim idle').sec, sit = clips.get('Crouch aim idle').sec;
   const st = (what: string, as = what) => { const f = STANCES[id]?.[what]; return { bend: (v: FighterView, k: number) => { natural(v, WARDEN, id, as); if (f) ninja(v, WARDEN, k, f); } }; }, toss = (f: typeof TOSS, as: string) => ({ bend: (v: FighterView, k: number) => { st('idle', as).bend(v, 0); ninja(v, WARDEN, k, f); } });

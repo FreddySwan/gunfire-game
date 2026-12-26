@@ -2,7 +2,7 @@
 // Bodies are cut out as seen from the side and get bevelled edges, everything that is bolted on is a piece of its own.
 import * as THREE from 'three';
 import { toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { across, along, block, both, BLACK, BRASS, BRIGHT, COAL, IRON, nose, of, OLIVE, MOSS, pipe, RED, STEEL, strap, wire, YELLOW, type Piece } from './arms.ts';
+import { across, along, block, both, BLACK, BRASS, BRIGHT, COAL, IRON, nose, of, OLIVE, MOSS, pipe, RED, STEEL, strap, WHITE, wire, YELLOW, type Piece } from './arms.ts';
 import type { Surface } from './fit.ts';
 
 type P2 = [number, number];
@@ -157,5 +157,27 @@ export const spike = (): Piece[] => {
     ...[-0.36, 0.36].flatMap((z) => [ring(z - 0.007, z + 0.007, 0.0035, BLACK, 'steel'), of(new THREE.TorusGeometry(0.0095, 0.0019, 7, 16).rotateY(Math.PI / 2).translate(0.03, y - 0.034, z), STEEL)]), strap(0.013, '#56613c', [0.031, y - 0.042, -0.36], [0.052, y - 0.09, -0.2], [0.058, y - 0.13, 0.02], [0.052, y - 0.09, 0.25], [0.031, y - 0.042, 0.36]),
     // The foot of the sight, with its arm folded beside it, and the trigger bar along the top
     cut([[-0.15, y + 0.032], [-0.09, y + 0.032], [-0.094, y + 0.042], [-0.146, y + 0.042]], 0.024, BLACK, 'steel', { bevel: 0.0015 }), along(0.0035, 0.0035, -0.09, 0.09, 0.012, y + r + 0.002, STEEL, 'steel', 10), cut([[0.076, y + 0.034], [0.104, y + 0.034], [0.1, y + 0.05], [0.082, y + 0.05]], 0.02, COAL, 'steel', { bevel: 0.002 }), block(0.013, 0.004, 0.02, 0, y + 0.0515, 0.09, RED, 'plain', 0.3),
+  ];
+};
+
+/** Eagle: a large pistol of bright steel. The barrel is a heavy block with a rail on top, and only the rear half slides. */
+export const eagle = (): Piece[] => {
+  const y = 0.069, STEELY = '#a4a8a9', DULL = '#7d8283', side: P2[] = [[-0.0165, 0.047], [0.0165, 0.047], [0.0185, 0.064], [0.0175, 0.078], [0.0115, 0.0985], [-0.0115, 0.0985], [-0.0175, 0.078], [-0.0185, 0.064]];
+  return [
+    ...handle('#1d1f21', 'polymer', 0.04),
+    // Wide plates on the grip with a medal, and the foot of the magazine
+    ...both((s) => [cut([[0.004, 0.018], [0.044, 0.02], [0.036, -0.006], [0.061, -0.1], [0.026, -0.108], [0.013, -0.05]], 0.006, BLACK, 'polymer', { bevel: 0.0022, x: s * 0.0165, round: 0.006 }), across(0.0075, 0.0022, s * 0.0202, -0.03, 0.026, BRASS, 'steel', 20), across(0.0055, 0.0028, s * 0.0202, -0.03, 0.026, '#2a2219', 'plain', 16)]), block(0.032, 0.012, 0.05, 0, -0.123, 0.047, DULL, 'steel', 0.3, -0.2),
+    // The frame below the slide, longer than the slide itself, with a groove along each side
+    cut([[-0.178, 0.049], [0.07, 0.049], [0.078, 0.04], [0.058, 0.018], [-0.046, 0.014], [-0.056, 0.02], [-0.168, 0.026], [-0.178, 0.034]], 0.03, STEELY, 'steel', { bevel: 0.003, round: 0.004 }), ...both((s) => [block(0.0012, 0.004, 0.1, s * 0.0152, 0.036, -0.112, BLACK, 'plain', 0.2)]),
+    // The barrel with its rail, the muzzle and the front sight
+    bar(side, -0.236, -0.052, STEELY, 'steel', 0.0018, 0.002), along(0.0112, 0.0112, -0.2368, -0.23, 0, y, DULL, 'steel', 24), along(0.0085, 0.0085, -0.2375, -0.2365, 0, y, HOLE, 'plain', 20), ...rail(0.0975, -0.2, -0.066, 1, 0, DULL), cut([[-0.23, 0.098], [-0.214, 0.098], [-0.216, 0.1115], [-0.221, 0.1115]], 0.0042, BLACK, 'steel', { bevel: 0.0006, round: 0.001 }), of(new THREE.SphereGeometry(0.0018, 8, 6).translate(0, 0.109, -0.2155), '#ff7a2a', 'plain', 2),
+    // The slide with its port, the bolt inside and the ribs for the fingers
+    bar(side.map(([a, b]): P2 => [a * 1.07, b + 0.0008]), -0.05, 0.074, STEELY, 'steel', 0.0022, 0.002), block(0.017, 0.015, 0.046, 0.0105, 0.0905, -0.024, HOLE, 'plain', 0.15), along(0.0075, 0.0075, -0.046, -0.003, 0.0085, 0.0865, BRIGHT, 'steel', 16),
+    ...both((s) => [0, 1, 2, 3, 4, 5, 6].map((k) => block(0.0016, 0.03, 0.0026, s * 0.0194, 0.065, 0.032 + k * 0.0056, IRON, 'steel', 0.2, 0.12))),
+    // The safety, the lever that holds the slide, pins, the hammer and the rear sight
+    ...both((s) => [across(0.0055, 0.004, s * 0.0205, 0.0725, 0.022, DULL, 'steel', 16), block(0.0035, 0.0055, 0.02, s * 0.0215, 0.0755, 0.012, DULL, 'steel', 0.35, -0.2), ...pin(s, 0.0158, 0.034, -0.038), ...pin(s, 0.0158, 0.03, 0.052)]), block(0.004, 0.007, 0.034, -0.0168, 0.043, -0.006, DULL, 'steel', 0.3),
+    cut([[0.07, 0.05], [0.084, 0.056], [0.094, 0.078], [0.088, 0.085], [0.08, 0.08], [0.074, 0.066]], 0.009, DULL, 'steel', { bevel: 0.0012, round: 0.002 }),
+    ...both((s) => [block(0.008, 0.012, 0.011, s * 0.0068, 0.1065, 0.058, BLACK, 'steel', 0.15), of(new THREE.SphereGeometry(0.0014, 8, 6).translate(s * 0.0066, 0.1095, 0.0642), WHITE, 'plain', 1)]), block(0.022, 0.006, 0.013, 0, 0.1015, 0.058, BLACK, 'steel', 0.15),
+    ...text('EAGLE .50', -1, 0.0189, 0.0605, -0.143, 0.009, BLACK), ...text('EAGLE .50', 1, 0.0189, 0.0605, -0.143, 0.009, BLACK),
   ];
 };

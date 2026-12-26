@@ -37,8 +37,8 @@ const javelin = (): Piece[] => {
     // The box with the sight, on the side of the head
     block(0.1, 0.115, 0.15, -0.112, y - 0.005, -0.17, COAL, 'polymer', 0.14), block(0.106, 0.03, 0.12, -0.112, y + 0.05, -0.17, BLACK, 'polymer', 0.25), block(0.09, 0.1, 0.03, -0.112, y - 0.005, -0.255, BLACK, 'polymer', 0.2), across(0.012, 0.03, -0.172, y + 0.02, -0.16, IRON), across(0.009, 0.02, -0.168, y - 0.02, -0.19, IRON),
     along(0.032, 0.032, -0.285, -0.255, -0.098, y + 0.008, BLACK, 'polymer', 18), along(0.026, 0.026, -0.2865, -0.2845, -0.098, y + 0.008, '#4a8fa8', 'plain', 18), along(0.013, 0.013, -0.285, -0.255, -0.145, y - 0.028, BLACK, 'polymer', 12), along(0.0095, 0.0095, -0.2865, -0.2845, -0.145, y - 0.028, '#7b2c22', 'plain', 12), along(0.026, 0.022, -0.095, -0.05, -0.112, y + 0.01, BLACK, 'polymer', 16),
-    // The frame on top, a carrying handle on the side, clamps and labels
-    block(0.03, 0.022, 0.16, 0, y + 0.068, -0.2, BLACK, 'steel', 0.2), ...[-0.29, 0.13].map((z) => along(0.072, 0.072, z - 0.012, z + 0.012, 0, y, COAL, 'polymer', 24)), block(0.014, 0.018, 0.17, 0.1, y + 0.012, 0.02, BLACK, 'polymer', 0.4), ...[-0.055, 0.095].map((z) => block(0.04, 0.018, 0.018, 0.083, y + 0.012, z, BLACK, 'polymer', 0.3)),
+    // A carrying handle on the side, clamps and labels
+    ...[-0.29, 0.13].map((z) => along(0.072, 0.072, z - 0.012, z + 0.012, 0, y, COAL, 'polymer', 24)), block(0.014, 0.018, 0.17, 0.1, y + 0.012, 0.02, BLACK, 'polymer', 0.4), ...[-0.055, 0.095].map((z) => block(0.04, 0.018, 0.018, 0.083, y + 0.012, z, BLACK, 'polymer', 0.3)),
     block(0.004, 0.036, 0.09, 0.064, y + 0.008, 0.22, YELLOW, 'plain', 0.1), block(0.0045, 0.02, 0.07, 0.0645, y + 0.008, 0.22, BLACK, 'plain', 0.1),
     // Support for the other hand
     block(0.05, 0.05, 0.1, 0, 0.03, -0.33, COAL, 'polymer', 0.3),
