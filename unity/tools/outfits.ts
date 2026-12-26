@@ -236,7 +236,7 @@ const WORN: Record<string, (f: Fit, paint: (c: string) => THREE.Color) => void> 
   // A beret with a star, a headset, gold on the shoulders, binoculars, a radio with a long aerial, a map case and the tablet on the arm
   // The uniform, the cap and the bare arms are part of the figure, see commander.py
   commander: (f) => {
-    const t = f.trunk, NIGHT = '#202225', SEAM = '#33363a', CAMO = '#4d5534'; vest(f, NIGHT, NIGHT, 'cordura', 0.024); belt(f, NIGHT);
+    const t = f.trunk, NIGHT = '#272829', SEAM = '#3a3a3b', CAMO = '#4d5534'; vest(f, NIGHT, NIGHT, 'cordura', 0.024); belt(f, NIGHT);
     // Webbing across the plates, pouches below, binoculars on their strap in front of the chest
     for (const y of [1.15, 1.195, 1.24, 1.375]) for (const [a, b] of [[-46, 46], [134, 226]]) f.plate(t, { v: [Y(y), Y(y + 0.02)], arc: [a, b], color: SEAM, on: 'cordura', thick: 0.004, gap: 0.025, nv: 2, nu: 8 });
     f.stick(t, Y(1.155), 0, [-0.088, 0.088].flatMap((x) => pouch(0.07, 0.105, 0.04, NIGHT, 0, x)), 0.026); sides((s) => f.stick(t, Y(1.17), s * 74, pouch(0.085, 0.12, 0.045, NIGHT), 0.02));
