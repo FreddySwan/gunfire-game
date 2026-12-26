@@ -130,7 +130,9 @@ namespace Gunfire
             y += 72;
             if (ui.Button(new Rect(edge, y, wide, 52), T("Classes and vehicles"), icon: "guide")) { about = app.rules.Fit(Prefs.kind); held = 0; ui.ToTop("guide list"); ui.ToTop("guide text"); Go(Guide); }
             y += 62;
-            if (ui.Button(new Rect(edge, y, (wide - 10) / 2, 52), T("Settings"))) Go(Setup);
+            if (ui.Button(new Rect(edge, y, wide, 52), T("Settings"))) Go(Setup);
+            y += 62;
+            if (ui.Button(new Rect(edge, y, (wide - 10) / 2, 52), T("Controls"))) Go(Keys);
             if (ui.Button(new Rect(edge + (wide + 10) / 2, y, (wide - 10) / 2, 52), T("How to play"))) Go(Help);
             ui.EndScroll("front", y + 70);
             Corner(edge);
@@ -227,6 +229,8 @@ namespace Gunfire
         readonly Dictionary<int, float> tall = new();
 
         void Setup() => Sheet(T("Settings"), Front, (x, y, wide) => Settings.Draw(ui, app.meter, app.controls.touch, x + (wide - Mathf.Min(wide, 860)) / 2, y, Mathf.Min(wide, 860)));
+
+        void Keys() => Sheet(T("Controls"), Front, (x, y, wide) => Manual.Draw(ui, app.rules, app.controls.touch, null, x, y, wide));
 
         void Help() => Sheet(T("How to play"), Front, (x, y, wide) =>
         {

@@ -20,7 +20,7 @@ namespace Gunfire
         /// The engine moved the letters around in its picture, so everything has to be drawn again.
         public static int Moved;
         const float W = 1024, H = 3072;
-        const int Cell = 96, IconsAt = 128, GunsAt = 896;
+        const int Cell = 96, IconsAt = 128, GunsAt = 1024;
         /// Pictures of weapons on the sheet.
         public const int GunWide = 256, GunHigh = 128;
         /// Pictures of grenades, the sentry gun and faces, square and eight in a row, below the weapons.
