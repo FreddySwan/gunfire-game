@@ -394,7 +394,7 @@ namespace Gunfire
             var c = game.controls;
             var arm = me.hand;
             bool touch = c.touch, blade = arm.w.kind == Way.Melee, few = !blade && arm.ammo <= arm.Mag * 0.25f;
-            var name = arm.gold ? T("Golden {w}", ("w", T(arm.w.name))) : T(arm.w.name);
+            var name = arm.gold ? T("Golden {w}", ("w", T(arm.w.name))) : me.kind.chief && arm.w.id == "wrench" ? T("Combat Knife") : T(arm.w.name);
             float pad = touch ? middle ? 9 : 12 : 14, big = touch ? 27 : 34, small = touch ? 12 : 13, line = small * 1.4f, mag = touch ? 6 : 7;
             float spare = blade || game.Hunt ? 0 : Wide(Rubik, "/ " + arm.spare, 16) + 6, count = spare + (blade ? 30 : Wide(Russo, arm.ammo.ToString(), big));
             float inner = Mathf.Max(touch ? 92 : 112, Mathf.Max(Wide(Rubik, name, small), count)), wide = touch ? inner + pad * 2 : 8 + 104 + 8 + inner + 14, high = touch ? 65.2f : 76.6f;
@@ -534,7 +534,7 @@ namespace Gunfire
         /// The skill beside the grenades on a computer.
         void Skill(Flat on)
         {
-            float y = (!game.me.kind.Throws || game.Hunt ? b - 126 - 2 : NadesAt - 2) - 5 - 23, size = tight ? 21 : 23;
+            float y = (!game.me.kind.Throws && game.me.kind.charges == 0 || game.Hunt ? b - 126 - 2 : NadesAt - 2) - 5 - 23, size = tight ? 21 : 23;
             var at = new Vector2(r - size, y);
             on.Circle(at, size, G1, default);
             Ring(on, at, size, 25, 1);

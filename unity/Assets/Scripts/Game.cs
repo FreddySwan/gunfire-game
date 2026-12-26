@@ -160,8 +160,8 @@ namespace Gunfire
             {
                 // For trying things out: `spot=x,z,yaw` in the address
                 if (Main.Word("spot") is { } place) { var q = System.Array.ConvertAll(place.Split(','), v => float.Parse(v, System.Globalization.CultureInfo.InvariantCulture)); for (int k = 0; k < Match.Squad; k++) valley.spawns[Prefs.side][k] = new Vector3(q[0] + k % 3 * 0.7f, q[1] + k / 3 * 0.7f, q[2]); }
-                if (Main.Word("dig") is { } pits) { var q = System.Array.ConvertAll(pits.Split(','), v => float.Parse(v, System.Globalization.CultureInfo.InvariantCulture)); for (int k = 0; k + 2 < q.Length; k += 3) valley.Dig(k, q[k], q[k + 1], q[k + 2]); }
                 fight = new Match(valley, rules, names, 0, Prefs.level, false, Prefs.mode == 1 && valley.decoys.Length == 0 ? Mode.Battle : (Mode)Mathf.Clamp(Prefs.mode, 0, 3));
+                if (Main.Word("dig") is { } pits) { var q = System.Array.ConvertAll(pits.Split(','), v => float.Parse(v, System.Globalization.CultureInfo.InvariantCulture)); for (int k = 0; k + 2 < q.Length; k += 3) valley.Dig(k, q[k], q[k + 1], q[k + 2]); }
                 me = fight.fighters[Prefs.side * Match.Squad];
                 me.human = !demo;
                 me.name = Prefs.name != "" ? Prefs.name : T("You");

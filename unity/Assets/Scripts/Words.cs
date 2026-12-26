@@ -207,6 +207,7 @@ namespace Gunfire
             ["Dragon"] = "Дракон", ["A stream of fire that keeps burning"] = "Струмінь вогню, що горить далі",
             ["Ammo pack"] = "Набої для всіх", ["A box that keeps filling the magazines of everybody around it"] = "Ящик, що поповнює набої всім навколо",
             ["Armor pack"] = "Броня для всіх", ["A box that gives armor to everybody around it"] = "Ящик, що дає броню всім навколо",
+            ["Combat Knife"] = "Бойовий ніж",
             ["Drone"] = "Дрон", ["Fly a quadcopter that spots enemies and drops bombs. You stand still meanwhile"] = "Керуй квадрокоптером, що помічає ворогів і скидає бомби. Сам ти тим часом стоїш",
             ["Fire wall"] = "Стіна вогню", ["Sets a strip of ground in front of you on fire"] = "Підпалює смугу землі перед тобою",
             ["Hold to rise, let go to hover, hold slide to sink"] = "Тримай, щоб злетіти, відпусти, щоб зависнути, тримай підкат, щоб опускатися",

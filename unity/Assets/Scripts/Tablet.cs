@@ -86,7 +86,9 @@ namespace Gunfire
             {
                 var p = On(where.x, where.z);
                 var way = Num.Long(where.x - me.x, where.z - me.z) > 3 ? (p - own).normalized : new Vector2(-Mathf.Sin(me.yaw), -Mathf.Cos(me.yaw));
-                f.Line(p - way * 400, p + way * 400, 1.5f, ink.With(0.35f));
+                // The line of flight, as far as the map goes
+                float Room(Vector2 d) => Mathf.Min(Mathf.Abs(d.x) < 0.001f ? 999 : ((d.x > 0 ? frame.xMax : frame.x) - p.x) / d.x, Mathf.Abs(d.y) < 0.001f ? 999 : ((d.y > 0 ? frame.yMax : frame.y) - p.y) / d.y);
+                f.Line(p - way * Room(-way), p + way * Room(way), 1.5f, ink.With(0.35f));
                 float blink = 0.7f + 0.3f * Mathf.Sin(Time.unscaledTime * 6);
                 if (goods) for (int n = -1; n < 2; n++) f.Sign("parcel", p + way * (n * 4.5f * metre), 22, ink);
                 else for (int n = 0; n < 6; n++) f.Circle(p + way * ((n - 2.5f) * 4.2f * metre), 5 * metre, ink.With(0.16f), ink.With(0.55f * blink), 1.5f);

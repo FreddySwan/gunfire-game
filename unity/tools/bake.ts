@@ -295,7 +295,7 @@ const PHOTO = 63;
 /** Cloth and webbing of both sides, in light. Pictures of both are grey and reflect this much. */
 const DYES = [['#83694a', '#5e4c31'], ['#434f5b', '#2a3239']].map((q) => q.map((c) => new THREE.Color(c))), GREY = 0.4;
 /** The dark suits of the Hunter and the Infiltrator keep only a breath of the colour of their side. */
-const SUITS: Record<number, THREE.Color[][]> = Object.fromEntries([[6, '#3b352f', '#2f363e'], [8, '#211d1b', '#1a1d22']].map(([k, a, b]) => [k, [a, b].map((c) => [new THREE.Color(c), new THREE.Color(c)])]));
+const SUITS: Record<number, THREE.Color[][]> = Object.fromEntries([[6, '#3b352f', '#2f363e'], [8, '#5d5038', '#38434f']].map(([k, a, b]) => [k, [a, b].map((c) => [new THREE.Color(c), new THREE.Color(c)])]));
 /** One of the crowd in the colours of a side, with fewer triangles when `rough` and `bulk` metres thicker. The hands are those of the old figure, which know how to hold a weapon. */
 function person(who: number, role: Role, rough: boolean, bulk = 0) {
   const q = crowd[who], m = new Mesh(), R = q.rows, tint = SUITS[who]?.[role === RAIDER ? 0 : 1] ?? DYES[role === RAIDER ? 0 : 1];

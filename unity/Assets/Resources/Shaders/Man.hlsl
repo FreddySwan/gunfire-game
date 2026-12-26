@@ -18,6 +18,8 @@ float _Faint;
 float4 _Sheet;
 /// Left, right, lower and upper end of the picture, in the world
 float4 _Card;
+/// The own arms in a blow: where the weapon is held (and 1 while it lasts), and the place the shoulders stay at
+float4 _Grip, _RestA, _RestB, _RestC;
 CBUFFER_END
 /// How much a joint follows the aim, from the hips to the weapon
 static const float AIM[23] = { 0., .2, .4, .62, .75, .85, .7, .9, 1., 1., 0., 0., 0., 0., .7, .9, 1., 1., 0., 0., 0., 0., 1. };
@@ -57,6 +59,13 @@ Spot vert(Corner i) {
 	q.y += high;
 	q.z += _Lean.y * smoothstep(.5, 1., aim);
 	float3 at = TransformObjectToWorld(q);
+#ifdef HANDS
+	// Only the hands go all the way with the weapon. The arms stretch and bend between them and the shoulders
+	if (_Grip.w > .5 && b.x < 21.5) {
+		float4 p = float4(q, 1.);
+		at = lerp(float3(dot(_RestA, p), dot(_RestB, p), dot(_RestC, p)), at, smoothstep(.6, .14, distance(q, _Grip.xyz)));
+	}
+#endif
 	o.at = at;
 	o.pos = TransformWorldToHClip(at);
 	// The own hands lie in front of everything, so that a weapon never sticks in a wall
