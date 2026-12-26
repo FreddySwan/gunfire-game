@@ -5,7 +5,7 @@ import { across, along, block, both, of, pipe, type Piece } from './arms.ts';
 import { bar, cut, text, type P2 } from './guns.ts';
 import type { Surface } from './fit.ts';
 
-const NIGHT = '#272829', SLATE = '#393b3c', GRAPHITE = '#474a4b', CHROME = '#8d9192', DULL = '#74787a', HOLE = '#050505', WALNUT = '#a06a45', BRASS = '#b58a3c', PAPER = '#e6e6de';
+const NIGHT = '#272829', SLATE = '#393b3c', GRAPHITE = '#474a4b', CHROME = '#8d9192', DULL = '#74787a', HOLE = '#050505', WALNUT = '#6b4229', BRASS = '#b58a3c', PAPER = '#e6e6de';
 interface Look { on?: Surface; bevel?: number; round?: number; x?: number; holes?: P2[][]; paint?: 1 | 2; glow?: number }
 
 /** The bench for one pistol. The middle of its barrel lies at the height `bore`, in metres, and `u0` is the place above the middle of the hand. */
@@ -114,7 +114,7 @@ export const judge = (): Piece[] => {
     t.side([[90, -34], [88, -50], [80, -62], [66, -68], [48, -66], [36, -56], [32, -42], [42, -38], [86, -36]], 9, CHROME, { bevel: 1.8, round: 6, paint: 1, holes: [[[82, -41], [80, -50], [73, -59], [63, -62.5], [50, -60.5], [42, -52], [42, -42]]] }), t.side([[72, -39], [62, -39], [62, -47], [56, -56], [58, -60], [63, -58], [70, -49]], 9, DULL, { bevel: 1.4, round: 2.5 }),
     t.side([[14, 8], [2, 10], [-7, 20], [-17, 23], [-17, 28], [-7, 28], [2, 22], [12, 18]], 7.5, DULL, { bevel: 1, round: 2.5 }), ...[0, 1, 2, 3].map((k) => t.box(8, 1, 1.2, 0, 28, -8 - k * 2.4, NIGHT)),
     // The wooden grip, wider at its foot
-    t.side([[6, -20], [30, -40], [38, -48], [36, -60], [26, -70], [20, -84], [12, -104], [6, -122], [-2, -127], [-38, -118], [-42, -110], [-36, -94], [-26, -74], [-14, -54], [-9, -38], [-8, -24]], 32, WALNUT, { on: 'walnut' as Surface, bevel: 7, round: 9 }), ...t.rough(15.6, [[-6, -52], [18, -58]], [[-31, -104], [2, -104]], 9, 13, '#432717'), ...both((s) => [t.disc(4.2, 1.6, s * 15.8, 6, -46, CHROME), t.disc(3.4, 1.4, s * 16, -10, -88, BRASS), t.disc(2.2, 1, s * 8.6, 26, -38, DULL), t.disc(2.2, 1, s * 8.6, 88, -8, DULL)]), t.side([[24, -8], [10, -8], [8, -13], [24, -15]], 4, DULL, { bevel: 1, round: 1.5, x: -10 }),
+    t.side([[6, -20], [30, -40], [38, -48], [36, -60], [26, -70], [20, -84], [12, -104], [6, -122], [-2, -127], [-38, -118], [-42, -110], [-36, -94], [-26, -74], [-14, -54], [-9, -38], [-8, -24]], 32, WALNUT, { on: 'polymer', bevel: 7, round: 9 }), ...t.rough(15.6, [[-6, -52], [18, -58]], [[-31, -104], [2, -104]], 9, 13, '#432717'), ...both((s) => [t.disc(4.2, 1.6, s * 15.8, 6, -46, CHROME), t.disc(3.4, 1.4, s * 16, -10, -88, BRASS), t.disc(2.2, 1, s * 8.6, 26, -38, DULL), t.disc(2.2, 1, s * 8.6, 88, -8, DULL)]), t.side([[24, -8], [10, -8], [8, -13], [24, -15]], 4, DULL, { bevel: 1, round: 1.5, x: -10 }),
     // The rear sight can be moved, the front one has a red foot
     t.box(8, 3.4, 34, 0, 18.4, 28, NIGHT), t.box(13, 6, 3, 0, 21, 12, NIGHT), t.box(3.4, 3.2, 3.4, 0, 23.2, 12, HOLE, { on: 'plain' }), t.side([[238, 14.5], [214, 14.5], [216, 23], [222, 23]], 3.2, NIGHT, { bevel: 0.3, round: 0.8 }), t.side([[221, 22.6], [217, 22.6], [215.4, 17], [217, 17]], 3.4, '#d8401f', { on: 'plain', bevel: 0.2, round: 0.5 }), ...t.words('MARSHAL', -1, 9.2, 196, -2.6, 6, NIGHT), ...t.words('44 MAGNUM', 1, 9.2, 196, -2.6, 6, NIGHT),
   ];
