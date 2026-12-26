@@ -24,6 +24,10 @@ namespace Gunfire
         readonly Bounds[] box;
         /// Every square twice: with everything that stands there, and with rough copies for further away.
         readonly MeshRenderer[] parts;
+        /// The ground and what lies around the map: always there.
+        readonly List<MeshRenderer> fixtures = new();
+        /// Something fell apart or was put back since the map was last drawn from above.
+        public bool changed;
         readonly int[] tris;
         readonly bool[] on;
         int cell = -2, band = -1;
@@ -100,13 +104,13 @@ namespace Gunfire
             ground.SetVector("_Base", floors[0]);
             ground.SetVector("_Dirt", floors[1]);
             ground.SetVector("_Slab", floors[2]);
-            Add(Keep(p.Plain(d["earth"])), ground);
+            fixtures.Add(Add(Keep(p.Plain(d["earth"])), ground));
             soil = ground;
             Hills();
             foreach (var k in new[] { "outside", "rim", "ice" })
             {
                 var m = Keep(p.Shape(d[k]));
-                if (m) Add(m, surface);
+                if (m) fixtures.Add(Add(m, surface));
             }
 
             var sun = Pack.D(d["sun"]);
@@ -196,6 +200,7 @@ namespace Gunfire
         {
             if (digs == valley.digs) return;
             digs = valley.digs;
+            changed = true;
             var all = valley.holes;
             if (all.Count == 0)
             {
@@ -470,6 +475,7 @@ namespace Gunfire
         /// Takes a prop out of the squares, and leaves broken pieces where it stood.
         public void Break(int n, bool gone)
         {
+            changed = true;
             if (cuts.TryGetValue(n, out var list))
                 foreach (var (mesh, from, ix) in list)
                 {
@@ -485,6 +491,15 @@ namespace Gunfire
                 m.transform.SetPositionAndRotation(new Vector3(p.x, p.foot, p.z), Quaternion.Euler(0, n * 97, 0));
             }
             else if (!gone && heaps.Remove(n, out var old)) Object.Destroy(old.gameObject);
+        }
+
+        /// All that stands on the map, whether it is drawn right now or not. Nothing that moves.
+        public void Everything(System.Action<Mesh, Material, Matrix4x4> take)
+        {
+            void Take(MeshRenderer r) { if (r) take(r.GetComponent<MeshFilter>().sharedMesh, r.sharedMaterial, r.transform.localToWorldMatrix); }
+            for (int k = 0; k < count; k++) Take(parts[k * 2] ? parts[k * 2] : parts[k * 2 + 1]);
+            foreach (var r in fixtures) Take(r);
+            if (bowls && bowls.enabled) Take(bowls);
         }
 
         public void MendAll()

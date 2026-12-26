@@ -2,10 +2,10 @@
 // Bodies are cut out as seen from the side and get bevelled edges, everything that is bolted on is a piece of its own.
 import * as THREE from 'three';
 import { toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { across, along, block, both, BLACK, BRASS, BRIGHT, COAL, IRON, nose, of, OLIVE, MOSS, pipe, RED, STEEL, strap, WHITE, wire, YELLOW, type Piece } from './arms.ts';
+import { across, along, block, both, BLACK, BRASS, BRIGHT, COAL, IRON, nose, of, OLIVE, MOSS, pipe, RED, STEEL, strap, wire, YELLOW, type Piece } from './arms.ts';
 import type { Surface } from './fit.ts';
 
-type P2 = [number, number];
+export type P2 = [number, number];
 const TAN = '#9a845f', SAND = '#b09a72', ORANGE = '#d2691e', HOLE = '#050505', COPPER = '#a8623a', SMOKE = '#5d665c', DUSK = '#272829';
 /** A path with its corners rounded by `r`, or less where there is no room. */
 function soft<T extends THREE.Path>(to: T, p: P2[], r: number): T {
@@ -16,20 +16,21 @@ function soft<T extends THREE.Path>(to: T, p: P2[], r: number): T {
 }
 const solid = (p: P2[], long: number, bevel: number, round: number, holes: P2[][]) => { const s = soft(new THREE.Shape(), p, round); for (const h of holes) s.holes.push(soft(new THREE.Path(), h, round)); return new THREE.ExtrudeGeometry(s, { depth: long - 2 * bevel, bevelEnabled: bevel > 0, bevelThickness: bevel, bevelSize: bevel, bevelOffset: -bevel, bevelSegments: 2, curveSegments: 4 }).translate(0, 0, -(long - 2 * bevel) / 2); };
 /** Cut out as seen from the side: corners are [z, y], `w` is how wide it is around `x`. */
-const cut = (p: P2[], w: number, c: string, on: Surface = 'steel', o: { bevel?: number; round?: number; holes?: P2[][]; x?: number } = {}): Piece => of(toCreasedNormals(solid(p.map(([z, y]) => [-z, y]), w, o.bevel ?? 0.0022, o.round ?? 0.004, (o.holes ?? []).map((h) => h.map(([z, y]): P2 => [-z, y]))).rotateY(Math.PI / 2).translate(o.x ?? 0, 0, 0), 0.6), c, on);
+export const cut = (p: P2[], w: number, c: string, on: Surface = 'steel', o: { bevel?: number; round?: number; holes?: P2[][]; x?: number } = {}): Piece => of(toCreasedNormals(solid(p.map(([z, y]) => [-z, y]), w, o.bevel ?? 0.0022, o.round ?? 0.004, (o.holes ?? []).map((h) => h.map(([z, y]): P2 => [-z, y]))).rotateY(Math.PI / 2).translate(o.x ?? 0, 0, 0), 0.6), c, on);
 /** Drawn out along the weapon: corners are [x, y]. */
-const bar = (p: P2[], z0: number, z1: number, c: string, on: Surface = 'steel', bevel = 0.001, round = 0.001, holes: P2[][] = []): Piece => of(toCreasedNormals(solid(p, z1 - z0, bevel, round, holes).translate(0, 0, (z0 + z1) / 2), 0.6), c, on);
+export const bar = (p: P2[], z0: number, z1: number, c: string, on: Surface = 'steel', bevel = 0.001, round = 0.001, holes: P2[][] = []): Piece => of(toCreasedNormals(solid(p, z1 - z0, bevel, round, holes).translate(0, 0, (z0 + z1) / 2), 0.6), c, on);
 /** A rail with teeth, on top of `y`, or below it. */
-const rail = (y: number, z0: number, z1: number, up = 1, x = 0, c: string = BLACK): Piece[] => { const t = (h: number): number => y + up * h, foot: P2[] = [[x - 0.0075, t(-0.001)], [x + 0.0075, t(-0.001)], [x + 0.0075, t(0.004)], [x - 0.0075, t(0.004)]], tooth: P2[] = [[x - 0.0075, t(0.002)], [x + 0.0075, t(0.002)], [x + 0.0106, t(0.0052)], [x + 0.0085, t(0.0088)], [x - 0.0085, t(0.0088)], [x - 0.0106, t(0.0052)]]; return [bar(foot, z0, z1, c, 'steel', 0, 0.0005), ...Array.from({ length: Math.floor((z1 - z0) / 0.01) }, (_, k) => bar(tooth, z0 + 0.0014 + k * 0.01, z0 + 0.0068 + k * 0.01, c, 'steel', 0.0005, 0.0005))]; };
+export const rail = (y: number, z0: number, z1: number, up = 1, x = 0, c: string = BLACK): Piece[] => { const t = (h: number): number => y + up * h, foot: P2[] = [[x - 0.0075, t(-0.001)], [x + 0.0075, t(-0.001)], [x + 0.0075, t(0.004)], [x - 0.0075, t(0.004)]], tooth: P2[] = [[x - 0.0075, t(0.002)], [x + 0.0075, t(0.002)], [x + 0.0106, t(0.0052)], [x + 0.0085, t(0.0088)], [x - 0.0085, t(0.0088)], [x - 0.0106, t(0.0052)]]; return [bar(foot, z0, z1, c, 'steel', 0, 0.0005), ...Array.from({ length: Math.floor((z1 - z0) / 0.01) }, (_, k) => bar(tooth, z0 + 0.0014 + k * 0.01, z0 + 0.0068 + k * 0.01, c, 'steel', 0.0005, 0.0005))]; };
 /** A screw with a six-sided socket, or a pin, on the side `s`. */
 const screw = (s: number, x: number, y: number, z: number, r = 0.0042, c: string = IRON): Piece[] => [across(r, 0.0024, s * x, y, z, c, 'steel', 14), across(r * 0.52, 0.0028, s * x, y, z, HOLE, 'plain', 6)];
-const pin = (s: number, x: number, y: number, z: number, r = 0.0032): Piece[] => [across(r, 0.0018, s * x, y, z, STEEL, 'steel', 12), across(r * 0.45, 0.0022, s * x, y, z, BLACK, 'plain', 8)];
+export const pin = (s: number, x: number, y: number, z: number, r = 0.0032): Piece[] => [across(r, 0.0018, s * x, y, z, STEEL, 'steel', 12), across(r * 0.45, 0.0022, s * x, y, z, BLACK, 'plain', 8)];
 /** Letters made of strokes, on the side `s`. Each stroke goes from one of 3 x 5 points to another. */
 const STROKES: Record<string, [number, number, number, number][]> = {
   A: [[0, 0, 0, 3], [0, 3, 1, 4], [1, 4, 2, 3], [2, 3, 2, 0], [0, 2, 2, 2]], C: [[2, 0, 0, 0], [0, 0, 0, 4], [0, 4, 2, 4]], D: [[0, 0, 0, 4], [0, 4, 1, 4], [1, 4, 2, 3], [2, 3, 2, 1], [2, 1, 1, 0], [1, 0, 0, 0]], E: [[2, 0, 0, 0], [0, 0, 0, 4], [0, 4, 2, 4], [0, 2, 1.5, 2]], F: [[0, 0, 0, 4], [0, 4, 2, 4], [0, 2, 1.5, 2]], G: [[2, 4, 0, 4], [0, 4, 0, 0], [0, 0, 2, 0], [2, 0, 2, 2], [2, 2, 1, 2]], I: [[1, 0, 1, 4]], K: [[0, 0, 0, 4], [0, 2, 2, 4], [0, 2, 2, 0]], L: [[0, 4, 0, 0], [0, 0, 2, 0]], M: [[0, 0, 0, 4], [0, 4, 1, 2], [1, 2, 2, 4], [2, 4, 2, 0]], N: [[0, 0, 0, 4], [0, 4, 2, 0], [2, 0, 2, 4]], O: [[0, 0, 0, 4], [0, 4, 2, 4], [2, 4, 2, 0], [2, 0, 0, 0]], P: [[0, 0, 0, 4], [0, 4, 2, 4], [2, 4, 2, 2], [2, 2, 0, 2]], R: [[0, 0, 0, 4], [0, 4, 2, 4], [2, 4, 2, 2], [2, 2, 0, 2], [1, 2, 2, 0]], S: [[0, 0, 2, 0], [2, 0, 2, 2], [2, 2, 0, 2], [0, 2, 0, 4], [0, 4, 2, 4]], T: [[1, 0, 1, 4], [0, 4, 2, 4]], V: [[0, 4, 1, 0], [1, 0, 2, 4]], X: [[0, 0, 2, 4], [0, 4, 2, 0]],
+  H: [[0, 0, 0, 4], [2, 0, 2, 4], [0, 2, 2, 2]], U: [[0, 4, 0, 0], [0, 0, 2, 0], [2, 0, 2, 4]], W: [[0, 4, 0, 0], [0, 0, 1, 2], [1, 2, 2, 0], [2, 0, 2, 4]],
   0: [[0, 0, 0, 4], [0, 4, 2, 4], [2, 4, 2, 0], [2, 0, 0, 0]], 1: [[1, 0, 1, 4], [0, 3, 1, 4]], 2: [[0, 4, 2, 4], [2, 4, 2, 2], [2, 2, 0, 2], [0, 2, 0, 0], [0, 0, 2, 0]], 3: [[0, 4, 2, 4], [2, 4, 2, 0], [2, 0, 0, 0], [0.5, 2, 2, 2]], 4: [[0, 4, 0, 2], [0, 2, 2, 2], [2, 4, 2, 0]], 5: [[2, 4, 0, 4], [0, 4, 0, 2], [0, 2, 2, 2], [2, 2, 2, 0], [2, 0, 0, 0]], 6: [[2, 4, 0, 4], [0, 4, 0, 0], [0, 0, 2, 0], [2, 0, 2, 2], [2, 2, 0, 2]], 7: [[0, 4, 2, 4], [2, 4, 1, 0]], 8: [[0, 0, 0, 4], [0, 4, 2, 4], [2, 4, 2, 0], [2, 0, 0, 0], [0, 2, 2, 2]], 9: [[2, 2, 0, 2], [0, 2, 0, 4], [0, 4, 2, 4], [2, 4, 2, 0]], '-': [[0.3, 2, 1.7, 2]], '.': [[0.8, 0, 1.2, 0]], '>': [[0, 4, 2, 2], [2, 2, 0, 0]],
 };
-const text = (words: string, s: number, x: number, y: number, z: number, h: number, c: string): Piece[] => { const u = h / 4, wide = words.length * 3.1 * u - 1.1 * u; return [...words].flatMap((q, i) => (STROKES[q] ?? []).map(([a, b, e, f]) => { const l = Math.hypot(e - a, f - b) * u, t = Math.atan2(f - b, e - a); return of(new THREE.BoxGeometry(l + u * 0.55, u * 0.6, 0.0006).rotateZ(t).translate((i * 3.1 + (a + e) / 2) * u - wide / 2, ((b + f) / 2) * u, 0).rotateY(s * Math.PI / 2).translate(s * x, y, z), c, 'plain'); })); };
+export const text = (words: string, s: number, x: number, y: number, z: number, h: number, c: string): Piece[] => { const u = h / 4, wide = words.length * 3.1 * u - 1.1 * u; return [...words].flatMap((q, i) => (STROKES[q] ?? []).map(([a, b, e, f]) => { const l = Math.hypot(e - a, f - b) * u, t = Math.atan2(f - b, e - a); return of(new THREE.BoxGeometry(l + u * 0.55, u * 0.6, 0.0006).rotateZ(t).translate((i * 3.1 + (a + e) / 2) * u - wide / 2, ((b + f) / 2) * u, 0).rotateY(s * Math.PI / 2).translate(s * x, y, z), c, 'plain'); })); };
 /** A grip with a rough skin and a flared foot, its trigger and the guard around it. */
 const handle = (c: string, on: Surface = 'polymer', top = 0.034): Piece[] => [
   cut([[-0.006, top], [0.05, top], [0.046, 0.012], [0.036, -0.004], [0.044, -0.035], [0.066, -0.098], [0.064, -0.112], [0.024, -0.12], [0.017, -0.112], [0.01, -0.062], [0.004, -0.05], [-0.003, -0.02]], 0.031, c, on, { bevel: 0.0065, round: 0.008 }), block(0.033, 0.006, 0.046, 0, -0.1175, 0.044, BLACK, 'polymer', 0.4, -0.2),
@@ -157,27 +158,5 @@ export const spike = (): Piece[] => {
     ...[-0.36, 0.36].flatMap((z) => [ring(z - 0.007, z + 0.007, 0.0035, BLACK, 'steel'), of(new THREE.TorusGeometry(0.0095, 0.0019, 7, 16).rotateY(Math.PI / 2).translate(0.03, y - 0.034, z), STEEL)]), strap(0.013, '#56613c', [0.031, y - 0.042, -0.36], [0.052, y - 0.09, -0.2], [0.058, y - 0.13, 0.02], [0.052, y - 0.09, 0.25], [0.031, y - 0.042, 0.36]),
     // The foot of the sight, with its arm folded beside it, and the trigger bar along the top
     cut([[-0.15, y + 0.032], [-0.09, y + 0.032], [-0.094, y + 0.042], [-0.146, y + 0.042]], 0.024, BLACK, 'steel', { bevel: 0.0015 }), along(0.0035, 0.0035, -0.09, 0.09, 0.012, y + r + 0.002, STEEL, 'steel', 10), cut([[0.076, y + 0.034], [0.104, y + 0.034], [0.1, y + 0.05], [0.082, y + 0.05]], 0.02, COAL, 'steel', { bevel: 0.002 }), block(0.013, 0.004, 0.02, 0, y + 0.0515, 0.09, RED, 'plain', 0.3),
-  ];
-};
-
-/** Eagle: a large pistol of bright steel. The barrel is a heavy block with a rail on top, and only the rear half slides. */
-export const eagle = (): Piece[] => {
-  const y = 0.069, STEELY = '#a4a8a9', DULL = '#7d8283', side: P2[] = [[-0.0165, 0.047], [0.0165, 0.047], [0.0185, 0.064], [0.0175, 0.078], [0.0115, 0.0985], [-0.0115, 0.0985], [-0.0175, 0.078], [-0.0185, 0.064]];
-  return [
-    ...handle('#1d1f21', 'polymer', 0.04),
-    // Wide plates on the grip with a medal, and the foot of the magazine
-    ...both((s) => [cut([[0.004, 0.018], [0.044, 0.02], [0.036, -0.006], [0.061, -0.1], [0.026, -0.108], [0.013, -0.05]], 0.006, BLACK, 'polymer', { bevel: 0.0022, x: s * 0.0165, round: 0.006 }), across(0.0075, 0.0022, s * 0.0202, -0.03, 0.026, BRASS, 'steel', 20), across(0.0055, 0.0028, s * 0.0202, -0.03, 0.026, '#2a2219', 'plain', 16)]), block(0.032, 0.012, 0.05, 0, -0.123, 0.047, DULL, 'steel', 0.3, -0.2),
-    // The frame below the slide, longer than the slide itself, with a groove along each side
-    cut([[-0.178, 0.049], [0.07, 0.049], [0.078, 0.04], [0.058, 0.018], [-0.046, 0.014], [-0.056, 0.02], [-0.168, 0.026], [-0.178, 0.034]], 0.03, STEELY, 'steel', { bevel: 0.003, round: 0.004 }), ...both((s) => [block(0.0012, 0.004, 0.1, s * 0.0152, 0.036, -0.112, BLACK, 'plain', 0.2)]),
-    // The barrel with its rail, the muzzle and the front sight
-    bar(side, -0.236, -0.052, STEELY, 'steel', 0.0018, 0.002), along(0.0112, 0.0112, -0.2368, -0.23, 0, y, DULL, 'steel', 24), along(0.0085, 0.0085, -0.2375, -0.2365, 0, y, HOLE, 'plain', 20), ...rail(0.0975, -0.2, -0.066, 1, 0, DULL), cut([[-0.23, 0.098], [-0.214, 0.098], [-0.216, 0.1115], [-0.221, 0.1115]], 0.0042, BLACK, 'steel', { bevel: 0.0006, round: 0.001 }), of(new THREE.SphereGeometry(0.0018, 8, 6).translate(0, 0.109, -0.2155), '#ff7a2a', 'plain', 2),
-    // The slide with its port, the bolt inside and the ribs for the fingers
-    bar(side.map(([a, b]): P2 => [a * 1.07, b + 0.0008]), -0.05, 0.074, STEELY, 'steel', 0.0022, 0.002), block(0.017, 0.015, 0.046, 0.0105, 0.0905, -0.024, HOLE, 'plain', 0.15), along(0.0075, 0.0075, -0.046, -0.003, 0.0085, 0.0865, BRIGHT, 'steel', 16),
-    ...both((s) => [0, 1, 2, 3, 4, 5, 6].map((k) => block(0.0016, 0.03, 0.0026, s * 0.0194, 0.065, 0.032 + k * 0.0056, IRON, 'steel', 0.2, 0.12))),
-    // The safety, the lever that holds the slide, pins, the hammer and the rear sight
-    ...both((s) => [across(0.0055, 0.004, s * 0.0205, 0.0725, 0.022, DULL, 'steel', 16), block(0.0035, 0.0055, 0.02, s * 0.0215, 0.0755, 0.012, DULL, 'steel', 0.35, -0.2), ...pin(s, 0.0158, 0.034, -0.038), ...pin(s, 0.0158, 0.03, 0.052)]), block(0.004, 0.007, 0.034, -0.0168, 0.043, -0.006, DULL, 'steel', 0.3),
-    cut([[0.07, 0.05], [0.084, 0.056], [0.094, 0.078], [0.088, 0.085], [0.08, 0.08], [0.074, 0.066]], 0.009, DULL, 'steel', { bevel: 0.0012, round: 0.002 }),
-    ...both((s) => [block(0.008, 0.012, 0.011, s * 0.0068, 0.1065, 0.058, BLACK, 'steel', 0.15), of(new THREE.SphereGeometry(0.0014, 8, 6).translate(s * 0.0066, 0.1095, 0.0642), WHITE, 'plain', 1)]), block(0.022, 0.006, 0.013, 0, 0.1015, 0.058, BLACK, 'steel', 0.15),
-    ...text('EAGLE .50', -1, 0.0189, 0.0605, -0.143, 0.009, BLACK), ...text('EAGLE .50', 1, 0.0189, 0.0605, -0.143, 0.009, BLACK),
   ];
 };

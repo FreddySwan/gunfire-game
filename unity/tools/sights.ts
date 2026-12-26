@@ -9,7 +9,7 @@ export interface Aim { mark: Mark; at: number; far: number; sight?: number; new?
 
 const reflex = (at: number, far = 0.25): Aim => ({ mark: 'dot', at, far });
 const AIMS: Record<string, Aim> = {
-  popper: reflex(-0.08), rattler: reflex(-0.08), chugger: { ...reflex(-0.075), clear: [0.105, 0, 0.09] }, spearhead: { ...reflex(-0.08), clear: [0.11, 0, 0.09] }, lifeline: reflex(-0.148), bastion: reflex(-0.068), calmer: reflex(-0.08, 0.3), honker: { ...reflex(-0.05, 0.27), sight: 0.185, new: 'window', foot: 0.09, clear: [0.092, -0.13, 0.02] },
+  popper: { mark: 'post', at: 0.027, far: 0.32 }, rattler: reflex(-0.08), chugger: { ...reflex(-0.075), clear: [0.105, 0, 0.09] }, spearhead: { ...reflex(-0.08), clear: [0.11, 0, 0.09] }, lifeline: reflex(-0.148), bastion: reflex(-0.068), calmer: { ...reflex(-0.032, 0.3), sight: 0.099, new: 'window', foot: 0.0685 }, honker: { ...reflex(-0.05, 0.27), sight: 0.185, new: 'window', foot: 0.09, clear: [0.092, -0.13, 0.02] },
   lobber: { mark: 'ladder', at: -0.128, far: 0.25 },
   labeler: { ...reflex(0.03, 0.2), sight: 0.15, new: 'round', foot: 0.095, clear: [0.1, -0.15, 0.12] }, washer: { ...reflex(0.03, 0.2), sight: 0.146, new: 'round', foot: 0.095, clear: [0.1, -0.15, 0.12] }, organ: { ...reflex(0.03, 0.2), new: 'round', foot: 0.12, clear: [0.127, -0.14, 0.12] },
   rocket: { mark: 'ladder', at: -0.21, far: 0.28, new: 'window', foot: 0.17, clear: [0.173, -0.3, 0.02] },
@@ -17,10 +17,10 @@ const AIMS: Record<string, Aim> = {
   // The tank lies on top of these two, so the sight stands on the tank
   hose: { ...reflex(0.03, 0.27), sight: 0.212, new: 'window', foot: 0.165 }, torch: { ...reflex(0.03, 0.27), sight: 0.212, new: 'window', foot: 0.165 },
   knocker: { mark: 'ring', at: 0.02, far: 0.24 }, sapper: { mark: 'ring', at: 0.06, far: 0.24 }, stub: { mark: 'ring', at: 0.06, far: 0.34 },
-  whisper: { mark: 'post', at: 0.05, far: 0.3 }, javelin: { mark: 'ladder', at: -0.21, far: 0.28, sight: 0.235 },
+  whisper: { mark: 'post', at: 0.029, far: 0.31 }, javelin: { mark: 'ladder', at: -0.21, far: 0.28, sight: 0.235 },
   volt: { ...reflex(-0.13, 0.24), sight: 0.152, new: 'window', foot: 0.115 }, girder: { ...reflex(-0.02, 0.23), sight: 0.142, new: 'round', foot: 0.1 }, riveter: { ...reflex(0.03, 0.24), sight: 0.158, new: 'window', foot: 0.122 },
   spike: { mark: 'ladder', at: -0.12, far: 0.28, sight: 0.176, new: 'window', foot: 0.13 },
-  corker: { mark: 'post', at: 0.02, far: 0.32 }, judge: { mark: 'post', at: 0.06, far: 0.34 }, eagle: { mark: 'post', at: 0.06, far: 0.34 }, flare: { mark: 'post', at: 0.05, far: 0.34 },
+  corker: { mark: 'post', at: 0.02, far: 0.32 }, judge: { mark: 'post', at: 0.012, far: 0.34 }, eagle: { mark: 'post', at: 0.03, far: 0.33 }, flare: { mark: 'post', at: -0.006, far: 0.34 },
   postcard: { mark: 'scope', at: 0.07, far: 0.2 }, woofer: { mark: 'scope', at: 0.1, far: 0.2 }, ghost: { mark: 'scope', at: 0.13, far: 0.2 },
 };
 /** Some weapons are built on the model of another one. */

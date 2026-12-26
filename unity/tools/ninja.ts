@@ -101,7 +101,7 @@ export const STANCES: Record<string, Record<string, (k: number) => Stance>> = {
     swing2: (k) => ({ much: Math.min(soft(k / 0.08), 1 - soft((k - 0.6) / 0.4)), low: 0.1, lean: 0.3, twist: -0.7 + 1.5 * soft((k - 0.1) / 0.24) - 0.4 * soft((k - 0.5) / 0.3), look: 0.95, right: [0.06, 0, 0.18], left: [-0.05, 0, -0.22],
       R: path([[0, { at: [0.36, 0.1, -0.1], to: [0.75, 0.5, -0.4], edge: [-0.4, -0.2, -0.9] }], [0.1, { at: [0.44, 0.16, 0.04], to: [0.95, 0.3, 0.1], edge: [-0.1, -0.2, -1] }], [0.25, { at: [0.06, 0.06, -0.56], to: [0.1, 0.1, -1], edge: [-1, -0.1, -0.1] }], [0.38, { at: [-0.3, 0, -0.32], to: [-0.95, 0, -0.35], edge: [-0.35, -0.1, 0.95], elbow: [0.5, -0.5, -0.7] }], [0.55, { at: [-0.28, -0.02, -0.3], to: [-0.9, 0.05, -0.3], edge: [-0.35, -0.2, 0.9], elbow: [0.5, -0.5, -0.7] }], [1, { at: [0.22, -0.12, -0.28], to: [0, 0.45, -0.9], edge: [0, -0.9, -0.45] }]], k), L: { ...GUARD, at: [-0.2, 0, -0.16] } }),
   },
-  eagle: RUNNER, judge: RUNNER, calmer: RUNNER,
+  popper: RUNNER, eagle: RUNNER, judge: RUNNER, calmer: RUNNER,
   whisper: {
     own: () => ({ L: { at: [-0.28, -0.55, 0.1], to: [0, -1, -0.2], edge: [0, 0, -1] } }), idle: () => ({ low: 0.12, right: [0.08, 0, 0.2], left: [-0.04, 0, -0.16] }), run: () => ({ low: 0.09, look: 1 }), back: () => ({ low: 0.09, look: 1 }),
     sprint: () => ({ low: 0.07, lean: 0.72, look: 0.85, R: TRAIL(1), L: TRAIL(-1) }),

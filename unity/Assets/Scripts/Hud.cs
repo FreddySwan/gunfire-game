@@ -33,7 +33,6 @@ namespace Gunfire
         readonly Flat glass, panels, messages, top;
         bool looked, hinted;
         float toastFor = 2.4f;
-        readonly Texture2D plan;
         /// By place in the match.
         readonly Person[] people = new Person[Match.Squad * 2];
         readonly float[] run = new float[2];
@@ -57,39 +56,10 @@ namespace Gunfire
             panels = new Flat(canvas, "Panels");
             messages = new Flat(canvas, "Messages");
             top = new Flat(canvas, "Hud");
-            plan = Plan(g.valley);
-        }
-
-        /// The map from above, large enough to follow somebody around on. The menus keep a smaller one, one point for each square.
-        static Texture2D Plan(Valley v)
-        {
-            const int s = 8;
-            var tiny = new Color32[v.w * v.h];
-            var px = new Color32[tiny.Length * s * s];
-            void Fill(int x, int y, int w, int h, Color32 c)
-            {
-                // The first line of a texture is its lowest
-                for (int j = Mathf.Max(0, y); j < Mathf.Min(v.h * s, y + h); j++) for (int i = Mathf.Max(0, x); i < Mathf.Min(v.w * s, x + w); i++) px[(v.h * s - 1 - j) * v.w * s + i] = c;
-            }
-            for (int c = 0; c < tiny.Length; c++)
-            {
-                bool wall = v.heights[c] == Valley.Wall;
-                Color32 q = v.heights[c] != v.floors[c] ? Num.Hex(0x7b8068) : v.floors[c] > 0 ? (v.floors[c] > 1 ? Num.Hex(0xded6bb) : Num.Hex(0xa89a74)) : v.kinds[c] == 1 ? Num.Hex(0x9bdcf2) : v.kinds[c] == 2 ? Amber : v.kinds[c] == 3 ? Num.Hex(0x96938a) : v.kinds[c] == 4 ? Num.Hex(v.white ? 0xb9b6ac : 0xa8956a) : Num.Hex(v.white ? 0xdfe4e6 : 0xc3b892);
-                tiny[c] = wall ? Num.Hex(0x474d49) : q;
-                Fill(c % v.w * s, c / v.w * s, s, s, wall ? new Color32(32, 37, 27, 0) : q);
-            }
-            for (int c = 0; c < tiny.Length; c++)
-                for (int n = 0; n < 2; n++)
-                    if (v.Fenced(c, n) != 0) Fill(c % v.w * s - (n == 0 ? 1 : 0), c / v.w * s - (n == 1 ? 1 : 0), n == 1 ? s : 2, n == 1 ? 2 : s, Num.Hex(0x6b5f45));
-            SetMap(v.w, v.h, tiny);
-            var t = new Texture2D(v.w * s, v.h * s, TextureFormat.RGBA32, true) { wrapMode = TextureWrapMode.Clamp, anisoLevel = 0 };
-            t.SetPixels32(px);
-            t.Apply(true, true);
-            return t;
         }
 
         public void Hide() => panels.Visible = messages.Visible = top.Visible = false;
-        public void Remove() { panels.Remove(); messages.Remove(); top.Remove(); Object.Destroy(plan); }
+        public void Remove() { panels.Remove(); messages.Remove(); top.Remove(); }
 
         /// Everybody's badge and level for this match.
         public void Cast()
@@ -764,7 +734,7 @@ namespace Gunfire
             Vector2 On(float x, float z) => new(inner.x + (x * k - ox) * s, inner.y + (z * k - oy) * sy);
             on.Picture(Texture2D.whiteTexture, inner, new Rect(0, 0, 1, 1), new Color(0.125f, 0.145f, 0.106f, 0.66f));
             float x0 = Mathf.Max(0, ox), x1 = Mathf.Min(allX, ox + 176), y0 = Mathf.Max(0, oy), y1 = Mathf.Min(allY, oy + 198);
-            on.Picture(plan, new Rect(inner.x + (x0 - ox) * s, inner.y + (y0 - oy) * sy, (x1 - x0) * s, (y1 - y0) * sy), new Rect(x0 / allX, 1 - y1 / allY, (x1 - x0) / allX, (y1 - y0) / allY), Color.white.With(0.85f));
+            on.Picture(game.chart.Picture, new Rect(inner.x + (x0 - ox) * s, inner.y + (y0 - oy) * sy, (x1 - x0) * s, (y1 - y0) * sy), new Rect(x0 / allX, 1 - y1 / allY, (x1 - x0) / allX, (y1 - y0) / allY), Color.white.With(0.85f));
             on.clip = inner;
             void Square(Vector2 p, float a, float c, Color ink) => on.Box(p.x - a * s, p.y - c * s, a * 2 * s, c * 2 * s, ink);
             foreach (var z in m.zones) on.Circle(On(z.at.x, z.at.z), z.r * k * s, z.kind == Match.Stuff.Flour ? Color.white.With(0.85f) : z.kind == Match.Stuff.Ammo ? Amber.With(0.55f) : z.kind == Match.Stuff.Plates ? Ice.With(0.5f) : new Color(0.91f, 0.235f, 0.118f, 0.75f), default);

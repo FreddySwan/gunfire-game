@@ -16,6 +16,7 @@ namespace Gunfire
         public readonly string map;
         public readonly Valley valley;
         public readonly Town town;
+        public readonly Chart chart;
         public readonly Rules rules;
         public Match fight;
         /// The connection, when the match runs on the server.
@@ -108,6 +109,7 @@ namespace Gunfire
             names = Pack.L(p.head["names"]);
             valley = new Valley(p);
             town = new Town(p, valley, sky);
+            chart = new Chart(town, valley);
             if (p.head.TryGetValue("lures", out var shapes)) foreach (var o in Pack.L(shapes)) lures.Add(p.Shape(o));
             p.Close();
             effects = new Effects(valley, town);
@@ -301,6 +303,7 @@ namespace Gunfire
             double simMs = Since(sim);
             float between = Mathf.Clamp01(acc / Match.Tick);
             above.Update(dt);
+            chart.Update(dt);
             Watch(between, dt);
             Draw(between, dt);
             sounds.Update();
@@ -1179,6 +1182,7 @@ namespace Gunfire
             above.Close();
             effects.Close();
             hud.Remove();
+            chart.Remove();
             town.Remove();
             controls.Give(false);
             controls.menu = controls.view = () => { };

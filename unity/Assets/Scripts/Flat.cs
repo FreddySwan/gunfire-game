@@ -27,8 +27,6 @@ namespace Gunfire
         public const int Thumb = 128;
         /// Shapes that need more than a corner: a wide ring, and the shade along the edges of the screen.
         const int MoreAt = 2816;
-        /// The small map, up to 256 squares each way.
-        const int MapX = 384, MapY = MoreAt;
         static readonly Dictionary<string, Rect> icons = new();
         static int guns, thumbsAt;
 
@@ -54,7 +52,7 @@ namespace Gunfire
         readonly List<Word> words = new();
         readonly GameObject root;
 
-        /// Loads fonts and draws the picture with shapes: a white square, a disc, two rings, icons and weapons below, and the map.
+        /// Loads fonts and draws the picture with shapes: a white square, a disc, two rings, icons and weapons below.
         public static void Prepare()
         {
             Rubik = Resources.Load<Font>("Baked/rubik");
@@ -100,8 +98,6 @@ namespace Gunfire
             shapes = new Material(Resources.Load<Shader>("Shaders/Flat")) { mainTexture = sheet };
             for (int k = 0; k < 2; k++) { letters[k] = new Material(shapes.shader); letters[k].SetFloat("_Letters", 1); }
         }
-
-        public static void SetMap(int w, int h, Color32[] px) { sheet.SetPixels32(MapX, MapY, w, h, px); sheet.Apply(); }
 
         /// Adds pictures of the weapons, four in a row, from the first line down.
         public static void AddGuns(Color32[] px, int count)
@@ -239,8 +235,18 @@ namespace Gunfire
 
         public void Box(float x, float y, float w, float h, Color c) => Quad(new(x, y), new(x + w, y), new(x + w, y + h), new(x, y + h), c);
         public void Box(Rect r, Color c) => Box(r.x, r.y, r.width, r.height, c);
-        public void Map(Rect on, Vector2 from, float cells) => Part(on.x, on.y, on.width, on.height, new Rect(MapX + from.x, MapY + from.y, cells, cells), Color.white);
-        public void Map(Rect on, int w, int h) => Part(on.x, on.y, on.width, on.height, new Rect(MapX + 0.5f, MapY + 0.5f, w - 1, h - 1), Color.white);
+        /// A picture above the shapes drawn so far, and below all that follow.
+        public void Above(Texture what, Rect on)
+        {
+            var under = Sheet(sheet);
+            var now = layers[0];
+            under.at.AddRange(now.at);
+            under.uv.AddRange(now.uv);
+            under.color.AddRange(now.color);
+            under.ix.AddRange(now.ix);
+            Clear(now);
+            Picture(what, on, new Rect(0, 0, 1, 1), Color.white);
+        }
 
         /// Colours that run from the upper to the lower edge.
         public void Fade(Rect r, Color top, Color low) => Quad(new(r.x, r.yMax), new(r.x, r.y), new(r.xMax, r.y), new(r.xMax, r.yMax), low, top);
@@ -314,10 +320,9 @@ namespace Gunfire
             Part(on.center.x - w / 2, on.center.y - h / 2, w, h, new Rect(n % 4 * GunWide + 1, GunsAt + n / 4 * GunHigh + 1, GunWide - 2, GunHigh - 2), c);
         }
 
-        /// Another picture, below all shapes. `from` counts from 0 to 1, starting at the lower left corner of the picture.
-        public void Picture(Texture what, Rect on, Rect from, Color c)
+        /// The next layer below all shapes, for corners that show parts of `what`.
+        Layer Sheet(Texture what)
         {
-            if (!what) return;
             if (used == pictures.Count)
             {
                 var o = new GameObject("Picture", typeof(RectTransform), typeof(CanvasRenderer));
@@ -328,6 +333,14 @@ namespace Gunfire
             }
             var (l, m) = pictures[used++];
             m.mainTexture = what;
+            return l;
+        }
+
+        /// Another picture, below all shapes. `from` counts from 0 to 1, starting at the lower left corner of the picture.
+        public void Picture(Texture what, Rect on, Rect from, Color c)
+        {
+            if (!what) return;
+            var l = Sheet(what);
             Four(l, new(on.x, on.y), new(on.xMax, on.y), new(on.xMax, on.yMax), new(on.x, on.yMax), new(from.x, from.yMax), new(from.xMax, from.yMax), new(from.xMax, from.y), new(from.x, from.y), c, c);
         }
 
@@ -451,6 +464,11 @@ namespace Gunfire
                 l.on.materialCount = 1;
                 l.on.SetMaterial(m, m.mainTexture);
             }
+            Clear(l);
+        }
+
+        static void Clear(Layer l)
+        {
             l.at.Clear();
             l.color.Clear();
             l.uv.Clear();
